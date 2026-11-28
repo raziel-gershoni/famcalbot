@@ -3,7 +3,7 @@
  * Surfaces notable upcoming events, filtering out routine daily noise
  */
 
-import { CalendarEvent, CalendarAssignment, CalendarLabel, ReminderInfo, UserConfig } from '../types';
+import { CalendarEvent, CalendarAssignment, CalendarLabel, EventInvitation, ReminderInfo, UserConfig } from '../types';
 import { getCalendarClient } from './calendar';
 import { DEFAULT_ON_DEMAND_READ, readLookaheadEvents, type DigestRead, type GoogleGap } from './calendar-read/digest';
 import type { SourceName } from './calendar-read/types';
@@ -17,7 +17,7 @@ import {
   recurrenceCacheKey,
   writeRecurrenceCache,
 } from './recurrence-cache';
-import { anniversaryMarker, eventTimeLabel, isAllDayEvent, isBirthdayEvent, isReminderEvent, reminderAttribution } from '../utils/event-formatter';
+import { anniversaryMarker, eventTimeLabel, invitationNote, isAllDayEvent, isBirthdayEvent, isReminderEvent, reminderAttribution } from '../utils/event-formatter';
 import { daySpanOf, localDate, nextDate, startOfLocalDay } from '../utils/day-events';
 import { nextWeekBoundaries, nextWeekBoundary, weekStartOfUser } from '../utils/locale-rules';
 import { resolveUserTimezone } from '../lib/timezone';
@@ -51,6 +51,8 @@ export interface LookaheadEvent {
   reminder?: ReminderInfo;
   /** A Hebrew yearly event's years since its original date (>= 1), as the prompts carry it. */
   anniversary?: number;
+  /** A Google invitation someone else organized (CalendarEvent.invitation): the prompts say whose it is. */
+  invitation?: EventInvitation;
 }
 
 export interface WeekLookahead {
@@ -311,6 +313,7 @@ async function filterAndBuildLookaheadEvents(
       runningLabel,
       ...(reminder ? { reminder } : {}),
       ...(event.anniversary ? { anniversary: event.anniversary } : {}),
+      ...(event.invitation ? { invitation: event.invitation } : {}),
     });
   }
 
@@ -388,11 +391,13 @@ export function formatTomorrowLookahead(lookahead: WeekLookahead): string {
         const attribution = reminderAttribution(e);
         return `${dayName}: ${e.summary} (${label})${attribution ? ` (${attribution})` : ''}`;
       }
+      const invitation = invitationNote(e);
+      const invited = invitation ? ` (${invitation})` : '';
       if (e.isAllDay) {
-        return `${dayName}: ${e.summary} (All day) (${e.calendarName})${anniversaryMarker(e.anniversary)}`;
+        return `${dayName}: ${e.summary} (All day) (${e.calendarName})${invited}${anniversaryMarker(e.anniversary)}`;
       }
       const time = e.start.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone });
-      return `${dayName}: ${e.summary} at ${time} (${e.calendarName})${anniversaryMarker(e.anniversary)}`;
+      return `${dayName}: ${e.summary} at ${time} (${e.calendarName})${invited}${anniversaryMarker(e.anniversary)}`;
     })
     .join('\n');
 }

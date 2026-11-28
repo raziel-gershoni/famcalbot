@@ -111,6 +111,18 @@ export interface CalendarEvent {
   // A built-in calendar occurrence of a Hebrew yearly series: how many Hebrew years it is after
   // the original one (src/lib/hebrew-anniversary.ts). Absent for the first occurrence and for every other event.
   anniversary?: number;
+  // A Google event someone outside the person's chosen calendars organized, with the calendar it sits on
+  // a guest (invitationOf, src/services/calendar-read/google-map.ts): the summaries say whose it is.
+  invitation?: EventInvitation;
+}
+
+/** The guest's answer on a Google invitation, from the calendar it sits on (a declined one is not shown). */
+export type InvitationAnswer = 'accepted' | 'tentative' | 'needsAction';
+
+/** Who invited the calendar an event sits on, and its answer. `from` is the organizer's Google name, null when Google gives none (never an address). */
+export interface EventInvitation {
+  from: string | null;
+  answer: InvitationAnswer;
 }
 
 /**

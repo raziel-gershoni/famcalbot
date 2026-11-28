@@ -40,7 +40,8 @@ function formatEventsForDay(day: LookaheadDayData): string {
       ? ` [${event.recurrenceType === 'monthly' ? 'חודשי' : event.recurrenceType === 'yearly' ? 'שנתי' : 'שבועי'}]`
       : '';
     const reminderNote = event.reminderNote ? ` (${event.reminderNote})` : '';
-    return `  - ${event.time} - ${event.summary} (${event.calendarName})${recurNote}${reminderNote}${anniversaryMarker(event.anniversary)}`;
+    const invitationNote = event.invitationNote ? ` (${event.invitationNote})` : '';
+    return `  - ${event.time} - ${event.summary} (${event.calendarName})${recurNote}${reminderNote}${invitationNote}${anniversaryMarker(event.anniversary)}`;
   });
   return lines.join('\n');
 }
@@ -49,6 +50,13 @@ function formatEventsForDay(day: LookaheadDayData): string {
 function buildRemindersGuideline(data: WeekLookaheadPromptData): string {
   if (!data.eventsByDay.some(day => day.events.some(event => event.isReminder))) return '';
   return `- **תזכורות**: זמנים שמתחילים ב"תזכורת" הם תזכורות: רגע אחד, לא טווח. הזכר כל אחת בקצרה כמשימה, עם ⏰ והשעה שלה ("⏰ להתקשר לאינסטלטור ב-10:00"); תזכורת בלי שעה היא פשוט לאותו יום. "(from [שם])" אומר ש[שם] קבע/ה אותה למשתמש; "(for [שם], you asked)" אומר שהמשתמש קבע אותה ל[שם]; "(for both of you)" אומר שהיא לשניכם, למשתמש ולבן/בת הזוג יחד.
+`;
+}
+
+// Only weeks with a Google invitation someone else organized get this, so every other prompt stays as it was.
+function buildInvitationsGuideline(data: WeekLookaheadPromptData): string {
+  if (!data.eventsByDay.some(day => day.events.some(event => !!event.invitationNote))) return '';
+  return `- **הזמנות**: "(invitation from [שם], ...)" מסמן אירוע ש[שם] ארגן/ה והזמין/ה אליו את מי שהוא ביומן שלו ("someone else" כשהשם לא ידוע). זה האירוע של [שם]: אמור של מי הוא. "accepted" אומר שאותו אדם אישר שישתתף; "maybe" או "not answered" אומרים שהוא עוד לא אישר, אז לעולם אל תציג את זה כתוכנית שלו ואל תאחל לו שייהנה ממנו. אותה הזמנה ביומנים של שני בני הזוג היא עדיין האירוע של [שם], לא של בני הזוג: הזכר אותה פעם אחת.
 `;
 }
 
@@ -125,7 +133,7 @@ ${hebrewDateContext}${globalRules}
 - **הדגש אירועים חוזרים** - אם משהו חודשי/שנתי, ציין זאת (לדוגמה, "בדיקה חודשית")
 - **פורמט שעות**: תמיד השתמש ב-HH:MM (24 שעות) - לדוגמה, 08:00, 14:30
 - **ימי הולדת**: אירועים עם זמן "יום הולדת" — הצג בצורה טבעית עם שם האדם מהכותרת (לדוגמה: "יום ההולדת של יוחנן" → "יום הולדת של יוחנן"). אין צורך בשעה.
-${buildRemindersGuideline(data)}${buildAnniversaryGuideline(data.eventsByDay.some(day => day.events.some(event => !!event.anniversary)))}- **פורמט**: השתמש בתגי HTML של טלגרם: <b>מודגש</b>, <i>נטוי</i>
+${buildRemindersGuideline(data)}${buildAnniversaryGuideline(data.eventsByDay.some(day => day.events.some(event => !!event.anniversary)))}${buildInvitationsGuideline(data)}- **פורמט**: השתמש בתגי HTML של טלגרם: <b>מודגש</b>, <i>נטוי</i>
 - **אם אין אירועים**: שמור על קיצור - פשוט ציין שהשבוע נראה פנוי
 ${isNextWeek ? '- **אל תגיד "היום"** - התייחס לימים בשמותם (ראשון, שני וכו\')' : '- **השתמש בהתייחסויות יחסיות** - "מחר", "בעוד 3 ימים" לצד תאריכים'}
 

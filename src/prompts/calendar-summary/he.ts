@@ -91,6 +91,13 @@ function buildAnniversaryGuideline(has: boolean): string {
 `;
 }
 
+// Only prompts with a Google invitation someone else organized get this, so every other prompt stays as it was.
+function buildInvitationsGuideline(data: SummaryPromptData): string {
+  if (!data.hasInvitations) return '';
+  return `- **הזמנות**: פריטים שמסומנים "(invitation from [שם], ...)" הם אירועים ש[שם] ארגן/ה והזמין/ה אליהם את מי שהם ביומן שלו ("someone else" כשהשם לא ידוע). כל אחד מהם הוא האירוע של [שם]: אמור של מי הוא (למשל "הטיסה של [שם]"). "accepted" אומר שאותו אדם אישר שישתתף. "maybe" או "not answered" אומרים שהוא עוד לא אישר: לעולם אל תציג את זה כתוכנית שלו, ואל תאחל לו שייהנה ממנו. אותה הזמנה ברשימות של שני בני הזוג היא עדיין האירוע של [שם], לא של בני הזוג: הזכר אותה פעם אחת.
+`;
+}
+
 export function buildCalendarSummaryPrompt(data: SummaryPromptData): string {
   const spouseContext = buildSpouseContext(data);
   const kidsContext = buildKidsContext(data);
@@ -217,7 +224,7 @@ ${data.weekLookahead ? `
 - **קריטי: תמיד השתמש בפורמט HH:MM (24 שעות, בלי AM/PM) - לדוגמה: 08:00, 13:45, 20:15**
 - **ימי הולדת**: אירועים מסומנים "(Birthday)" — הצג בלי שעה. חלץ את שם האדם מכותרת האירוע (לדוגמה: "יום ההולדת של יוחנן" → ציין "יום הולדת של יוחנן"). הצג בצורה טבעית.
 - **אירועים שחוצים חצות מסומנים ברשימת האירועים.** "22:00 - 02:00 next day" מסתיים אחרי חצות: הצג אותו כ"22:00-02:00 (עד אחרי חצות)". "until 10:00 (started yesterday 18:00)" התחיל ביום הקודם: הצג אותו כ"עד 10:00", ראשון ברשימה, ולעולם אל תציג אותו כאילו הוא מתחיל ביום הזה. אירוע של כמה ימים מוצג עם הטווח שלו: ציין איזה יום שלו זה. שעת סיום "next day" אינה שעה ביום הזה, גם בסדר האיסוף.
-${buildRemindersGuideline(data)}${buildGoogleUnavailableGuideline(data)}${buildAnniversaryGuideline(!!data.hasAnniversaries)}${data.hasKidsCalendars ? `- **קריטי: סדר האיסוף חייב להיות ממוין כרונולוגית לפי שעה (הכי מוקדם קודם)**
+${buildRemindersGuideline(data)}${buildGoogleUnavailableGuideline(data)}${buildAnniversaryGuideline(!!data.hasAnniversaries)}${buildInvitationsGuideline(data)}${data.hasKidsCalendars ? `- **קריטי: סדר האיסוף חייב להיות ממוין כרונולוגית לפי שעה (הכי מוקדם קודם)**
 - **קריטי: סדר איסוף: קבץ ילדים עם אותה שעת איסוף בשורה אחת**
 ` : ''}- השתמש בתגיות HTML של טלגרם לעיצוב: <b>מודגש</b>, <i>נטוי</i>, <u>קו תחתון</u>
 

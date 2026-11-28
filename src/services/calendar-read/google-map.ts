@@ -7,6 +7,7 @@ import type { calendar_v3 } from '@googleapis/calendar';
 import { htmlToText } from '../../utils/html';
 import { isInsufficientScopesError } from '../../utils/errors';
 import type { ReadItem } from './types';
+import type { EventInvitation, InvitationAnswer } from '../../types';
 import { isSyncCopy } from '../google-sync/markers';
 
 /**
@@ -228,11 +229,38 @@ export function keepGoogleEvent(raw: calendar_v3.Schema$Event): boolean {
 }
 
 /**
+ * Whether the calendar this copy sits on was invited to someone else's event (the invitations
+ * spec, 2026-11-29): Google says this calendar is not the organizer and is a guest (`self`, on
+ * the instance, as maxAttendees 1 keeps the guest that is this calendar), and the organizer is
+ * none of `readIds` (the person's chosen Google calendars, lower case: an event the partner's
+ * calendar organized is the couple's own). `from` is the organizer's Google name, trimmed, or
+ * null when Google gives none or it holds an @ (an address is never kept); `answer` is this
+ * calendar's, anything unknown read as not answered (a declined one is dropped before this).
+ */
+export function invitationOf(raw: calendar_v3.Schema$Event, readIds: ReadonlySet<string>): EventInvitation | undefined {
+  if (raw.organizer?.self) return undefined;
+  const guest = raw.attendees?.find((a) => a.self);
+  if (!guest) return undefined;
+  const organizer = raw.organizer?.email?.toLowerCase();
+  if (organizer && readIds.has(organizer)) return undefined;
+  const name = raw.organizer?.displayName?.trim();
+  const answer: InvitationAnswer = guest.responseStatus === 'accepted' || guest.responseStatus === 'tentative' ? guest.responseStatus : 'needsAction';
+  return { from: name && !name.includes('@') ? name : null, answer };
+}
+
+/**
  * A Google event as the reader's item, without its calendar (google.ts joins that from
  * the assignment at read time). `event` is today's day mapper (calendar.ts fetchEvents)
- * plus the provider tag, without `reminders`, and with the description as plain text.
+ * plus the provider tag, without `reminders`, and with the description as plain text,
+ * plus `invitation` when invitationOf finds one on `readIds` (the read's calendars, lower case).
  */
-export function mapGoogleEvent(raw: calendar_v3.Schema$Event, calendarId: string, calendarName: string): Omit<ReadItem, 'calendar'> {
+export function mapGoogleEvent(
+  raw: calendar_v3.Schema$Event,
+  calendarId: string,
+  calendarName: string,
+  readIds: ReadonlySet<string> = new Set(),
+): Omit<ReadItem, 'calendar'> {
+  const invitation = invitationOf(raw, readIds);
   return {
     source: 'google',
     key: `google|${calendarId}|${raw.id ?? ''}`,
@@ -248,6 +276,7 @@ export function mapGoogleEvent(raw: calendar_v3.Schema$Event, calendarId: string
       recurringEventId: raw.recurringEventId || undefined,
       eventId: raw.id || undefined,
       provider: 'google',
+      ...(invitation ? { invitation } : {}),
     },
     title: raw.summary ?? null,
     kind: 'event',

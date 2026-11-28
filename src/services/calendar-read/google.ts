@@ -77,7 +77,7 @@ type ErrorClass = ReturnType<typeof classifyGoogleError>;
 
 const LOG_CONTEXT = 'calendar-read-google';
 const FIELDS =
-  'summary,nextPageToken,items(id,status,summary,description,location,start,end,recurringEventId,originalStartTime,eventType,attendees(self,responseStatus),htmlLink,extendedProperties(private),organizer(self),locked,attendeesOmitted)';
+  'summary,nextPageToken,items(id,status,summary,description,location,start,end,recurringEventId,originalStartTime,eventType,attendees(self,responseStatus),htmlLink,extendedProperties(private),organizer(self,email,displayName),locked,attendeesOmitted)';
 const PAGE_SIZE = 2500;
 const MAX_ITEMS_PER_CALENDAR = 5000;
 const MAX_REQUEST_TIMEOUT_MS = 10_000;
@@ -193,6 +193,7 @@ async function listCalendar(
   tz: string,
   timeoutMs: number,
   deadline: Deadline,
+  readIds: ReadonlySet<string>,
 ): Promise<void> {
   let pageToken: string | undefined;
   let calendarName: string | undefined;
@@ -223,7 +224,7 @@ async function listCalendar(
           break;
         }
         p.received++;
-        if (keepGoogleEvent(raw)) p.items.push(mapGoogleEvent(raw, p.calendarId, calendarName));
+        if (keepGoogleEvent(raw)) p.items.push(mapGoogleEvent(raw, p.calendarId, calendarName, readIds));
       }
       pageToken = res.data.nextPageToken || undefined;
       if (pageToken && p.received === MAX_ITEMS_PER_CALENDAR) p.truncated = true;
@@ -454,8 +455,11 @@ export async function readGoogleUncached(
           writable = c?.writable;
         })
       : null;
+    // Every chosen calendar, not only this read's: an event the partner's calendar organized is
+    // the couple's own, also in a summary that reads one calendar (invitationOf, google-map.ts).
+    const readIds = new Set(googleCalendarSet(user).map(a => a.calendarId.toLowerCase()));
     await Promise.race([
-      Promise.all([...progress.map(p => listCalendar(cal, p, window, opts.tz, timeoutMs, deadline)), colourList]),
+      Promise.all([...progress.map(p => listCalendar(cal, p, window, opts.tz, timeoutMs, deadline, readIds)), colourList]),
       deadline.reached,
     ]);
     if (deadline.expired() && !progress.some(p => p.settled || p.pages > 0)) {

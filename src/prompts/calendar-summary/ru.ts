@@ -92,6 +92,13 @@ function buildAnniversaryGuideline(has: boolean): string {
 `;
 }
 
+// Only prompts with a Google invitation someone else organized get this, so every other prompt stays as it was.
+function buildInvitationsGuideline(data: SummaryPromptData): string {
+  if (!data.hasInvitations) return '';
+  return `- **Приглашения**: Пункты с пометкой "(invitation from [Имя], ...)" — это события, которые [Имя] организовал(а) и на которые пригласил(а) того, в чьём календаре они стоят ("someone else", если имя неизвестно). Каждое из них — событие [Имя]: скажите, чьё оно (например, "рейс [Имя]"). "accepted" значит, что этот человек согласился участвовать. "maybe" или "not answered" значит, что он ещё не согласился: никогда не подавайте это как его собственные планы и не желайте ему хорошо провести время. Одно и то же приглашение в списках обоих партнёров — всё равно событие [Имя], а не пары: упомяните его один раз.
+`;
+}
+
 export function buildCalendarSummaryPrompt(data: SummaryPromptData): string {
   const spouseContext = buildSpouseContext(data);
   const kidsContext = buildKidsContext(data);
@@ -220,7 +227,7 @@ ${data.weekLookahead ? `
 - **КРИТИЧНО: Всегда используйте формат HH:MM (24 часа, без AM/PM) - например: 08:00, 13:45, 20:15**
 - **Дни рождения**: События с пометкой "(Birthday)" — показывай без времени. Извлеки имя человека из названия события (например: "День рождения Ивана Петрова" → упомяни "день рождения Ивана Петрова"). Представляй естественно.
 - **События, переходящие через полночь, помечены в списке событий.** "22:00 - 02:00 next day" заканчивается после полуночи: показывай его как "22:00-02:00 (за полночь)". "until 10:00 (started yesterday 18:00)" началось накануне: показывай его как "до 10:00", первым в списке, и никогда не подавай как начинающееся в этот день. Многодневное событие показывай с его периодом: укажи, какой это день. Время окончания "next day" — не время этого дня, в том числе в порядке забора.
-${buildRemindersGuideline(data)}${buildGoogleUnavailableGuideline(data)}${buildAnniversaryGuideline(!!data.hasAnniversaries)}${data.hasKidsCalendars ? `- **КРИТИЧНО: Порядок забора ДОЛЖЕН быть отсортирован хронологически (сначала самое раннее время)**
+${buildRemindersGuideline(data)}${buildGoogleUnavailableGuideline(data)}${buildAnniversaryGuideline(!!data.hasAnniversaries)}${buildInvitationsGuideline(data)}${data.hasKidsCalendars ? `- **КРИТИЧНО: Порядок забора ДОЛЖЕН быть отсортирован хронологически (сначала самое раннее время)**
 - **КРИТИЧНО: Порядок забора: Группируйте детей с ОДИНАКОВЫМ временем забора в ОДНУ строку**
 ` : ''}- Используйте HTML-теги Telegram для форматирования: <b>жирный</b>, <i>курсив</i>, <u>подчёркнутый</u>
 

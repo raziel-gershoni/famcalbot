@@ -40,7 +40,8 @@ function formatEventsForDay(day: LookaheadDayData): string {
       ? ` [${event.recurrenceType}]`
       : '';
     const reminderNote = event.reminderNote ? ` (${event.reminderNote})` : '';
-    return `  - ${event.time} - ${event.summary} (${event.calendarName})${recurNote}${reminderNote}${anniversaryMarker(event.anniversary)}`;
+    const invitationNote = event.invitationNote ? ` (${event.invitationNote})` : '';
+    return `  - ${event.time} - ${event.summary} (${event.calendarName})${recurNote}${reminderNote}${invitationNote}${anniversaryMarker(event.anniversary)}`;
   });
   return lines.join('\n');
 }
@@ -49,6 +50,13 @@ function formatEventsForDay(day: LookaheadDayData): string {
 function buildRemindersGuideline(data: WeekLookaheadPromptData): string {
   if (!data.eventsByDay.some(day => day.events.some(event => event.isReminder))) return '';
   return `- **Reminders**: Times starting with "Reminder" are reminders: one moment, never a range. Mention each briefly as a to-do, with ⏰ and its time ("⏰ call the plumber at 10:00"); one with no time is simply for that day. "(from [Name])" means [Name] set it for the user; "(for [Name], you asked)" means the user set it for [Name]; "(for both of you)" means it is for the user and their partner together.
+`;
+}
+
+// Only weeks with a Google invitation someone else organized get this, so every other prompt stays as it was.
+function buildInvitationsGuideline(data: WeekLookaheadPromptData): string {
+  if (!data.eventsByDay.some(day => day.events.some(event => !!event.invitationNote))) return '';
+  return `- **Invitations**: "(invitation from [Name], ...)" marks an event [Name] organized and invited the person whose calendar it is on to ("someone else" when the name is not known). It is [Name]'s event: say whose it is. "accepted" means that person said they will take part; "maybe" or "not answered" means they have not said yes, so never present it as their own plan or wish them a good time at it. The same invitation on both partners' calendars is still [Name]'s event, not the couple's: mention it once.
 `;
 }
 
@@ -123,7 +131,7 @@ Generate a friendly, conversational preview. Structure:
 - **Highlight recurring events** - if something is monthly/yearly, note it (e.g., "monthly checkup")
 - **Time format**: Always use HH:MM (24-hour) - e.g., 08:00, 14:30
 - **Birthdays**: Events with time "Birthday" — present naturally with the person's name extracted from the title (e.g., "John's Birthday" → "It's John's birthday"). No time needed.
-${buildRemindersGuideline(data)}${buildAnniversaryGuideline(data.eventsByDay.some(day => day.events.some(event => !!event.anniversary)))}- **Format**: Use Telegram HTML tags: <b>bold</b>, <i>italic</i>
+${buildRemindersGuideline(data)}${buildAnniversaryGuideline(data.eventsByDay.some(day => day.events.some(event => !!event.anniversary)))}${buildInvitationsGuideline(data)}- **Format**: Use Telegram HTML tags: <b>bold</b>, <i>italic</i>
 - **If no events**: Keep it brief - just note that the week looks clear
 ${isNextWeek ? '- **Do NOT say "today"** - refer to days by their actual names (Monday, Tuesday, etc.)' : '- **Use relative day references** - "Tomorrow", "In 3 days" alongside actual dates'}
 

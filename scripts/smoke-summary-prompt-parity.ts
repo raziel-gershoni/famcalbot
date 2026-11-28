@@ -30,7 +30,7 @@ import Module from 'node:module';
 import path from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
-import type { CalendarAssignment, CalendarEvent, CalendarLabel, ReminderInfo, UserConfig } from '../src/types';
+import type { CalendarAssignment, CalendarEvent, CalendarLabel, EventInvitation, ReminderInfo, UserConfig } from '../src/types';
 import type { SummaryUserContext } from '../src/services/claude';
 import type { LookaheadEvent, RecurrenceType, WeekLookahead } from '../src/services/week-lookahead';
 
@@ -48,6 +48,10 @@ async function check(name: string, fn: () => void | Promise<void>) {
 
 function assert(cond: boolean, message: string): asserts cond {
   if (!cond) throw new Error(message);
+}
+
+function assertEqual(got: unknown, want: unknown, what: string) {
+  assert(JSON.stringify(got) === JSON.stringify(want), `${what}\n     got  ${JSON.stringify(got)}\n     want ${JSON.stringify(want)}`);
 }
 
 // ---- Environment: fakes only, set before anything under test loads ----
@@ -775,6 +779,150 @@ async function main() {
       const line = prompt.split('\n').find(x => COUNT_GUIDELINE[l].test(x)) ?? '';
       const w = WORDS[l];
       assert(line.length > 80 && ![w.me, w.partner, w.kid1, w.kid2].some(n => line.includes(n)), `${l}: ${line}`);
+    }
+  });
+
+  // ---- Invitations (docs/superpowers/specs/2026-11-29-google-invitations-design.md) ----
+
+  const INVITE: EventInvitation = { from: 'Shira Levi', answer: 'needsAction' };
+  const INVITE_MARK = ' (invitation from Shira Levi, not answered)';
+  const INVITE_GUIDELINE: Record<Lang, RegExp> = { en: /^- \*\*Invitations\*\*: /, he: /^- \*\*הזמנות\*\*: /, ru: /^- \*\*Приглашения\*\*: / };
+  /** `prompt` with the invitation's marks and its one guideline line taken out: what the same prompt reads without one. */
+  const withoutInvitation = (prompt: string, l: Lang) => {
+    const lines = prompt.split('\n').filter(line => !INVITE_GUIDELINE[l].test(line));
+    assert(lines.length === prompt.split('\n').length - 1, `${l}: ${prompt.split('\n').length - lines.length} invitation guideline lines, not 1`);
+    return lines.join('\n').split(INVITE_MARK).join('');
+  };
+  /** A daily case's prompt with `mark` applied to its lists for the call. */
+  async function dailyWith(name: string, mark: (lists: Lists) => Lists): Promise<string> {
+    const c = CASES[name] as DailyCase;
+    const original = c.lists;
+    c.lists = mark(original);
+    try {
+      return await promptFor(name);
+    } finally {
+      c.lists = original;
+    }
+  }
+  const invitedFirst = (list: CalendarEvent[]) => list.map((e, i) => (i === 0 ? { ...e, invitation: INVITE } : e));
+
+  await check('the invitation note: who invited, and the answer in plain English; "someone else" with no name', async () => {
+    const { invitationNote } = await import('../src/utils/event-formatter');
+    assertEqual(
+      [
+        invitationNote({ invitation: INVITE }),
+        invitationNote({ invitation: { from: 'Shira Levi', answer: 'accepted' } }),
+        invitationNote({ invitation: { from: 'Shira Levi', answer: 'tentative' } }),
+        invitationNote({ invitation: { from: null, answer: 'needsAction' } }),
+        invitationNote({ invitation: { from: 'Shira (work)\nLevi [x]', answer: 'needsAction' } }),
+        invitationNote({}),
+      ],
+      [
+        'invitation from Shira Levi, not answered',
+        'invitation from Shira Levi, accepted',
+        'invitation from Shira Levi, maybe',
+        'invitation from someone else, not answered',
+        'invitation from Shira work Levi, not answered',
+        undefined,
+      ],
+      'the notes',
+    );
+  });
+
+  await check('an invitation on a daily or tomorrow event adds its note to that event line and one guideline line; take both out and the prompt is the golden one (en/he/ru)', async () => {
+    for (const l of LANGS) {
+      for (const name of [`daily-${l}-family`, `daily-${l}-reminders`, `tomorrow-${l}-family`]) {
+        const prompt = await dailyWith(name, lists => ({ ...lists, user: invitedFirst(lists.user) }));
+        const first = (CASES[name] as DailyCase).lists.user[0].summary;
+        assert(prompt.split(INVITE_MARK).length === 2, `${name}: the note appears ${prompt.split(INVITE_MARK).length - 1} times`);
+        assert(prompt.split('\n').some(x => x.includes(first) && x.includes(INVITE_MARK)), `${name}: the note is not on the event's line`);
+        assert(withoutInvitation(prompt, l) === snapshot[name], `${name}: ${firstDifference(withoutInvitation(prompt, l), snapshot[name])}`);
+      }
+    }
+  });
+
+  await check('the same invitation in both partners\' lists: a note on each line, the guideline once (en/he/ru)', async () => {
+    for (const l of LANGS) {
+      const name = `daily-${l}-family`;
+      const prompt = await dailyWith(name, lists => ({ ...lists, user: invitedFirst(lists.user), spouse: invitedFirst(lists.spouse) }));
+      assert(prompt.split(INVITE_MARK).length === 3, `${name}: the note appears ${prompt.split(INVITE_MARK).length - 1} times`);
+      assert(withoutInvitation(prompt, l) === snapshot[name], `${name}: ${firstDifference(withoutInvitation(prompt, l), snapshot[name])}`);
+    }
+  });
+
+  await check('an invitation only in the tomorrow summary\'s lookahead still adds the guideline (the lookahead lines carry the note); take both out and the prompt is the golden one (en/he/ru)', async () => {
+    for (const l of LANGS) {
+      const name = `tomorrow-${l}-family`;
+      const c = CASES[name] as DailyCase;
+      const original = c.weekLookahead;
+      c.weekLookahead = String(original).replace(`(${WORDS[l].me})`, `(${WORDS[l].me})${INVITE_MARK}`);
+      let prompt: string;
+      try {
+        prompt = await promptFor(name);
+      } finally {
+        c.weekLookahead = original;
+      }
+      assert(prompt.split(INVITE_MARK).length === 2, `${name}: the note appears ${prompt.split(INVITE_MARK).length - 1} times`);
+      assert(withoutInvitation(prompt, l) === snapshot[name], `${name}: ${firstDifference(withoutInvitation(prompt, l), snapshot[name])}`);
+    }
+  });
+
+  await check('an invitation on a /week or /nextweek event does the same in the week prompts (en/he/ru)', async () => {
+    for (const l of LANGS) {
+      for (const name of [`week-${l}`, `week-${l}-reminders`, `nextweek-${l}-reminders`]) {
+        const c = CASES[name] as WeeklyCase;
+        const build = c.build;
+        let first = '';
+        c.build = () => {
+          const made = build();
+          const i = made.lookahead.events.findIndex(e => !e.reminder && !e.isBirthday);
+          made.lookahead.events[i] = { ...made.lookahead.events[i], invitation: INVITE };
+          first = made.lookahead.events[i].summary;
+          return made;
+        };
+        let prompt: string;
+        try {
+          prompt = await promptFor(name);
+        } finally {
+          c.build = build;
+        }
+        assert(prompt.split(INVITE_MARK).length === 2, `${name}: the note appears ${prompt.split(INVITE_MARK).length - 1} times`);
+        assert(prompt.split('\n').some(x => x.includes(first) && x.includes(INVITE_MARK)), `${name}: the note is not on the event's line`);
+        assert(withoutInvitation(prompt, l) === snapshot[name], `${name}: ${firstDifference(withoutInvitation(prompt, l), snapshot[name])}`);
+      }
+    }
+  });
+
+  await check('the invitation guideline sits in the guidelines, explains the answers and "someone else", and names nobody (en/he/ru, daily and week)', async () => {
+    for (const l of LANGS) {
+      const daily = await dailyWith(`daily-${l}-family`, lists => ({ ...lists, user: invitedFirst(lists.user) }));
+      const week = CASES[`week-${l}`] as WeeklyCase;
+      const build = week.build;
+      week.build = () => {
+        const made = build();
+        made.lookahead.events[0] = { ...made.lookahead.events[0], invitation: INVITE };
+        return made;
+      };
+      let weekly: string;
+      try {
+        weekly = await promptFor(`week-${l}`);
+      } finally {
+        week.build = build;
+      }
+      for (const [kind, prompt] of [['daily', daily], ['week', weekly]] as const) {
+        const lines = prompt.split('\n');
+        const index = lines.findIndex(x => INVITE_GUIDELINE[l].test(x));
+        const line = lines[index] ?? '';
+        if (kind === 'daily') {
+          const header = lines.indexOf(GUIDELINES_HEADER[l]);
+          assert(header >= 0 && header < index && index < lines.indexOf('---'), `${l} ${kind}: line ${index + 1} is outside the guidelines`);
+        }
+        for (const word of ['"accepted"', '"maybe"', '"not answered"', '"someone else"', '"(invitation from']) {
+          assert(line.includes(word), `${l} ${kind}: the guideline does not explain ${word}`);
+        }
+        const w = WORDS[l];
+        assert(![w.me, w.partner, w.kid1, w.kid2, 'Shira'].some(n => line.includes(n)), `${l} ${kind}: ${line}`);
+      }
     }
   });
 

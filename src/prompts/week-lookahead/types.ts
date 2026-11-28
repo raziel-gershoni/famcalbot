@@ -13,6 +13,7 @@ export interface LookaheadEventData {
   anniversary?: number;      // A Hebrew yearly event's or a civil-date birthday's years since its original date (>= 1); adds the marker and the year-counts guideline
   isReminder?: boolean;      // A built-in calendar reminder: one moment; its time reads "Reminder 10:00"
   reminderNote?: string;     // Whose reminder, in English like the daily markers: "from Dana", "for Dana, you asked"
+  invitationNote?: string;   // A Google invitation someone else organized, like the daily marker: "invitation from Dana, not answered"; adds the invitations guideline
 }
 
 export interface LookaheadDayData {

@@ -1,5 +1,5 @@
 import { formatInTimeZone } from 'date-fns-tz';
-import { CalendarEvent } from '../types';
+import type { CalendarEvent, InvitationAnswer } from '../types';
 import { TIMEZONE } from '../config/constants';
 import { addDaysToDate, daySpanOf, localDate, nextDate } from './day-events';
 
@@ -37,6 +37,26 @@ export function reminderAttribution(event: Pick<CalendarEvent, 'reminder'>): str
   if (info.ownerIsViewer && !info.creatorIsViewer) return `from ${sanitizeEventField(info.creatorName || 'your partner', 100)}`;
   if (info.creatorIsViewer && !info.ownerIsViewer) return `for ${sanitizeEventField(info.ownerName || 'your partner', 100)}, you asked`;
   return undefined;
+}
+
+/** A Google invitation's answer in the prompts' words (the invitations guideline explains them). */
+const INVITATION_ANSWER: Record<InvitationAnswer, string> = { accepted: 'accepted', tentative: 'maybe', needsAction: 'not answered' };
+
+/**
+ * Who invited the calendar an event sits on, in English like the other prompt markers:
+ * "invitation from Dana, not answered", or "from someone else" when Google gave no name.
+ * Undefined for every event that is no invitation (google-map.ts invitationOf).
+ */
+export function invitationNote(event: Pick<CalendarEvent, 'invitation'>): string | undefined {
+  const info = event.invitation;
+  if (!info) return undefined;
+  const from = info.from ? sanitizeEventField(info.from, 100).replace(/[()]/g, '').replace(/\s+/g, ' ').trim() : '';
+  return `invitation from ${from || 'someone else'}, ${INVITATION_ANSWER[info.answer] ?? INVITATION_ANSWER.needsAction}`;
+}
+
+/** Whether already-formatted text (the tomorrow summary's lookahead block) carries an invitationNote. */
+export function hasInvitationMarker(text: string | undefined): boolean {
+  return !!text && /\(invitation from [^()\n]*, (accepted|maybe|not answered)\)/.test(text);
 }
 
 /**
@@ -143,7 +163,8 @@ export function formatEventForPrompt(event: CalendarEvent, index: number, timezo
   const summary = sanitizeEventField(event.summary);
   const calendarName = sanitizeEventField(event.calendarName);
   const attribution = reminderAttribution(event);
-  let eventStr = `${index + 1}. ${summary} (${timeStr})${attribution ? ` (${attribution})` : ''}${anniversaryMarker(event.anniversary)} [Calendar: ${calendarName}]`;
+  const invitation = invitationNote(event);
+  let eventStr = `${index + 1}. ${summary} (${timeStr})${attribution ? ` (${attribution})` : ''}${invitation ? ` (${invitation})` : ''}${anniversaryMarker(event.anniversary)} [Calendar: ${calendarName}]`;
 
   if (event.location) {
     eventStr += ` at ${sanitizeEventField(event.location)}`;

@@ -332,7 +332,7 @@ const NY = 'America/New_York';
 const DAY = '2026-10-14';
 const DAY_WINDOW = { from: startOfLocalDay(DAY, NY), to: startOfLocalDay(nextDate(DAY), NY) };
 const FIELDS =
-  'summary,nextPageToken,items(id,status,summary,description,location,start,end,recurringEventId,originalStartTime,eventType,attendees(self,responseStatus),htmlLink,extendedProperties(private),organizer(self),locked,attendeesOmitted)';
+  'summary,nextPageToken,items(id,status,summary,description,location,start,end,recurringEventId,originalStartTime,eventType,attendees(self,responseStatus),htmlLink,extendedProperties(private),organizer(self,email,displayName),locked,attendeesOmitted)';
 
 const DANA = 'dana@example.com';
 const AVI = 'avi.cohen@example.com';
@@ -626,6 +626,24 @@ async function main() {
     google.pages[AVI] = [{ summary: TITLES[AVI], items: [invite({ attendees: [{ self: true, responseStatus: 'declined' }] })] }];
     const declined = await read(user(), { calendarIds: [DANA, AVI] });
     assertSame(copies(declined.items), [[`google|${DANA}|evt1`, DANA, true, null]], 'after the spouse declined');
+  });
+
+  await check('invitations: a sister\'s event with both parents as guests is her invitation on each copy, with each one\'s answer; one a chosen calendar organized (the spouse, any case; one the summary did not ask for too) is not; no address is kept', async () => {
+    const SISTER = { email: 'sister@example.com', displayName: 'Shira Levi' };
+    const flight = (organizer: Raw['organizer'], responseStatus: string) =>
+      timed('flight1', 'Flight to Rome', '2026-10-14T17:00:00-04:00', '2026-10-14T18:00:00-04:00', { organizer, attendees: [{ self: true, responseStatus }] });
+    google.pages[DANA] = [{ summary: TITLES[DANA], items: [flight(SISTER, 'needsAction')] }];
+    google.pages[AVI] = [{ summary: TITLES[AVI], items: [flight(SISTER, 'accepted')] }];
+    const r = await read(user(), { calendarIds: [DANA, AVI] });
+    assertSame(r.items.map(i => [i.event.calendarId, i.event.invitation ?? null]), [
+      [DANA, { from: 'Shira Levi', answer: 'needsAction' }],
+      [AVI, { from: 'Shira Levi', answer: 'accepted' }],
+    ], 'the sister\'s invitation');
+    assert(!JSON.stringify(r.items).includes(SISTER.email), 'the organizer\'s address is kept');
+    // Avi's calendar organized it and invited Dana: on Dana's copy, the organizer is a chosen calendar.
+    google.pages[DANA] = [{ summary: TITLES[DANA], items: [flight({ email: 'AVI.Cohen@example.com', displayName: 'Avi Cohen' }, 'needsAction')] }];
+    const own = await read(user(), { calendarIds: [DANA] });
+    assertSame(own.items.map(i => i.event.invitation ?? null), [null], 'the spouse\'s own event, read without the spouse\'s calendar');
   });
 
   await check('a javascript: link in a description is plain text in the DTO (never a link)', async () => {

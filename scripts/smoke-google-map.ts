@@ -71,7 +71,7 @@ async function main() {
   installFakeGoogle();
 
   const { auth, calendar: googleCalendar } = await import('@googleapis/calendar');
-  const { classifyGoogleError, googleErrorFacts, keepGoogleEvent, mapGoogleEvent } = await import('../src/services/calendar-read/google-map');
+  const { classifyGoogleError, googleErrorFacts, invitationOf, keepGoogleEvent, mapGoogleEvent } = await import('../src/services/calendar-read/google-map');
   const { htmlToText } = await import('../src/utils/html');
 
   const newAuth = () => {
@@ -466,6 +466,80 @@ async function main() {
       [true, true, true, false, false, false, false, false, false, false],
       'editable',
     );
+  });
+
+  // ---- Invitations (docs/superpowers/specs/2026-11-29-google-invitations-design.md) ----
+
+  const SISTER = { email: 'sister@example.com', displayName: 'Shira Levi' };
+  const READ = new Set([FAMILY, DANA]);
+  const guest = (responseStatus?: string): calendar_v3.Schema$Event['attendees'] => [{ self: true, ...(responseStatus ? { responseStatus } : {}) }];
+  const invitation = (extra: calendar_v3.Schema$Event, read: ReadonlySet<string> = READ) =>
+    invitationOf({ id: 'flight', summary: 'Flight to Rome', start: timed, ...extra }, read);
+
+  await check('invitationOf: an event someone outside the read organized, with this calendar a guest, is an invitation from their Google name with this calendar\'s answer', () => {
+    assertEq(
+      [
+        invitation({ organizer: SISTER, attendees: guest('needsAction') }),
+        invitation({ organizer: SISTER, attendees: guest('accepted') }),
+        invitation({ organizer: SISTER, attendees: guest('tentative') }),
+        invitation({ organizer: SISTER, attendees: guest() }),
+        invitation({ organizer: SISTER, attendees: guest('somethingNew') }),
+        invitation({ organizer: { ...SISTER, self: false }, attendees: guest('accepted'), attendeesOmitted: true }),
+      ],
+      [
+        { from: 'Shira Levi', answer: 'needsAction' },
+        { from: 'Shira Levi', answer: 'accepted' },
+        { from: 'Shira Levi', answer: 'tentative' },
+        { from: 'Shira Levi', answer: 'needsAction' },
+        { from: 'Shira Levi', answer: 'needsAction' },
+        { from: 'Shira Levi', answer: 'accepted' },
+      ],
+      'the answers',
+    );
+  });
+
+  await check('invitationOf: the name is Google\'s display name, trimmed; none (null), a blank one, or one with an @ (an address) is null', () => {
+    assertEq(
+      [
+        invitation({ organizer: { ...SISTER, displayName: '  Shira Levi ' }, attendees: guest('needsAction') }),
+        invitation({ organizer: { email: SISTER.email }, attendees: guest('needsAction') }),
+        invitation({ organizer: { ...SISTER, displayName: '   ' }, attendees: guest('needsAction') }),
+        invitation({ organizer: { ...SISTER, displayName: SISTER.email }, attendees: guest('needsAction') }),
+        invitation({ attendees: guest('needsAction') }),
+      ].map(i => i?.from),
+      ['Shira Levi', null, null, null, null],
+      'the names',
+    );
+  });
+
+  await check('invitationOf: none when this calendar organizes it, when this calendar is no guest, or when a calendar of the read organizes it (the partner invited you; any case of its id)', () => {
+    assertEq(
+      [
+        invitation({ organizer: { ...SISTER, self: true }, attendees: guest('accepted') }),
+        invitation({ organizer: SISTER, attendees: [{ responseStatus: 'accepted' }] }),
+        invitation({ organizer: SISTER }),
+        invitation({ organizer: SISTER, attendees: [] }),
+        invitation({ organizer: { email: DANA, displayName: 'Dana' }, attendees: guest('needsAction') }),
+        invitation({ organizer: { email: 'Dana@Example.com', displayName: 'Dana' }, attendees: guest('needsAction') }),
+        invitation({ organizer: { email: FAMILY, displayName: 'Family' }, attendees: guest('accepted') }),
+        invitation({ organizer: SISTER, attendees: guest('needsAction') }, new Set([FAMILY, DANA, SISTER.email])),
+      ],
+      [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined],
+      'not invitations',
+    );
+  });
+
+  await check('mapGoogleEvent: event.invitation is invitationOf on the read\'s calendars, and the organizer\'s address is kept nowhere; no key at all without one', () => {
+    const flight: calendar_v3.Schema$Event = { id: 'flight', summary: 'Flight to Rome', start: timed, end: timed, organizer: SISTER, attendees: guest('needsAction') };
+    const mapped = mapGoogleEvent(flight, FAMILY, 'Family', READ);
+    assertEq(mapped.event.invitation, { from: 'Shira Levi', answer: 'needsAction' }, 'the invitation');
+    assert(!JSON.stringify(mapped).includes(SISTER.email), 'the address is kept');
+    const byPartner = mapGoogleEvent({ ...flight, organizer: { email: DANA, displayName: 'Dana' } }, FAMILY, 'Family', READ);
+    assert(!('invitation' in byPartner.event), 'an invitation from a calendar of the read');
+    const plain = mapGoogleEvent({ id: 'plain', summary: 'Plain', start: timed }, FAMILY, 'Family', READ);
+    assert(!('invitation' in plain.event), 'an invitation on a plain event');
+    // Without the read's calendars (a caller that has none), the outside organizer still counts.
+    assertEq(mapGoogleEvent(flight, FAMILY, 'Family').event.invitation, { from: 'Shira Levi', answer: 'needsAction' }, 'with no read set');
   });
 
   await check('mapGoogleEvent: an HTML description becomes text; one with no text is dropped', () => {

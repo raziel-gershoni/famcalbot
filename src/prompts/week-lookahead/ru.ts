@@ -40,7 +40,8 @@ function formatEventsForDay(day: LookaheadDayData): string {
       ? ` [${event.recurrenceType === 'monthly' ? 'ежемесячно' : event.recurrenceType === 'yearly' ? 'ежегодно' : 'еженедельно'}]`
       : '';
     const reminderNote = event.reminderNote ? ` (${event.reminderNote})` : '';
-    return `  - ${event.time} - ${event.summary} (${event.calendarName})${recurNote}${reminderNote}${anniversaryMarker(event.anniversary)}`;
+    const invitationNote = event.invitationNote ? ` (${event.invitationNote})` : '';
+    return `  - ${event.time} - ${event.summary} (${event.calendarName})${recurNote}${reminderNote}${invitationNote}${anniversaryMarker(event.anniversary)}`;
   });
   return lines.join('\n');
 }
@@ -49,6 +50,13 @@ function formatEventsForDay(day: LookaheadDayData): string {
 function buildRemindersGuideline(data: WeekLookaheadPromptData): string {
   if (!data.eventsByDay.some(day => day.events.some(event => event.isReminder))) return '';
   return `- **Напоминания**: Время, начинающееся с "Напоминание", — это напоминания: один момент, а не промежуток. Упоминай каждое коротко, как дело, с ⏰ и временем ("⏰ позвонить сантехнику в 10:00"); напоминание без времени просто относится к этому дню. "(from [Имя])" значит, что [Имя] поставил(а) его пользователю; "(for [Имя], you asked)" — что пользователь поставил его для [Имя]; "(for both of you)" — что оно для пользователя и его партнёра вместе.
+`;
+}
+
+// Only weeks with a Google invitation someone else organized get this, so every other prompt stays as it was.
+function buildInvitationsGuideline(data: WeekLookaheadPromptData): string {
+  if (!data.eventsByDay.some(day => day.events.some(event => !!event.invitationNote))) return '';
+  return `- **Приглашения**: "(invitation from [Имя], ...)" отмечает событие, которое [Имя] организовал(а) и на которое пригласил(а) того, в чьём календаре оно стоит ("someone else", если имя неизвестно). Это событие [Имя]: скажи, чьё оно. "accepted" значит, что этот человек согласился участвовать; "maybe" или "not answered" — что он ещё не согласился, поэтому никогда не подавай это как его собственные планы и не желай ему хорошо провести время. Одно и то же приглашение в календарях обоих партнёров — всё равно событие [Имя], а не пары: упомяни его один раз.
 `;
 }
 
@@ -123,7 +131,7 @@ ${hebrewDateContext}${globalRules}
 - **Выделяй повторяющиеся события** - если что-то ежемесячное/ежегодное, отметь это
 - **Формат времени**: Всегда используй HH:MM (24-часовой) - например, 08:00, 14:30
 - **Дни рождения**: События со временем "День рождения" — представляй естественно с именем человека из названия (например: "День рождения Ивана" → "День рождения Ивана"). Время не нужно.
-${buildRemindersGuideline(data)}${buildAnniversaryGuideline(data.eventsByDay.some(day => day.events.some(event => !!event.anniversary)))}- **Форматирование**: Используй HTML-теги Telegram: <b>жирный</b>, <i>курсив</i>
+${buildRemindersGuideline(data)}${buildAnniversaryGuideline(data.eventsByDay.some(day => day.events.some(event => !!event.anniversary)))}${buildInvitationsGuideline(data)}- **Форматирование**: Используй HTML-теги Telegram: <b>жирный</b>, <i>курсив</i>
 - **Если нет событий**: Будь краток - просто отметь, что неделя свободна
 ${isNextWeek ? '- **НЕ говори "сегодня"** - называй дни по их названиям (понедельник, вторник и т.д.)' : '- **Используй относительные ссылки** - "Завтра", "Через 3 дня" наряду с датами'}
 

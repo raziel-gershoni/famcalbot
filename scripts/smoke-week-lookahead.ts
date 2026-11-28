@@ -63,7 +63,12 @@ const CAIRO = 'Africa/Cairo';
 
 // A Google event as the fixture holds it: ISO instants for timed, dates for all-day
 // (end exclusive, as Google sends them).
-type Fixture = { summary: string; start: string; end: string; recurringEventId?: string };
+type Fixture = {
+  summary: string; start: string; end: string; recurringEventId?: string;
+  /** An invitation's Google fields (the invitations spec): set by the one check that needs them. */
+  organizer?: { email?: string; displayName?: string; self?: boolean };
+  attendees?: { self?: boolean; responseStatus?: string }[];
+};
 
 const ISRAEL_EVENTS: Fixture[] = [
   { summary: 'Night shift', start: '2026-10-12T22:00:00+03:00', end: '2026-10-13T06:00:00+03:00' },
@@ -228,7 +233,10 @@ function fakeGoogleClient(token: string) {
             const end = f.end.includes('T') ? new Date(f.end) : startOfLocalDay(f.end, tz);
             return end > new Date(params.timeMin) && start < new Date(params.timeMax);
           })
-          .map(f => ({ summary: f.summary, start: stamp(f.start), end: stamp(f.end), recurringEventId: f.recurringEventId }));
+          .map(f => ({
+            summary: f.summary, start: stamp(f.start), end: stamp(f.end), recurringEventId: f.recurringEventId,
+            ...(f.organizer ? { organizer: f.organizer } : {}), ...(f.attendees ? { attendees: f.attendees } : {}),
+          }));
         // The calendar's title comes on the list too; the reader reads it there.
         return { data: { summary: 'Family', items } };
       },
@@ -452,6 +460,33 @@ async function main() {
       'Friday: School trip (All day) (Family)',
       'Saturday: Sleepover at 22:00 (Family)',
     ]);
+  });
+
+  await check('(c) a Google invitation from someone else carries through the lookahead to its line in the tomorrow summary, with its answer; "someone else" without a name', async () => {
+    const dinner = NEW_YORK_EVENTS.find(f => f.summary === 'Late dinner');
+    const trip = NEW_YORK_EVENTS.find(f => f.summary === 'School trip');
+    assert(!!dinner && !!trip, 'fixtures missing');
+    dinner.organizer = { email: 'sister@example.com', displayName: 'Shira Levi' };
+    dinner.attendees = [{ self: true, responseStatus: 'needsAction' }];
+    trip.organizer = { email: 'teacher@example.com' };
+    trip.attendees = [{ self: true, responseStatus: 'accepted' }];
+    try {
+      const lookahead = await getWeekLookahead(newYorker, calendars, fromZonedTime('2026-10-14 12:00:00', NY));
+      assertList(lookahead.events.map(e => `${e.summary} ${JSON.stringify(e.invitation ?? null)}`), [
+        'Vacation null', 'Conference null', 'Late dinner {"from":"Shira Levi","answer":"needsAction"}',
+        'School trip {"from":null,"answer":"accepted"}', 'Sleepover null',
+      ]);
+      assertList(formatTomorrowLookahead(lookahead).split('\n'), [
+        'Thursday: Late dinner at 21:00 (Family) (invitation from Shira Levi, not answered)',
+        'Friday: School trip (All day) (Family) (invitation from someone else, accepted)',
+        'Saturday: Sleepover at 22:00 (Family)',
+      ]);
+    } finally {
+      for (const f of [dinner, trip]) {
+        delete f.organizer;
+        delete f.attendees;
+      }
+    }
   });
 
   await check('(c) native New York user: an all-day event on its date, recurrence still read', async () => {
@@ -828,7 +863,7 @@ async function main() {
 
   // (h) the shared reader: its own request, the FamCal half, the week start, Google's failures
   const FIELDS =
-    'summary,nextPageToken,items(id,status,summary,description,location,start,end,recurringEventId,originalStartTime,eventType,attendees(self,responseStatus),htmlLink,extendedProperties(private),organizer(self),locked,attendeesOmitted)';
+    'summary,nextPageToken,items(id,status,summary,description,location,start,end,recurringEventId,originalStartTime,eventType,attendees(self,responseStatus),htmlLink,extendedProperties(private),organizer(self,email,displayName),locked,attendeesOmitted)';
 
   await check('(h) Israel /week and /nextweek: the reader\'s own request, a token step first, no calendars.get, its window, timeout and fields', async () => {
     const saturdayNight = new Date('2026-10-17T23:30:00+03:00');
