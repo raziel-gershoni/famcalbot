@@ -867,6 +867,24 @@ async function main() {
     }
   });
 
+  await check('every note the lookahead block can carry turns the guideline on (accepted, maybe, not answered, someone else); an answer the note never has does not', async () => {
+    const name = 'tomorrow-en-family';
+    const c = CASES[name] as DailyCase;
+    const original = c.weekLookahead;
+    const withNote = (note: string) => String(original).replace(`(${WORDS.en.me})`, `(${WORDS.en.me}) ${note}`);
+    const hasGuideline = (prompt: string) => prompt.split('\n').some(x => INVITE_GUIDELINE.en.test(x));
+    try {
+      for (const note of ['(invitation from Shira Levi, accepted)', '(invitation from Shira Levi, maybe)', '(invitation from someone else, not answered)']) {
+        c.weekLookahead = withNote(note);
+        assert(hasGuideline(await promptFor(name)), `no guideline for ${note}`);
+      }
+      c.weekLookahead = withNote('(invitation from Shira Levi, declined)');
+      assert(!hasGuideline(await promptFor(name)), 'a guideline for "declined"');
+    } finally {
+      c.weekLookahead = original;
+    }
+  });
+
   await check('an invitation on a /week or /nextweek event does the same in the week prompts (en/he/ru)', async () => {
     for (const l of LANGS) {
       for (const name of [`week-${l}`, `week-${l}-reminders`, `nextweek-${l}-reminders`]) {

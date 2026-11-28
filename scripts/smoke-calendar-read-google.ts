@@ -644,6 +644,11 @@ async function main() {
     google.pages[DANA] = [{ summary: TITLES[DANA], items: [flight({ email: 'AVI.Cohen@example.com', displayName: 'Avi Cohen' }, 'needsAction')] }];
     const own = await read(user(), { calendarIds: [DANA] });
     assertSame(own.items.map(i => i.event.invitation ?? null), [null], 'the spouse\'s own event, read without the spouse\'s calendar');
+    // A choice saved with capitals in its id still names the organizer Google writes in lower case.
+    const capitals = ASSIGNMENTS.map(a => (a.calendarId === AVI ? { ...a, calendarId: 'Avi.Cohen@Example.com' } : a));
+    google.pages[DANA] = [{ summary: TITLES[DANA], items: [flight({ email: AVI, displayName: 'Avi Cohen' }, 'needsAction')] }];
+    const cased = await read(user({ calendarAssignments: capitals }), { calendarIds: [DANA] });
+    assertSame(cased.items.map(i => i.event.invitation ?? null), [null], 'a chosen id with capitals');
   });
 
   await check('a javascript: link in a description is plain text in the DTO (never a link)', async () => {

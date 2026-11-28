@@ -12,7 +12,7 @@ Google already tells the reader, on every copy of an event, whether the calendar
 
 - **The read** (`src/services/calendar-read/google.ts`) asks Google for `organizer(self,email,displayName)` as well.
 - **The mapping.** `invitationOf` (`google-map.ts`) marks a copy as an invitation when three things hold:
-  - Google says this calendar is not the organizer;
+  - Google names an organizer and says it is not this calendar (a copy with no organizer at all says nothing, so it is no invitation);
   - this calendar is a guest (`self`; `maxAttendees: 1` keeps that guest);
   - the organizer is none of the person's chosen Google calendars. These are all of them, not only the summary's subset, compared in lower case.
   
@@ -24,10 +24,9 @@ Google already tells the reader, on every copy of an event, whether the calendar
   - the tomorrow summary's lookahead lines (`formatTomorrowLookahead`, through `LookaheadEvent.invitation`);
   - the /week and /nextweek lines (`invitationNote` on `LookaheadEventData`).
 - **The prompts.** The six prompts (`calendar-summary/{en,he,ru}.ts`, `week-lookahead/{en,he,ru}.ts`) gain one "Invitations" guideline, only when an invitation is present. Every other prompt is unchanged byte for byte (`scripts/smoke-summary-prompt-parity.ts`). The guideline says:
-  - it is the organizer's event, so say whose it is;
-  - "accepted" means the person said they will take part;
-  - "maybe" or "not answered" means they haven't: never present it as their own plan, and never wish them a good time at it;
-  - the same invitation in both partners' lists is still the organizer's, not the couple's: mention it once.
+  - "accepted" means the person said they will take part: present it as their own plan, naming the organizer only when it helps;
+  - "maybe" or "not answered" means they haven't: it is the organizer's event, so say whose it is, never present it as their own plan, and never wish them a good time at it;
+  - the same invitation in both partners' lists is one event: mention it once, and as the couple's plan only when both accepted.
 - **The voice notes** are written from the text summary, so they follow. The show's own prompts (the golden) are unchanged.
 
 ## Decisions (owner, 2026-11-29)
@@ -36,9 +35,11 @@ Google already tells the reader, on every copy of an event, whether the calendar
 2. With no name from Google, the note says "someone else". An address is never used.
 3. An event a chosen calendar organized, such as the partner's, is the couple's own. Only an outside organizer makes an invitation.
 
-## Limit
+## Limits
 
-Google can't tell "FYI, my flight" from "come with me". An invitation the person accepted reads as one they take part in.
+- Google can't tell "FYI, my flight" from "come with me". An invitation the person accepted reads as one they take part in.
+- Only the person's own chosen Google calendars count as family. Take a FamCal partner whose Google calendar the person did not choose: an event the partner sends from it reads "invitation from <partner>". That is true, and the guideline words an accepted one as the person's plan. Knowing the partner's Google calendars would mean another database read on every summary (Neon budget). Not done (final review, 2026-11-29).
+- The tomorrow summary's lookahead block reaches the prompt as text, so an event title that itself reads "(invitation from X, accepted)" turns the guideline on. That adds one line and changes nothing else, the same as the year-count marker (`hasAnniversaryMarker`).
 
 ## Unchanged
 

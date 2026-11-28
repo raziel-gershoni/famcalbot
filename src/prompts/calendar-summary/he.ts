@@ -94,7 +94,7 @@ function buildAnniversaryGuideline(has: boolean): string {
 // Only prompts with a Google invitation someone else organized get this, so every other prompt stays as it was.
 function buildInvitationsGuideline(data: SummaryPromptData): string {
   if (!data.hasInvitations) return '';
-  return `- **הזמנות**: פריטים שמסומנים "(invitation from [שם], ...)" הם אירועים ש[שם] ארגן/ה והזמין/ה אליהם את מי שהם ביומן שלו ("someone else" כשהשם לא ידוע). כל אחד מהם הוא האירוע של [שם]: אמור של מי הוא (למשל "הטיסה של [שם]"). "accepted" אומר שאותו אדם אישר שישתתף. "maybe" או "not answered" אומרים שהוא עוד לא אישר: לעולם אל תציג את זה כתוכנית שלו, ואל תאחל לו שייהנה ממנו. אותה הזמנה ברשימות של שני בני הזוג היא עדיין האירוע של [שם], לא של בני הזוג: הזכר אותה פעם אחת.
+  return `- **הזמנות**: פריטים שמסומנים "(invitation from [שם], ...)" הם אירועים ש[שם] ארגן/ה והזמין/ה אליהם את בעל/ת היומן שבו הם מופיעים ("someone else" כשהשם לא ידוע). "accepted" אומר שאותו אדם אישר שישתתף: הצג את זה כתוכנית שלו, ואת [שם] הזכר רק כשזה עוזר. "maybe" או "not answered" אומרים שהוא עוד לא אישר: זה האירוע של [שם], אז אמור של מי הוא (למשל "הטיסה של [שם]"), לעולם אל תציג את זה כתוכנית שלו, ואל תאחל לו שייהנה ממנו. אותה הזמנה ברשימות של שני בני הזוג היא אירוע אחד: הזכר אותה פעם אחת, וכתוכנית של שניהם רק כששניהם אישרו.
 `;
 }
 

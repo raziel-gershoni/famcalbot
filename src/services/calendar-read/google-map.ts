@@ -230,15 +230,16 @@ export function keepGoogleEvent(raw: calendar_v3.Schema$Event): boolean {
 
 /**
  * Whether the calendar this copy sits on was invited to someone else's event (the invitations
- * spec, 2026-11-29): Google says this calendar is not the organizer and is a guest (`self`, on
- * the instance, as maxAttendees 1 keeps the guest that is this calendar), and the organizer is
+ * spec, 2026-11-29): Google names an organizer that is not this calendar (no organizer at all
+ * says nothing, so it is no invitation), this calendar is a guest (`self`, on the instance, as
+ * maxAttendees 1 keeps the guest that is this calendar), and the organizer is
  * none of `readIds` (the person's chosen Google calendars, lower case: an event the partner's
  * calendar organized is the couple's own). `from` is the organizer's Google name, trimmed, or
  * null when Google gives none or it holds an @ (an address is never kept); `answer` is this
  * calendar's, anything unknown read as not answered (a declined one is dropped before this).
  */
 export function invitationOf(raw: calendar_v3.Schema$Event, readIds: ReadonlySet<string>): EventInvitation | undefined {
-  if (raw.organizer?.self) return undefined;
+  if (!raw.organizer || raw.organizer.self) return undefined;
   const guest = raw.attendees?.find((a) => a.self);
   if (!guest) return undefined;
   const organizer = raw.organizer?.email?.toLowerCase();

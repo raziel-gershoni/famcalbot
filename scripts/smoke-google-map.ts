@@ -498,21 +498,27 @@ async function main() {
     );
   });
 
-  await check('invitationOf: the name is Google\'s display name, trimmed; none (null), a blank one, or one with an @ (an address) is null', () => {
+  await check('invitationOf: the name is Google\'s display name, trimmed; none, a blank one, or one with an @ (an address) is null; an organizer with a name and no address is still an outsider', () => {
     assertEq(
       [
         invitation({ organizer: { ...SISTER, displayName: '  Shira Levi ' }, attendees: guest('needsAction') }),
         invitation({ organizer: { email: SISTER.email }, attendees: guest('needsAction') }),
         invitation({ organizer: { ...SISTER, displayName: '   ' }, attendees: guest('needsAction') }),
         invitation({ organizer: { ...SISTER, displayName: SISTER.email }, attendees: guest('needsAction') }),
-        invitation({ attendees: guest('needsAction') }),
-      ].map(i => i?.from),
-      ['Shira Levi', null, null, null, null],
+        invitation({ organizer: { displayName: 'Shira Levi' }, attendees: guest('accepted') }),
+      ],
+      [
+        { from: 'Shira Levi', answer: 'needsAction' },
+        { from: null, answer: 'needsAction' },
+        { from: null, answer: 'needsAction' },
+        { from: null, answer: 'needsAction' },
+        { from: 'Shira Levi', answer: 'accepted' },
+      ],
       'the names',
     );
   });
 
-  await check('invitationOf: none when this calendar organizes it, when this calendar is no guest, or when a calendar of the read organizes it (the partner invited you; any case of its id)', () => {
+  await check('invitationOf: none when this calendar organizes it, when this calendar is no guest, when a calendar of the read organizes it (the partner invited you; any case of its id), or when Google names no organizer', () => {
     assertEq(
       [
         invitation({ organizer: { ...SISTER, self: true }, attendees: guest('accepted') }),
@@ -523,8 +529,9 @@ async function main() {
         invitation({ organizer: { email: 'Dana@Example.com', displayName: 'Dana' }, attendees: guest('needsAction') }),
         invitation({ organizer: { email: FAMILY, displayName: 'Family' }, attendees: guest('accepted') }),
         invitation({ organizer: SISTER, attendees: guest('needsAction') }, new Set([FAMILY, DANA, SISTER.email])),
+        invitation({ attendees: guest('needsAction') }),
       ],
-      [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined],
+      [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined],
       'not invitations',
     );
   });

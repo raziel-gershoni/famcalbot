@@ -56,7 +56,7 @@ function buildRemindersGuideline(data: WeekLookaheadPromptData): string {
 // Only weeks with a Google invitation someone else organized get this, so every other prompt stays as it was.
 function buildInvitationsGuideline(data: WeekLookaheadPromptData): string {
   if (!data.eventsByDay.some(day => day.events.some(event => !!event.invitationNote))) return '';
-  return `- **Invitations**: "(invitation from [Name], ...)" marks an event [Name] organized and invited the person whose calendar it is on to ("someone else" when the name is not known). It is [Name]'s event: say whose it is. "accepted" means that person said they will take part; "maybe" or "not answered" means they have not said yes, so never present it as their own plan or wish them a good time at it. The same invitation on both partners' calendars is still [Name]'s event, not the couple's: mention it once.
+  return `- **Invitations**: "(invitation from [Name], ...)" marks an event [Name] organized and invited the person whose calendar it is on to ("someone else" when the name is not known). "accepted" means that person said they will take part: present it as their own plan, naming [Name] only when it helps. "maybe" or "not answered" means they have not said yes: it is [Name]'s event, so say whose it is, and never present it as their own plan or wish them a good time at it. The same invitation on both partners' calendars is one event: mention it once, and as the couple's plan only when both accepted.
 `;
 }
 

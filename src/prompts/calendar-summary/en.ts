@@ -93,7 +93,7 @@ function buildAnniversaryGuideline(has: boolean): string {
 // Only prompts with a Google invitation someone else organized get this, so every other prompt stays as it was.
 function buildInvitationsGuideline(data: SummaryPromptData): string {
   if (!data.hasInvitations) return '';
-  return `- **Invitations**: Items marked "(invitation from [Name], ...)" are events [Name] organized and invited the person whose calendar they are on to ("someone else" when the name is not known). Each is [Name]'s event: say whose it is (e.g. "[Name]'s flight"). "accepted" means that person said they will take part. "maybe" or "not answered" means they have not said yes: never present it as their own plan, and never wish them a good time at it. The same invitation in both partners' lists is still [Name]'s event, not the couple's: mention it once.
+  return `- **Invitations**: Items marked "(invitation from [Name], ...)" are events [Name] organized and invited the person whose calendar they are on to ("someone else" when the name is not known). "accepted" means that person said they will take part: present it as their own plan, naming [Name] only when it helps. "maybe" or "not answered" means they have not said yes: it is [Name]'s event, so say whose it is (e.g. "[Name]'s flight"), never present it as their own plan, and never wish them a good time at it. The same invitation in both partners' lists is one event: mention it once, and as the couple's plan only when both accepted.
 `;
 }
 

@@ -56,7 +56,7 @@ function buildRemindersGuideline(data: WeekLookaheadPromptData): string {
 // Only weeks with a Google invitation someone else organized get this, so every other prompt stays as it was.
 function buildInvitationsGuideline(data: WeekLookaheadPromptData): string {
   if (!data.eventsByDay.some(day => day.events.some(event => !!event.invitationNote))) return '';
-  return `- **הזמנות**: "(invitation from [שם], ...)" מסמן אירוע ש[שם] ארגן/ה והזמין/ה אליו את מי שהוא ביומן שלו ("someone else" כשהשם לא ידוע). זה האירוע של [שם]: אמור של מי הוא. "accepted" אומר שאותו אדם אישר שישתתף; "maybe" או "not answered" אומרים שהוא עוד לא אישר, אז לעולם אל תציג את זה כתוכנית שלו ואל תאחל לו שייהנה ממנו. אותה הזמנה ביומנים של שני בני הזוג היא עדיין האירוע של [שם], לא של בני הזוג: הזכר אותה פעם אחת.
+  return `- **הזמנות**: "(invitation from [שם], ...)" מסמן אירוע ש[שם] ארגן/ה והזמין/ה אליו את בעל/ת היומן שבו הוא מופיע ("someone else" כשהשם לא ידוע). "accepted" אומר שאותו אדם אישר שישתתף: הצג את זה כתוכנית שלו, ואת [שם] הזכר רק כשזה עוזר. "maybe" או "not answered" אומרים שהוא עוד לא אישר: זה האירוע של [שם], אז אמור של מי הוא, ולעולם אל תציג את זה כתוכנית שלו ואל תאחל לו שייהנה ממנו. אותה הזמנה ביומנים של שני בני הזוג היא אירוע אחד: הזכר אותה פעם אחת, וכתוכנית של שניהם רק כששניהם אישרו.
 `;
 }
 
