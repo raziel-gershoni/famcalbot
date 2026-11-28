@@ -52,6 +52,7 @@ import { hapticSelection } from '@/src/lib/telegram-ui';
 import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { FORM_CSS, Segmented } from '@/components/app-ui/form-kit';
 import { PICKER_CSS, Wheel, WheelPickerWrapper } from './picker-kit';
+import { GregorianCalendarIcon, HebrewCalendarIcon } from './calendar-icons';
 
 export interface DatePickerSheetProps {
   /** The sheet's accessible name ("Start date"). */
@@ -227,8 +228,8 @@ export function DatePickerSheet({ label, value, today, weekStart, hebrewDates, m
               label={label}
               value={mode}
               options={[
-                { value: 'gregorian', text: t('picker.gregorian') },
-                { value: 'hebrew', text: t('picker.hebrew') },
+                { value: 'gregorian', text: t('picker.gregorian'), icon: <GregorianCalendarIcon /> },
+                { value: 'hebrew', text: t('picker.hebrew'), icon: <HebrewCalendarIcon /> },
               ]}
               onChange={switchMode}
             />

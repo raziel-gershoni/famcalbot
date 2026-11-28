@@ -429,6 +429,15 @@ button.ch-form-row:disabled {
   color: var(--ch-tab-on-text);
   font-weight: 600;
 }
+.ch-segment-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ch-segment-inner svg {
+  flex: none;
+}
 .ch-segment:focus-visible {
   outline: 2px solid var(--ch-accent);
   outline-offset: 1px;
@@ -958,13 +967,25 @@ export interface ChoiceOption<T extends string> {
   text: string;
 }
 
-/** A segmented control of two or more choices (the Event | Reminder switch; the Repeat sheet's Ends). */
-export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: ChoiceOption<T>[]; onChange: (value: T) => void }) {
+/** A segmented choice; `icon` (aria-hidden, the word still names it) goes before the word: the date sheet's two calendars. */
+export interface SegmentOption<T extends string> extends ChoiceOption<T> {
+  icon?: ReactNode;
+}
+
+/** A segmented control of two or more choices (the Event | Reminder switch; the Repeat sheet's Ends; the date sheet's Gregorian | Hebrew, with icons). */
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: SegmentOption<T>[]; onChange: (value: T) => void }) {
   return (
     <div className="ch-segmented" role="radiogroup" aria-label={label} style={options.length > 2 ? { gridTemplateColumns: `repeat(${options.length}, 1fr)` } : undefined}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className="ch-segment" onClick={() => onChange(o.value)}>
-          {o.text}
+          {o.icon ? (
+            <span className="ch-segment-inner">
+              {o.icon}
+              <span>{o.text}</span>
+            </span>
+          ) : (
+            o.text
+          )}
         </button>
       ))}
     </div>

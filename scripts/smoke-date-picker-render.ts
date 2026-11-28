@@ -31,6 +31,7 @@ import { TimePickerSheet } from '../app/[locale]/(app)/dashboard/TimePickerSheet
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import SettingsClient from '../app/[locale]/(app)/settings/SettingsClient';
 import { preloadPickers } from '../app/[locale]/(app)/dashboard/form-kit';
+import { Segmented } from '../components/app-ui/form-kit';
 import { PICKER_CSS, applyWheelAria, spinbuttonKey, swapWheelArrow, tickOnce } from '../app/[locale]/(app)/dashboard/picker-kit';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import { AppScreen } from '../components/app-ui/AppScreen';
@@ -73,6 +74,8 @@ const count = (html: string, re: RegExp) => (html.match(re) ?? []).length;
 const textOf = (html: string) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 /** The opening tag of the first element matching `re`. */
 const tagOf = (html: string, re: RegExp) => (re.exec(html) ?? [''])[0];
+/** The text a person reads: an aria-hidden icon's own letters (the calendar's "א") left out. */
+const visibleText = (html: string) => textOf(html.replace(/<svg[^>]*aria-hidden="true"[\s\S]*?<\/svg>/g, ''));
 /** The opening tag and the inside of the button that opens a dialog and is named `name` (a row of the Settings card). */
 function rowButton(html: string, name: string): { tag: string; inner: string } {
   const found = [...html.matchAll(/(<button[^>]*aria-haspopup="dialog"[^>]*>)([\s\S]*?)<\/button>/g)].find((m) => textOf(m[2]).trim().startsWith(name));
@@ -133,7 +136,7 @@ async function main() {
         assert(count(hebrew, /role="radio"/g) === 2, 'the switch');
         const radio = tagOf(hebrew, /<button[^>]*aria-checked="true"[^>]*>/);
         assert(radio.includes('role="radio"'), 'a checked radio');
-        assert(textOf(hebrew.slice(hebrew.indexOf(radio))).trim().startsWith(l2.picker.hebrew), `the checked one is Hebrew: ${radio}`);
+        assert(visibleText(hebrew.slice(hebrew.indexOf(radio))).trim().startsWith(l2.picker.hebrew), `the checked one is Hebrew: ${radio}`);
         assert(textOf(hebrew).includes(l2.picker.hebrew) && textOf(hebrew).includes(l2.picker.gregorian), 'the switch is worded');
         const text = textOf(hebrew);
         if (locale === 'en') assert(text.includes('Cheshvan 5787') && text.includes('Oct – Nov 2026'), `en Hebrew title: ${text.slice(0, 200)}`);
@@ -148,6 +151,22 @@ async function main() {
         // A Hebrew yearly item with Hebrew dates off still shows the switch it opens on.
         const stored = render(locale, scheme, createElement(DatePickerSheet, dateProps(locale, { hebrewDates: false, mode: 'hebrew' })));
         assert(count(stored, /role="radio"/g) === 2, 'a Hebrew repeat keeps the switch');
+      });
+
+      await check(`${locale} ${scheme}: the switch's sides carry their calendars (owner 2026-11-28, "B"): lucide Calendar1 before the Gregorian word, lucide Calendar with "א" on its page (the Month bar's mark) before the Hebrew word, both 24 px and aria-hidden, so each side is still named by its word`, () => {
+        const l2 = messages[locale].calendarHome;
+        const html = render(locale, scheme, createElement(DatePickerSheet, dateProps(locale, { mode: 'gregorian' })));
+        const radios = html.match(/<button[^>]*role="radio"[^>]*>[\s\S]*?<\/button>/g) ?? [];
+        assert(radios.length === 2, `two sides: ${radios.length}`);
+        const [greg, heb] = radios;
+        assert(/class="lucide lucide-calendar-1[^"]*"/.test(greg) && count(greg, /<svg/g) === 1, `the Gregorian side's Calendar1: ${greg}`);
+        assert(/class="lucide lucide-calendar(?!-)[^"]*"/.test(heb) && count(heb, /<svg/g) === 1 && /<text[^>]*>א<\/text>/.test(heb), `the Hebrew side's calendar with "א": ${heb}`);
+        for (const side of [greg, heb]) {
+          const svg = tagOf(side, /<svg[^>]*>/);
+          assert(svg.includes('aria-hidden="true"') && svg.includes('width="24"') && svg.includes('height="24"'), `24 px and aria-hidden: ${svg}`);
+          assert(side.indexOf('<svg') < side.indexOf(side === greg ? l2.picker.gregorian : l2.picker.hebrew), 'the icon comes before the word');
+        }
+        assert(visibleText(greg).trim() === l2.picker.gregorian && visibleText(heb).trim() === l2.picker.hebrew, `each side reads its word: ${visibleText(greg)} | ${visibleText(heb)}`);
       });
 
       await check(`${locale} ${scheme}: the time sheet is the real library's two wheels, always left to right, with Done and Cancel`, () => {
@@ -327,6 +346,24 @@ async function main() {
     const gregorian = render('en', 'light', createElement(DatePickerSheet, dateProps('en', { hebrewDates: false, mode: 'gregorian' })));
     assert(!textOf(gregorian).includes('Cheshvan') && !/aria-label="[^"]*Cheshvan/.test(gregorian), 'the Gregorian page of a home without Hebrew dates stays Gregorian');
     void l;
+  });
+
+  await check('the switch\'s icons hide when its two sides cannot hold them (measured: Russian "Григорианский" with its icon needs 145 px, a side of a switch whose inner box is 318 px has (318 − 3) ÷ 2 − 12 = 145.5): the date sheet\'s switch is a size container and under 318 px inside (a phone under 356 px: the sheet\'s 16 px gutters and the switch\'s own 3 px padding) its icons go, the words stay', () => {
+    const container = /(?:^|\n)\.ch-picker \.ch-segmented \{([^}]*)\}/.exec(PICKER_CSS)?.[1] ?? '';
+    assert(/container-type:\s*inline-size/.test(container) && /container-name:\s*ch-picker-switch/.test(container), `the switch is a named size container: ${container}`);
+    const at = PICKER_CSS.indexOf('@container ch-picker-switch (inline-size < 318px) {');
+    assert(at >= 0, 'the narrow query');
+    const block = PICKER_CSS.slice(at, PICKER_CSS.indexOf('}\n}', at) + 3);
+    assert(/\.ch-picker \.ch-segment-inner svg \{\s*display: none;\s*\}/.test(block), `under it the icons hide: ${block}`);
+  });
+
+  await check('a switch with no icons is words only, as before: the editor\'s Event | Reminder and the Repeat sheet\'s Ends pass none', () => {
+    const html = renderToString(createElement(Segmented<'a' | 'b'>, { label: 'L', value: 'a', options: [{ value: 'a', text: 'One' }, { value: 'b', text: 'Two' }], onChange: () => undefined }));
+    assert(html === '<div class="ch-segmented" role="radiogroup" aria-label="L"><button type="button" role="radio" aria-checked="true" class="ch-segment">One</button><button type="button" role="radio" aria-checked="false" class="ch-segment">Two</button></div>', `the markup: ${html}`);
+    for (const file of ['app/[locale]/(app)/dashboard/EditorSheet.tsx', 'app/[locale]/(app)/dashboard/RepeatSheet.tsx']) {
+      const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
+      assert(src.includes('<Segmented') && !/icon:/.test(src), `${file}: a Segmented with no icons`);
+    }
   });
 
   let failed = 0;

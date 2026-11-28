@@ -39,6 +39,15 @@ export const PICKER_CSS = `
   flex-direction: column;
   gap: 10px;
 }
+.ch-picker .ch-segmented {
+  container-type: inline-size;
+  container-name: ch-picker-switch;
+}
+@container ch-picker-switch (inline-size < 318px) {
+  .ch-picker .ch-segment-inner svg {
+    display: none;
+  }
+}
 .ch-picker-head {
   display: grid;
   grid-template-columns: 44px 1fr 44px;
