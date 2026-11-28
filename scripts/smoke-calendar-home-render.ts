@@ -916,6 +916,8 @@ function button(node: FakeNode, text: string): FakeElement {
   return found[0];
 }
 const byClass = (node: FakeNode, cls: string) => elements(node).filter((e) => e.className.split(' ').includes(cls));
+/** A switch side's word, as read: the date sheet's sides carry an aria-hidden calendar (its "א" is no part of the name). */
+const sideWord = (side: FakeElement) => elements(side).filter((e) => e.localName === 'svg' && e.getAttribute('aria-hidden') === 'true').reduce((text, svg) => text.replace(svg.textContent, ''), side.textContent);
 
 // ---- CalendarHome (D6): a fake fetch, a fake clock, a fake Telegram, the fake DOM as HTML ----
 
@@ -4033,13 +4035,15 @@ async function main() {
   await check('R5 the jump while Hebrew months show: the date sheet opens on its Hebrew side (Hebrew checked, the page Kislev 5787) on the selected day; with Tevet in view it opens on Tevet\'s first day (11 December); a pick selects it in Hebrew months; in Gregorian months it opens on its Gregorian side', async () => {
     const m = await mountHebrew();
     const sheet = () => byRole(m.container, 'dialog')[0] ?? null;
-    const checked = () => byClass(sheet() as FakeNode, 'ch-segment').find((e) => e.getAttribute('aria-checked') === 'true')?.textContent ?? null;
+    const checkedSide = () => byClass(sheet() as FakeNode, 'ch-segment').find((e) => e.getAttribute('aria-checked') === 'true') ?? null;
+    const checked = () => { const side = checkedSide(); return side ? sideWord(side) : null; };
     const pageTitle = () => byClass(sheet() as FakeNode, 'ch-picker-title-main')[0]?.textContent ?? null;
     const chosen = () => elements(sheet() as FakeNode).filter((e) => e.getAttribute('aria-selected') === 'true').map((e) => e.getAttribute('data-day'));
     try {
       await tap(m, byClass(m.container, 'ch-pane-title')[0]);
       assert(sheet()?.getAttribute('aria-label') === 'Go to a date', 'the date sheet opens');
       assert(checked() === 'Hebrew' && pageTitle() === 'Kislev 5787' && show(chosen()) === show([NOV27]), `the Hebrew side on today: ${checked()} ${pageTitle()} ${show(chosen())}`);
+      assert(byClass(checkedSide() as FakeNode, 'lucide-calendar').length === 1, 'the Hebrew side carries the Month bar\'s calendar with "א"');
       await tap(m, button(sheet() as FakeNode, 'Cancel'));
       assert(sheet() === null, 'closed');
       scrollPaneTo(m, 'h5787-04');
@@ -8975,7 +8979,7 @@ async function main() {
       await clickEl(inDialog(m, 'Start date'));
       await settle();
       const radios = () => byRole(topDialog(m), 'radio');
-      assert(radios().map((r) => r.textContent).join() === 'Gregorian,Hebrew' && radios()[0].getAttribute('aria-checked') === 'true', `the switch: ${radios().map((r) => r.textContent)}`);
+      assert(radios().map(sideWord).join() === 'Gregorian,Hebrew' && radios()[0].getAttribute('aria-checked') === 'true', `the switch: ${radios().map(sideWord)}`);
       assertHas(topText(m), ['October 2026', 'Tishrei – Cheshvan 5787'], 'Gregorian title and the Hebrew months under it');
       assert(cell(m, TODAY).textContent === '154', `Gregorian leads, the Hebrew day under it: ${cell(m, TODAY).textContent}`);
       await clickEl(radios()[1]);

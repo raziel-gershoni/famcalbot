@@ -224,15 +224,18 @@ export function DatePickerSheet({ label, value, today, weekStart, hebrewDates, m
             </button>
           </div>
           {showSwitch ? (
-            <Segmented<PickerMode>
-              label={label}
-              value={mode}
-              options={[
-                { value: 'gregorian', text: t('picker.gregorian'), icon: <GregorianCalendarIcon /> },
-                { value: 'hebrew', text: t('picker.hebrew'), icon: <HebrewCalendarIcon /> },
-              ]}
-              onChange={switchMode}
-            />
+            // The wrapper is the size the icons are measured by (PICKER_CSS): under a 356 px phone they hide.
+            <div className="ch-picker-switch">
+              <Segmented<PickerMode>
+                label={label}
+                value={mode}
+                options={[
+                  { value: 'gregorian', text: t('picker.gregorian'), icon: <GregorianCalendarIcon /> },
+                  { value: 'hebrew', text: t('picker.hebrew'), icon: <HebrewCalendarIcon /> },
+                ]}
+                onChange={switchMode}
+              />
+            </div>
           ) : null}
           <div className="ch-picker-body">
             {wheels ? (

@@ -348,13 +348,16 @@ async function main() {
     void l;
   });
 
-  await check('the switch\'s icons hide when its two sides cannot hold them (measured: Russian "Григорианский" with its icon needs 145 px, a side of a switch whose inner box is 318 px has (318 − 3) ÷ 2 − 12 = 145.5): the date sheet\'s switch is a size container and under 318 px inside (a phone under 356 px: the sheet\'s 16 px gutters and the switch\'s own 3 px padding) its icons go, the words stay', () => {
-    const container = /(?:^|\n)\.ch-picker \.ch-segmented \{([^}]*)\}/.exec(PICKER_CSS)?.[1] ?? '';
-    assert(/container-type:\s*inline-size/.test(container) && /container-name:\s*ch-picker-switch/.test(container), `the switch is a named size container: ${container}`);
-    const at = PICKER_CSS.indexOf('@container ch-picker-switch (inline-size < 318px) {');
+  await check('the switch\'s icons hide when its two sides cannot hold them (measured: Russian "Григорианский" with its icon needs 145 px, a side of a 324 px switch has (324 − 6 − 3) ÷ 2 − 12 = 145.5): the date sheet wraps its switch in its own size container (the kit\'s classes stay the kit\'s, K10b) and under 324 px (a phone under 356 px, the sheet\'s 16 px gutters) the icons go, the words stay', () => {
+    const container = /(?:^|\n)\.ch-picker-switch \{([^}]*)\}/.exec(PICKER_CSS)?.[1] ?? '';
+    assert(/container-type:\s*inline-size/.test(container) && /container-name:\s*ch-picker-switch/.test(container), `the wrapper is a named size container: ${container}`);
+    assert(!/(?:^|\n|,)\s*[^{}\n]*\.ch-segmented\s*[,{]/.test(PICKER_CSS.slice(PICKER_CSS.indexOf('.ch-picker {'))), 'no picker rule styles the kit\'s .ch-segmented');
+    const at = PICKER_CSS.indexOf('@container ch-picker-switch (inline-size < 324px) {');
     assert(at >= 0, 'the narrow query');
-    const block = PICKER_CSS.slice(at, PICKER_CSS.indexOf('}\n}', at) + 3);
-    assert(/\.ch-picker \.ch-segment-inner svg \{\s*display: none;\s*\}/.test(block), `under it the icons hide: ${block}`);
+    const narrow = PICKER_CSS.slice(at, PICKER_CSS.indexOf('}\n}', at) + 3);
+    assert(/\.ch-picker-switch \.ch-segment-inner svg \{\s*display: none;\s*\}/.test(narrow), `under it the icons hide: ${narrow}`);
+    const html = render('ru', 'light', createElement(DatePickerSheet, dateProps('ru', { mode: 'gregorian' })));
+    assert(/<div class="ch-picker-switch"><div class="ch-segmented" role="radiogroup"/.test(html), 'the switch sits in the wrapper');
   });
 
   await check('a switch with no icons is words only, as before: the editor\'s Event | Reminder and the Repeat sheet\'s Ends pass none', () => {

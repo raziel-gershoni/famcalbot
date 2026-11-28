@@ -39,12 +39,12 @@ export const PICKER_CSS = `
   flex-direction: column;
   gap: 10px;
 }
-.ch-picker .ch-segmented {
+.ch-picker-switch {
   container-type: inline-size;
   container-name: ch-picker-switch;
 }
-@container ch-picker-switch (inline-size < 318px) {
-  .ch-picker .ch-segment-inner svg {
+@container ch-picker-switch (inline-size < 324px) {
+  .ch-picker-switch .ch-segment-inner svg {
     display: none;
   }
 }
