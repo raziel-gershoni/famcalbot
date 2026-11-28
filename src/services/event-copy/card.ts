@@ -93,6 +93,15 @@ export function copyCardText(source: NativeEvent, locale: Locale, zone: string, 
   return `${source.title}\n${copyWhen(source, locale, zone, weekStart)}`;
 }
 
+/**
+ * The text with how to copy it under it: the card's line (tap the button, then Start) or the share link's (open the
+ * link, then Start). A t.me ?start= link opens the FamCal chat on Telegram's Start button, even for someone who already
+ * uses FamCal, and nothing reaches the bot until it is tapped (the menu button beside it opens the Mini App instead).
+ */
+export function withCopyHint(text: string, hint: string): string {
+  return `${text}\n\n${hint}`;
+}
+
 /** The inline article of the card: its text with the link preview off, and one URL button (a web_app button is not allowed outside the bot's chat). */
 export function copyArticle(text: string, button: string, url: string): GuestAnswerArticle {
   return guestAnswerArticle(text, { text: button, url });

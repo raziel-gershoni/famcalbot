@@ -6,7 +6,8 @@
  *
  * Makes a new single-use offer for the event and prepares the card in Telegram. Answers 200
  * { preparedId: string | null, link, text }: the prepared message's id (null when Telegram refused it, logged), the
- * offer's deep link and the card's text, for the Mini App's share-link fallback. 400 invalid (not a FamCal key),
+ * offer's deep link and the card's text with the share link's how-to line (open the link, then Start), for the Mini
+ * App's share-link fallback (the card itself ends with its own line: tap the button, then Start). 400 invalid (not a FamCal key),
  * 404 not_found (no such event, or one the person can't see), 409 not_event (a reminder), 409 no_telegram (an account
  * with no Telegram id: the card is sent from a Telegram account).
  *
@@ -25,7 +26,7 @@ import { weekStartOfUser } from '@/src/utils/locale-rules';
 import { loadItem } from '@/src/services/calendar-write/item-info';
 import { authFailure, json, userIdOf } from '@/src/services/calendar-write/respond';
 import { parseItemKey } from '@/src/services/calendar-write/validate';
-import { copyArticle, copyCardText, prepareCopyCard } from '@/src/services/event-copy/card';
+import { copyArticle, copyCardText, prepareCopyCard, withCopyHint } from '@/src/services/event-copy/card';
 import { copyDeepLink, createCopyOffer } from '@/src/services/event-copy/offers';
 
 export const dynamic = 'force-dynamic';
@@ -56,10 +57,10 @@ export async function POST(request: NextRequest) {
     const text = copyCardText(item.series, locale, zone, weekStartOfUser(user, zone));
     const { offerId, token } = await createCopyOffer(user.id, item.series.id);
     const link = copyDeepLink(token);
-    const button = (await getBotMessages(locale)).eventCopy.cardButton;
-    const preparedId = await prepareCopyCard(user.telegramId, copyArticle(text, button, link));
+    const words = (await getBotMessages(locale)).eventCopy;
+    const preparedId = await prepareCopyCard(user.telegramId, copyArticle(withCopyHint(text, words.cardHint), words.cardButton, link));
     console.log(`[event-copy] card for offer ${offerId} (user ${user.id}, event ${item.series.id}): ${preparedId ? 'prepared' : 'not prepared, the share link is the fallback'}`);
-    return json({ preparedId, link, text });
+    return json({ preparedId, link, text: withCopyHint(text, words.linkHint) });
   } catch (err) {
     // No titles or tokens in the context: the user id only.
     captureError(err, 'calendar-copy', { user_id: user.id });

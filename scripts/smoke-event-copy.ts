@@ -535,14 +535,14 @@ async function main() {
     assert(db.eventCopyOffer.length === 0 && preparedCalls.length === 0, 'a refusal made an offer or called Telegram');
   });
 
-  await check('an event answers 200 with the prepared id, the deep link and the card text; the article carries the same link and text, for the sender\'s Telegram id', async () => {
+  await check('an event answers 200 with the prepared id, the deep link and the share link\'s text; the article carries the same link and the card\'s text, for the sender\'s Telegram id', async () => {
     seed();
     preparedCalls.length = 0;
     prepareBehaviour = 'ok';
     event('ev-one');
     const res = await ask({ user_id: SENDER, key: 'famcal|ev-one' });
     assert(res.status === 200 && res.body.preparedId === 'prepared-1', `answer ${res.status} ${show(res.body)}`);
-    assertSame(res.body.text, `${SECRET_TITLE}\nThu 3 Dec, 10:00–11:00`, 'the card text');
+    assertSame(res.body.text, `${SECRET_TITLE}\nThu 3 Dec, 10:00–11:00\n\nTo copy it: open the link, then tap Start in the FamCal chat.`, 'the share link\'s text');
     assert(db.eventCopyOffer.length === 1 && db.eventCopyOffer[0].sourceEventId === 'ev-one' && db.eventCopyOffer[0].senderUserId === SENDER, 'the offer');
     const token = String(res.body.link).split('?start=cp_')[1];
     assert(res.body.link === offers.copyDeepLink(token) && offers.copyTokenFromStart(token) === token, `link ${res.body.link}`);
@@ -552,7 +552,8 @@ async function main() {
     assert(call.user_id === 101 && call.allow_user_chats === true && call.allow_group_chats === true, `params ${show({ ...call, result: undefined })}`);
     assert(!('allow_channel_chats' in call && call.allow_channel_chats) && !('allow_bot_chats' in call && call.allow_bot_chats), 'channels or bots allowed');
     const article = call.result;
-    assert(article.type === 'article' && article.input_message_content.message_text === res.body.text, 'article text');
+    assertSame(article.input_message_content.message_text, `${SECRET_TITLE}\nThu 3 Dec, 10:00–11:00\n\nTo copy it: tap the button below, then Start in the FamCal chat.`, 'the card\'s text');
+    assert(article.type === 'article', 'an article');
     assert(article.input_message_content.link_preview_options.is_disabled === true, 'link preview on');
     assertSame(article.reply_markup.inline_keyboard, [[{ text: 'Copy to my calendar', url: res.body.link }]], 'article button');
   });
@@ -605,6 +606,24 @@ async function main() {
     setLanguage(SENDER, 'ru');
     await ask({ user_id: SENDER, key: 'famcal|ev-one' });
     assertSame(preparedCalls[1].result.reply_markup.inline_keyboard[0][0].text, 'Скопировать в свой календарь', 'ru button');
+    setLanguage(SENDER, 'en');
+  });
+
+  await check('the card ends with how to copy it (the button, then Start), the share link\'s text with its own line, in the sender\'s language', async () => {
+    seed();
+    event('ev-one');
+    preparedCalls.length = 0;
+    for (const lang of ['en', 'he', 'ru'] as const) {
+      const words = JSON.parse(fs.readFileSync(path.join(ROOT, `messages/${lang}.json`), 'utf8')).bot.eventCopy;
+      assert(typeof words.cardHint === 'string' && typeof words.linkHint === 'string' && words.cardHint !== words.linkHint, `${lang}: the two how-to lines`);
+      setLanguage(SENDER, lang);
+      const res = await ask({ user_id: SENDER, key: 'famcal|ev-one' });
+      const cardText = String(preparedCalls[preparedCalls.length - 1].result.input_message_content.message_text);
+      const base = String(res.body.text).slice(0, -(`\n\n${words.linkHint}`).length);
+      assertSame(cardText, `${base}\n\n${words.cardHint}`, `${lang} card`);
+      assertSame(String(res.body.text), `${base}\n\n${words.linkHint}`, `${lang} share link text`);
+      assert(base.startsWith(SECRET_TITLE) && !base.includes('\n\n'), `${lang}: the title and when come first, ${show(base)}`);
+    }
     setLanguage(SENDER, 'en');
   });
 

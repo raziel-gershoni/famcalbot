@@ -1474,6 +1474,8 @@
     "weatherCredit": "Weather: MET Norway · Dust: Copernicus (Open-Meteo.com)",
     "eventCopy": {
       "cardButton": "Copy to my calendar",
+      "cardHint": "To copy it: tap the button below, then Start in the FamCal chat.",
+      "linkHint": "To copy it: open the link, then tap Start in the FamCal chat.",
       "allDay": "all day",
       "open": "<b>{title}</b>\n{when}\n\nThe sender will be told you copied it, with your name.\nWhich calendar should it go to?",
       "copied": "Copied to {calendar}:\n<b>{title}</b>\n{when}",
