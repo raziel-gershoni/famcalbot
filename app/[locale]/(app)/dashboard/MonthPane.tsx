@@ -47,6 +47,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { Calendar } from 'lucide-react';
 import { formatWeekdayHeader } from '@/src/lib/calendar-view/format';
 import { addMonths, monthGrid, monthOf, nearSpanEdge, weekdayOrder, type MonthKey } from '@/src/lib/calendar-view/grid';
 import { retryFailedHolidays } from '@/src/lib/calendar-view/holidays-client';
@@ -103,8 +104,22 @@ export interface MonthPaneProps {
 
 /** How long the scroller must go without a scroll event before months are added above. */
 export const SCROLL_IDLE_MS = 150;
-/** The switch's mark: the first Hebrew letter, the same in every language (aria-hidden; its name is month.hebrewMonths). */
+/**
+ * The switch's mark: lucide Calendar with the first Hebrew letter on its page (owner 2026-11-28, "1 looks perfect", after
+ * a bare "א" in a circle read as unclear), the same in every language (aria-hidden; its name is month.hebrewMonths).
+ * The letter is 11 px, centred on the page under the calendar's header line (y 9 … 21).
+ */
 const HEBREW_MONTHS_MARK = 'א';
+
+function HebrewMonthsIcon() {
+  return (
+    <Calendar size={24} aria-hidden="true" focusable="false">
+      <text x="12" y="18.6" textAnchor="middle" fontSize="11" fontWeight="700" fill="currentColor" stroke="none">
+        {HEBREW_MONTHS_MARK}
+      </text>
+    </Calendar>
+  );
+}
 /** The weekday row under the bar's row, its bottom border included: monthBarPx is the two. */
 const WEEKDAYS_PX = 24;
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -515,7 +530,7 @@ export function MonthPane(props: MonthPaneProps) {
         {showMode ? (
           <button type="button" className="ch-pane-mode" aria-pressed={monthMode === 'hebrew'} aria-label={t('month.hebrewMonths')} onClick={toggleMode}>
             <span className="ch-pane-mode-pill" aria-hidden="true">
-              {HEBREW_MONTHS_MARK}
+              <HebrewMonthsIcon />
             </span>
           </button>
         ) : null}
@@ -728,15 +743,12 @@ export const MONTH_PANE_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  inline-size: 32px;
+  inline-size: 40px;
   block-size: 32px;
   border: 1px solid var(--ch-pill-line);
   border-radius: 16px;
   background: var(--ch-pill-bg);
   color: var(--ch-pill-text);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1;
 }
 .ch-pane-mode[aria-pressed='true'] .ch-pane-mode-pill {
   background: var(--ch-button);

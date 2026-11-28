@@ -1955,7 +1955,7 @@ async function main() {
   const hebrewPane = (store: CalendarStore, o: Partial<MonthPaneProps> = {}) => paneProps(store, { monthMode: 'hebrew', months: HEBREW_SPAN, seek: { month: 'h5787-02', seq: 0 }, ...o });
   const modeButtonOf = (m: Mounted) => byClass(m.container, 'ch-pane-mode')[0] ?? null;
 
-  await check('P-H1 the Gregorian | Hebrew switch on the bar: shown only with Hebrew dates and onMonthMode, after the gap and before Today; a button whose aria-pressed is whether Hebrew months show and whose name is month.hebrewMonths in en, he and ru, an aria-hidden "א" pill inside; a tap asks the other mode; the CSS: 44 × 44, the pill 32 px round on the Today pill\'s tokens, the accent fill when on, the bar\'s focus ring, and under a 420 px bar the title\'s ▾ hidden and its padding 0 (@container), lint clean', () => {
+  await check('P-H1 the Gregorian | Hebrew switch on the bar: shown only with Hebrew dates and onMonthMode, after the gap and before Today; a button whose aria-pressed is whether Hebrew months show and whose name is month.hebrewMonths in en, he and ru, an aria-hidden pill inside with lucide Calendar and "א" on its page (owner 2026-11-28, "1 looks perfect"); a tap asks the other mode; the CSS: 44 × 44, the pill 40 × 32 on the Today pill\'s tokens, the accent fill when on, the bar\'s focus ring, and under a 420 px bar the title\'s ▾ hidden and its padding 0 (@container), lint clean', () => {
     for (const locale of ['en', 'he', 'ru'] as const) {
       for (const mode of ['gregorian', 'hebrew'] as const) {
         resetPane();
@@ -1971,7 +1971,14 @@ async function main() {
           assert(button.getAttribute('aria-pressed') === String(hebrew), `${locale} ${mode}: aria-pressed ${button.getAttribute('aria-pressed')}`);
           assert(button.getAttribute('aria-label') === messages[locale].calendarHome.month.hebrewMonths, `${locale}: the name ${button.getAttribute('aria-label')}`);
           const pills = byClass(button, 'ch-pane-mode-pill');
-          assert(pills.length === 1 && pills[0].getAttribute('aria-hidden') === 'true' && pills[0].textContent === 'א' && button.textContent === 'א', `${locale}: the pill ${show(button.textContent)}`);
+          assert(pills.length === 1 && pills[0].getAttribute('aria-hidden') === 'true' && button.textContent === 'א', `${locale}: the pill ${show(button.textContent)}`);
+          const icons = byClass(pills[0], 'lucide-calendar');
+          assert(icons.length === 1 && icons[0].localName === 'svg' && icons[0].getAttribute('aria-hidden') === 'true' && icons[0].getAttribute('width') === '24' && icons[0].getAttribute('height') === '24', `${locale}: lucide Calendar, 24 px, aria-hidden`);
+          const marks = icons[0].childNodes.filter((c) => (c as FakeElement).localName === 'text') as FakeElement[];
+          assert(marks.length === 1 && marks[0].textContent === 'א', `${locale}: one "א" on the calendar's page`);
+          const mark = marks[0];
+          const want = { x: '12', y: '18.6', 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '700', fill: 'currentColor', stroke: 'none' };
+          for (const [name, value] of Object.entries(want)) assert(mark.getAttribute(name) === value, `${locale}: the letter's ${name} ${mark.getAttribute(name)}`);
           m.click(button);
           assert(show(asked) === show([hebrew ? 'gregorian' : 'hebrew']), `${locale} ${mode}: a tap asks ${show(asked)}`);
           assert(button.getAttribute('aria-pressed') === String(hebrew), 'the pane waits for the container to change the mode');
@@ -1999,7 +2006,7 @@ async function main() {
     const button = ruleOf(css, '.ch-pane-mode');
     assert(px(declOf(button, 'min-width')) === 44 && px(declOf(button, 'min-height')) === 44 && declOf(button, 'background') === 'transparent' && declOf(button, 'border') === '0', `the switch's tap area: ${button}`);
     const pill = ruleOf(css, '.ch-pane-mode-pill');
-    const wantOff = { 'inline-size': '32px', 'block-size': '32px', 'border-radius': '16px', border: '1px solid var(--ch-pill-line)', background: 'var(--ch-pill-bg)', color: 'var(--ch-pill-text)', 'font-size': '16px', 'font-weight': '600', 'align-items': 'center', 'justify-content': 'center' };
+    const wantOff = { 'inline-size': '40px', 'block-size': '32px', 'border-radius': '16px', border: '1px solid var(--ch-pill-line)', background: 'var(--ch-pill-bg)', color: 'var(--ch-pill-text)', 'align-items': 'center', 'justify-content': 'center' };
     for (const [prop, value] of Object.entries(wantOff)) assert(declOf(pill, prop) === value, `the pill's ${prop}: ${declOf(pill, prop)}`);
     const on = ruleOf(css, ".ch-pane-mode[aria-pressed='true'] .ch-pane-mode-pill");
     const wantOn = { background: 'var(--ch-button)', color: 'var(--ch-button-text)', 'border-color': 'var(--ch-button)' };
