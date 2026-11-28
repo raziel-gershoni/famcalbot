@@ -430,7 +430,7 @@ button.ch-form-row:disabled {
   font-weight: 600;
 }
 .ch-segment-inner {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;

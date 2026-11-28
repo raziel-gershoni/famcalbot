@@ -31,7 +31,7 @@ import { TimePickerSheet } from '../app/[locale]/(app)/dashboard/TimePickerSheet
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import SettingsClient from '../app/[locale]/(app)/settings/SettingsClient';
 import { preloadPickers } from '../app/[locale]/(app)/dashboard/form-kit';
-import { Segmented } from '../components/app-ui/form-kit';
+import { FORM_CSS, Segmented } from '../components/app-ui/form-kit';
 import { PICKER_CSS, applyWheelAria, spinbuttonKey, swapWheelArrow, tickOnce } from '../app/[locale]/(app)/dashboard/picker-kit';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import { AppScreen } from '../components/app-ui/AppScreen';
@@ -358,6 +358,11 @@ async function main() {
     assert(/\.ch-picker-switch \.ch-segment-inner svg \{\s*display: none;\s*\}/.test(narrow), `under it the icons hide: ${narrow}`);
     const html = render('ru', 'light', createElement(DatePickerSheet, dateProps('ru', { mode: 'gregorian' })));
     assert(/<div class="ch-picker-switch"><div class="ch-segmented" role="radiogroup"/.test(html), 'the switch sits in the wrapper');
+  });
+
+  await check('a side\'s icon and word sit in its vertical middle (owner 2026-11-28, "does not look centered vertically"): .ch-segment-inner is a block flex row, not inline-flex (an inline box sits on the text baseline with the descenders\' room under it: 2.5 px above the middle in Chrome)', () => {
+    const inner = /(?:^|\n)\.ch-segment-inner \{([^}]*)\}/.exec(FORM_CSS)?.[1] ?? '';
+    assert(/(?:^|;|\n)\s*display:\s*flex;/.test(inner) && /align-items:\s*center/.test(inner) && /justify-content:\s*center/.test(inner), `the row: ${inner}`);
   });
 
   await check('a switch with no icons is words only, as before: the editor\'s Event | Reminder and the Repeat sheet\'s Ends pass none', () => {
