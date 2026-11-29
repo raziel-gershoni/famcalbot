@@ -37,6 +37,7 @@ import type { ItemDrag } from './DragSurface';
 import { allDayLastDay, formatDayShort, formatTime, formatWeekdayTime, instantDay } from '@/src/lib/calendar-view/format';
 import { zmanRuleWords } from '@/src/lib/calendar-view/zman-words';
 import { isolate } from '@/src/lib/isolate';
+import { joinTitles } from '@/src/lib/join-titles';
 
 export interface ItemRowProps {
   row: AgendaRow;
@@ -63,9 +64,14 @@ export function CalendarStripe({ color, mine }: { color: string | null; mine: bo
   return <span className={`ch-stripe${mine ? '' : ' is-partner'}${cal.className}`} style={cal.style} aria-hidden="true" />;
 }
 
-/** The calendars a Google item is on, the shown copy's (`first`) first: "Family, Noa" (one name for most items). */
+/**
+ * The calendars a Google item is on, the shown copy's (`first`) first: "Family, Noa", joined as the
+ * home joins titles. Several names are each isolated, so a Hebrew name beside a Latin one, or one that
+ * starts with a digit, keeps its own order; one name (most items) stays as it is.
+ */
 export function googleCalendarNames(first: string, item: Pick<ItemDTO, 'alsoOn'>): string {
-  return [first, ...(item.alsoOn ?? [])].join(', ');
+  const names = [first, ...(item.alsoOn ?? [])];
+  return names.length > 1 ? joinTitles(names.map(isolate)) : first;
 }
 
 /** "Google · <calendars>" in the shown calendar's colour: filled for the viewer's calendar, outlined for the partner's. */

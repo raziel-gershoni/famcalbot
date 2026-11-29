@@ -180,6 +180,9 @@ const KEYS: Record<string, readonly string[]> = {
   'row.birthday': [],
   'row.anniversary': ['n'],
   'row.googleCalendar': ['calendar'],
+  // A Google invitation: who organized it, or no name (same-event spec 2026-11-29)
+  'row.invitation': [],
+  'row.invitationFrom': ['name'],
   // The partner's status chip on a reminder where each marks their own Done (replaces "For both of you")
   'row.partnerDone': ['name'],
   'row.partnerNotYet': ['name'],
@@ -728,6 +731,10 @@ async function main() {
       ['he', 'person.for', { name: 'נועה' }, 'בשביל נועה'],
       ['ru', 'person.from', { name: 'Маша' }, 'От: Маша'],
       ['ru', 'person.for', { name: 'Маша' }, 'Кому: Маша'],
+      ['en', 'row.invitationFrom', { name: 'Shira' }, 'Invitation from Shira'],
+      ['he', 'row.invitationFrom', { name: 'שירה' }, 'הזמנה מאת שירה'],
+      ['ru', 'row.invitationFrom', { name: 'Маша' }, 'Приглашение: Маша'],
+      ['ru', 'row.invitation', {}, 'Приглашение'],
       ['he', 'agenda.nothingPlannedRange', { range: 'שבת, 17 באוק׳' }, 'אין אירועים בשבת, 17 באוק׳'],
       // The Month (E1): a cell's label parts, its "+N" and the picked day's header
       ['en', 'month.cellItems', { count: 1 }, '1 item'],

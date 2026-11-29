@@ -134,8 +134,11 @@ export function toItemDto(item: ReadItem, span: DaySpan | null, opts: ItemDtoOpt
   if (item.source === 'google') {
     dto.birthday = item.google?.birthday ?? false;
     dto.htmlLink = item.google?.htmlLink ?? null;
-    // The same event on other chosen calendars (mergeSameGoogleEvents): their names only.
-    if (item.alsoOn && item.alsoOn.length > 0) dto.alsoOn = item.alsoOn.map((ref) => ref.name);
+    // The same event on other chosen calendars (mergeSameGoogleEvents): their names only, each name once
+    // (two calendars called "Family" would read "Family, Family").
+    const names = new Set([item.calendar.name]);
+    const alsoOn = (item.alsoOn ?? []).map((ref) => ref.name).filter((name) => !names.has(name) && names.add(name));
+    if (alsoOn.length > 0) dto.alsoOn = alsoOn;
     // Someone outside the chosen calendars organized it: their Google name only, never the answer.
     if (item.event.invitation) dto.invitation = { from: item.event.invitation.from };
   }

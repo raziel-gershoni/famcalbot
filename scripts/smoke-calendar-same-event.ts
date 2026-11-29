@@ -250,6 +250,56 @@ async function main() {
     ], 'days');
   });
 
+  await check('#16 "Open in Google" opens the person\'s own copy when the partner\'s organizer copy is shown; everything else is the shown copy\'s', () => {
+    const own = google(OWN, 'dinner1', 'Dinner', '2026-10-16T19:00:00+03:00', '2026-10-16T21:00:00+03:00', { iCalUID: 'dinner1@google.com', canWrite: true });
+    const spouse = google(SPOUSE, 'dinner1', 'Dinner', '2026-10-16T19:00:00+03:00', '2026-10-16T21:00:00+03:00', { iCalUID: 'dinner1@google.com', organizedHere: true, editable: true, canWrite: false });
+    spouse.google = { ...spouse.google!, htmlLink: 'https://www.google.com/calendar/event?eid=spouse-copy' };
+    own.google = { ...own.google!, htmlLink: 'https://www.google.com/calendar/event?eid=own-copy' };
+    const [shown] = mergeSameGoogleEvents([own, spouse]);
+    assertSame([shown.key, shown.calendar.id, shown.google?.htmlLink, shown.google?.organizedHere, shown.google?.editable], [spouse.key, SPOUSE.id, 'https://www.google.com/calendar/event?eid=own-copy', true, true], 'shown');
+    const dto = toItemDto(shown, null, { now: NOW, open: false, openSince: null });
+    assertSame([dto.key, dto.calendar.color, dto.canEdit, dto.htmlLink], [spouse.key, SPOUSE.color, false, 'https://www.google.com/calendar/event?eid=own-copy'], 'dto: the spouse copy\'s colour and rights, the own copy\'s link');
+    assert(spouse.google?.htmlLink === 'https://www.google.com/calendar/event?eid=spouse-copy', 'the input copy changed');
+    const [ownShown] = mergeSameGoogleEvents([flightOn(SPOUSE), flightOn(OWN)]);
+    assertSame(ownShown.google?.htmlLink, 'https://www.google.com/calendar/event?eid=flight7q2', 'the own copy shown keeps its link');
+    const otherSpouse: CalendarRef = { ...SPOUSE, id: 'dan-work@example.com', name: 'Dan work' };
+    const a = flightOn(SPOUSE);
+    a.google = { ...a.google!, htmlLink: 'https://www.google.com/calendar/event?eid=a' };
+    const [none] = mergeSameGoogleEvents([a, flightOn(otherSpouse)]);
+    assertSame(none.google?.htmlLink, 'https://www.google.com/calendar/event?eid=a', 'no own copy: the shown copy\'s link');
+  });
+
+  await check('#17 the order of the copies never changes which one is shown', () => {
+    const own = google(OWN, 'dinner1', 'Dinner', '2026-10-16T19:00:00+03:00', '2026-10-16T21:00:00+03:00', { iCalUID: 'dinner1@google.com' });
+    const kids = google(KIDS, 'dinner1', 'Dinner', '2026-10-16T19:00:00+03:00', '2026-10-16T21:00:00+03:00', { iCalUID: 'dinner1@google.com' });
+    const spouse = google(SPOUSE, 'dinner1', 'Dinner', '2026-10-16T19:00:00+03:00', '2026-10-16T21:00:00+03:00', { iCalUID: 'dinner1@google.com', organizedHere: true });
+    const orders = [[own, kids, spouse], [spouse, own, kids], [kids, spouse, own], [own, spouse, kids]];
+    assertSame(orders.map((o) => mergeSameGoogleEvents(o).map((i) => i.key)), orders.map(() => [spouse.key]), 'always the organizer\'s copy');
+  });
+
+  await check('#18 an all-day occurrence of a series (originalStart a date) merges with its own copy only', () => {
+    const occ = (calendar: CalendarRef, day: string, next: string) =>
+      google(calendar, `bin_${day.replace(/-/g, '')}`, 'Bins out', day, next, { iCalUID: 'bins@google.com', originalStart: day });
+    const merged = mergeSameGoogleEvents([occ(OWN, '2026-10-16', '2026-10-17'), occ(SPOUSE, '2026-10-16', '2026-10-17'), occ(SPOUSE, '2026-10-17', '2026-10-18')]);
+    assertSame([keys(merged), merged.map(alsoOnIds)], [[`google|${OWN.id}|bin_20261016`, `google|${SPOUSE.id}|bin_20261017`], [[SPOUSE.id], []]], 'merged');
+  });
+
+  await check('#19 a time Google wrote in a form that does not parse is compared as text', () => {
+    const odd = (calendar: CalendarRef, start: string) => google(calendar, 'odd', 'Odd', start, start, { iCalUID: 'odd@google.com' });
+    assertSame(keys(mergeSameGoogleEvents([odd(OWN, '2026-10-16Tsoon'), odd(SPOUSE, '2026-10-16Tsoon')])), [`google|${OWN.id}|odd`], 'same text');
+    assertSame(keys(mergeSameGoogleEvents([odd(OWN, '2026-10-16Tsoon'), odd(SPOUSE, '2026-10-16Tlater')])).length, 2, 'other text');
+  });
+
+  await check('#20 the DTO names each calendar once: a name the shown calendar or an earlier one already has is left out', () => {
+    const family2: CalendarRef = { ...KIDS, id: 'family-2@group.calendar.google.com', name: 'Tal' };
+    const dan2: CalendarRef = { ...SPOUSE, id: 'dan-2@example.com' };
+    const [kept] = mergeSameGoogleEvents([flightOn(OWN), flightOn(family2), flightOn(SPOUSE), flightOn(dan2)]);
+    assertSame(alsoOnIds(kept), [family2.id, SPOUSE.id, dan2.id], 'the calendars');
+    assertSame(toItemDto(kept, null, { now: NOW, open: false, openSince: null }).alsoOn, ['Dan'], 'the names');
+    const [same] = mergeSameGoogleEvents([flightOn(OWN), flightOn(family2)]);
+    assert(!('alsoOn' in toItemDto(same, null, { now: NOW, open: false, openSince: null })), 'only the shown calendar\'s name: no alsoOn');
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

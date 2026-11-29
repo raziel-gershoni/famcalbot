@@ -36,8 +36,10 @@ function rank(item: ReadItem): number {
 
 /**
  * The items with every group of copies of one Google occurrence folded into one: the shown copy (rank),
- * at the first copy's place, with the other copies' calendars as `alsoOn` in the reader's order. FamCal
- * items and single copies come back as they are (the same objects); the input is not changed.
+ * at the first copy's place, with the other copies' calendars as `alsoOn` in the reader's order. Its
+ * "Open in Google" link is the person's own copy's when the shown one sits on another calendar (the
+ * partner's, as organizer): the person answers an invitation on their own copy. FamCal items and single
+ * copies come back as they are (the same objects); the input is not changed.
  */
 export function mergeSameGoogleEvents(items: readonly ReadItem[]): ReadItem[] {
   const groups = new Map<string, ReadItem[]>();
@@ -65,7 +67,13 @@ export function mergeSameGoogleEvents(items: readonly ReadItem[]): ReadItem[] {
     // Each other calendar once, never the shown copy's own.
     const seen = new Set([shown.calendar.id]);
     const alsoOn = group.filter((copy) => copy !== shown && !seen.has(copy.calendar.id) && seen.add(copy.calendar.id)).map((copy) => copy.calendar);
-    out.push(alsoOn.length > 0 ? { ...shown, alsoOn } : shown);
+    if (alsoOn.length === 0) {
+      out.push(shown);
+      continue;
+    }
+    const own = shown.calendar.mine ? shown : group.find((copy) => copy.calendar.mine);
+    const google = own && own !== shown && shown.google ? { ...shown.google, htmlLink: own.google?.htmlLink ?? shown.google.htmlLink } : shown.google;
+    out.push({ ...shown, alsoOn, ...(google ? { google } : {}) });
   }
   return out;
 }

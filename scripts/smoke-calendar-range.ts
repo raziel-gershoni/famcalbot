@@ -416,9 +416,17 @@ function installStubs() {
           const it = googleItem(calendar, 'g-flight', 'Flight', '2026-10-16T09:00:00-04:00', '2026-10-16T12:00:00-04:00');
           return { ...it, event: { ...it.event, invitation: { from: 'Shira', answer: 'needsAction' } }, google: { ...it.google, iCalUID: 'flight@google.com' } };
         };
+        // Dinner the spouse organized on their calendar, inviting the person: the family's own, no invitation.
+        const dinner = (calendar: Row, organizedHere: boolean) => {
+          const it = googleItem(calendar, 'g-dinner', 'Dinner', '2026-10-16T19:00:00-04:00', '2026-10-16T21:00:00-04:00');
+          return { ...it, google: { ...it.google, htmlLink: `https://www.google.com/calendar/event?eid=${calendar.name}`, iCalUID: 'dinner@google.com', ...(organizedHere ? { organizedHere: true } : {}) } };
+        };
         return {
           read: { status: 'ok', calendars: [FAMILY, SPOUSE], goneIds: [], partial: null, stale: false },
-          items: [flight(SPOUSE), flight(FAMILY), googleItem(FAMILY, 'g-pickup', 'School pickup', '2026-10-16T15:00:00-04:00', '2026-10-16T15:30:00-04:00')],
+          items: [
+            flight(SPOUSE), flight(FAMILY), googleItem(FAMILY, 'g-pickup', 'School pickup', '2026-10-16T15:00:00-04:00', '2026-10-16T15:30:00-04:00'),
+            dinner(FAMILY, false), dinner(SPOUSE, true),
+          ],
         };
       }
       const items =
@@ -657,14 +665,15 @@ async function main() {
     seed();
     googleMode = 'shared';
     const r = await get('sources=google', { tg: TG.dana });
-    assertSame(keysOn(r.body, '2026-10-16'), [`google|${FAMILY.id}|g-flight`, `google|${FAMILY.id}|g-pickup`], 'today');
-    const [flight, pickup] = r.body.days[0].items;
+    assertSame(keysOn(r.body, '2026-10-16'), [`google|${FAMILY.id}|g-flight`, `google|${FAMILY.id}|g-pickup`, `google|${SPOUSE.id}|g-dinner`], 'today');
+    const [flight, pickup, dinner] = r.body.days[0].items;
     assertSame([flight.alsoOn, flight.invitation, flight.calendar.name], [['Dan'], { from: 'Shira' }, 'Family'], 'the flight');
+    assertSame([dinner.calendar.name, dinner.alsoOn, 'invitation' in dinner, dinner.htmlLink], ['Dan', ['Family'], false, 'https://www.google.com/calendar/event?eid=Family'], 'the spouse\'s dinner: their organizer copy, no invitation, the person\'s own link');
     assert(!('alsoOn' in pickup) && !('invitation' in pickup), `pickup ${show(pickup)}`);
     assert(!JSON.stringify(r.body).includes('needsAction'), 'the answer reached the client');
     const toUser = (id: number) => ({ ...DB.user.find((u) => u.id === id), telegramId: null });
     const read = await reader.readRange(toUser(50), '2026-10-16', '2026-10-17', { tz: NY, deadlineMs: 1000, sources: ['google'] });
-    assertSame(read.items.map((i: Row) => i.key), [`google|${SPOUSE.id}|g-flight`, `google|${FAMILY.id}|g-flight`, `google|${FAMILY.id}|g-pickup`], 'readRange keeps every copy');
+    assertSame(read.items.map((i: Row) => i.key), [`google|${SPOUSE.id}|g-flight`, `google|${FAMILY.id}|g-flight`, `google|${FAMILY.id}|g-pickup`, `google|${FAMILY.id}|g-dinner`, `google|${SPOUSE.id}|g-dinner`], 'readRange keeps every copy');
   });
 
   await check('#12 Google errors keep their reason; a FamCal error is reported and leaves the days unanswered', async () => {

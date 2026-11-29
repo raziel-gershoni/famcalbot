@@ -19,7 +19,8 @@ The change covers the calendar screen only: the Agenda, the Month, its day list 
   3. otherwise the first copy in the reader's order: by start, then by the person's calendar order.
 
   The shown copy keeps its key, its colour, its stripe, its person chip and whether it can be changed. The other copies' calendars go on it as `alsoOn`.
-- **Calendar names.** The row's Google chip and the sheet's Calendar line name every calendar the event is on, the shown copy's first: "Google · Family, Dan".
+- **"Open in Google"** opens the person's own copy when the shown one sits on another calendar (the partner's, as organizer). The person answers an invitation on their own copy. (My call after the final review; the owner's decision 1 named the shown copy only.)
+- **Calendar names.** The row's Google chip and the sheet's Calendar line name every calendar the event is on, the shown copy's first: "Google · Family, Dan". The names are joined with `joinTitles`, a plain comma in every language. When there are several names, each one is isolated so it keeps its own direction. A name already listed is not repeated.
 - **Who invited the person.** A Google event that `invitationOf` marks as an invitation (the organizer is not one of the person's chosen calendars) gets a chip in the row's meta line and in the sheet's tags line. The chip says "Invitation from Shira" (Hebrew "הזמנה מאת שירה", Russian "Приглашение: Шира"). With no name from Google it says "Invitation" ("הזמנה", "Приглашение"). The name is isolated, like the partner chip's. The DTO carries `invitation: { from }` only: the person's answer is not shown.
 
 ## Decisions (owner, 2026-11-29)
@@ -34,6 +35,11 @@ The change covers the calendar screen only: the Agenda, the Month, its day list 
 
 - A Google entry cached before the deploy has no `iCalUID`. An invitation that came from another calendar system can have a different event id on each calendar, so it may show twice until that cache entry refreshes. The screen refreshes it in the background when it opens.
 - Two copies whose times differ are not merged. Google keeps the copies of an event in step, so this means they are not the same occurrence.
+- The shown copy can differ between two answers when the input differs:
+  - a partial read, where one calendar failed or hit its deadline;
+  - an entry cached before the deploy, which has no `organizedHere`.
+
+  The store replaces each day's Google items whole, so nothing shows twice. A multi-day event that crosses two answers' windows can briefly carry two keys and colours until the next full read.
 
 ## Unchanged
 

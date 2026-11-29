@@ -1463,16 +1463,16 @@ async function main() {
     const UNNAMED = item('unnamed', { source: 'google', readOnly: true, canEdit: false, tz: null, title: 'Board meeting', start: '2026-10-15T14:00:00+03:00', end: '2026-10-15T15:00:00+03:00', calendar: G_FAMILY, htmlLink: null, birthday: false, invitation: { from: null } });
     const week = model([ok(googleAnswer({ items: { [day(0)]: [FLIGHT, UNNAMED, DINNER] } }))]);
     const en = textOf(renderAgenda('en', week));
-    assertHas(en, [`09:00 12:30 Flight to Rome Invitation from ${iso('Shira')} Google · Family, Noa`, '14:00 15:00 Board meeting Invitation Google · Family', '19:30 22:00 Dinner with the Cohens Google · Family'], 'en rows');
-    assertLacks(en, ['Dinner with the Cohens Invitation', 'Cohens Google · Family, Noa'], 'a plain item');
-    assertHas(textOf(renderAgenda('he', week)), [`הזמנה מאת ${iso('Shira')} Google · Family, Noa`, 'Board meeting הזמנה Google · Family'], 'he rows');
-    assertHas(textOf(renderAgenda('ru', week)), [`Приглашение: ${iso('Shira')} Google · Family, Noa`, 'Board meeting Приглашение Google · Family'], 'ru rows');
+    assertHas(en, [`09:00 12:30 Flight to Rome Invitation from ${iso('Shira')} Google · ${iso('Family')}, ${iso('Noa')}`, '14:00 15:00 Board meeting Invitation Google · Family', '19:30 22:00 Dinner with the Cohens Google · Family'], 'en rows');
+    assertLacks(en, ['Dinner with the Cohens Invitation', `Cohens Google · ${iso('Family')}, ${iso('Noa')}`], 'a plain item');
+    assertHas(textOf(renderAgenda('he', week)), [`הזמנה מאת ${iso('Shira')} Google · ${iso('Family')}, ${iso('Noa')}`, 'Board meeting הזמנה Google · Family'], 'he rows');
+    assertHas(textOf(renderAgenda('ru', week)), [`Приглашение: ${iso('Shira')} Google · ${iso('Family')}, ${iso('Noa')}`, 'Board meeting Приглашение Google · Family'], 'ru rows');
     const sheet = textOf(renderSheet('en', rowOf(week, 'google|flight')));
-    assertHas(sheet, [`Invitation from ${iso('Shira')}`, 'Calendar Google · Family, Noa'], 'en sheet');
+    assertHas(sheet, [`Invitation from ${iso('Shira')}`, `Calendar Google · ${iso('Family')}, ${iso('Noa')}`], 'en sheet');
     assertHas(textOf(renderSheet('en', rowOf(week, 'google|unnamed'))), ['Invitation', 'Calendar Google · Family'], 'unnamed sheet');
     assertLacks(textOf(renderSheet('en', rowOf(week, 'google|dinner'))), ['Invitation', 'Family, '], 'plain sheet');
-    assertHas(textOf(renderSheet('he', rowOf(week, 'google|flight'))), [`הזמנה מאת ${iso('Shira')}`, 'יומן Google · Family, Noa'], 'he sheet');
-    assertHas(textOf(renderSheet('ru', rowOf(week, 'google|flight'))), [`Приглашение: ${iso('Shira')}`, 'Календарь Google · Family, Noa'], 'ru sheet');
+    assertHas(textOf(renderSheet('he', rowOf(week, 'google|flight'))), [`הזמנה מאת ${iso('Shira')}`, `יומן Google · ${iso('Family')}, ${iso('Noa')}`], 'he sheet');
+    assertHas(textOf(renderSheet('ru', rowOf(week, 'google|flight'))), [`Приглашение: ${iso('Shira')}`, `Календарь Google · ${iso('Family')}, ${iso('Noa')}`], 'ru sheet');
   });
 
   await check('#9 "Empty means answered": a FamCal error, a Google reconnect or calendars_gone show no "Nothing planned" and no fold, and the right state row', () => {
