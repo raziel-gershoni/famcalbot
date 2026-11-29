@@ -1113,6 +1113,52 @@ async function main() {
     assert(sent[0].text.includes('📅 \u2068Maya\u2069, \u2068Dan\u2069\n'), `the copy that sent it first: ${sent[0].text}`);
   });
 
+  // The copies' alerts on two sides of the person's midnight: the mark is kept under each copy's date, so the later
+  // copy finds the earlier one's (a mark under the sent copy's date alone was missed by the copy after midnight).
+  const acrossMidnight = (id: number) => [
+    { calendarId: 'maya@example.com', id: `inv${id}`, iCalUID: `inv${id}@google.com`, summary: 'Late show', start: at('2026-10-14 00:20', IL), end: at('2026-10-14 02:00', IL), reminder: 15 },
+    { calendarId: 'dan@example.com', id: `inv${id}`, iCalUID: `inv${id}@google.com`, summary: 'Late show', start: at('2026-10-14 00:20', IL), end: at('2026-10-14 02:00', IL), reminder: 30 },
+  ];
+  await check('copies whose alerts fall on two sides of midnight (the person\'s 23:50, the partner\'s 00:05): one alert, at 23:50', async () => {
+    reset({ id: 67, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(67), IL);
+    googleEvents = acrossMidnight(67);
+    await syncCache(handlers, at('2026-10-13 23:00', IL));
+    await runTicks(handlers, at('2026-10-13 23:45', IL), at('2026-10-14 00:25', IL));
+    assert(sentLines(IL).join(' | ') === '23:50 🔔 Reminder: Late show', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+    assert(store.has(REDIS_KEYS.reminder(67, 'inv67', 'start', '2026-10-13')) && store.has(REDIS_KEYS.reminder(67, 'inv67', 'start', '2026-10-14')), `marked under both dates: ${[...store.keys()].filter(k => k.includes(':67:')).join(', ')}`);
+  });
+
+  await check('the same, with the person\'s own calendar down after midnight: the partner\'s copy read alone finds the 23:50 mark under its own date', async () => {
+    reset({ id: 68, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(68), IL);
+    googleEvents = acrossMidnight(68);
+    await syncCache(handlers, at('2026-10-13 23:00', IL));
+    await runTicks(handlers, at('2026-10-13 23:45', IL), at('2026-10-13 23:55', IL));
+    googleCalls.failing['dan@example.com'] = Object.assign(new Error('backend error'), { code: 500 });
+    try {
+      await runTicks(handlers, at('2026-10-14 00:00', IL), at('2026-10-14 00:25', IL));
+    } finally {
+      delete googleCalls.failing['dan@example.com'];
+    }
+    assert(sentLines(IL).join(' | ') === '23:50 🔔 Reminder: Late show', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+  });
+
+  await check('the same, with the partner\'s calendar down before midnight: the 23:50 alert marks its own date only, and the copies read together after midnight check both dates', async () => {
+    reset({ id: 69, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(69), IL);
+    googleEvents = acrossMidnight(69);
+    await syncCache(handlers, at('2026-10-13 23:00', IL));
+    googleCalls.failing['maya@example.com'] = Object.assign(new Error('backend error'), { code: 500 });
+    try {
+      await runTicks(handlers, at('2026-10-13 23:45', IL), at('2026-10-13 23:55', IL));
+    } finally {
+      delete googleCalls.failing['maya@example.com'];
+    }
+    await runTicks(handlers, at('2026-10-14 00:00', IL), at('2026-10-14 00:25', IL));
+    assert(sentLines(IL).join(' | ') === '23:50 🔔 Reminder: Late show', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+  });
+
   await check('titles, calendar names and places are escaped for Telegram\'s HTML', async () => {
     reset({ id: 18, calendarAssignments: [{ calendarId: kidsCal, labels: ['kids'], name: 'Noa & Leo', color: '#f00' }] });
     await fakeRedis.set(REDIS_KEYS.userTimezone(18), IL);

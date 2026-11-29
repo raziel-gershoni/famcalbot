@@ -52,6 +52,7 @@ The 5-minute alert pass read each chosen calendar on its own, so the same invita
   - When the kept copy's alert time has already passed (an invitation that came late) and another copy's is still ahead, the earliest copy still ahead sends it. (After the final review.)
 - The copies are folded before the pass's window is applied, so the kept copy's own lead decides when the alert goes (each copy holds its own calendar's popups: the partner's earlier popup on their copy sends nothing).
 - The sent mark is checked (one EXISTS for all the ids) and written under every copy's event id, so a later pass that reads one copy only (a calendar that failed) finds it sent.
+- It is checked and written on every copy's alert date too, in the person's zone: when the person's copy alerts at 23:50 and the partner's at 00:05, the copy after midnight finds the one sent before it. (Found after the push, owner "ok".)
 - FamCal events are not folded.
 
 ## Unchanged
