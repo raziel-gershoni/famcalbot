@@ -47,10 +47,11 @@ The 5-minute alert pass read each chosen calendar on its own, so the same invita
 
 - The Google range fetch (`fetchEventsInRange`, `src/services/calendar.ts`) keeps the event's `iCalUID` and the occurrence's original start.
 - The pass sends one alert per occurrence (`oneAlertPerOccurrence`, `src/services/reminders.ts`), by the same identity as the calendar screen (`googleOccurrenceKey`, `same-event.ts`): two different events with the same title and time stay two, and the occurrences of a series stay apart.
-  - A start alert is one, from the copy on the person's own calendar (not labelled spouse), else the first read. It names that calendar. (My call.)
-  - A pickup alert is one per child, as it names the child: the kids calendars' names, trimmed and in any case, as Ask FamCal joins a child's calendars. (My call.)
+  - A start alert is one, from the copy on the person's own calendar (not labelled spouse), else the first read. Its calendar line names every calendar the event is on, that copy's first, each name once, isolated ("📅 Dan, Maya"), as the calendar screen's chip does. (My call.)
+  - A pickup alert is one per child, as it names the child: the kids calendars' names, trimmed and in any case, as Ask FamCal joins a child's calendars. Its sent mark names the child (a short hash of the name, `pickupMarkId`), so one child's pickup never stops another's at a different lead. (My call, after the final review.)
+  - When the kept copy's alert time has already passed (an invitation that came late) and another copy's is still ahead, the earliest copy still ahead sends it. (After the final review.)
 - The copies are folded before the pass's window is applied, so the kept copy's own lead decides when the alert goes (each copy holds its own calendar's popups: the partner's earlier popup on their copy sends nothing).
-- The sent mark is checked and written under every copy's event id, so a later pass that reads one copy only (a calendar that failed) finds it sent.
+- The sent mark is checked (one EXISTS for all the ids) and written under every copy's event id, so a later pass that reads one copy only (a calendar that failed) finds it sent.
 - FamCal events are not folded.
 
 ## Unchanged

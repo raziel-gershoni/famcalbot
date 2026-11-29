@@ -70,6 +70,8 @@ globalThis.Date = ClockDate as unknown as DateConstructor;
 
 /** Redis as Upstash behaves: values round-trip through JSON. */
 const store = new Map<string, string>();
+/** The keys of each EXISTS call, in order. */
+const existsCalls: string[][] = [];
 /** Called once, right after the next read of the reminder cache returns (a write landing just then). */
 let afterCacheRead: (() => void) | null = null;
 const fakeRedis = {
@@ -86,7 +88,10 @@ const fakeRedis = {
     store.set(key, JSON.stringify(value));
     return 'OK';
   },
-  exists: async (key: string) => (store.has(key) ? 1 : 0),
+  exists: async (...keys: string[]) => {
+    existsCalls.push(keys);
+    return keys.filter(key => store.has(key)).length;
+  },
   del: async (key: string) => (store.delete(key) ? 1 : 0),
 };
 
@@ -1010,7 +1015,7 @@ async function main() {
     await syncCache(handlers, at('2026-10-13 10:00', IL));
     await runTicks(handlers, at('2026-10-13 10:55', IL), at('2026-10-13 11:20', IL));
     assert(sentLines(IL).join(' | ') === '11:05 🤖 Auto-Reminder: Flight', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
-    assert(sent[0].text.includes('📅 Dan'), `the person's own calendar: ${sent[0].text}`);
+    assert(sent[0].text.includes('📅 \u2068Dan\u2069, \u2068Maya\u2069\n'), `every calendar it is on, the person's own first: ${sent[0].text}`);
     assert(store.has(REDIS_KEYS.reminder(60, 'inv60', 'start', '2026-10-13')), 'the key');
     assert(logLines.some(l => l === '[Reminders] user 60: 2 copies of one event, one start alert'), `the fold is logged: ${logLines.filter(l => l.includes('copies')).join(' | ') || '(none)'}`);
   });
@@ -1023,8 +1028,11 @@ async function main() {
       { calendarId: 'maya@example.com', id: 'b61', iCalUID: 'meeting61@outlook.example', summary: 'Meeting', start: at('2026-10-13 11:20', IL), end: at('2026-10-13 12:00', IL) },
     ];
     await syncCache(handlers, at('2026-10-13 10:00', IL));
+    existsCalls.length = 0;
     await runTicks(handlers, at('2026-10-13 11:05', IL), at('2026-10-13 11:10', IL));
     assert(sentLines(IL).join(' | ') === '11:05 🤖 Auto-Reminder: Meeting', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+    const marks = existsCalls.filter(keys => keys.some(key => key.startsWith('reminder:61:')));
+    assert(JSON.stringify(marks) === JSON.stringify([[REDIS_KEYS.reminder(61, 'a61', 'start', '2026-10-13'), REDIS_KEYS.reminder(61, 'b61', 'start', '2026-10-13')]]), `one EXISTS for both copies: ${JSON.stringify(marks)}`);
     assert(store.has(REDIS_KEYS.reminder(61, 'a61', 'start', '2026-10-13')) && store.has(REDIS_KEYS.reminder(61, 'b61', 'start', '2026-10-13')), `both copies marked: ${[...store.keys()].filter(k => k.includes('61')).join(', ')}`);
     // The same window again with the person's own calendar down: the partner's copy alone is already sent
     googleCalls.failing['dan@example.com'] = Object.assign(new Error('backend error'), { code: 500 });
@@ -1074,6 +1082,35 @@ async function main() {
     await syncCache(handlers, at('2026-10-13 07:00', IL));
     await runTicks(handlers, at('2026-10-13 07:00', IL), at('2026-10-13 14:00', IL));
     assert(sentLines(IL).join(' | ') === '08:00 🤖 Auto-Reminder: School | 13:30 🤖🚗 Auto-Pickup Reminder: Noa | 13:30 🤖🚗 Auto-Pickup Reminder: Leo', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+    assert(sent[0].text.includes('📅 \u2068Noa\u2069, \u2068Leo\u2069\n'), `each child's calendar once: ${sent[0].text}`);
+  });
+
+  await check('one kids event on two children\'s calendars with different popups: each child\'s pickup at its own calendar\'s lead (the sent mark names the child)', async () => {
+    reset({ id: 65, calendarAssignments: [
+      { calendarId: 'noa@example.com', labels: ['kids'], name: 'Noa', color: '#f00' },
+      { calendarId: 'leo@example.com', labels: ['kids'], name: 'Leo', color: '#0f0' },
+    ] });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(65), IL);
+    googleEvents = [
+      { calendarId: 'noa@example.com', id: 'school65', iCalUID: 'school65@google.com', summary: 'School', start: at('2026-10-13 08:15', IL), end: at('2026-10-13 13:45', IL), reminder: 15 },
+      { calendarId: 'leo@example.com', id: 'school65', iCalUID: 'school65@google.com', summary: 'School', start: at('2026-10-13 08:15', IL), end: at('2026-10-13 13:45', IL), reminder: 5 },
+    ];
+    await syncCache(handlers, at('2026-10-13 07:00', IL));
+    await runTicks(handlers, at('2026-10-13 07:00', IL), at('2026-10-13 14:00', IL));
+    assert(sentLines(IL).join(' | ') === '08:00 🔔 Reminder: School | 13:30 🚗 Pickup Reminder: Noa | 13:40 🚗 Pickup Reminder: Leo', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+  });
+
+  await check('a copy whose alert time has passed (an invitation that came late): the earliest copy still ahead sends it, once', async () => {
+    reset({ id: 66, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(66), IL);
+    googleEvents = [
+      { calendarId: 'maya@example.com', id: 'inv66', iCalUID: 'inv66@google.com', summary: 'Dinner', start: at('2026-10-13 20:00', IL), end: at('2026-10-13 22:00', IL), reminder: 15 },
+      { calendarId: 'dan@example.com', id: 'inv66', iCalUID: 'inv66@google.com', summary: 'Dinner', start: at('2026-10-13 20:00', IL), end: at('2026-10-13 22:00', IL), reminder: 30 },
+    ];
+    await syncCache(handlers, at('2026-10-13 19:00', IL));
+    await runTicks(handlers, at('2026-10-13 19:35', IL), at('2026-10-13 20:05', IL));
+    assert(sentLines(IL).join(' | ') === '19:45 🔔 Reminder: Dinner', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+    assert(sent[0].text.includes('📅 \u2068Maya\u2069, \u2068Dan\u2069\n'), `the copy that sent it first: ${sent[0].text}`);
   });
 
   await check('titles, calendar names and places are escaped for Telegram\'s HTML', async () => {
@@ -1999,7 +2036,8 @@ async function main() {
     assert(JSON.stringify(view) === JSON.stringify(want), `pushed ${JSON.stringify(view)}`);
     assert(pushLines(IL).map(l => l.slice(0, 5)).join(',') === '07:45,15:45', `at ${pushLines(IL).join(' | ')}`);
     assert(pushes.every(p => p.url.endsWith('/en/dashboard?user_id=60')), `urls ${pushes.map(p => p.url).join(', ')}`);
-    assert(store.has(REDIS_KEYS.reminder(60, 'k60', 'start', '2026-10-13')) && store.has(REDIS_KEYS.reminder(60, 'k60', 'pickup', '2026-10-13')), 'not marked sent');
+    const { pickupMarkId } = await import('../src/services/reminders');
+    assert(store.has(REDIS_KEYS.reminder(60, 'k60', 'start', '2026-10-13')) && store.has(REDIS_KEYS.reminder(60, pickupMarkId('k60', 'Noa'), 'pickup', '2026-10-13')), `not marked sent: ${[...store.keys()].filter(k => k.startsWith('reminder:60:')).join(', ')}`);
     assert(!logLines.some(l => l.includes('Kindergarten') || l.includes('Hall B')), `a line holds the title or the place: ${logLines.filter(l => l.includes('Kindergarten') || l.includes('Hall B')).join(' | ')}`);
   });
 

@@ -32,6 +32,9 @@ import { appPageUrl } from '../lib/web-session';
 import { normalizeLocale } from '../utils/locale';
 import { sendWebPush } from './web-push/send';
 import { googleOccurrenceKey } from './calendar-read/same-event';
+import { createHash } from 'node:crypto';
+import { joinTitles } from '../lib/join-titles';
+import { isolateAuto } from '../lib/bidi-isolate';
 
 
 const REMINDER_TTL_SECONDS = 86400; // 24 hours
@@ -52,6 +55,8 @@ export interface DueReminder {
   sentKeyDate: string;  // reminderTime's date in the user's timezone; checked and marked under the same key
   /** The other copies' event ids, when one Google event sits on several chosen calendars (oneAlertPerOccurrence): checked and marked with the event's own. */
   copyEventIds?: string[];
+  /** A start alert's other calendars holding the same event, by name, each once: the alert's calendar line names them after its own. */
+  alsoOn?: string[];
 }
 
 /**
@@ -92,17 +97,39 @@ function getReminderKey(userId: number, eventId: string, type: ReminderType, dat
   return REDIS_KEYS.reminder(userId, eventId, type, date);
 }
 
+/** A child as a pickup names them: the kids calendar's name, trimmed and in any case (two calendars named for one child are one). */
+function childKey(name: string): string {
+  return name.trim().toLocaleLowerCase();
+}
+
 /**
- * Check if a reminder has already been sent
+ * The id a pickup's sent mark is kept under: the event's id and the child, as a short hash of the child's name (no name in a
+ * key). One event on two children's calendars is two pickups, each at its own calendar's lead, and the first one's mark must
+ * not stop the other's.
  */
-async function isReminderSent(userId: number, eventId: string, type: ReminderType, date: string): Promise<boolean> {
-  const key = getReminderKey(userId, eventId, type, date);
+export function pickupMarkId(eventId: string, childName: string): string {
+  return `${eventId}~${createHash('sha256').update(childKey(childName)).digest('hex').slice(0, 8)}`;
+}
+
+/** The ids an alert's sent mark is checked and written under: its event's and its other copies' (a pickup's with the child). */
+function markIdsOf(reminder: Pick<DueReminder, 'event' | 'type' | 'calendarAssignment' | 'copyEventIds'>): string[] {
+  const ids = [reminder.event.eventId, ...(reminder.copyEventIds ?? [])].filter((id): id is string => !!id);
+  if (reminder.type !== 'pickup') return ids;
+  const child = reminder.calendarAssignment?.name || reminder.event.calendarName;
+  return ids.map(id => pickupMarkId(id, child));
+}
+
+/**
+ * Check if a reminder has already been sent, under any of `ids` (one EXISTS for all of them)
+ */
+async function isReminderSent(userId: number, ids: string[], type: ReminderType, date: string): Promise<boolean> {
+  if (ids.length === 0) return false;
   try {
-    const exists = await redis.exists(key);
-    return exists === 1;
+    const exists = await redis.exists(...ids.map(id => getReminderKey(userId, id, type, date)));
+    return exists > 0;
   } catch (error) {
     console.error('[Reminders] Error checking reminder status:', error);
-    captureError(error, 'reminders-check-status', { userId, eventId }, 'warning');
+    captureError(error, 'reminders-check-status', { userId, eventId: ids[0] }, 'warning');
     return false; // On error, allow sending (better to duplicate than miss)
   }
 }
@@ -186,6 +213,13 @@ interface DueCopy {
   candidate: AlertCandidate;
 }
 
+/** The alert one event's copies give: the kept copy's, the other copies' ids and calendars, and how many copies there were. */
+interface FoldedAlert extends DueCopy {
+  copyEventIds: string[];
+  alsoOn: string[];
+  copies: number;
+}
+
 /**
  * One alert per Google occurrence, however many of the person's chosen calendars hold it (owner 2026-11-29: an
  * invitation on both partners' calendars, both chosen, pinged twice). The copies are known by googleOccurrenceKey, the
@@ -198,14 +232,14 @@ interface DueCopy {
  * (copyEventIds), checked and marked with its own, so a later pass that reads one copy only (a calendar that failed)
  * finds it sent, and how many copies it stands for.
  */
-function oneAlertPerOccurrence(copies: DueCopy[], assignments: CalendarAssignment[]): (DueCopy & { copyEventIds: string[]; copies: number })[] {
+function oneAlertPerOccurrence(copies: DueCopy[], assignments: CalendarAssignment[], now: Date): FoldedAlert[] {
+  const nameOf = (copy: DueCopy) => getCalendarAssignment(copy.event, assignments)?.name || copy.event.calendarName;
   const keyOf = (copy: DueCopy): string | null => {
     if (isFamcalId(copy.event.calendarId)) return null;
     const occurrence = googleOccurrenceKey(copy.event);
     if (occurrence === null) return null;
     if (copy.candidate.type === 'start') return JSON.stringify([occurrence, 'start']);
-    const child = (getCalendarAssignment(copy.event, assignments)?.name || copy.event.calendarName).trim().toLocaleLowerCase();
-    return JSON.stringify([occurrence, 'pickup', child]);
+    return JSON.stringify([occurrence, 'pickup', childKey(nameOf(copy))]);
   };
   const groups = new Map<string, DueCopy[]>();
   for (const copy of copies) {
@@ -216,21 +250,28 @@ function oneAlertPerOccurrence(copies: DueCopy[], assignments: CalendarAssignmen
     else groups.set(key, [copy]);
   }
   const own = (copy: DueCopy) => !(getCalendarAssignment(copy.event, assignments)?.labels ?? []).includes('spouse');
-  const out: (DueCopy & { copyEventIds: string[]; copies: number })[] = [];
+  const ahead = (copy: DueCopy) => copy.candidate.reminderTime >= now;
+  const earliest = (list: DueCopy[]) => list.reduce<DueCopy | undefined>((best, copy) => (!best || copy.candidate.reminderTime < best.candidate.reminderTime ? copy : best), undefined);
+  const out: FoldedAlert[] = [];
   const placed = new Set<string>();
   for (const copy of copies) {
     const key = keyOf(copy);
     const group = key === null ? undefined : groups.get(key);
     if (!group || group.length === 1) {
-      out.push({ ...copy, copyEventIds: [], copies: 1 });
+      out.push({ ...copy, copyEventIds: [], alsoOn: [], copies: 1 });
       continue;
     }
     if (placed.has(key as string)) continue;
     placed.add(key as string);
-    const kept = group.find(own) ?? group[0];
+    // The person's own copy while its alert is still ahead; once it has passed (an invitation that came late), the copy
+    // whose alert is the earliest still ahead; else the own copy, whose time has passed: nothing to send.
+    const kept = group.find(c => own(c) && ahead(c)) ?? earliest(group.filter(ahead)) ?? group.find(own) ?? group[0];
     const ids = new Set(group.map(c => c.event.eventId).filter((id): id is string => !!id));
     ids.delete(kept.event.eventId!);
-    out.push({ ...kept, copyEventIds: [...ids], copies: group.length });
+    // Every other calendar it is on, by name, each once (a start alert's line names them)
+    const names = new Set([childKey(nameOf(kept))]);
+    const alsoOn = group.map(nameOf).filter(name => !names.has(childKey(name)) && !!names.add(childKey(name)));
+    out.push({ ...kept, copyEventIds: [...ids], alsoOn, copies: group.length });
   }
   return out;
 }
@@ -359,7 +400,7 @@ export async function getDueReminders(
     }
   }
 
-  for (const { event, candidate, copyEventIds, copies: copyCount } of oneAlertPerOccurrence(copies, assignments)) {
+  for (const { event, candidate, copyEventIds, alsoOn, copies: copyCount } of oneAlertPerOccurrence(copies, assignments, now)) {
     const { type, reminderTime, eventTime, isAuto } = candidate;
     if (reminderTime >= windowEnd) {
       // Not due yet: the earliest such FamCal alert is when the gate opens again.
@@ -372,25 +413,18 @@ export async function getDueReminders(
     // server's today: a run whose window overlaps the last one must find its mark even when the
     // server's date turned in between (20:00 in New York on a UTC server).
     const sentKeyDate = localDate(reminderTime, tz);
-    let alreadySent = false;
-    for (const id of [event.eventId!, ...copyEventIds]) {
-      if (await isReminderSent(user.id, id, type, sentKeyDate)) {
-        alreadySent = true;
-        break;
-      }
-    }
-    if (!alreadySent) {
-      dueReminders.push({
-        event,
-        type,
-        reminderTime,
-        eventTime,
-        calendarAssignment: getCalendarAssignment(event, assignments),
-        isAutoReminder: isAuto,
-        sentKeyDate,
-        ...(copyEventIds.length > 0 ? { copyEventIds } : {}),
-      });
-    }
+    const reminder: DueReminder = {
+      event,
+      type,
+      reminderTime,
+      eventTime,
+      calendarAssignment: getCalendarAssignment(event, assignments),
+      isAutoReminder: isAuto,
+      sentKeyDate,
+      ...(copyEventIds.length > 0 ? { copyEventIds } : {}),
+      ...(type === 'start' && alsoOn.length > 0 ? { alsoOn } : {}),
+    };
+    if (!(await isReminderSent(user.id, markIdsOf(reminder), type, sentKeyDate))) dueReminders.push(reminder);
   }
 
   return { due: dueReminders, nextFamcalAt: famcal ? nextFamcalAt : null, famcalFailed, famcalRead: famcal && !famcalFailed };
@@ -453,10 +487,13 @@ async function formatReminderMessage(
   const title = escapeHtml(event.summary);
   const location = event.location ? `\n📍 ${escapeHtml(event.location)}` : '';
 
-  // Get calendar name for start reminders
-  const calendarName = escapeHtml(reminder.calendarAssignment?.name || event.calendarName);
+  // Get calendar name for start reminders: every calendar the event is on (oneAlertPerOccurrence), its own first, each
+  // isolated when there are several so a Hebrew name and a Latin one keep their places
+  const ownName = reminder.calendarAssignment?.name || event.calendarName;
+  const calendars = [ownName, ...(reminder.alsoOn ?? [])];
+  const calendarName = calendars.length > 1 ? joinTitles(calendars.map(name => isolateAuto(escapeHtml(name)))) : escapeHtml(ownName);
   // Get child name from calendar name for kids events (pickup reminders)
-  const childName = calendarName;
+  const childName = escapeHtml(ownName);
 
   const messages: Record<string, Record<ReminderType, { event: string; auto: string }>> = {
     en: {
@@ -497,9 +534,9 @@ async function formatReminderMessage(
 
 /** What a delivered alert leaves, by chat or by notification: the sent mark under the key getDueReminders checks, the activity, and the plan's count. */
 async function recordAlertSent(user: UserConfig, reminder: DueReminder, meta: { platform?: string } = {}): Promise<void> {
-  // The event's own id and its other copies' (oneAlertPerOccurrence): a pass that reads one copy only finds it sent
-  for (const id of [reminder.event.eventId, ...(reminder.copyEventIds ?? [])]) {
-    if (id) await markReminderSent(user.id, id, reminder.type, reminder.sentKeyDate);
+  // The event's own id and its other copies' (oneAlertPerOccurrence), a pickup's with its child: a pass that reads one copy only finds it sent
+  for (const id of markIdsOf(reminder)) {
+    await markReminderSent(user.id, id, reminder.type, reminder.sentKeyDate);
   }
   trackActivityAsync(user.id, 'reminder_sent', {
     reminder_type: reminder.type,
