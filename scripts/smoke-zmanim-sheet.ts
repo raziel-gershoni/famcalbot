@@ -42,7 +42,6 @@ import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider, createTranslator } from 'next-intl';
 import { HomeHeader } from '../app/[locale]/(app)/dashboard/HomeHeader';
 import { HOME_SHELL_CSS } from '../app/[locale]/(app)/dashboard/home-shell';
-import { SHORT_UPRIGHT_QUERY } from '../src/lib/calendar-view/month-layout';
 import { ZMANIM_SHEET_CSS, ZmanimSheet } from '../app/[locale]/(app)/dashboard/ZmanimSheet';
 import { ZmanimRows } from '../components/app-ui/ZmanimRows';
 import { ZMANIM_SHEET_CSS as PLAIN_SHEET_CSS } from '../src/lib/calendar-view/zmanim-sheet-css';
@@ -755,7 +754,7 @@ async function runChecks(): Promise<void> {
     }
   });
 
-  await check('the header\'s two zman lines (en, he, ru): a row of their own after the side column (.ch-head-foot, owner 2026-11-29: the text column beside the buttons is too narrow for a name and its time), one button that opens the sun sheet (aria-haspopup="dialog", aria-expanded as the sheet) whose label says both; the zman that passed over the next, each named in the sheet\'s words with its time in 24 hours in the list\'s zone inside <bdi dir="ltr">, "Yesterday:" and "Tomorrow:" for the other day\'s, the accent class on a window row\'s line; one line when only one is known; none without the sun or without a window', () => {
+  await check('the header\'s two zman lines (en, he, ru): under the date lines, one button that opens the sun sheet (aria-haspopup="dialog", aria-expanded as the sheet) whose label says both; the zman that passed over the next, each named in the sheet\'s words with its time in 24 hours in the list\'s zone inside <bdi dir="ltr">, "Yesterday:" and "Tomorrow:" for the other day\'s, the accent class on a window row\'s line; one line when only one is known; none without the sun or without a window', () => {
     const header = (locale: Locale, extra: Row) =>
       renderToString(inIntl(locale, createElement(HomeHeader, { today: TODAY, hebrewDates: true, zone: null, sendOpen: false, menuOpen: false, onSend: noop, onMenu: noop, onZmanim: noop, ...extra })));
     const zman = (key: string, day: string, hhmm: string, when: ZmanAt['when'], opinion: ZmanOpinion | null = null): ZmanAt => ({ row: { key, opinion, at: il(day, hhmm) }, tz: TZ, when });
@@ -774,9 +773,8 @@ async function runChecks(): Promise<void> {
       const html = header(locale, { zmanWindow: { last: sunset, next: tzeit } });
       const want = `<button type="button" class="ch-head-zman" aria-label="${words.label}" aria-haspopup="dialog" aria-expanded="false"><span class="ch-head-zman-row is-last" aria-hidden="true"><span class="ch-head-zman-name">${words.sunset}</span><bdi dir="ltr" class="ch-head-zman-time">16:55</bdi></span><span class="ch-head-zman-row is-next" aria-hidden="true"><span class="ch-head-zman-name">${words.tzeit}</span><bdi dir="ltr" class="ch-head-zman-time">17:09</bdi></span></button>`;
       assert(lineOf(html) === want, `${locale}: ${lineOf(html)}`);
-      // Their own row: the header's last child, after the side column (the buttons and the weather), never in the text column
-      const text = html.slice(html.indexOf('<div class="ch-head-text">'), html.indexOf('<div class="ch-head-side">'));
-      assert(text.includes('class="ch-head-title"') && !text.includes('ch-head-zman') && html.indexOf('<div class="ch-head-foot"><button type="button" class="ch-head-zman"') > html.indexOf('<div class="ch-head-side">') && html.endsWith('</button></div></header>'), `${locale}: the lines are the header's last row: ${html.slice(html.indexOf('<div class="ch-head-side">'))}`);
+      // Inside the text column, after the date lines and before the side column
+      assert(html.indexOf('class="ch-head-title"') >= 0 && html.indexOf('class="ch-head-zman"') > html.indexOf('class="ch-head-title"') && html.indexOf('class="ch-head-zman"') < html.indexOf('class="ch-head-side"'), `${locale}: the lines sit under the date lines`);
       const edges = lineOf(header(locale, { zmanWindow: { last: midnight, next: dawn }, zmanimOpen: true }));
       assert(edges.includes(`aria-label="${words.labelEdges}" aria-haspopup="dialog" aria-expanded="true"`) && edges.includes(`<span class="ch-head-zman-name">${words.yesterday}</span><bdi dir="ltr" class="ch-head-zman-time">23:24</bdi>`) && edges.includes(`<span class="ch-head-zman-name">${words.tomorrow}</span><bdi dir="ltr" class="ch-head-zman-time">04:44</bdi>`), `${locale} edges: ${edges}`);
       const one = lineOf(header(locale, { zmanWindow: { last: sunset, next: null } }));
@@ -784,12 +782,11 @@ async function runChecks(): Promise<void> {
       const keyed = lineOf(header(locale, { zmanWindow: { last: sunset, next: zman('CANDLE_LIGHTING', TODAY, '16:35', 'today') } }));
       assert(keyed.includes('class="ch-head-zman-row is-next is-key"') && keyed.includes('class="ch-head-zman-row is-last"'), `${locale}: the accent is the window row's line: ${keyed}`);
       assert(!header(locale, { zmanWindow: { last: sunset, next: tzeit }, onZmanim: undefined }).includes('ch-head-zman') && !header(locale, { zmanWindow: null }).includes('ch-head-zman') && !header(locale, {}).includes('ch-head-zman'), `${locale}: no lines without the zmanim button or a window`);
-      assert(!header(locale, { zmanWindow: null }).includes('ch-head-foot') && !header(locale, { zmanWindow: { last: sunset, next: tzeit }, onZmanim: undefined }).includes('ch-head-foot'), `${locale}: no empty row without the lines`);
     }
     assert(lineOf(header('en', { zmanWindow: { last: null, next: zman('SOF_SHMA_GRA', TODAY, '08:37', 'today', 'gra') } })).includes('<span class="ch-head-zman-name">Latest time for Shema (GRA)</span>'), 'the name carries its opinion, as in the sheet');
   });
 
-  await check('the zman lines open the sun sheet when tapped, and their CSS: a 44 px tap target, two lines of 14 px muted, each line running text so a name that wraps keeps its time after its last word (never a line of its own), a row of the header\'s full width on a phone and back under the date lines from 560 px wide (a grid, the side column spanning both rows), the next one\'s time in the text colour and bold, a window row\'s in the accent, tabular figures, logical properties only, a visible focus ring, no hover', async () => {
+  await check('the zman lines open the sun sheet when tapped, and their CSS: a 44 px tap target, two lines of 14 px muted, each line running text so a name that wraps keeps its time after its last word (never a line of its own), the next one\'s time in the text colour and bold, a window row\'s in the accent, tabular figures, logical properties only, a visible focus ring, no hover', async () => {
     installWindow();
     let opened = 0;
     const lines = { last: { row: { key: 'SHKIA', opinion: null, at: il(TODAY, '16:55') }, tz: TZ, when: 'today' as const }, next: { row: { key: 'TZEIT', opinion: null, at: il(TODAY, '17:09') }, tz: TZ, when: 'today' as const } };
@@ -811,36 +808,14 @@ async function runChecks(): Promise<void> {
     assert(/color:\s*var\(--ch-text\)/.test(rule('.ch-head-zman-row.is-next .ch-head-zman-time')) && /font-weight:\s*600/.test(rule('.ch-head-zman-row.is-next .ch-head-zman-time')), 'the next one\'s time');
     assert(/color:\s*var\(--ch-accent\)/.test(rule('.ch-head-zman-row.is-key .ch-head-zman-time')), 'the accent');
     assert(/outline:\s*2px solid var\(--ch-accent\)/.test(rule('.ch-head-zman:focus-visible')), 'the focus ring');
-    // Running text, not a wrapping flex row: a flex row wraps whole items, so a name wider than the line took a line of its
-    // own and its time a line after it (owner 2026-11-29). The name and the time touch in the markup (no space, pinned by the
-    // HTML above), so the time stays glued to the name's last word, and the gap is the name's end margin.
+    // Running text, not a wrapping flex row (owner 2026-11-29): a flex row wraps whole items, so beside four buttons a name
+    // wider than the text column ("סוף זמן קריאת שמע (גר״א)" on a 430 px phone) took a line of its own and its time a line
+    // after it. The name and the time touch in the markup (no space, pinned by the HTML above), so the time stays glued to
+    // the name's last word, and the gap is the name's end margin.
     const row = rule('.ch-head-zman-row');
     assert(/display:\s*block/.test(row) && !/flex|column-gap/.test(row), `.ch-head-zman-row: ${row}`);
     assert(/margin-inline-end:\s*0\.4em/.test(rule('.ch-head-zman-name')), 'the gap before the time');
-    // A row of the header's full width: the flex header wraps it onto a line of its own, under the text and the side columns
-    const foot = rule('.ch-head-foot');
-    assert(/flex:\s*1 1 100%/.test(foot) && /min-inline-size:\s*0/.test(foot), `.ch-head-foot: ${foot}`);
-    // From 560 px wide (and not a short window, whose header hides the lines), the text column has room: a grid puts the lines back
-    // under the date lines, the side column spanning both rows, so a taller side column never pushes them down.
-    const wideOpen = '@media (min-width: 560px) and (min-height: 521px) {';
-    assert(HOME_SHELL_CSS.split(wideOpen).length === 2, 'the wide block exists once');
-    const wideAt = HOME_SHELL_CSS.indexOf(wideOpen);
-    const wideBlock = HOME_SHELL_CSS.slice(wideAt, HOME_SHELL_CSS.indexOf('\n}\n', wideAt));
-    const wideRule = (selector: string) => {
-      const found = new RegExp(`\\n {2}${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(wideBlock);
-      assert(found, `no rule ${selector} in the wide block`);
-      return found[1];
-    };
-    const grid = wideRule('.ch-head');
-    assert(/display:\s*grid/.test(grid) && /grid-template-columns:\s*minmax\(0, 1fr\) auto/.test(grid) && /grid-template-rows:\s*auto 1fr/.test(grid) && /row-gap:\s*0/.test(grid), `the wide .ch-head: ${grid}`);
-    assert(/grid-area:\s*1 \/ 1\s*;/.test(wideRule('.ch-head-text')) && /grid-area:\s*1 \/ 2 \/ 3 \/ 3\s*;/.test(wideRule('.ch-head-side')) && /grid-area:\s*2 \/ 1\s*;/.test(wideRule('.ch-head-foot')), 'the text, the side over both rows, the lines under the text');
-    assert(HOME_SHELL_CSS.indexOf('\n.ch-head-side {') < wideAt && wideAt < HOME_SHELL_CSS.indexOf(`@media ${SHORT_UPRIGHT_QUERY} {`), 'after the base rules it overrides, before the short headers');
-    // The widths: the widest line with its time is 298 px (Russian "Конец времени Шма (Маген Авраам)", measured in Chrome with
-    // the system font, 2026-11-29; Hebrew 253, English 288). A phone's row is the header less its 16 px sides, so it holds every
-    // line from 330 px; from 560 px the text column beside four buttons (200 px) and the 12 px gap holds it too.
-    const WIDEST_LINE_PX = 298;
-    assert(330 - 2 * 16 >= WIDEST_LINE_PX && 560 - 2 * 16 - 12 - (4 * 44 + 3 * 8) >= WIDEST_LINE_PX, 'the arithmetic');
-    const zmanCss = HOME_SHELL_CSS.split('\n.').filter((b) => b.startsWith('ch-head-zman') || b.startsWith('ch-head-foot')).join('\n') + wideBlock;
+    const zmanCss = HOME_SHELL_CSS.split('\n.').filter((b) => b.startsWith('ch-head-zman')).join('\n');
     assert(!/(?:^|[^-])(?:left|right|top|bottom|width)\s*:|(?:margin|padding)-(?:left|right)/m.test(zmanCss) && !/:hover/.test(zmanCss), `physical properties or hover: ${zmanCss}`);
   });
 
@@ -865,26 +840,9 @@ async function runChecks(): Promise<void> {
     assert(!fits(360, 4) && !fits(363, 4) && fits(364, 4) && fits(388, 4) && fits(390, 4), 'four buttons: a 360 px phone wraps, 364 and wider do not');
     // What the day is left beside the buttons, in px: as before the zmanim button at 320 px, and never narrower than the basis while it stays on the line
     assert(320 - 2 * pad - gap - buttons(3) >= Number(basis[1]), 'at 320 px the day keeps its room beside three buttons');
-    // Under that width four buttons wrap under the text column, which then has the header's whole width: the zman lines
-    // stay right under the date lines, before the buttons, as before their row (owner 2026-11-29): the side column goes
-    // after them (order), the rows touch, and the lines keep the gap the side column had.
-    const narrowOpen = `@media (width < ${Number(basis[1]) + gap + buttons(4) + 2 * pad}px) {`;
-    assert(narrowOpen === '@media (width < 364px) {' && HOME_SHELL_CSS.split(narrowOpen).length === 2, `the narrow block: ${narrowOpen}`);
-    const narrowAt = HOME_SHELL_CSS.indexOf(narrowOpen);
-    const narrow = HOME_SHELL_CSS.slice(narrowAt, HOME_SHELL_CSS.indexOf('\n}\n', narrowAt));
-    const four = '.ch-head:has(.ch-head-buttons > :nth-child(4))';
-    const narrowRule = (selector: string) => {
-      const found = new RegExp(`\\n {2}${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(narrow);
-      assert(found, `no rule ${selector} in the narrow block`);
-      return found[1];
-    };
-    assert(/^\s*row-gap:\s*0;\s*$/.test(narrowRule(`${four}:has(.ch-head-foot)`)), 'the rows touch only when the lines are there');
-    assert(/^\s*order:\s*1;\s*$/.test(narrowRule(`${four} .ch-head-side`)), 'the side column after the lines');
-    assert(new RegExp(`^\\s*margin-block-end:\\s*${gap}px;\\s*$`).test(narrowRule(`${four} .ch-head-foot`)), 'the lines keep the gap before the side column');
-    assert(HOME_SHELL_CSS.indexOf('\n.ch-head-foot {') < narrowAt && narrowAt < HOME_SHELL_CSS.indexOf(`@media ${SHORT_UPRIGHT_QUERY} {`), 'after the base rules, before the short headers');
   });
 
-  await check('the short header (a phone held sideways): one @media (max-height: 520px) and (orientation: landscape) block, last in HOME_SHELL_CSS with indented selectors, the header never wraps, the title one line of 17 px, the text children in a row with the zone on a line of its own, the holiday, zman lines\' row, weather place, range and days hidden, the Hebrew date line and the temperature kept, the buttons still 44 px, logical properties only', () => {
+  await check('the short header (a phone held sideways): one @media (max-height: 520px) and (orientation: landscape) block, last in HOME_SHELL_CSS with indented selectors, the header never wraps, the title one line of 17 px, the text children in a row with the zone on a line of its own, the holiday, zman lines, weather place, range and days hidden, the Hebrew date line and the temperature kept, the buttons still 44 px, logical properties only', () => {
     const open = '@media (max-height: 520px) and (orientation: landscape) {';
     assert(HOME_SHELL_CSS.split(open).length === 2, 'the short-header block exists once');
     const start = HOME_SHELL_CSS.indexOf(open);
@@ -902,7 +860,7 @@ async function runChecks(): Promise<void> {
     const text = rule('.ch-head-text');
     assert(/display:\s*flex/.test(text) && /flex-wrap:\s*wrap/.test(text), `.ch-head-text: ${text}`);
     assert(/flex-basis:\s*100%/.test(rule('.ch-head-zone')), 'the zone has a line of its own');
-    for (const gone of ['.ch-head .ch-day-holiday', '.ch-head-foot', '.ch-head-next', '.ch-head-weather-place', '.ch-head-weather-range', '.ch-head-weather-days']) {
+    for (const gone of ['.ch-head .ch-day-holiday', '.ch-head-zman', '.ch-head-next', '.ch-head-weather-place', '.ch-head-weather-range', '.ch-head-weather-days']) {
       assert(/display:\s*none/.test(rule(gone)), `${gone} is hidden`);
     }
     // The header's holiday line only (final review): a bare .ch-day-holiday would also hide the holiday names in the

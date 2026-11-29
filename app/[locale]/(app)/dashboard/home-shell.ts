@@ -22,16 +22,10 @@
 //   line, joined by dots (.ch-head-line, each part after the date is a .ch-head-next). When
 //   they don't fit, a part starts the next line and its dot falls before the line's
 //   start, clipped by overflow: clip: no stray dot.
-// - The two zman lines (.ch-head-foot, owner 2026-11-29) are the header's last row. On a phone it has the header's whole
-//   width, under the date and the weather: beside four buttons the text column is 146 px on a 390 px phone and 186 px on a
-//   430 px one, and the widest line with its time is 298 px (Russian; Hebrew 253, English 288), so a name took two lines
-//   and its time a third. The row holds every line from a 330 px phone. Under 364 px, where four buttons wrap under the
-//   day and the text column has the whole width anyway, the row stays under the date lines, before the buttons, as the
-//   lines were. From 560 px wide the text column beside four buttons holds it too, so a grid puts the lines back under the
-//   date lines, the side column spanning both rows (a taller side column would otherwise push them under the weather,
-//   leaving a gap under the date). Each line is running text, not a wrapping flex row (which wraps whole items: a name
-//   wider than the line took a line of its own, then its time one more): the time touches the name in the markup, so a
-//   name that still wraps (a 320 px phone) keeps its time after its last word.
+// - Each zman line is running text, not a wrapping flex row (owner 2026-11-29): a flex row wraps whole items, so beside
+//   four buttons a name wider than the text column ("סוף זמן קריאת שמע (גר״א)", 161 px, in a column of 131 to 186 px on a
+//   phone) took a line of its own and its time a third. The time touches the name in the markup, so it stays after the
+//   name's last word; a long name takes two lines, never a line of time alone.
 // - The holiday cells (.ch-day-holiday) come first, ahead of the header's rules, as they
 //   were ahead of them when the theme held them: a header line that is also a holiday cell
 //   keeps the same winner.
@@ -98,10 +92,6 @@ export const HOME_SHELL_CSS = `
   margin: 4px 0 0;
   font-size: 13px;
   color: var(--ch-muted);
-}
-.ch-head-foot {
-  flex: 1 1 100%;
-  min-inline-size: 0;
 }
 .ch-head-zman {
   display: flex;
@@ -566,40 +556,6 @@ export const HOME_SHELL_CSS = `
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
 }
-/* Under 364 px four buttons wrap under the text column (see the note at the top), which then has the header's whole
-   width: the zman lines stay right under the date lines and before the buttons, as before they had a row of their own.
-   The side column goes after them, the rows touch, and the lines keep the 12 px gap the side column had. */
-@media (width < 364px) {
-  .ch-head:has(.ch-head-buttons > :nth-child(4)):has(.ch-head-foot) {
-    row-gap: 0;
-  }
-  .ch-head:has(.ch-head-buttons > :nth-child(4)) .ch-head-side {
-    order: 1;
-  }
-  .ch-head:has(.ch-head-buttons > :nth-child(4)) .ch-head-foot {
-    margin-block-end: 12px;
-  }
-}
-/* From 560 px wide the text column has room for every zman line beside four buttons: the lines go back under the date
-   lines (a grid: the text, then the lines, the side column over both rows, its extra height in the lines' row). Not in a
-   short window (the one-line header below, which hides the lines). */
-@media (min-width: 560px) and (min-height: 521px) {
-  .ch-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto 1fr;
-    row-gap: 0;
-  }
-  .ch-head-text {
-    grid-area: 1 / 1;
-  }
-  .ch-head-side {
-    grid-area: 1 / 2 / 3 / 3;
-  }
-  .ch-head-foot {
-    grid-area: 2 / 1;
-  }
-}
 /* A short phone held upright, on the Month tab (owner 2026-11-26): the header is one line, the day's short form over
    the Hebrew date beside the buttons, so the Month's day list keeps its room (a 375 x 667 phone: about 76 px of list
    with the full header, 124 with this one). The day shows its weekday only where the text column has 140 px (a
@@ -610,7 +566,6 @@ export const HOME_SHELL_CSS = `
    countdown and the weather go, as on a phone held sideways. */
 @media ${SHORT_UPRIGHT_QUERY} {
   .ch-home-top.is-month .ch-head {
-    display: flex;
     flex-wrap: nowrap;
     align-items: center;
     gap: 12px;
@@ -663,7 +618,7 @@ export const HOME_SHELL_CSS = `
     margin: 0;
   }
   .ch-home-top.is-month .ch-day-holiday,
-  .ch-home-top.is-month .ch-head-foot,
+  .ch-home-top.is-month .ch-head-zman,
   .ch-home-top.is-month .ch-head-next,
   .ch-home-top.is-month .ch-head-weather,
   .ch-home-top.is-month .ch-head-weather-ghost {
@@ -700,7 +655,7 @@ export const HOME_SHELL_CSS = `
     margin: 0;
   }
   .ch-head .ch-day-holiday,
-  .ch-head-foot,
+  .ch-head-zman,
   .ch-head-next,
   .ch-head-weather-place,
   .ch-head-weather-range,
