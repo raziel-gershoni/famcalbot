@@ -3647,6 +3647,8 @@ async function main() {
     const block = HOME_SHELL_CSS.slice(at, HOME_SHELL_CSS.indexOf('\n}\n', at));
     const inner = (selector: string) => cssRule(block, selector);
     assert(decl(inner('.ch-home-top.is-month .ch-head'), 'flex-wrap') === 'nowrap' && decl(inner('.ch-home-top.is-month .ch-head'), 'padding') === '6px 16px', 'one line, 6 px above and below');
+    // A flex row even from 560 px wide, where the full header is a grid (a portrait window 560 to 700 px wide and tall)
+    assert(decl(inner('.ch-home-top.is-month .ch-head'), 'display') === 'flex', 'the one-line header is a flex row');
     assert(decl(inner('.ch-home-top.is-month .ch-head-short'), 'display') === 'block' && decl(inner('.ch-home-top.is-month .ch-head-short'), 'font-size') === '17px', 'the short day shows');
     const title = inner('.ch-home-top.is-month .ch-head-title');
     assert(decl(title, 'position') === 'absolute' && decl(title, 'clip-path') === 'inset(50%)' && decl(title, 'inline-size') === '1px' && decl(title, 'overflow') === 'clip', `the long day hidden but read: ${title}`);
@@ -3658,7 +3660,7 @@ async function main() {
       assert(found.length === 1, `${found.length} rules for ${selector} in the upright block`);
       return found[0].body;
     };
-    for (const gone of ['.ch-day-holiday', '.ch-head-zman', '.ch-head-next', '.ch-head-weather', '.ch-head-weather-ghost']) {
+    for (const gone of ['.ch-day-holiday', '.ch-head-foot', '.ch-head-next', '.ch-head-weather', '.ch-head-weather-ghost']) {
       assert(decl(ruleOf(gone), 'display') === 'none', `${gone} goes: ${ruleOf(gone)}`);
     }
     assert(decl(ruleOf('.ch-head-text'), 'flex') === '1 1 0', `the text column shares what the buttons leave: ${ruleOf('.ch-head-text')}`);
@@ -10851,7 +10853,7 @@ async function main() {
   const zmanLine = (m: Home) => elements(m.container).filter((e) => e.localName === 'button' && e.className.split(' ').includes('ch-head-zman'));
   const zmanDates = () => zmanimCalls.map((c) => c.query.get('date'));
 
-  await check('#128n the header\'s zman lines: one request for today with the home (user_id and date in the query, the init data in the header only), then under the date lines the zman that passed (Shema 08:37 at 10:00) over the next (Sunset 17:55), whose tap opens the sun sheet; at that time they move on: past the day\'s last, tomorrow\'s list is asked once and they read Sunset 17:55 over "Tomorrow: Sunrise 06:54"', async () => {
+  await check('#128n the header\'s zman lines: one request for today with the home (user_id and date in the query, the init data in the header only), then in their own row under the date and the weather the zman that passed (Shema 08:37 at 10:00) over the next (Sunset 17:55), whose tap opens the sun sheet; at that time they move on: past the day\'s last, tomorrow\'s list is asked once and they read Sunset 17:55 over "Tomorrow: Sunrise 06:54"', async () => {
     resetHome();
     const tg = fakeTelegramHome();
     fakeWindow.Telegram = { WebApp: tg.webApp };
@@ -10865,7 +10867,7 @@ async function main() {
       assert(first.method === 'GET' && first.path === '/api/zmanim' && first.query.get('user_id') === '5550001' && first.headers['X-Telegram-Init-Data'] === tg.webApp.initData && !/hash=|auth_date|query_id/.test(first.url), `${first.url}`);
       let line = zmanLine(m);
       assert(line.length === 1 && line[0].getAttribute('aria-label') === 'Last zman: Latest time for Shema (GRA), 08:37. Next zman: Sunset, 17:55' && line[0].textContent === 'Latest time for Shema (GRA)08:37Sunset17:55', `line ${show(line.map((l) => [l.getAttribute('aria-label'), l.textContent]))}`);
-      assert((line[0].parentNode as FakeElement).className === 'ch-head-text', 'in the text column');
+      assert((line[0].parentNode as FakeElement).className === 'ch-head-foot' && ((line[0].parentNode as FakeElement).parentNode as FakeElement).className === 'ch-head', 'in the header\'s own row');
       // Its tap opens the sun sheet, which asks for today itself
       m.click(line[0]);
       await settle();

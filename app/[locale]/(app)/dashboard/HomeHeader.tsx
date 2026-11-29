@@ -11,10 +11,14 @@
 // day's heading, its short forms ("Thu 26 Nov", and "26 Nov" where that has no room), hidden but on a short phone held
 // upright on the Month tab, where the header is one line (HOME_SHELL_CSS) and the long day stays the heading for screen
 // readers.
-// Under the date lines, two lines at the person's place: the zman that passed last ("Sunset 16:42", "Yesterday: Midnight
+// The header's last row, two lines at the person's place: the zman that passed last ("Sunset 16:42", "Yesterday: Midnight
 // 23:24" before today's first) over the next one still ahead ("Tzeit 16:58", "Tomorrow: Dawn 05:01" once today's are
 // past); zmanWindowOf in zmanim-list.ts picks both from the sun sheet's own lists. One quiet button that opens the zmanim
-// sheet, each time in the accent for the candle lighting and the end of Shabbat or Yom Tov, as in the sheet.
+// sheet, each time in the accent for the candle lighting and the end of Shabbat or Yom Tov, as in the sheet. On a phone
+// the row has the header's whole width, under the date and the weather (owner 2026-11-29: beside the buttons the text
+// column was too narrow for "Latest time for Shema (GRA)" and its time); under 364 px, where four buttons wrap under the
+// day, and from 560 px wide it sits right under the date lines (HOME_SHELL_CSS). Each line is running text with the time
+// touching the name, so a name that still wraps keeps its time after its last word.
 
 import { useLocale, useTranslations } from 'next-intl';
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudRainWind, CloudSnow, CloudSun, Clock, Flame, MapPin, Snowflake, Sun, type LucideIcon } from 'lucide-react';
@@ -237,7 +241,6 @@ export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSen
             <bdi>{holidayTitles(holidays)}</bdi>
           </p>
         ) : null}
-        {zmanWindow && onZmanim ? <ZmanWindowLines lines={zmanWindow} open={zmanimOpen ?? false} onOpen={onZmanim} /> : null}
         {zone ? <p className="ch-head-zone">{t('shell.timesIn', { zone: zoneLabel(zone, locale) })}</p> : null}
       </div>
       <div className="ch-head-side">
@@ -277,6 +280,11 @@ export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSen
         </div>
         {weather ? <WeatherBlock weather={weather} /> : null}
       </div>
+      {zmanWindow && onZmanim ? (
+        <div className="ch-head-foot">
+          <ZmanWindowLines lines={zmanWindow} open={zmanimOpen ?? false} onOpen={onZmanim} />
+        </div>
+      ) : null}
     </header>
   );
 }
