@@ -21,6 +21,7 @@ import { readRange, sourcesFor } from '@/src/services/calendar-read';
 import { carryOverReadItems } from '@/src/services/calendar-read/famcal';
 import { displayColourFor, displayColourMap, rememberLiveColours } from '@/src/services/native-calendar/colour';
 import { toCalendarDto, toCarryOverDto, toRangeDays } from '@/src/services/calendar-read/dto';
+import { mergeSameGoogleEvents } from '@/src/services/calendar-read/same-event';
 import type { GoogleRead, RangeRead, ReadItem } from '@/src/services/calendar-read/types';
 import { fetchOpenReminderItems, openRemindersCutoff } from '@/src/services/native-reminders/open-reminders';
 import { zmanClockIfNeeded } from '@/src/services/zmanim/reminder-clock';
@@ -187,7 +188,8 @@ export async function GET(request: NextRequest) {
       sources: sourcesDto(applicable, read),
       partner: famcal?.status === 'ok' && famcal.partner ? { name: famcal.partner.name } : null,
       calendars: legend.map(toCalendarDto),
-      days: toRangeDays(read.items, from, to, tz, now, today, user.reminderTime, clock),
+      // The same Google event on several chosen calendars is listed once (the summaries read every copy).
+      days: toRangeDays(mergeSameGoogleEvents(read.items), from, to, tz, now, today, user.reminderTime, clock),
       ...(carryOvers ? { carryOvers } : {}),
     };
     // The colours as drawn: a FamCal calendar too close to another is shifted on screen only.

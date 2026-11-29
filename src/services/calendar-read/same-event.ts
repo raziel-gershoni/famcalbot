@@ -1,0 +1,71 @@
+// One Google event on several chosen calendars, once on the calendar screen (spec
+// docs/superpowers/specs/2026-11-29-calendar-same-event-design.md). The range route calls it
+// between readRange and toRangeDays. The summaries never do: they read every copy, to say whose
+// an invitation is and whether both partners accepted it. Pure: no clock, no I/O.
+
+import type { ReadItem } from './types';
+
+/** A time as an instant (epoch ms) for a timed value, the date itself for an all-day one; unreadable text as it is. */
+function timeKey(value: string | null): string {
+  if (!value) return '';
+  if (!value.includes('T')) return value;
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? value : String(t);
+}
+
+/**
+ * Google's identity of one occurrence on any calendar: its iCalUID (the event id for an entry cached
+ * without it), the occurrence's original start, and its start and end. Null for a FamCal item and for a
+ * Google one with neither id.
+ */
+function sameEventKey(item: ReadItem): string | null {
+  if (item.source !== 'google') return null;
+  const uid = item.google?.iCalUID || item.event.eventId;
+  if (!uid) return null;
+  return JSON.stringify([uid, timeKey(item.originalStart), timeKey(item.event.start), timeKey(item.event.end)]);
+}
+
+/**
+ * Which copy is shown: the organizer's (on a chosen calendar), then the person's own calendar's (not
+ * spouse-labelled), then the first in the reader's order. The rank never depends on the window asked for.
+ */
+function rank(item: ReadItem): number {
+  if (item.google?.organizedHere) return 0;
+  return item.calendar.mine ? 1 : 2;
+}
+
+/**
+ * The items with every group of copies of one Google occurrence folded into one: the shown copy (rank),
+ * at the first copy's place, with the other copies' calendars as `alsoOn` in the reader's order. FamCal
+ * items and single copies come back as they are (the same objects); the input is not changed.
+ */
+export function mergeSameGoogleEvents(items: readonly ReadItem[]): ReadItem[] {
+  const groups = new Map<string, ReadItem[]>();
+  for (const item of items) {
+    const key = sameEventKey(item);
+    if (key === null) continue;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+
+  const out: ReadItem[] = [];
+  const placed = new Set<string>();
+  for (const item of items) {
+    const key = sameEventKey(item);
+    const group = key === null ? undefined : groups.get(key);
+    if (!group || group.length === 1) {
+      out.push(item);
+      continue;
+    }
+    if (placed.has(key as string)) continue;
+    placed.add(key as string);
+    // Array#reduce keeps the first of equal ranks, so ties go to the reader's order.
+    const shown = group.reduce((best, copy) => (rank(copy) < rank(best) ? copy : best));
+    // Each other calendar once, never the shown copy's own.
+    const seen = new Set([shown.calendar.id]);
+    const alsoOn = group.filter((copy) => copy !== shown && !seen.has(copy.calendar.id) && seen.add(copy.calendar.id)).map((copy) => copy.calendar);
+    out.push(alsoOn.length > 0 ? { ...shown, alsoOn } : shown);
+  }
+  return out;
+}

@@ -41,7 +41,7 @@ import {
 import { openExternalLink } from '@/src/lib/telegram-ui';
 import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { hebrewRepeatText, type HebrewRepeat } from './hebrew-repeat-words';
-import { AnniversaryCount, BirthdayIcon, PersonChip, ReminderIcon, useItemTitle } from './ItemRow';
+import { AnniversaryCount, BirthdayIcon, googleCalendarNames, InvitationChip, PersonChip, ReminderIcon, useItemTitle } from './ItemRow';
 import { zmanRuleWords } from '@/src/lib/calendar-view/zman-words';
 
 /** A calendar's colour is only an accent (Ruling R7), and only a plain hex one is drawn. */
@@ -266,7 +266,7 @@ export function ItemSheet({ row, today, tz, onClose, actions }: ItemSheetProps) 
       : item.calendar.id === null
         ? t('sheet.partnerCalendar', { name: rawName })
         : item.source === 'google'
-          ? t('row.googleCalendar', { calendar: rawName })
+          ? t('row.googleCalendar', { calendar: googleCalendarNames(rawName, item) })
           : rawName;
   const location = item.location && item.location.trim() !== '' ? item.location.trim() : null;
   const notes = item.description && item.description.trim() !== '' ? item.description.trim() : null;
@@ -289,10 +289,11 @@ export function ItemSheet({ row, today, tz, onClose, actions }: ItemSheetProps) 
         ) : null}
       </div>
       <When item={item} tz={tz} />
-      {tags.length > 0 || whose.person || whose.relation === 'both' ? (
+      {tags.length > 0 || whose.person || whose.relation === 'both' || item.invitation ? (
         <p className="ch-sheet-tags">
           {tags.length > 0 ? <span>{tags.join(' · ')}</span> : null}
           <PersonChip whose={whose} />
+          <InvitationChip item={item} />
         </p>
       ) : null}
       {state ? <p className="ch-sheet-state">{state}</p> : null}

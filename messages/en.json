@@ -180,6 +180,8 @@
       "birthday": "Birthday",
       "anniversary": "{n, plural, one {# year} other {# years}}",
       "googleCalendar": "Google · {calendar}",
+      "invitation": "Invitation",
+      "invitationFrom": "Invitation from {name}",
       "partnerDone": "{name}: done",
       "partnerNotYet": "{name}: not yet"
     },

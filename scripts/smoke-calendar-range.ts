@@ -144,7 +144,7 @@ const famcalCalls: { user: Row; window: { from: Date; to: Date }; opts: Row }[] 
 const googleCalls: { user: Row; window: { from: Date; to: Date }; opts: Row }[] = [];
 const carryCalls: { userId: number; ctx: Row; cutoff: Date; tz: string; cap: number }[] = [];
 let famcalMode: 'ok' | 'error' | 'reject' | 'broken' | 'zman' = 'ok';
-let googleMode: 'ok' | 'partialStale' | 'gone' | 'unsorted' | 'reject' = 'ok';
+let googleMode: 'ok' | 'partialStale' | 'gone' | 'unsorted' | 'reject' | 'shared' = 'ok';
 let carryMode: 'ok' | 'throw' | 'zman' = 'ok';
 /** The zman clock the route asked for: whether anything read needed one, whose, and in which zone. */
 const clockCalls: { needed: boolean; userId: number; zone: string }[] = [];
@@ -410,6 +410,17 @@ function installStubs() {
           items: [googleItem(FAMILY, 'g-pickup', 'School pickup', '2026-10-16T15:00:00-04:00', '2026-10-16T15:30:00-04:00')],
         };
       }
+      if (googleMode === 'shared') {
+        // One invitation on both chosen calendars (the spouse's first in the reader's order), and one plain event.
+        const flight = (calendar: Row) => {
+          const it = googleItem(calendar, 'g-flight', 'Flight', '2026-10-16T09:00:00-04:00', '2026-10-16T12:00:00-04:00');
+          return { ...it, event: { ...it.event, invitation: { from: 'Shira', answer: 'needsAction' } }, google: { ...it.google, iCalUID: 'flight@google.com' } };
+        };
+        return {
+          read: { status: 'ok', calendars: [FAMILY, SPOUSE], goneIds: [], partial: null, stale: false },
+          items: [flight(SPOUSE), flight(FAMILY), googleItem(FAMILY, 'g-pickup', 'School pickup', '2026-10-16T15:00:00-04:00', '2026-10-16T15:30:00-04:00')],
+        };
+      }
       const items =
         googleMode === 'unsorted'
           ? [
@@ -640,6 +651,20 @@ async function main() {
     assert(afterQueue.length === 3, `after() got ${afterQueue.length} tasks`);
     await afterQueue[0]();
     assert(fetched.includes('background refresh ran'), 'the deferred refresh did not run');
+  });
+
+  await check('#11b the same Google event on two chosen calendars is answered once (the person\'s own copy, the other calendar\'s name in alsoOn) with who invited them; readRange itself, the summaries\' reader, keeps both copies', async () => {
+    seed();
+    googleMode = 'shared';
+    const r = await get('sources=google', { tg: TG.dana });
+    assertSame(keysOn(r.body, '2026-10-16'), [`google|${FAMILY.id}|g-flight`, `google|${FAMILY.id}|g-pickup`], 'today');
+    const [flight, pickup] = r.body.days[0].items;
+    assertSame([flight.alsoOn, flight.invitation, flight.calendar.name], [['Dan'], { from: 'Shira' }, 'Family'], 'the flight');
+    assert(!('alsoOn' in pickup) && !('invitation' in pickup), `pickup ${show(pickup)}`);
+    assert(!JSON.stringify(r.body).includes('needsAction'), 'the answer reached the client');
+    const toUser = (id: number) => ({ ...DB.user.find((u) => u.id === id), telegramId: null });
+    const read = await reader.readRange(toUser(50), '2026-10-16', '2026-10-17', { tz: NY, deadlineMs: 1000, sources: ['google'] });
+    assertSame(read.items.map((i: Row) => i.key), [`google|${SPOUSE.id}|g-flight`, `google|${FAMILY.id}|g-flight`, `google|${FAMILY.id}|g-pickup`], 'readRange keeps every copy');
   });
 
   await check('#12 Google errors keep their reason; a FamCal error is reported and leaves the days unanswered', async () => {

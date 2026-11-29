@@ -22,6 +22,10 @@
 //   colour alone. No usable colour keeps today's tones (the accent, or orange).
 // - The "Google · <calendar>" chip in the same colour, as a Month chip: filled for the
 //   viewer's calendar, outlined for the partner's; no usable colour keeps the grey outline.
+//   The same Google event on several chosen calendars is one row, and the chip names them all,
+//   the shown copy's first ("Google · Family, Noa"; same-event spec 2026-11-29).
+// - An invitation (someone outside the chosen calendars organized it) gets a chip, "Invitation
+//   from Shira" with the name isolated, or "Invitation" when Google gave no name.
 
 import { Fragment, type CSSProperties } from 'react';
 import { Cake } from 'lucide-react';
@@ -59,15 +63,31 @@ export function CalendarStripe({ color, mine }: { color: string | null; mine: bo
   return <span className={`ch-stripe${mine ? '' : ' is-partner'}${cal.className}`} style={cal.style} aria-hidden="true" />;
 }
 
-/** "Google · <calendar>" in the calendar's colour: filled for the viewer's calendar, outlined for the partner's. */
+/** The calendars a Google item is on, the shown copy's (`first`) first: "Family, Noa" (one name for most items). */
+export function googleCalendarNames(first: string, item: Pick<ItemDTO, 'alsoOn'>): string {
+  return [first, ...(item.alsoOn ?? [])].join(', ');
+}
+
+/** "Google · <calendars>" in the shown calendar's colour: filled for the viewer's calendar, outlined for the partner's. */
 function GoogleChip({ item, mine }: { item: ItemDTO; mine: boolean }) {
   const t = useTranslations('calendarHome');
   const cal = calendarMark(item.calendar.color);
   return (
     <span className={`ch-chip ch-chip-outline ch-cal-chip${mine ? '' : ' is-partner'}${cal.className}`} style={cal.style} dir="auto">
-      {t('row.googleCalendar', { calendar: item.calendar.name })}
+      {t('row.googleCalendar', { calendar: googleCalendarNames(item.calendar.name, item) })}
     </span>
   );
+}
+
+/**
+ * Someone outside the chosen calendars organized this Google event: "Invitation from Shira", or "Invitation"
+ * with no name. The name is isolated and the chip follows the page's direction, as the partner chip does.
+ */
+export function InvitationChip({ item }: { item: ItemDTO }) {
+  const t = useTranslations('calendarHome');
+  const invitation = item.invitation;
+  if (!invitation) return null;
+  return <span className="ch-chip">{invitation.from ? t('row.invitationFrom', { name: isolate(invitation.from) }) : t('row.invitation')}</span>;
 }
 
 /** The reminder's icon (decorative: the state is also in text beside it). */
@@ -293,6 +313,7 @@ export function ItemRow({ row, day, tz, onOpen, lift: liftIn }: ItemRowProps) {
                 </>
               ) : null}
               <PersonChip whose={whose} item={item} />
+              <InvitationChip item={item} />
               {item.source === 'google' ? <GoogleChip item={item} mine={whose.mine} /> : null}
             </span>
           ) : null}

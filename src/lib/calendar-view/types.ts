@@ -143,6 +143,13 @@ export interface ItemDTO {
   birthday?: boolean;
   /** Google only. */
   htmlLink?: string | null;
+  /**
+   * Google only: the other chosen calendars the same event is on, by name, in the calendars' order. The
+   * screen lists the event once (mergeSameGoogleEvents); the row's chip and the sheet name them all.
+   */
+  alsoOn?: string[];
+  /** Google only: someone outside the chosen calendars organized it. Their Google name, or null when Google gave none. */
+  invitation?: { from: string | null };
 }
 
 /** An instant to sort by; an all-day 'yyyy-MM-dd' reads as UTC midnight, which keeps date order. */

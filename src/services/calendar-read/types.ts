@@ -54,7 +54,19 @@ export interface ReadItem {
     htmlLink: string | null;
     /** editableInHome on the listed instance (google-map.ts); absent in an entry cached before it was kept (read as false). */
     editable?: boolean;
+    /**
+     * Google's iCalUID: the same on every calendar the event is on, and on every occurrence of a series
+     * (same-event.ts tells occurrences apart by originalStart). Absent in an entry cached before it was kept.
+     */
+    iCalUID?: string | null;
+    /** This calendar organized the event (Google's organizer.self). Absent when it did not, or in an older entry. */
+    organizedHere?: boolean;
   };
+  /**
+   * The calendar screen only (mergeSameGoogleEvents): the other chosen Google calendars the same event is on,
+   * in the reader's order. Never set for the summaries.
+   */
+  alsoOn?: CalendarRef[];
 }
 
 export interface ReadRangeOptions {

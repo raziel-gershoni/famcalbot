@@ -180,6 +180,8 @@
       "birthday": "יום הולדת",
       "anniversary": "{n, plural, one {שנה} two {שנתיים} other {# שנים}}",
       "googleCalendar": "Google · {calendar}",
+      "invitation": "הזמנה",
+      "invitationFrom": "הזמנה מאת {name}",
       "partnerDone": "{name}: בוצע",
       "partnerNotYet": "{name}: עוד לא"
     },

@@ -134,6 +134,10 @@ export function toItemDto(item: ReadItem, span: DaySpan | null, opts: ItemDtoOpt
   if (item.source === 'google') {
     dto.birthday = item.google?.birthday ?? false;
     dto.htmlLink = item.google?.htmlLink ?? null;
+    // The same event on other chosen calendars (mergeSameGoogleEvents): their names only.
+    if (item.alsoOn && item.alsoOn.length > 0) dto.alsoOn = item.alsoOn.map((ref) => ref.name);
+    // Someone outside the chosen calendars organized it: their Google name only, never the answer.
+    if (item.event.invitation) dto.invitation = { from: item.event.invitation.from };
   }
   return dto;
 }

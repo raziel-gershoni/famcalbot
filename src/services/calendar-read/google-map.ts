@@ -254,6 +254,8 @@ export function invitationOf(raw: calendar_v3.Schema$Event, readIds: ReadonlySet
  * the assignment at read time). `event` is today's day mapper (calendar.ts fetchEvents)
  * plus the provider tag, without `reminders`, and with the description as plain text,
  * plus `invitation` when invitationOf finds one on `readIds` (the read's calendars, lower case).
+ * `google.iCalUID` and `google.organizedHere` let the calendar screen show one event on several
+ * calendars once (same-event.ts).
  */
 export function mapGoogleEvent(
   raw: calendar_v3.Schema$Event,
@@ -287,6 +289,12 @@ export function mapGoogleEvent(
     rrule: null,
     hebrewRule: null,
     hebrewAnchor: null,
-    google: { birthday: raw.eventType === 'birthday', htmlLink: raw.htmlLink ?? null, editable: editableInHome(raw) },
+    google: {
+      birthday: raw.eventType === 'birthday',
+      htmlLink: raw.htmlLink ?? null,
+      editable: editableInHome(raw),
+      iCalUID: raw.iCalUID || null,
+      ...(raw.organizer?.self ? { organizedHere: true } : {}),
+    },
   };
 }

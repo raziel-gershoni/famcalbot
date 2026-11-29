@@ -436,7 +436,7 @@ async function main() {
     const d = mapGoogleEvent(dentist, FAMILY, 'Family');
     assertEq(
       { source: d.source, key: d.key, title: d.title, kind: d.kind, seriesId: d.seriesId, originalStart: d.originalStart, recurring: d.recurring, rrule: d.rrule, google: d.google },
-      { source: 'google', key: 'google|family@group.calendar.google.com|ev-dentist', title: 'Dentist', kind: 'event', seriesId: null, originalStart: null, recurring: false, rrule: null, google: { birthday: false, htmlLink: 'https://www.google.com/calendar/event?eid=1', editable: true } },
+      { source: 'google', key: 'google|family@group.calendar.google.com|ev-dentist', title: 'Dentist', kind: 'event', seriesId: null, originalStart: null, recurring: false, rrule: null, google: { birthday: false, htmlLink: 'https://www.google.com/calendar/event?eid=1', editable: true, iCalUID: null } },
       'a one-off',
     );
     assert(!('calendar' in d) && !('state' in d), 'calendar or state set');
@@ -446,6 +446,23 @@ async function main() {
     assertEq([s.seriesId, s.originalStart, s.recurring], ['ev-swim', '2026-10-16T18:00:00+03:00', true], 'a moved recurring instance');
     const b = mapGoogleEvent(bday, DANA, DANA);
     assertEq([b.google?.birthday, b.originalStart, b.event.eventType, b.event.calendarName], [true, '2026-10-16', 'birthday', DANA], 'a birthday');
+  });
+
+  await check('mapGoogleEvent: google.iCalUID is Google\'s (null without one), and google.organizedHere is set only where this calendar organized the event (the calendar screen\'s merge, same-event.ts)', () => {
+    const google = (extra: calendar_v3.Schema$Event) => mapGoogleEvent({ id: 'x', summary: 'X', start: timed, ...extra }, FAMILY, 'Family').google;
+    assertEq(
+      [
+        google({ iCalUID: 'flight-7q2@google.com' })?.iCalUID,
+        google({})?.iCalUID,
+        google({ iCalUID: '' })?.iCalUID,
+        google({ organizer: { self: true } })?.organizedHere,
+        'organizedHere' in (google({ organizer: { self: false } }) ?? {}),
+        'organizedHere' in (google({ organizer: { email: 'shira@example.com' } }) ?? {}),
+        'organizedHere' in (google({}) ?? {}),
+      ],
+      ['flight-7q2@google.com', null, null, true, false, false, false],
+      'iCalUID and organizedHere',
+    );
   });
 
   await check('mapGoogleEvent: google.editable is the home\'s rule on the listed event (a plain event, or one the viewer organizes alone; not other guests, guests left out, a lock, or another type; a birthday never)', () => {

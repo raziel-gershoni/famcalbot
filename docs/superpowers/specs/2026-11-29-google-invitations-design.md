@@ -43,7 +43,7 @@ Google already tells the reader, on every copy of an event, whether the calendar
 
 ## Unchanged
 
-- The calendar home and its DTO. The cached Google items carry the field, but the home never shows it.
+- The calendar home, at first. The cached Google items carried the field, but the home did not show it. Since the same day, the home shows an invitation's organizer and lists one event on several calendars once (`2026-11-29-calendar-same-event-design.md`).
 - Event alerts: Google alerts guests too.
 - Ask FamCal busy times: Google counts an invitation as busy too.
 - The voice show's prompts.
