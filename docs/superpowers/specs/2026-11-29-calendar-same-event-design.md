@@ -41,8 +41,21 @@ The change covers the calendar screen only: the Agenda, the Month, its day list 
 
   The store replaces each day's Google items whole, so nothing shows twice. A multi-day event that crosses two answers' windows can briefly carry two keys and colours until the next full read.
 
+## Event alerts (owner 2026-11-29, "two reminders in tg for the same event, not deduped")
+
+The 5-minute alert pass read each chosen calendar on its own, so the same invitation on the person's calendar and the partner's sent two alerts in one pass: each copy was checked as not sent before either was marked (prod logs: one event read twice, two sends to the owner at 11:05; earlier passes doubled a kids event's start and pickup the same way). Now:
+
+- The Google range fetch (`fetchEventsInRange`, `src/services/calendar.ts`) keeps the event's `iCalUID` and the occurrence's original start.
+- The pass sends one alert per occurrence (`oneAlertPerOccurrence`, `src/services/reminders.ts`), by the same identity as the calendar screen (`googleOccurrenceKey`, `same-event.ts`): two different events with the same title and time stay two, and the occurrences of a series stay apart.
+  - A start alert is one, from the copy on the person's own calendar (not labelled spouse), else the first read. It names that calendar. (My call.)
+  - A pickup alert is one per child, as it names the child: the kids calendars' names, trimmed and in any case, as Ask FamCal joins a child's calendars. (My call.)
+- The copies are folded before the pass's window is applied, so the kept copy's own lead decides when the alert goes (each copy holds its own calendar's popups: the partner's earlier popup on their copy sends nothing).
+- The sent mark is checked and written under every copy's event id, so a later pass that reads one copy only (a calendar that failed) finds it sent.
+- FamCal events are not folded.
+
 ## Unchanged
 
-- The summaries, the event alerts and Ask FamCal busy times.
+- The summaries and Ask FamCal busy times.
+- Voice edits and cancels by description: the model is shown both copies and picks one; no message is sent twice.
 - The client store, which dedupes by key: a merged answer has one key per event.
 - FamCal items.

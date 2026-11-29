@@ -207,7 +207,7 @@ let accessFailingFor: number[] = [];
 let deniedUsers: number[] = [];
 
 /** A Google calendar event, as events.list returns it with singleEvents; `reminder` is its own popup lead(s). */
-type GoogleEvent = { calendarId: string; id: string; summary: string; start: Date; end: Date; location?: string; reminder?: number | number[] };
+type GoogleEvent = { calendarId: string; id: string; summary: string; start: Date; end: Date; location?: string; reminder?: number | number[]; iCalUID?: string; originalStart?: Date };
 let googleEvents: GoogleEvent[] = [];
 /** Whether the user's plan allows reminders (checkFeatureAccess). */
 let remindersAllowedByPlan = true;
@@ -241,6 +241,8 @@ const fakeGoogle = {
             .filter(e => e.calendarId === calendarId && e.end > new RealDate(timeMin) && e.start < new RealDate(timeMax))
             .map(e => ({
               id: e.id, summary: e.summary, start: { dateTime: e.start.toISOString() }, end: { dateTime: e.end.toISOString() }, location: e.location,
+              // Google's id of the event on every calendar it is on, and an occurrence's original start (both events.list fields)
+              iCalUID: e.iCalUID, originalStartTime: e.originalStart ? { dateTime: e.originalStart.toISOString() } : undefined,
               reminders: e.reminder === undefined ? undefined : {
                 useDefault: false,
                 overrides: [e.reminder].flat().map(minutes => ({ method: 'popup', minutes })),
@@ -992,6 +994,86 @@ async function main() {
     await runTicks(handlers, at('2026-10-13 16:30', IL), at('2026-10-13 16:40', IL));
     assert(sentLines(IL).join(' | ') === '16:30 🔔 Reminder: Piano', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
     assert(store.has(REDIS_KEYS.reminder(43, 'k43', 'start', '2026-10-13')), `the key: ${[...store.keys()].join(', ')}`);
+  });
+
+  // One Google event on several of the person's chosen calendars (an invitation to both partners, read from both their
+  // calendars; owner 2026-11-29: two alerts for one event). Google's identity of an occurrence on any calendar is its
+  // iCalUID, its original start and its start and end (googleOccurrenceKey, the calendar screen's rule).
+  const ownAndSpouse = [
+    { calendarId: 'maya@example.com', labels: ['spouse'], name: 'Maya', color: '#0a0' },
+    { calendarId: 'dan@example.com', labels: [], name: 'Dan', color: '#00a' },
+  ];
+  await check('one Google event on two chosen calendars (the person\'s and the partner\'s): one alert, named by the person\'s own calendar, under the event\'s key', async () => {
+    reset({ id: 60, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(60), IL);
+    googleEvents = ['maya@example.com', 'dan@example.com'].map(calendarId => ({ calendarId, id: 'inv60', iCalUID: 'inv60@google.com', summary: 'Flight', start: at('2026-10-13 11:20', IL), end: at('2026-10-13 15:30', IL) }));
+    await syncCache(handlers, at('2026-10-13 10:00', IL));
+    await runTicks(handlers, at('2026-10-13 10:55', IL), at('2026-10-13 11:20', IL));
+    assert(sentLines(IL).join(' | ') === '11:05 🤖 Auto-Reminder: Flight', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+    assert(sent[0].text.includes('📅 Dan'), `the person's own calendar: ${sent[0].text}`);
+    assert(store.has(REDIS_KEYS.reminder(60, 'inv60', 'start', '2026-10-13')), 'the key');
+    assert(logLines.some(l => l === '[Reminders] user 60: 2 copies of one event, one start alert'), `the fold is logged: ${logLines.filter(l => l.includes('copies')).join(' | ') || '(none)'}`);
+  });
+
+  await check('copies with different event ids (an invitation from another calendar system) are one alert by their iCalUID; both ids are marked, so an overlapping pass that reads one copy sends nothing', async () => {
+    reset({ id: 61, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(61), IL);
+    googleEvents = [
+      { calendarId: 'dan@example.com', id: 'a61', iCalUID: 'meeting61@outlook.example', summary: 'Meeting', start: at('2026-10-13 11:20', IL), end: at('2026-10-13 12:00', IL) },
+      { calendarId: 'maya@example.com', id: 'b61', iCalUID: 'meeting61@outlook.example', summary: 'Meeting', start: at('2026-10-13 11:20', IL), end: at('2026-10-13 12:00', IL) },
+    ];
+    await syncCache(handlers, at('2026-10-13 10:00', IL));
+    await runTicks(handlers, at('2026-10-13 11:05', IL), at('2026-10-13 11:10', IL));
+    assert(sentLines(IL).join(' | ') === '11:05 🤖 Auto-Reminder: Meeting', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+    assert(store.has(REDIS_KEYS.reminder(61, 'a61', 'start', '2026-10-13')) && store.has(REDIS_KEYS.reminder(61, 'b61', 'start', '2026-10-13')), `both copies marked: ${[...store.keys()].filter(k => k.includes('61')).join(', ')}`);
+    // The same window again with the person's own calendar down: the partner's copy alone is already sent
+    googleCalls.failing['dan@example.com'] = Object.assign(new Error('backend error'), { code: 500 });
+    try {
+      await runTicks(handlers, at('2026-10-13 11:05', IL), at('2026-10-13 11:10', IL));
+    } finally {
+      delete googleCalls.failing['dan@example.com'];
+    }
+    assert(sent.length === 1, `sent again: ${sentLines(IL).join(' | ')}`);
+  });
+
+  await check('copies with different leads (each person\'s own popups on their copy): the lead of the person\'s own copy, once; the partner\'s copy\'s earlier lead sends nothing', async () => {
+    reset({ id: 64, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(64), IL);
+    googleEvents = [
+      { calendarId: 'maya@example.com', id: 'inv64', iCalUID: 'inv64@google.com', summary: 'Dinner', start: at('2026-10-13 20:00', IL), end: at('2026-10-13 22:00', IL), reminder: 60 },
+      { calendarId: 'dan@example.com', id: 'inv64', iCalUID: 'inv64@google.com', summary: 'Dinner', start: at('2026-10-13 20:00', IL), end: at('2026-10-13 22:00', IL), reminder: 30 },
+    ];
+    await syncCache(handlers, at('2026-10-13 18:00', IL));
+    await runTicks(handlers, at('2026-10-13 18:30', IL), at('2026-10-13 20:05', IL));
+    assert(sentLines(IL).join(' | ') === '19:30 🔔 Reminder: Dinner', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+    assert(logLines.filter(l => l.includes('copies of one event')).join(' | ') === '[Reminders] user 64: 2 copies of one event, one start alert', `logged once, when it is sent: ${logLines.filter(l => l.includes('copies')).join(' | ')}`);
+  });
+
+  await check('occurrences of one series are not one event: the same iCalUID at two times gives two alerts; two different events with the same title and time give two', async () => {
+    reset({ id: 62, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(62), IL);
+    googleEvents = [
+      { calendarId: 'dan@example.com', id: 's62_1120', iCalUID: 'series62@google.com', originalStart: at('2026-10-13 11:20', IL), summary: 'Standup', start: at('2026-10-13 11:20', IL), end: at('2026-10-13 11:30', IL) },
+      { calendarId: 'dan@example.com', id: 's62_1122', iCalUID: 'series62@google.com', originalStart: at('2026-10-13 11:22', IL), summary: 'Standup', start: at('2026-10-13 11:22', IL), end: at('2026-10-13 11:32', IL) },
+      { calendarId: 'dan@example.com', id: 'c62', iCalUID: 'call62@google.com', summary: 'Call', start: at('2026-10-13 11:24', IL), end: at('2026-10-13 11:34', IL) },
+      { calendarId: 'maya@example.com', id: 'd62', iCalUID: 'other62@google.com', summary: 'Call', start: at('2026-10-13 11:24', IL), end: at('2026-10-13 11:34', IL) },
+    ];
+    await syncCache(handlers, at('2026-10-13 10:00', IL));
+    await runTicks(handlers, at('2026-10-13 11:05', IL), at('2026-10-13 11:10', IL));
+    assert(sentLines(IL).join(' | ') === '11:05 🤖 Auto-Reminder: Standup | 11:05 🤖 Auto-Reminder: Standup | 11:05 🤖 Auto-Reminder: Call | 11:05 🤖 Auto-Reminder: Call', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+  });
+
+  await check('one kids event on three kids calendars: one start alert, one pickup per child (two calendars named for the same child, in any case and spacing, are one)', async () => {
+    reset({ id: 63, calendarAssignments: [
+      { calendarId: 'noa@example.com', labels: ['kids'], name: 'Noa', color: '#f00' },
+      { calendarId: 'leo@example.com', labels: ['kids'], name: 'Leo', color: '#0f0' },
+      { calendarId: 'noa2@example.com', labels: ['kids'], name: ' noa ', color: '#00f' },
+    ] });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(63), IL);
+    googleEvents = ['noa@example.com', 'leo@example.com', 'noa2@example.com'].map(calendarId => ({ calendarId, id: 'school63', iCalUID: 'school63@google.com', summary: 'School', start: at('2026-10-13 08:15', IL), end: at('2026-10-13 13:45', IL) }));
+    await syncCache(handlers, at('2026-10-13 07:00', IL));
+    await runTicks(handlers, at('2026-10-13 07:00', IL), at('2026-10-13 14:00', IL));
+    assert(sentLines(IL).join(' | ') === '08:00 🤖 Auto-Reminder: School | 13:30 🤖🚗 Auto-Pickup Reminder: Noa | 13:30 🤖🚗 Auto-Pickup Reminder: Leo', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
   });
 
   await check('titles, calendar names and places are escaped for Telegram\'s HTML', async () => {

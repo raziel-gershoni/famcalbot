@@ -96,6 +96,10 @@ export interface CalendarEvent {
   recurringEventId?: string;  // ID of master event if this is a recurring instance
   // For reminders
   eventId?: string;           // Unique event ID for tracking reminders
+  // A Google event's identity on every calendar it is on, and an occurrence's original start (the range fetch,
+  // src/services/calendar.ts): the event alerts send one alert for its copies on several chosen calendars.
+  iCalUID?: string;
+  originalStart?: string;
   reminders?: {
     useDefault: boolean;
     overrides?: Array<{ method: string; minutes: number }>;

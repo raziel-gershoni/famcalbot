@@ -31,6 +31,7 @@ import { hasChat } from '../lib/has-chat';
 import { appPageUrl } from '../lib/web-session';
 import { normalizeLocale } from '../utils/locale';
 import { sendWebPush } from './web-push/send';
+import { googleOccurrenceKey } from './calendar-read/same-event';
 
 
 const REMINDER_TTL_SECONDS = 86400; // 24 hours
@@ -49,6 +50,8 @@ export interface DueReminder {
   calendarAssignment?: CalendarAssignment;
   isAutoReminder: boolean;  // true if using user's default, false if event has its own reminder
   sentKeyDate: string;  // reminderTime's date in the user's timezone; checked and marked under the same key
+  /** The other copies' event ids, when one Google event sits on several chosen calendars (oneAlertPerOccurrence): checked and marked with the event's own. */
+  copyEventIds?: string[];
 }
 
 /**
@@ -177,6 +180,61 @@ function alertCandidates(event: CalendarEvent, user: UserConfig, assignments: Ca
   return candidates;
 }
 
+/** One copy's alert, before the copies of one event are folded. */
+interface DueCopy {
+  event: CalendarEvent;
+  candidate: AlertCandidate;
+}
+
+/**
+ * One alert per Google occurrence, however many of the person's chosen calendars hold it (owner 2026-11-29: an
+ * invitation on both partners' calendars, both chosen, pinged twice). The copies are known by googleOccurrenceKey, the
+ * calendar screen's identity (the iCalUID, the occurrence's original start, the start and the end), so two different
+ * events with the same title and time stay two. A start alert is one, from the copy on the person's own calendar (one
+ * not labelled spouse, as the calendar screen's `mine`), else the first read; a pickup is one per child, as it names the
+ * child: the kids calendars' names, trimmed and in any case, as Ask FamCal's people lines join a child's calendars. A
+ * FamCal event and a Google one with no id stand alone. Folded before the window is applied, so the kept copy's own lead
+ * decides when (each copy holds its calendar's own popups). The kept alert carries the other copies' ids
+ * (copyEventIds), checked and marked with its own, so a later pass that reads one copy only (a calendar that failed)
+ * finds it sent, and how many copies it stands for.
+ */
+function oneAlertPerOccurrence(copies: DueCopy[], assignments: CalendarAssignment[]): (DueCopy & { copyEventIds: string[]; copies: number })[] {
+  const keyOf = (copy: DueCopy): string | null => {
+    if (isFamcalId(copy.event.calendarId)) return null;
+    const occurrence = googleOccurrenceKey(copy.event);
+    if (occurrence === null) return null;
+    if (copy.candidate.type === 'start') return JSON.stringify([occurrence, 'start']);
+    const child = (getCalendarAssignment(copy.event, assignments)?.name || copy.event.calendarName).trim().toLocaleLowerCase();
+    return JSON.stringify([occurrence, 'pickup', child]);
+  };
+  const groups = new Map<string, DueCopy[]>();
+  for (const copy of copies) {
+    const key = keyOf(copy);
+    if (key === null) continue;
+    const group = groups.get(key);
+    if (group) group.push(copy);
+    else groups.set(key, [copy]);
+  }
+  const own = (copy: DueCopy) => !(getCalendarAssignment(copy.event, assignments)?.labels ?? []).includes('spouse');
+  const out: (DueCopy & { copyEventIds: string[]; copies: number })[] = [];
+  const placed = new Set<string>();
+  for (const copy of copies) {
+    const key = keyOf(copy);
+    const group = key === null ? undefined : groups.get(key);
+    if (!group || group.length === 1) {
+      out.push({ ...copy, copyEventIds: [], copies: 1 });
+      continue;
+    }
+    if (placed.has(key as string)) continue;
+    placed.add(key as string);
+    const kept = group.find(own) ?? group[0];
+    const ids = new Set(group.map(c => c.event.eventId).filter((id): id is string => !!id));
+    ids.delete(kept.event.eventId!);
+    out.push({ ...kept, copyEventIds: [...ids], copies: group.length });
+  }
+  return out;
+}
+
 /** What a pass finds for one user. */
 export interface DueAlerts {
   /** The alerts due in the window and not sent yet. */
@@ -279,6 +337,9 @@ export async function getDueReminders(
 
   let nextFamcalAt: Date | null = null;
   const hhmm = (d: Date) => d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz });
+  // Every copy's alerts first, then one per event (oneAlertPerOccurrence), then the window and the sent marks: checked copy
+  // by copy, the copies of one event on two chosen calendars were each not sent yet, and both went out.
+  const copies: DueCopy[] = [];
   for (const event of events) {
     const candidates = alertCandidates(event, user, assignments);
     if (candidates.length === 0) continue;
@@ -290,32 +351,45 @@ export async function getDueReminders(
     console.log(`[Reminders] Event: ${logName}, start: ${hhmm(new Date(event.start))}, end: ${hhmm(new Date(event.end))}, window: [${hhmm(now)}-${hhmm(windowEnd)}), reminderMin: ${reminderMinutes}`);
 
     for (const candidate of candidates) {
-      const { type, reminderTime, eventTime, isAuto } = candidate;
+      const { type, reminderTime, eventTime } = candidate;
       if (type === 'pickup') {
         console.log(`[Reminders] Pickup check: ${logName}, pickupAt: ${hhmm(eventTime)}, reminderTime: ${hhmm(reminderTime)}, inWindow: ${reminderTime >= now && reminderTime < windowEnd}`);
       }
-      if (reminderTime >= windowEnd) {
-        // Not due yet: the earliest such FamCal alert is when the gate opens again.
-        if (isFamcalId(event.calendarId) && (nextFamcalAt === null || reminderTime < nextFamcalAt)) nextFamcalAt = reminderTime;
-        continue;
+      copies.push({ event, candidate });
+    }
+  }
+
+  for (const { event, candidate, copyEventIds, copies: copyCount } of oneAlertPerOccurrence(copies, assignments)) {
+    const { type, reminderTime, eventTime, isAuto } = candidate;
+    if (reminderTime >= windowEnd) {
+      // Not due yet: the earliest such FamCal alert is when the gate opens again.
+      if (isFamcalId(event.calendarId) && (nextFamcalAt === null || reminderTime < nextFamcalAt)) nextFamcalAt = reminderTime;
+      continue;
+    }
+    if (reminderTime < now) continue;
+    if (copyCount > 1) console.log(`[Reminders] user ${user.id}: ${copyCount} copies of one event, one ${type} alert`);
+    // Check if already sent, under any copy's id. The key's date is the reminder's own, not the
+    // server's today: a run whose window overlaps the last one must find its mark even when the
+    // server's date turned in between (20:00 in New York on a UTC server).
+    const sentKeyDate = localDate(reminderTime, tz);
+    let alreadySent = false;
+    for (const id of [event.eventId!, ...copyEventIds]) {
+      if (await isReminderSent(user.id, id, type, sentKeyDate)) {
+        alreadySent = true;
+        break;
       }
-      if (reminderTime < now) continue;
-      // Check if already sent. The key's date is the reminder's own, not the server's
-      // today: a run whose window overlaps the last one must find its mark even when the
-      // server's date turned in between (20:00 in New York on a UTC server).
-      const sentKeyDate = localDate(reminderTime, tz);
-      const alreadySent = await isReminderSent(user.id, event.eventId!, type, sentKeyDate);
-      if (!alreadySent) {
-        dueReminders.push({
-          event,
-          type,
-          reminderTime,
-          eventTime,
-          calendarAssignment: getCalendarAssignment(event, assignments),
-          isAutoReminder: isAuto,
-          sentKeyDate,
-        });
-      }
+    }
+    if (!alreadySent) {
+      dueReminders.push({
+        event,
+        type,
+        reminderTime,
+        eventTime,
+        calendarAssignment: getCalendarAssignment(event, assignments),
+        isAutoReminder: isAuto,
+        sentKeyDate,
+        ...(copyEventIds.length > 0 ? { copyEventIds } : {}),
+      });
     }
   }
 
@@ -423,8 +497,9 @@ async function formatReminderMessage(
 
 /** What a delivered alert leaves, by chat or by notification: the sent mark under the key getDueReminders checks, the activity, and the plan's count. */
 async function recordAlertSent(user: UserConfig, reminder: DueReminder, meta: { platform?: string } = {}): Promise<void> {
-  if (reminder.event.eventId) {
-    await markReminderSent(user.id, reminder.event.eventId, reminder.type, reminder.sentKeyDate);
+  // The event's own id and its other copies' (oneAlertPerOccurrence): a pass that reads one copy only finds it sent
+  for (const id of [reminder.event.eventId, ...(reminder.copyEventIds ?? [])]) {
+    if (id) await markReminderSent(user.id, id, reminder.type, reminder.sentKeyDate);
   }
   trackActivityAsync(user.id, 'reminder_sent', {
     reminder_type: reminder.type,

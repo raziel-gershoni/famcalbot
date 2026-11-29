@@ -1,7 +1,8 @@
 // One Google event on several chosen calendars, once on the calendar screen (spec
 // docs/superpowers/specs/2026-11-29-calendar-same-event-design.md). The range route calls it
 // between readRange and toRangeDays. The summaries never do: they read every copy, to say whose
-// an invitation is and whether both partners accepted it. Pure: no clock, no I/O.
+// an invitation is and whether both partners accepted it. The event alerts send one alert per
+// occurrence by the same identity (googleOccurrenceKey, src/services/reminders.ts). Pure: no clock, no I/O.
 
 import type { ReadItem } from './types';
 
@@ -14,15 +15,26 @@ function timeKey(value: string | null): string {
 }
 
 /**
- * Google's identity of one occurrence on any calendar: its iCalUID (the event id for an entry cached
- * without it), the occurrence's original start, and its start and end. Null for a FamCal item and for a
- * Google one with neither id.
+ * Google's identity of one occurrence on any calendar: its iCalUID (the event id when there is none, as
+ * for an entry cached without it), the occurrence's original start, and its start and end. Null with
+ * neither id. The calendar screen's merge and the event alerts both key by it.
  */
+export function googleOccurrenceKey(occurrence: {
+  iCalUID?: string | null;
+  eventId?: string | null;
+  originalStart?: string | null;
+  start: string | null;
+  end: string | null;
+}): string | null {
+  const uid = occurrence.iCalUID || occurrence.eventId;
+  if (!uid) return null;
+  return JSON.stringify([uid, timeKey(occurrence.originalStart ?? null), timeKey(occurrence.start), timeKey(occurrence.end)]);
+}
+
+/** A calendar screen item's googleOccurrenceKey; null for a FamCal item. */
 function sameEventKey(item: ReadItem): string | null {
   if (item.source !== 'google') return null;
-  const uid = item.google?.iCalUID || item.event.eventId;
-  if (!uid) return null;
-  return JSON.stringify([uid, timeKey(item.originalStart), timeKey(item.event.start), timeKey(item.event.end)]);
+  return googleOccurrenceKey({ iCalUID: item.google?.iCalUID, eventId: item.event.eventId, originalStart: item.originalStart, start: item.event.start, end: item.event.end });
 }
 
 /**

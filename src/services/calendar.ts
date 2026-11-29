@@ -408,6 +408,8 @@ export async function fetchEventsInRange(
         eventType: event.eventType || undefined,
         recurringEventId: event.recurringEventId || undefined,
         eventId: event.id || undefined,
+        iCalUID: event.iCalUID || undefined,
+        originalStart: event.originalStartTime?.dateTime || event.originalStartTime?.date || undefined,
         reminders: event.reminders ? {
           useDefault: event.reminders.useDefault || false,
           overrides: normalizeOverrides(event.reminders.overrides),
