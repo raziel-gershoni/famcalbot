@@ -764,8 +764,8 @@ export async function readGoogle(
 let stampClient: Redis | undefined;
 
 /**
- * The stamp's own client: one attempt per command (in @upstash/redis, `retry: false`
- * still makes two) and each request aborted at 750 ms, so a slow Redis can't hold up a
+ * The stamp's own client: one attempt per command (`retries: 0`) and each request
+ * aborted at 750 ms, so a slow Redis can't hold up a
  * write to Google.
  */
 function stampRedis(): Redis {
