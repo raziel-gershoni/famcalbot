@@ -2144,7 +2144,7 @@
     "jsonLd": {
       "description": "A family calendar assistant in Telegram and WhatsApp. Add events by voice note, get morning and evening summaries with a two-host voice show, and keep Hebrew dates, Jewish holidays, zmanim and a Shabbat and Yom Tov pause in one place. Reminders work on Telegram.",
       "offer": "Free plan. Basic and Pro are monthly, paid with Telegram Stars.",
-      "features": ["Family calendar with several coloured calendars", "Adding events by voice note", "Adding events from photos and PDFs on Telegram", "Morning and evening summaries", "Voice summary as a two-host radio show", "Reminders with Done and Snooze on Telegram", "Reminders by zman on Telegram", "Hebrew dates, Jewish holidays and Israel’s national days", "Shabbat and Yom Tov pause", "Partner calendar sharing", "Optional Google Calendar connection", "Hebrew, English and Russian"]
+      "features": ["Family calendar with several coloured calendars", "Weather at the top of the calendar", "Adding events by voice note", "Adding events from photos and PDFs on Telegram", "Morning and evening summaries", "Voice summary as a two-host radio show", "Voice summary in one calm voice", "Reminders with Done and Snooze on Telegram", "Reminders by zman on Telegram", "Hebrew dates, Jewish holidays and Israel’s national days", "Hebrew months in the Month view", "Daf Yomi in the calendar", "Shabbat and Yom Tov pause", "Partner calendar sharing", "Sending a copy of an event on Telegram", "Asking when you’re free from another chat on Telegram", "Optional Google Calendar connection", "Hebrew, English and Russian"]
     },
     "notFound": {
       "home": "Back to the home page"
@@ -2952,18 +2952,23 @@
         "title": "Calendar",
         "own": "FamCal’s own calendar, with repeating events and one-day changes. No Google account needed.",
         "colours": "Separate calendars for each parent, the kids and birthdays, each in its own colour.",
-        "partner": "Pair with your partner to see each other’s calendars. Any calendar can be kept private."
+        "partner": "Pair with your partner to see each other’s calendars. Any calendar can be kept private.",
+        "weather": "The weather for the next few days at the top of the calendar.",
+        "sendCopy": "Send a copy of an event to someone. They choose which of their FamCal calendars it goes on.",
+        "askInChat": "In any chat, ask FamCal when you or the family are free. It answers with busy and free times only, never what the events are."
       },
       "jewish": {
         "title": "Jewish calendar",
         "dates": "The Hebrew date next to every day.",
+        "hebrewMonths": "The Month view in Hebrew months, with one tap.",
         "holidays": "Jewish holidays, plus Yom HaShoah, Yom HaZikaron, Yom HaAtzma’ut and Yom Yerushalayim.",
         "hebrewRepeat": "Birthdays and yahrzeits every year on the Hebrew date, with the count of years.",
+        "dafYomi": "Daf Yomi under each day, if you turn it on in Settings.",
         "sunList": "A sun button with the day’s zmanim for your city, including candle lighting and when Shabbat or Yom Tov ends.",
         "zmanReminders": "Reminders by zman, like “ten minutes before sunset”, timed for each person’s own place, by Sephardi, Ashkenazi or Chabad custom.",
         "pause": "An optional pause on Shabbat and Yom Tov: nothing scheduled is sent from sunset until nightfall.",
         "zmanimPages": "Zmanim and Shabbat times for cities in Israel and abroad, right here on the site, with no sign-up.",
-        "setting": "In Settings, set Calendar culture to Jewish: it turns on the sun button, holidays in the summaries and the Shabbat and Yom Tov pause."
+        "setting": "In Settings, set Calendar culture to Jewish: it turns on the sun button, the Hebrew months, holidays in the summaries and the Shabbat and Yom Tov pause."
       },
       "adding": {
         "title": "Adding events",
@@ -2980,7 +2985,8 @@
         "daily": "A morning summary of today and an evening one for tomorrow, at the hour and on the days you choose.",
         "week": "This week or next week, whenever you ask.",
         "weather": "Weather that fits your plans, like rain at pickup time, and a warning when a dust storm is coming.",
-        "show": "The same summary as a short radio show with two hosts."
+        "show": "The same summary as a short radio show with two hosts.",
+        "calm": "If you’d rather, one calm voice reads it instead of the show."
       },
       "languages": {
         "title": "Languages",

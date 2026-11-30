@@ -332,7 +332,7 @@ async function main() {
     }
   });
 
-  await check('G10 a Pro feature says so: adding by voice, photo or PDF and reminders (reminders by zman too) carry the plan\'s tag from the plan table, and nothing else does; How it works step 2 ends with Pro and the trial\'s days; the tag follows the table (Basic\'s name when Basic gets reminders, none when Free gets voice)', async () => {
+  await check('G10 a Pro feature says so: adding by voice, photo or PDF, reminders (reminders by zman too) and asking from another chat carry the plan\'s tag from the plan table, and nothing else does; Send a copy and asking from another chat are tagged Telegram; How it works step 2 ends with Pro and the trial\'s days; the tag follows the table (Basic\'s name when Basic gets reminders, none when Free gets voice)', async () => {
     const tagged = (html: string) => {
       const features = html.slice(html.indexOf('id="features-title"'), html.indexOf('id="channels-title"'));
       const out: string[] = [];
@@ -349,7 +349,9 @@ async function main() {
       const pro = m.plans.pro.name;
       const zman = m.features.jewish.zmanReminders.slice(0, 24);
       const photo = m.features.adding.photo.slice(0, 24);
-      assert(show(tagged(pages[locale])) === show([`${zman}=${tg}+${pro}`, `group:adding=${pro}`, `${photo}=${tg}`, `group:reminders=${tg}+${pro}`]), `${locale}: the tags ${show(tagged(pages[locale]))}`);
+      const copy = m.features.calendar.sendCopy.slice(0, 24);
+      const ask = m.features.calendar.askInChat.slice(0, 24);
+      assert(show(tagged(pages[locale])) === show([`${copy}=${tg}`, `${ask}=${tg}+${pro}`, `${zman}=${tg}+${pro}`, `group:adding=${pro}`, `${photo}=${tg}`, `group:reminders=${tg}+${pro}`]), `${locale}: the tags ${show(tagged(pages[locale]))}`);
       const step2 = nodeRequire('next-intl').createTranslator({ locale, messages: messages[locale] })('landing.how.step2.body', { days: 14 });
       assert(decodeEntities(pages[locale]).includes(`<p>${step2}</p>`) && step2.includes('Pro') && step2.includes('14'), `${locale}: step 2 ${step2}`);
     }
