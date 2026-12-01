@@ -470,6 +470,26 @@ async function runChecks(): Promise<void> {
     assert(zoneCalls.length === 0 && forecastCalls.length === 0, `zone ${zoneCalls.length}, forecast ${forecastCalls.length}`);
   });
 
+  await check('b. a warning that has ended is not sent: a dust storm this morning that cleared at 06:00 is gone at 18:00 (the air data is read from the place\'s current hour), and at 03:00 it is "today, moderate, until 06:00"; a sharav today whose break hour has come is gone, and is there an hour and a half before it', () => {
+    const hours = 48;
+    const air = { hourly: { time: Array.from({ length: hours }, (_, h) => `2026-11-${String(3 + Math.floor(h / 24)).padStart(2, '0')}T${String(h % 24).padStart(2, '0')}:00`), pm10: Array.from({ length: hours }, (_, h) => (h < 6 ? 150 : 20)), dust: Array.from({ length: hours }, () => 0) } };
+    const at = (wall: string) => wallTimeToInstant(wall, IL);
+    const base = weatherOf({ now: 20, min: 10, max: 25, code: 3, later: EIGHT_LATER });
+    assert(show(build(base, tHe, { air, now: at('2026-11-03T18:00') }).warnings) === '[]', `at 18:00: ${show(build(base, tHe, { air, now: at('2026-11-03T18:00') }).warnings)}`);
+    const early = build(base, tHe, { air, now: at('2026-11-03T03:00') }).warnings;
+    assert(show(early) === show([{ kind: 'dust', date: '2026-11-03', severity: 'moderate', high: null, until: 6 }]), `at 03:00: ${show(early)}`);
+    // The fixture's sharav today, breaking at 17:00 (the humidity reaching 45% from then)
+    const weather = withSteps(sharavFixture.weather);
+    weather.hourly = { ...weather.hourly, humidity: (weather.hourly.humidity as number[]).map((h, i) => ((weather.hourly.time as string[])[i] >= '2026-10-13T17:00' && (weather.hourly.time as string[])[i] < '2026-10-14T00:00' ? 45 : h)) };
+    const found = (detectSharav(weather) as Row[]).find((x) => x.sharavBreakHour !== undefined);
+    assert(found && found.date === '2026-10-13' && found.sharavBreakHour === 17, `the fixture's sharav breaks at 17:00: ${show(detectSharav(weather))}`);
+    const today = found.date as string;
+    const breakAt = `${today}T${String(found.sharavBreakHour).padStart(2, '0')}:00`;
+    const before = build(weather, tHe, { now: new Date(at(breakAt).getTime() - 90 * 60_000) }).warnings;
+    const after = build(weather, tHe, { now: at(breakAt) }).warnings;
+    assert(before.some((w: Row) => w.kind === 'sharav' && w.date === today) && !after.some((w: Row) => w.kind === 'sharav' && w.date === today), `before ${show(before)} after ${show(after)}`);
+  });
+
   await check('b. the route, a place and a forecast: 200 with exactly the answer\'s keys; the forecast and the dust are asked at the place\'s own zone; the place is only in `place` and no latitude or longitude is anywhere in the answer', async () => {
     seed();
     forecast = weatherOf({ now: 21.6, min: 14.5, max: 24.4, code: 0, later: EIGHT_LATER });
@@ -494,25 +514,34 @@ async function runChecks(): Promise<void> {
     assert(padded.body.weather.place === PLACE, `trimmed: ${show(padded.body.weather.place)}`);
   });
 
-  await check('b. the route with sharav and dust: the warnings the two detectors find come in the answer; a dust read with no data gives no dust warning; a dust read that throws (its message holding the place and the coordinates) still answers 200 with the forecast and the sharav, and logs one line with the user id and the error\'s name only', async () => {
+  await check('b. the route with dust: a dust storm the air data shows tomorrow comes in the answer (moderate, no end hour); a dust read with no data gives no dust warning; a dust read that throws (its message holding the place and the coordinates) still answers 200 with the forecast, and logs one line with the user id and the error\'s name only', async () => {
+    // The route reads the real clock: the days and the air data start today at the place (Asia/Tokyo)
+    const { instantToWallTime } = (await import(path.join(ROOT, 'src/utils/wall-time.ts'))) as Row;
+    const todayThere = (instantToWallTime(new Date(), PLACE_ZONE) as string).slice(0, 10);
+    const plus = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const routeForecast = () => {
+      const w = weatherOf({ now: 20, min: 10, max: 25, code: 3, later: EIGHT_LATER });
+      w.daily = (w.daily as Row[]).map((d, i) => ({ ...d, date: plus(todayThere, i) }));
+      return w;
+    };
+    const tomorrow = plus(todayThere, 1);
+    const stormAir = { hourly: { time: Array.from({ length: 72 }, (_, h) => `${plus(todayThere, Math.floor(h / 24))}T${String(h % 24).padStart(2, '0')}:00`), pm10: Array.from({ length: 72 }, (_, h) => (h >= 24 && h < 48 ? 150 : 20)), dust: Array.from({ length: 72 }, () => 0) } };
     seed();
-    forecast = withSteps(sharavFixture.weather);
-    air = dustFixture.airQuality;
+    forecast = routeForecast();
+    air = stormAir;
     const both = await get('locale=he');
-    const dates = new Set(both.body.weather?.days?.map((d: Row) => d.date) ?? []);
-    const want = expectedWarnings(forecast, air).filter((x) => dates.has(x.date));
-    assert(both.status === 200 && show(both.body.weather.warnings) === show(want) && want.some((x) => x.kind === 'dust') && want.some((x) => x.kind === 'sharav'), `${both.status} ${show(both.body.weather?.warnings)} vs ${show(want)}`);
+    assert(both.status === 200 && show(both.body.weather.warnings) === show([{ kind: 'dust', date: tomorrow, severity: 'moderate', high: null, until: null }]), `${both.status} ${show(both.body.weather?.warnings)}`);
     seed();
-    forecast = withSteps(sharavFixture.weather);
+    forecast = routeForecast();
     const noAir = await get('locale=he');
-    assert(noAir.status === 200 && noAir.body.weather.warnings.every((x: Row) => x.kind === 'sharav') && noAir.body.weather.warnings.length > 0, `no dust data: ${show(noAir.body.weather?.warnings)}`);
+    assert(noAir.status === 200 && show(noAir.body.weather.warnings) === '[]', `no dust data: ${show(noAir.body.weather?.warnings)}`);
     assert(consoleLines.length === 0, `null dust is not a failure here (the reader reports its own): ${show(consoleLines)}`);
     seed();
-    forecast = withSteps(sharavFixture.weather);
+    forecast = routeForecast();
     const poison = `dust failed for ${PLACE} at ${LAT},${LON}`;
     airFails = () => Object.assign(new Error(poison), { name: 'AirDataError' });
     const thrown = await get('locale=he');
-    assert(thrown.status === 200 && show(thrown.body.weather.warnings) === show(noAir.body.weather.warnings), `a throwing dust read: ${thrown.status} ${thrown.text.slice(0, 200)}`);
+    assert(thrown.status === 200 && thrown.body.weather.days.length === 9 && show(thrown.body.weather.warnings) === '[]', `a throwing dust read: ${thrown.status} ${thrown.text.slice(0, 200)}`);
     // (the length is read afresh: the earlier assert narrowed it to 0 for the compiler)
     assert((consoleLines.length as number) === 1 && consoleLines[0] === '[home-weather] user 1: no dust data (AirDataError)', `the line: ${show(consoleLines)}`);
     assert(SECRETS.every((secret) => !JSON.stringify({ consoleLines, captured }).includes(secret)), 'the place got out');
@@ -638,7 +667,8 @@ async function runChecks(): Promise<void> {
       assert(label?.replace(/[‎‏−]/g, (c) => (c === '−' ? '-' : '')) === want, `${locale}: ${label}`);
       assert(/<bdi dir="ltr">[^<]*3°<\/bdi>/.test(html) && /<bdi dir="ltr">[^<]*7°[^<]*1°<\/bdi>/.test(html) && /<bdi dir="ltr" class="ch-head-weather-day-high">[^<]*2°<\/bdi>/.test(html), `${locale}: ${html.slice(html.indexOf('ch-head-weather'))}`);
     }
-    for (const icon of ['sun', 'cloudSun', 'cloudFog', 'cloudDrizzle', 'cloudRain', 'cloudSnow', 'cloudRainWind', 'snowflake', 'cloudLightning', 'flame', 'moon', 'cloudMoon', 'no-such-icon']) {
+    // A name from a malformed answer that an object answers ("constructor", "toString") is a cloud too, never a crash
+    for (const icon of ['sun', 'cloudSun', 'cloudFog', 'cloudDrizzle', 'cloudRain', 'cloudSnow', 'cloudRainWind', 'snowflake', 'cloudLightning', 'flame', 'moon', 'cloudMoon', 'no-such-icon', 'constructor', 'toString', '__proto__', 'hasOwnProperty']) {
       const html = header('en', { weather: { ...WEATHER, days: [{ ...TODAY, icon }, ...DAYS] } });
       assert(/<span class="ch-head-weather-now"><svg[^>]*width="22"[^>]*height="22"/.test(html), `${icon}: ${html.slice(html.indexOf('ch-head-weather'), html.indexOf('ch-head-weather') + 300)}`);
       const dayHtml = header('en', { weather: { ...WEATHER, days: [TODAY, { ...DAYS[0], icon }] } });
@@ -681,7 +711,7 @@ async function runChecks(): Promise<void> {
     assert(opened === 0, 'rendering opens nothing');
   });
 
-  await check('c. the warning lines: a sharav today and a dust storm tomorrow are two lines under the days, in that order, each with its icon (the flame, the wind) and the forecast\'s words without the high ("Severe sharav today, until 15:00"), hidden from readers (the label carries them, before "Opens the full forecast."), in each language; a later day\'s and none give no line', () => {
+  await check('c. the warning lines: a sharav today and a dust storm tomorrow are two lines under the days, in that order, each with its icon (the flame, the wind) and the forecast\'s words without the high ("Severe sharav today, until 15:00"), hidden from readers (the label carries them, before "Opens the full forecast."), in each language; a later day\'s and none give no line; one whose end hour has come at the home\'s clock is gone', () => {
     const warnings = [
       { kind: 'dust', date: '2026-11-04', severity: 'mild', high: null, until: null },
       { kind: 'sharav', date: '2026-11-03', severity: 'severe', high: 38, until: 15 },
@@ -703,6 +733,14 @@ async function runChecks(): Promise<void> {
       assert(html.indexOf('ch-head-weather-warn') > html.indexOf('ch-head-weather-days'), `${locale}: under the days`);
     }
     assert(!header('en', { weather: { ...WEATHER, warnings: [warnings[2]] }, onWeather: noop }).includes('ch-head-weather-warn') && !header('en', { weather: WEATHER, onWeather: noop }).includes('ch-head-weather-warn'), 'a later day\'s and none');
+    // At the home's clock past today's end hour (the 15:00 step's instant), today's sharav line is gone and tomorrow's dust stays
+    const fifteen = Date.parse('2026-11-03T13:00:00Z');
+    const steps = [{ at: fifteen, time: '2026-11-03T15:00', hours: 1, temp: 30, low: null, high: null, rain: null, icon: 'sun', condition: 'x' }];
+    const ended = header('en', { weather: { ...WEATHER, steps, warnings }, onWeather: noop, weatherNowMs: fifteen });
+    const left = [...ended.matchAll(/<span class="ch-head-weather-warn" data-kind="(\w+)"/g)].map((m) => m[1]);
+    assert(show(left) === show(['dust']), `after 15:00: ${show(left)}`);
+    const still = header('en', { weather: { ...WEATHER, steps, warnings }, onWeather: noop, weatherNowMs: fifteen - 60_000 });
+    assert([...still.matchAll(/ch-head-weather-warn" data-kind="(\w+)"/g)].length === 2, 'a minute before, both');
   });
 
   await check('c. the CSS: the side column is flex, column, end-aligned, gap 10 px and carries the wrap (flex: none, margin-inline-start: auto) the buttons row had; the weather block adds nothing to its width (inline-size: 0 and min-inline-size: 100%, ghost too); the place line is 13 px muted with an ellipsis; today is 22 px / 600 / 1.25 over 14 px muted; the days strip wraps, hides its overflow and has a fixed height as tall as one column, the columns are 30 px wide with the weekday 12 px, the icon 16 px and the high 13 px; logical properties only, nothing under 11 px; the ghost reuses the header\'s look and pulse (the theme\'s reduced-motion rule covers it)', () => {

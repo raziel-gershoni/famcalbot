@@ -39,6 +39,11 @@ const RUN_AGE_WARN_MS = 36 * 3_600_000;
  */
 export const FETCH_CEILING_MS = 300_000;
 const SERIES_CACHE_MAX = 512;
+/**
+ * After a read gives up (its retries spent), callers get null at once for this long, with no request and no report: every
+ * home open (the home's weather reads the dust) and every summary would otherwise wait through the retries and report again.
+ */
+export const FAILURE_COOLDOWN_MS = 5 * 60_000;
 const LOG = '[air-quality]';
 
 /** The fields of a model's static/meta.json FamCal reads (times in unix seconds). */
@@ -103,6 +108,8 @@ interface AirState {
   /** A series being read, by series key: callers asking for the same cell meanwhile wait for it instead of reading again. */
   flights: Map<string, Promise<number[] | null>>;
   warnedRun: Map<Model, number>;
+  /** Until when (ms) no read is tried after one gave up: an outage is one report and one wait, not one per caller. */
+  failedUntil?: number;
 }
 const shared = globalThis as { __famcalAir?: AirState };
 const state: AirState = (shared.__famcalAir ??= { metas: new Map(), metaLoads: new Map(), readers: new Map(), series: new Map(), flights: new Map(), warnedRun: new Map() });
@@ -126,6 +133,7 @@ export function __resetAirForTests(): void {
   state.series.clear();
   state.flights.clear();
   state.warnedRun.clear();
+  state.failedUntil = 0;
 }
 /** Tests only: the readers that are open (a retired one is gone from the list; it closes when its last read ends). */
 export function __openReadersForTests(): string[] {
@@ -352,9 +360,12 @@ export function dayStartSec(now: number, timezone: string): number {
 
 /**
  * CAMS dust and pm10 at a location, hourly from today's 00:00 at the place (`timezone`) to cams_global's end (about 5
- * days), as wall times at the place. Null, and reported, on any failure: no dust alert goes out. Never throws.
+ * days), as wall times at the place. Null, and reported, on any failure: no dust alert goes out. A read that gives up
+ * stops reads for FAILURE_COOLDOWN_MS (null meanwhile, with no request and no report). Never throws.
  */
 export async function fetchAirQuality(location: string, timezone: string): Promise<AirQualityData | null> {
+  // A read gave up under FAILURE_COOLDOWN_MS ago (reported then, with the cooldown): null, as a failure is
+  if (nowMs() < (state.failedUntil ?? 0)) return null;
   let latitude: number;
   let longitude: number;
   try {
@@ -383,7 +394,8 @@ export async function fetchAirQuality(location: string, timezone: string): Promi
       },
       onGiveUp: (error, { retried, why }) => {
         const failure = dataError('cams', 'read', error);
-        captureError(failure, 'air-quality', { service: 'weather', model: failure.model, step: failure.step, status: failure.status, retried, why }, 'warning');
+        state.failedUntil = nowMs() + FAILURE_COOLDOWN_MS;
+        captureError(failure, 'air-quality', { service: 'weather', model: failure.model, step: failure.step, status: failure.status, retried, why, cooldownMs: FAILURE_COOLDOWN_MS }, 'warning');
       },
     });
   } catch {

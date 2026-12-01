@@ -55,6 +55,8 @@ export interface HomeHeaderProps {
   onWeather?: () => void;
   /** Whether the forecast sheet is open, for the button's aria-expanded. */
   weatherOpen?: boolean;
+  /** The home's clock for the weather's warning lines: one whose end hour has come is not shown (absent, none has ended). */
+  weatherNowMs?: number;
   /** The zman that passed last and the next one under the date lines, a tap away from the zmanim sheet; null or absent (or no zmanim button) shows nothing. */
   zmanWindow?: ZmanWindow | null;
 }
@@ -64,10 +66,11 @@ export interface HomeHeaderProps {
  * (ForecastSheet), its label saying it all (the place, today, each day, today's and tomorrow's warnings, and that it opens
  * the forecast); without one it is an image with the same words. Its parts are hidden from readers, and every part is a
  * span (a button holds phrasing content only). The days are in the answer's order, tomorrow first; the strip shows as many
- * as fit (CSS). Under them, a quiet line per warning (nearWarnings: a sharav or a dust storm today or tomorrow), its icon
+ * as fit (CSS). Under them, a quiet line per warning (nearWarnings: a sharav or a dust storm today or tomorrow, not yet
+ * over at the home's clock `nowMs`), its icon
  * in the accent: part of the forecast, not a banner (owner 2026-12-01).
  */
-function WeatherBlock({ weather, onOpen, open }: { weather: HomeWeather | 'loading'; onOpen?: () => void; open?: boolean }) {
+function WeatherBlock({ weather, onOpen, open, nowMs }: { weather: HomeWeather | 'loading'; onOpen?: () => void; open?: boolean; nowMs: number }) {
   const t = useTranslations('calendarHome.header');
   const forecastT = useTranslations('calendarHome.forecast');
   const locale = useLocale();
@@ -88,7 +91,7 @@ function WeatherBlock({ weather, onOpen, open }: { weather: HomeWeather | 'loadi
   const low = number.format(today.low);
   const high = number.format(today.high);
   const Icon = WEATHER_ICONS[today.icon] ?? UNKNOWN_WEATHER_ICON;
-  const warnings = nearWarnings(weather).map((warning) => ({ warning, text: warningWords(f, warning, weather, false) }));
+  const warnings = nearWarnings(weather, nowMs).map((warning) => ({ warning, text: warningWords(f, warning, weather, false) }));
   const label = [
     t('weather', { place: weather.place, condition: today.condition, now, low, high }),
     ...later.map((day) => t('weatherDay', { weekday: formatWeekdayLong(day.date, locale), condition: day.condition, high: number.format(day.high) })),
@@ -207,7 +210,7 @@ function ZmanWindowLines({ lines, open, onOpen }: { lines: ZmanWindow; open: boo
   );
 }
 
-export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSend, onMenu, onAdd, addOpen, onZmanim, zmanimOpen, weather, onWeather, weatherOpen, zmanWindow }: HomeHeaderProps) {
+export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSend, onMenu, onAdd, addOpen, onZmanim, zmanimOpen, weather, onWeather, weatherOpen, weatherNowMs, zmanWindow }: HomeHeaderProps) {
   const t = useTranslations('calendarHome');
   const locale = useLocale();
   // calendarHome.hebrewMonthGenitive: only Russian reads it (Ruling R9).
@@ -299,7 +302,7 @@ export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSen
             <MoreIcon />
           </button>
         </div>
-        {weather ? <WeatherBlock weather={weather} onOpen={weather === 'loading' ? undefined : onWeather} open={weatherOpen} /> : null}
+        {weather ? <WeatherBlock weather={weather} onOpen={weather === 'loading' ? undefined : onWeather} open={weatherOpen} nowMs={weatherNowMs ?? 0} /> : null}
       </div>
     </header>
   );

@@ -98,7 +98,11 @@ The owner wants "hours" and "regular stuff": weather conditions, rain and temper
 **Rulings made while building** (2026-12-01):
 - A later day's warnings (after tomorrow) sit in that day's own row in the sheet, not in the top line naming its weekday: the row already names the day, and Russian would need the weekday's case form ("в четверг"). Today's and tomorrow's stay at the top, as in the header.
 - The UV now is always within MET's UV reach (the current step), so the answer's `uv` is a number; a day's `uvMax` is null where MET gives none.
-- The now block's icon and condition are the step holding the moment (with its night icon); the header keeps the day's.
+- The now block's temperature, icon and condition are the step holding the moment (with its night icon); the header keeps the answer's now and the day's icon.
+- After the final review: the sheet's top lists every warning today and tomorrow (today's mild sharav and tomorrow's severe one both); the header keeps one line per kind, the earlier day's.
+- A warning that has ended is not shown: the server reads the dust from the place's current hour (a storm that cleared this morning is gone) and drops today's sharav once its break hour has come; the home drops today's line at its end hour (a timer), and the sheet at the moment it opens.
+- A dust read that gives up stops reads for 5 minutes (null meanwhile), so an S3 outage is one report and one wait, not one per home open.
+- While a new day's answer is on its way after a refetch, the open sheet keeps the held answer; the midnight reset reloads the whole home and closes its sheets, as it does the sun sheet's; an answer with no forecast closes the sheet.
 
 **Privacy.** As now: the answer holds the place only in `place` and no coordinates. No log line, Sentry field or tag holds the place, the coordinates or a dust grid cell.
 

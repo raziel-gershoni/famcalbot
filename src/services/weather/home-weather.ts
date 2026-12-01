@@ -95,12 +95,30 @@ function stepsOf(weather: WeatherData, t: BotMessages, context: HomeWeatherConte
   return steps;
 }
 
-/** The sharav (from the forecast) and the dust storms (from the air data) on the days shown, in date order, sharav first on a day. */
-function warningsOf(weather: WeatherData, air: AirQualityData | null, dates: ReadonlySet<string>): HomeWeatherWarning[] {
+/**
+ * The air data from the place's current hour on: today's dust storm is the one still ahead (its severity and the hour it
+ * clears are read from the hours left), never one that cleared this morning. fetchAirQuality reads from today's 00:00.
+ */
+function airFromThisHour(air: AirQualityData | null, nowWall: string): AirQualityData | null {
+  if (!air) return null;
+  const hourStart = `${nowWall.slice(0, 13)}:00`;
+  const first = air.hourly.time.findIndex((time) => time >= hourStart);
+  if (first === -1) return null;
+  return { hourly: { time: air.hourly.time.slice(first), pm10: air.hourly.pm10.slice(first), dust: air.hourly.dust.slice(first) } };
+}
+
+/**
+ * The sharav (from the forecast) and the dust storms (from the air data still ahead) on the days shown, in date order,
+ * sharav first on a day. A sharav today whose break hour has come is over and left out.
+ */
+function warningsOf(weather: WeatherData, air: AirQualityData | null, dates: ReadonlySet<string>, context: HomeWeatherContext): HomeWeatherWarning[] {
+  const nowWall = instantToWallTime(context.now, context.zone).slice(0, 16);
+  const today = nowWall.slice(0, 10);
+  const hour = Number(nowWall.slice(11, 13));
   const sharav: HomeWeatherWarning[] = detectSharav(weather)
-    .filter((s) => dates.has(s.date))
+    .filter((s) => dates.has(s.date) && !(s.date === today && s.sharavBreakHour !== undefined && s.sharavBreakHour <= hour))
     .map((s) => ({ kind: 'sharav', date: s.date, severity: s.severity, high: whole(s.tempMax), until: s.sharavBreakHour ?? null }));
-  const dust: HomeWeatherWarning[] = detectDustStorm(air)
+  const dust: HomeWeatherWarning[] = detectDustStorm(airFromThisHour(air, nowWall))
     .filter((d) => dates.has(d.date))
     .map((d) => ({ kind: 'dust', date: d.date, severity: d.severity, high: null, until: d.clearingHour ?? null }));
   return [...sharav, ...dust].sort((a, b) => (a.date === b.date ? (a.kind === b.kind ? 0 : a.kind === 'sharav' ? -1 : 1) : a.date < b.date ? -1 : 1));
@@ -126,6 +144,6 @@ export function homeWeatherOf(weather: WeatherData, t: BotMessages, place: strin
     uv: whole(weather.current.uvIndex),
     days,
     steps: stepsOf(weather, t, context, dates),
-    warnings: warningsOf(weather, context.air, dates),
+    warnings: warningsOf(weather, context.air, dates, context),
   };
 }

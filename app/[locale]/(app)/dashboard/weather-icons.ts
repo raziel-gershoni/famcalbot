@@ -5,7 +5,11 @@
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudRainWind, CloudSnow, CloudSun, Flame, Moon, Snowflake, Sun, Wind, type LucideIcon } from 'lucide-react';
 import type { HomeWeatherWarning } from '@/src/lib/calendar-view/home-weather';
 
-export const WEATHER_ICONS: Record<string, LucideIcon> = {
+/**
+ * The map has no prototype, so a name from a malformed answer ("constructor", "toString") is not a key: it falls back to
+ * UNKNOWN_WEATHER_ICON instead of handing React an Object to render.
+ */
+export const WEATHER_ICONS: Record<string, LucideIcon> = Object.assign(Object.create(null) as Record<string, LucideIcon>, {
   sun: Sun,
   cloudSun: CloudSun,
   cloudFog: CloudFog,
@@ -18,7 +22,7 @@ export const WEATHER_ICONS: Record<string, LucideIcon> = {
   flame: Flame,
   moon: Moon,
   cloudMoon: CloudMoon,
-};
+});
 
 /** The icon for a name this build does not know: `WEATHER_ICONS[name] ?? UNKNOWN_WEATHER_ICON` (a lookup, not a call, so React's lint sees no component made in render). */
 export const UNKNOWN_WEATHER_ICON: LucideIcon = Cloud;

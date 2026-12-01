@@ -372,6 +372,19 @@ async function main(): Promise<void> {
     assert(logged.length === 3 && logged.every(line => line.startsWith('[air-quality] cams_global meta failed: HTTP 503; retry ')), `logged ${show(logged)}`);
   });
 
+  await check('after a read gives up, the next 5 minutes ask S3 nothing and report nothing (null at once, for every caller: the home opens and the summaries); the report names the cooldown; after it, a read is tried again and answers', async () => {
+    fresh();
+    override = request => (request.url.endsWith('meta.json') ? new Response('slow down', { status: 503 }) : undefined);
+    assert((await read()) === null && captured.length === 1 && (captured[0].extra as Row).cooldownMs === air.FAILURE_COOLDOWN_MS && air.FAILURE_COOLDOWN_MS === 300_000, `the give-up ${show(captured)}`);
+    const askedThen = asked.length;
+    override = () => undefined;
+    clock += air.FAILURE_COOLDOWN_MS - 1000;
+    assert((await read()) === null && asked.length === askedThen && captured.length === 1, `within the cooldown: ${asked.length - askedThen} requests, ${captured.length} captures`);
+    clock += 1000;
+    const got = await read();
+    assert(got !== null && got.hourly.time.length > 0 && asked.length > askedThen && captured.length === 1, `after it: ${show(got)?.slice(0, 80)}`);
+  });
+
   await check('a data file answering 503 on every range (one attempt of the library, then our retries): null, one capture with the status, and no place, coordinates or grid cell in any report or log line', async () => {
     fresh();
     override = request => (request.method === 'GET' && request.range && request.url.includes('/data/cams_global/dust/') ? new Response('slow down', { status: 503 }) : undefined);

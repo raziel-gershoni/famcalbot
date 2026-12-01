@@ -10774,7 +10774,7 @@ async function main() {
     weather: {
       ...WEATHER_OK.weather,
       now,
-      steps: Array.from({ length: 6 }, (_, k) => ({ at: Date.parse('2026-10-15T07:00:00Z') + k * 3_600_000, time: `2026-10-15T${String(10 + k).padStart(2, '0')}:00`, hours: 1, temp: 20 + k, low: null, high: null, rain: null, icon: 'sun', condition: 'Clear sky' })),
+      steps: Array.from({ length: 6 }, (_, k) => ({ at: Date.parse('2026-10-15T07:00:00Z') + k * 3_600_000, time: `2026-10-15T${String(10 + k).padStart(2, '0')}:00`, hours: 1, temp: now + k, low: null, high: null, rain: null, icon: 'sun', condition: 'Clear sky' })),
       warnings: [
         { kind: 'sharav', date: '2026-10-15', severity: 'severe', high: 38, until: 15 },
         { kind: 'dust', date: '2026-10-16', severity: 'mild', high: null, until: null },
@@ -10877,6 +10877,69 @@ async function main() {
     } finally {
       console.warn = realWarn;
       console.error = realError;
+      m.unmount();
+    }
+  });
+
+  await check('#126f3 one re-ask at a time: opening the forecast again before the re-ask lands asks nothing more; while a new day\'s answer is on its way (a refetch pins a new today, no store drop) the open sheet keeps the held answer; an answer for an ask that is over is dropped and the new day\'s stays', async () => {
+    resetHome();
+    fakeWindow.Telegram = { WebApp: fakeTelegramHome().webApp };
+    const clock = fakeClock('2026-10-15T07:00:00Z');
+    let serverToday = TODAY;
+    answerFetch = () => ok200(serverToday === TODAY ? answer({ items: WEEK }) : answer({ today: day(1), from: day(1), to: day(8), items: { [day(1)]: [GRANDMA] } }));
+    const releases: ((answer: FetchAnswer) => void)[] = [];
+    serveWeather = () => (weatherCount() === 1 ? ok200(forecastAnswer(22)) : new Promise<FetchAnswer>((resolve) => releases.push(resolve)));
+    const m = await mountHome('en', { hasLocation: true }, clock);
+    try {
+      await clock.advance(16 * 60_000);
+      m.click(weatherBlock(m)[0]);
+      await settle();
+      assert(weatherCount() === 2 && releases.length === 1, `the re-ask: ${weatherCount()}`);
+      m.click(button(forecastDialog(m)[0], 'Close'));
+      m.click(weatherBlock(m)[0]);
+      await settle();
+      assert(weatherCount() === 2, `a second open while it is on its way: ${weatherCount()} requests`);
+      // A refetch pins a new today: the new day's ask goes out, and the open sheet keeps the held answer meanwhile
+      serverToday = day(1);
+      fakeDocument.visibilityState = 'hidden';
+      fireDocument('visibilitychange');
+      fakeDocument.visibilityState = 'visible';
+      fireDocument('visibilitychange');
+      await settle();
+      assert(weatherCount() === 3 && releases.length === 2, `the new day's ask: ${weatherCount()}`);
+      const nowTemp = () => elements(forecastDialog(m)[0] ?? m.container).filter((e) => e.className === 'ch-fc-now-temp').map((e) => textOf(htmlOf(e)));
+      assert(forecastDialog(m).length === 1 && show(nowTemp()) === show(['22°']), `the sheet stays open on the held answer: ${show(nowTemp())}`);
+      await React.act(async () => releases[1](ok200(forecastAnswer(5))));
+      await settle();
+      await React.act(async () => releases[0](ok200(forecastAnswer(77))));
+      await settle();
+      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('Now 5°') && !weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('77'), `the stale re-ask won: ${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
+    } finally {
+      m.unmount();
+    }
+  });
+
+  await check('#126f4 a re-ask that answers no forecast (the place removed elsewhere) closes the sheet with the block; and today\'s warning line goes at its end hour on a home left open (a timer, no request)', async () => {
+    resetHome();
+    const tg = fakeTelegramHome();
+    fakeWindow.Telegram = { WebApp: tg.webApp };
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    serveWeather = () => (weatherCount() === 1 ? ok200(forecastAnswer(22)) : ok200({ weather: null }));
+    const clock = fakeClock('2026-10-15T07:00:00Z');
+    const m = await mountHome('en', { hasLocation: true }, clock);
+    try {
+      const lines = () => elements(weatherBlock(m)[0] ?? m.container).filter((e) => e.className === 'ch-head-weather-warn').map((e) => e.getAttribute('data-kind'));
+      assert(show(lines()) === show(['sharav', 'dust']), `before 15:00: ${show(lines())}`);
+      // The sharav ends at 15:00 in Israel (12:00 UTC): its line goes then, with no request
+      await clock.advance(5 * 3_600_000);
+      assert(show(lines()) === show(['dust']) && weatherCount() === 1, `at 15:00: ${show(lines())}, ${weatherCount()} requests`);
+      m.click(weatherBlock(m)[0]);
+      await settle();
+      assert(weatherCount() === 2 && forecastDialog(m).length === 0 && weatherBlock(m).length === 0, `no forecast: ${forecastDialog(m).length} sheets, ${weatherBlock(m).length} blocks`);
+      // The sheet is closed, not just unshown: Telegram's BackButton goes with it (it was shown for the open sheet)
+      const back = tg.calls.filter((c: string) => c.startsWith('BackButton.') && /show|hide/.test(c));
+      assert(back[back.length - 1] === 'BackButton.hide()', `the BackButton: ${show(back)}`);
+    } finally {
       m.unmount();
     }
   });

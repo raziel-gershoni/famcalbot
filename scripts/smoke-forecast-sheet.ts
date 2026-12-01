@@ -29,7 +29,7 @@ import path from 'node:path';
 import React, { createElement, type ComponentProps, type ReactElement } from 'react';
 import { NextIntlClientProvider, createTranslator } from 'next-intl';
 import type { HomeWeather, HomeWeatherDay, HomeWeatherStep, HomeWeatherWarning } from '../src/lib/calendar-view/home-weather';
-import { FORECAST_STALE_MS, hourRow, isStale, laterWarnings, liveSteps, nearWarnings, stepClock, stepsOfDay, untilLabel } from '../src/lib/calendar-view/forecast-view';
+import { FORECAST_STALE_MS, hourRow, isStale, laterWarnings, liveSteps, nearWarnings, nextWarningEnd, stepClock, stepsOfDay, topWarnings, untilLabel, warningEnded } from '../src/lib/calendar-view/forecast-view';
 import { FORECAST_SHEET_CSS as PLAIN_SHEET_CSS } from '../src/lib/calendar-view/forecast-sheet-css';
 import { formatForecastWeekday, formatWeekdayLong } from '../src/lib/calendar-view/format';
 import { FORECAST_SHEET_CSS, ForecastSheet } from '../app/[locale]/(app)/dashboard/ForecastSheet';
@@ -155,21 +155,38 @@ async function runChecks(): Promise<void> {
     assert(FORECAST_STALE_MS === 15 * 60_000 && !isStale(0, 15 * 60_000) && isStale(0, 15 * 60_000 + 1), 'stale');
   });
 
-  await check('v2. nearWarnings: one per kind, the earlier of today and tomorrow (today\'s sharav over tomorrow\'s), sharav before dust, none from later days; laterWarnings: a later day\'s own, nothing for today or tomorrow', () => {
+  await check('v2. topWarnings: every warning today and tomorrow (today\'s mild sharav and tomorrow\'s severe one both), in date order, sharav first on a day, none from later days; nearWarnings (the header): one per kind, the earlier day\'s; laterWarnings: a later day\'s own, nothing for today or tomorrow', () => {
     const w = weather({
       warnings: [
-        warning('sharav', DATES[0], { severity: 'severe', until: 15 }),
+        warning('sharav', DATES[0], { severity: 'mild', until: 15 }),
         warning('dust', DATES[1], { severity: 'mild' }),
-        warning('sharav', DATES[1], { severity: 'mild' }),
-        warning('sharav', DATES[3]),
+        warning('sharav', DATES[1], { severity: 'severe' }),
         warning('dust', DATES[3]),
+        warning('sharav', DATES[3]),
       ],
     });
-    assert(show(nearWarnings(w).map((x) => [x.kind, x.date, x.severity])) === show([['sharav', DATES[0], 'severe'], ['dust', DATES[1], 'mild']]), show(nearWarnings(w)));
-    assert(nearWarnings(weather({ warnings: [warning('dust', DATES[2])] })).length === 0, 'a later day is not near');
-    assert(nearWarnings(weather({ warnings: [warning('dust', DATES[1]), warning('sharav', DATES[1])] }))[0].kind === 'sharav', 'sharav first');
+    const at = il('2026-12-01T10:00');
+    assert(show(topWarnings(w, at).map((x) => [x.kind, x.date, x.severity])) === show([['sharav', DATES[0], 'mild'], ['sharav', DATES[1], 'severe'], ['dust', DATES[1], 'mild']]), show(topWarnings(w, at)));
+    assert(show(nearWarnings(w, at).map((x) => [x.kind, x.date])) === show([['sharav', DATES[0]], ['dust', DATES[1]]]), show(nearWarnings(w, at)));
+    assert(nearWarnings(weather({ warnings: [warning('dust', DATES[2])] }), at).length === 0 && topWarnings(weather({ warnings: [warning('dust', DATES[2])] }), at).length === 0, 'a later day is not near');
+    assert(nearWarnings(weather({ warnings: [warning('dust', DATES[1]), warning('sharav', DATES[1])] }), at)[0].kind === 'sharav', 'sharav first');
     assert(show(laterWarnings(w, DATES[3]).map((x) => x.kind)) === show(['sharav', 'dust']) && laterWarnings(w, DATES[0]).length === 0 && laterWarnings(w, DATES[1]).length === 0, 'later');
     assert(HOUR === 3_600_000, 'hour');
+  });
+
+  await check('v2. a warning ends at its hour: today\'s sharav "until 15:00" is over from the instant of the 15:00 step (not a minute before), and then gone from topWarnings and nearWarnings, so tomorrow\'s of the same kind takes the header\'s line; an end before the answer\'s first step was already over; no end hour, or another day, never ends; nextWarningEnd is the next end still ahead, or null', () => {
+    const steps = ['2026-12-01T13:00', '2026-12-01T14:00', '2026-12-01T15:00', '2026-12-01T16:00'].map((t) => step(t));
+    const today = warning('sharav', DATES[0], { severity: 'mild', until: 15 });
+    const tomorrow = warning('sharav', DATES[1], { severity: 'severe' });
+    const dust = warning('dust', DATES[0], { until: 16 });
+    const w = weather({ steps, warnings: [today, tomorrow, dust] });
+    const end = il('2026-12-01T15:00');
+    assert(!warningEnded(today, w, end - 60_000) && warningEnded(today, w, end), 'the end hour');
+    assert(show(topWarnings(w, end).map((x) => [x.kind, x.date])) === show([['dust', DATES[0]], ['sharav', DATES[1]]]), show(topWarnings(w, end)));
+    assert(show(nearWarnings(w, end).map((x) => [x.kind, x.date])) === show([['sharav', DATES[1]], ['dust', DATES[0]]]), show(nearWarnings(w, end)));
+    assert(warningEnded(warning('dust', DATES[0], { until: 11 }), w, il('2026-12-01T13:30')), 'before the first step');
+    assert(!warningEnded(warning('dust', DATES[0], { until: null }), w, il('2026-12-02T23:00')) && !warningEnded(warning('dust', DATES[1], { until: 9 }), w, il('2026-12-03T00:00')), 'no end, another day');
+    assert(nextWarningEnd(w, il('2026-12-01T13:30')) === end && nextWarningEnd(w, end) === il('2026-12-01T16:00') && nextWarningEnd(w, il('2026-12-01T16:00')) === null, `next ${nextWarningEnd(w, il('2026-12-01T13:30'))}`);
   });
 
   await check('v3. the words: every calendarHome.forecast message is in all three languages with the same arguments; the Russian ones put a no-break space after each one-letter word and before a dash', () => {
@@ -232,7 +249,8 @@ async function runChecks(): Promise<void> {
         assert(textOf(elements(m.container).filter((e) => e.localName === 'h2')[0]) === t('forecast.title'), `${l}: heading`);
         assert(textOf(only(m.container, 'ch-fc-place')) === 'חריש', `${l}: place`);
         const temp = only(m.container, 'ch-fc-now-temp');
-        assert(temp.localName === 'bdi' && temp.getAttribute('dir') === 'ltr' && textOf(temp) === '14°', `${l}: now ${textOf(temp)}`);
+        // The step holding the moment (14:00, 19°), not the answer's own now (14°): a held answer is not shown as now
+        assert(temp.localName === 'bdi' && temp.getAttribute('dir') === 'ltr' && textOf(temp) === '19°', `${l}: now ${textOf(temp)}`);
         assert(textOf(only(m.container, 'ch-fc-now-condition')) === 'Clear', `${l}: the 14:00 step's condition`);
         assert(textOf(only(m.container, 'ch-fc-now-range')) === '9°–21°', `${l}: range ${textOf(only(m.container, 'ch-fc-now-range'))}`);
         const facts = elements(byClass(only(m.container, 'ch-fc-now'), 'ch-fc-facts')[0]).filter((e) => e.localName === 'li');
@@ -254,7 +272,7 @@ async function runChecks(): Promise<void> {
       const m = await openSheet(l);
       try {
         const rows = byClass(m.container, 'ch-fc-steps');
-        assert(rows.length === 1 && rows[0].getAttribute('aria-label') === t('forecast.hoursTitle') && rows[0].getAttribute('dir') === null && rows[0].localName === 'ol', `${l}: one hour row`);
+        assert(rows.length === 1 && rows[0].getAttribute('aria-label') === t('forecast.hoursTitle') && rows[0].getAttribute('dir') === null && rows[0].localName === 'ol' && rows[0].getAttribute('tabindex') === '0', `${l}: one hour row, focusable to scroll`);
         const items = byClass(rows[0], 'ch-fc-step');
         const times = byClass(rows[0], 'ch-fc-step-time');
         const want = ['14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '00', '01'].map((h) => `${h}:00`);
@@ -325,7 +343,7 @@ async function runChecks(): Promise<void> {
     }
   });
 
-  await check('s4. today\'s and tomorrow\'s warnings at the top: "Severe sharav today (38°), until 15:00" with the flame and "Mild dust storm tomorrow" with the wind, in each language; none without warnings', async () => {
+  await check('s4. today\'s and tomorrow\'s warnings at the top: "Severe sharav today (38°), until 15:00" with the flame and "Mild dust storm tomorrow" with the wind, in each language; today\'s and tomorrow\'s of one kind both; one whose hour has come is gone; none without warnings', async () => {
     const want: Record<Locale, string[]> = {
       en: ['Severe sharav today (38°), until 15:00', 'Mild dust storm tomorrow'],
       he: ['שרב כבד היום (38°), עד 15:00', 'סופת אבק קלה מחר'],
@@ -341,6 +359,20 @@ async function runChecks(): Promise<void> {
       } finally {
         m.unmount();
       }
+    }
+    // Today's mild sharav and tomorrow's severe one are both at the top; at 15:00 today's has ended and only tomorrow's stays
+    const twoSharav = weather({ days: SHEET_DAYS, steps: hourSteps(), warnings: [warning('sharav', DATES[0], { severity: 'mild', high: 33, until: 15 }), warning('sharav', DATES[1], { severity: 'severe', high: 40 })] });
+    const both = await openSheet('en', twoSharav);
+    try {
+      assert(show(byClass(both.container, 'ch-fc-warning').map(textOf)) === show(['Mild sharav today (33°), until 15:00', 'Severe sharav tomorrow (40°)']), `both: ${show(byClass(both.container, 'ch-fc-warning').map(textOf))}`);
+    } finally {
+      both.unmount();
+    }
+    const after = await openSheet('en', twoSharav, il('2026-12-01T15:00'));
+    try {
+      assert(show(byClass(after.container, 'ch-fc-warning').map(textOf)) === show(['Severe sharav tomorrow (40°)']), `after its hour: ${show(byClass(after.container, 'ch-fc-warning').map(textOf))}`);
+    } finally {
+      after.unmount();
     }
     const none = await openSheet('en', weather({ days: SHEET_DAYS, steps: hourSteps() }));
     try {
@@ -362,7 +394,7 @@ async function runChecks(): Promise<void> {
     for (const [fg, bg] of [['--ch-text', '--ch-section'], ['--ch-muted', '--ch-section'], ['--ch-accent', '--ch-section']]) assert(TEXT_PAIRS.some(([a, b]) => a === fg && b === bg), `${fg} on ${bg}`);
     assert(/\.ch-fc-day-btn \{[^}]*min-block-size: 48px/.test(FORECAST_SHEET_CSS), 'a day button is at least 44 px');
     assert(/\.ch-fc-steps \{[^}]*overflow-x: auto/.test(FORECAST_SHEET_CSS) && /\.ch-fc-step \{[^}]*flex: none/.test(FORECAST_SHEET_CSS), 'the rows scroll inside themselves');
-    assert(/\.ch-fc-day-btn:focus-visible \{[^}]*outline: 2px solid var\(--ch-accent\)/.test(FORECAST_SHEET_CSS), 'a visible focus');
+    assert(/\.ch-fc-day-btn:focus-visible \{[^}]*outline: 2px solid var\(--ch-accent\)/.test(FORECAST_SHEET_CSS) && /\.ch-fc-steps:focus-visible \{[^}]*outline: 2px solid var\(--ch-accent\)/.test(FORECAST_SHEET_CSS), 'a visible focus');
   });
 
   await check('React logged no warning (keys, nesting, attributes, act)', () => {

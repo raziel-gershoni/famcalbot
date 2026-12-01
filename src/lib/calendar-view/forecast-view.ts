@@ -29,17 +29,48 @@ export function stepClock(step: HomeWeatherStep): string {
   return step.time.slice(11, 16);
 }
 
-/** Today's and tomorrow's warnings as the header and the sheet's top name them: at most one per kind, the earlier day's, sharav first. */
-export function nearWarnings(weather: HomeWeather): HomeWeatherWarning[] {
-  const near = weather.days.slice(0, 2).map((day) => day.date);
-  const pick = (kind: HomeWeatherWarning['kind']) => weather.warnings.filter((w) => w.kind === kind && near.includes(w.date)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0];
-  return [pick('sharav'), pick('dust')].filter((w): w is HomeWeatherWarning => w !== undefined);
+/**
+ * Whether a warning today has ended by `nowMs`: its end hour ("until 15:00") has come, read as the instant of the step that
+ * starts then on the place's clock (an end before the answer's first step was already over when it was made). A warning
+ * with no end hour, or on another day, has not.
+ */
+export function warningEnded(warning: HomeWeatherWarning, weather: HomeWeather, nowMs: number): boolean {
+  if (warning.until === null || warning.date !== weather.days[0]?.date) return false;
+  const end = `${warning.date}T${untilLabel(warning.until)}`;
+  const step = weather.steps.find((s) => s.time === end);
+  if (step) return step.at <= nowMs;
+  const first = weather.steps[0];
+  return first !== undefined && end < first.time;
+}
+
+/** The instant the next of today's warnings ends after `nowMs` (so the home can drop its line then), or null. */
+export function nextWarningEnd(weather: HomeWeather, nowMs: number): number | null {
+  let next: number | null = null;
+  for (const warning of weather.warnings) {
+    if (warning.until === null || warning.date !== weather.days[0]?.date) continue;
+    const step = weather.steps.find((s) => s.time === `${warning.date}T${untilLabel(warning.until as number)}`);
+    if (step && step.at > nowMs && (next === null || step.at < next)) next = step.at;
+  }
+  return next;
+}
+
+const isNear = (weather: HomeWeather, warning: HomeWeatherWarning): boolean => weather.days.slice(0, 2).some((day) => day.date === warning.date);
+const inOrder = (a: HomeWeatherWarning, b: HomeWeatherWarning): number => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind === b.kind ? 0 : a.kind === 'sharav' ? -1 : 1);
+
+/** Every warning today and tomorrow not yet over at `nowMs`, in date order, sharav first on a day: the sheet's top lines. */
+export function topWarnings(weather: HomeWeather, nowMs: number): HomeWeatherWarning[] {
+  return weather.warnings.filter((w) => isNear(weather, w) && !warningEnded(w, weather, nowMs)).sort(inOrder);
+}
+
+/** The header's quiet lines: of topWarnings, one per kind, the earlier day's, sharav first. */
+export function nearWarnings(weather: HomeWeather, nowMs: number): HomeWeatherWarning[] {
+  const top = topWarnings(weather, nowMs);
+  return [top.find((w) => w.kind === 'sharav'), top.find((w) => w.kind === 'dust')].filter((w): w is HomeWeatherWarning => w !== undefined);
 }
 
 /** The warnings on a day after tomorrow, shown in that day's own row in the sheet. */
 export function laterWarnings(weather: HomeWeather, date: string): HomeWeatherWarning[] {
-  const near = weather.days.slice(0, 2).map((day) => day.date);
-  return near.includes(date) ? [] : weather.warnings.filter((w) => w.date === date);
+  return weather.days.slice(0, 2).some((day) => day.date === date) ? [] : weather.warnings.filter((w) => w.date === date).sort(inOrder);
 }
 
 /** Whether the held answer, received at `receivedAt`, is old enough to ask again when the sheet opens. */

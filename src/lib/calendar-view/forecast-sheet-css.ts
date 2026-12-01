@@ -89,6 +89,11 @@ export const FORECAST_SHEET_CSS = `
   scroll-snap-type: inline proximity;
   scrollbar-width: thin;
 }
+.ch-fc-steps:focus-visible {
+  outline: 2px solid var(--ch-accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
 .ch-fc-step {
   display: flex;
   flex: none;

@@ -113,7 +113,7 @@ import { postReminderAction, type ReminderActionFn, type ReminderActionName } fr
 import { REAL_EDITING, type EditingApi, type WriteOutcome } from '@/src/lib/calendar-view/editor-client';
 import { REAL_ZMANIM, zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
 import { REAL_HOME_WEATHER, type HomeWeather, type HomeWeatherApi } from '@/src/lib/calendar-view/home-weather';
-import { isStale } from '@/src/lib/calendar-view/forecast-view';
+import { isStale, nextWarningEnd } from '@/src/lib/calendar-view/forecast-view';
 import { allOfThem, createBody, crossesKinds, editItemForm, isNativeCalendar, newItemForm, updateBody, type EditorForm } from '@/src/lib/calendar-view/editor-model';
 import type { EditScope, EditorInfoResponse, ItemEditInfoResponse } from '@/src/lib/calendar-view/editor-types';
 import type { DayKey, ItemDTO, ItemReminderDTO, SourceName } from '@/src/lib/calendar-view/types';
@@ -708,6 +708,10 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const [weatherAt, setWeatherAt] = useState(0);
   /** The moment the forecast sheet opened: the steps that ended by then are not shown. */
   const [forecastAt, setForecastAt] = useState(0);
+  /** The last answer with a forecast: the open sheet keeps showing it while a new day's or language's answer is on its way. */
+  const [heldWeather, setHeldWeather] = useState<HomeWeather | null>(null);
+  /** The home's clock for the header's warning lines, moved on when one of today's warnings ends (a timer below). */
+  const [warningsAt, setWarningsAt] = useState(0);
   // A new ask (the home turned usable, a new day, another user or language) shows the loading state from its own render.
   const weatherAsk = hasLocation && homeUsable ? JSON.stringify([weatherDay, userId, locale]) : null;
   const [weatherAsked, setWeatherAsked] = useState(weatherAsk);
@@ -724,6 +728,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         if (!live) return;
         if (outcome.kind === 'ok') {
           setWeather(outcome.weather);
+          if (outcome.weather) setHeldWeather(outcome.weather);
           setWeatherAt(deps.now());
         } else {
           console.warn('[home-weather] no forecast', outcome.status);
@@ -742,7 +747,9 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   // The full forecast, from the header's weather (spec 2026-12-01-full-forecast-design.md). It opens at once on the held
   // answer; one held for over 15 minutes is asked for again in the background, and the answer that lands replaces it in the
   // sheet and the header. A failed re-ask keeps the held one (a line, nothing shown); an answer for another ask is dropped.
+  // One re-ask at a time: opening the sheet again before it lands asks nothing more.
   const weatherAskRef = useRef(weatherAsk);
+  const reasking = useRef(false);
   useEffect(() => {
     weatherAskRef.current = weatherAsk;
   }, [weatherAsk]);
@@ -750,7 +757,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     const now = deps.now();
     setForecastAt(now);
     setSheet('forecast');
-    if (!isStale(weatherAt, now)) return;
+    if (!isStale(weatherAt, now) || reasking.current) return;
+    reasking.current = true;
     const ask = weatherAskRef.current;
     deps.weather
       .load(userId, locale)
@@ -758,13 +766,31 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         if (weatherAskRef.current !== ask) return;
         if (outcome.kind === 'ok') {
           setWeather(outcome.weather);
+          if (outcome.weather) setHeldWeather(outcome.weather);
           setWeatherAt(deps.now());
         } else {
           console.warn('[home-weather] re-ask failed', outcome.status);
         }
       })
-      .catch((error: unknown) => console.error('[home-weather] the re-ask threw:', error));
+      .catch((error: unknown) => console.error('[home-weather] the re-ask threw:', error))
+      .finally(() => {
+        reasking.current = false;
+      });
   }, [deps, weatherAt, userId, locale]);
+  // No forecast any more (the place removed, the home not usable, a failed new day's ask): the sheet closes with it.
+  if (sheet === 'forecast' && (!hasLocation || !homeUsable || weather === null)) setSheet(null);
+  /** What the open sheet shows: the answer, or while a new one is on its way, the last one. */
+  const sheetWeather = weather !== null && weather !== 'loading' ? weather : weather === 'loading' ? heldWeather : null;
+
+  // Today's warning lines in the header end with their hour ("until 15:00"): a timer moves the header's clock on then, so
+  // a home left open drops the line. The answer itself is asked for once a day.
+  useEffect(() => {
+    if (weather === null || weather === 'loading') return;
+    const now = deps.now();
+    const next = nextWarningEnd(weather, now);
+    if (next === null) return;
+    return deps.setTimer(() => setWarningsAt(deps.now()), next - now);
+  }, [weather, warningsAt, deps]);
 
   // The zman that passed last and the next one under the header's date lines, wherever the sun is and a place is saved (a
   // list counted at the zone's main city shows nothing): today's list (the sheet's own request) asked once the home is
@@ -1426,6 +1452,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           weather={hasLocation && homeUsable ? weather : null}
           onWeather={hasLocation && homeUsable && weather !== null && weather !== 'loading' ? openForecast : undefined}
           weatherOpen={sheet === 'forecast'}
+          weatherNowMs={Math.max(weatherAt, warningsAt)}
           zmanWindow={zmanWindow.window}
         />
         {tabsShown ? <HomeTabs tab={tab} onTab={switchTab} /> : null}
@@ -1446,9 +1473,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         agendaView
       )}
       {sheet === 'send' ? <SendSheet userId={userId} locale={locale} today={facts?.today ?? null} weekStart={facts?.weekStart ?? null} lookahead7={lookahead7} onClose={closeSheet} /> : null}
-      {sheet === 'forecast' && hasLocation && homeUsable && weather !== null && weather !== 'loading' ? (
-        <ForecastSheet weather={weather} locale={locale} nowMs={forecastAt} onClose={closeSheet} />
-      ) : null}
+      {sheet === 'forecast' && sheetWeather ? <ForecastSheet weather={sheetWeather} locale={locale} nowMs={forecastAt} onClose={closeSheet} /> : null}
       {sheet === 'zmanim' && facts ? (
         <ZmanimSheet
           userId={userId}

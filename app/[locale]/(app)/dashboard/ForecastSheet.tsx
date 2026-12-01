@@ -5,8 +5,9 @@
 // with the sun sheet's rhythm and the app's tokens:
 //
 // - the title and the place under it;
-// - today's and tomorrow's sharav and dust storm, one line each (nearWarnings), the flame or the wind in the accent;
-// - now: the temperature (the sheet's one large number) with the current step's icon, its condition, today's low and
+// - today's and tomorrow's sharav and dust storms not yet over, one line each (topWarnings), the flame or the wind in the
+//   accent;
+// - now: the temperature of the step holding the moment (the sheet's one large number) with its icon and condition, today's low and
 //   high, and the facts: feels like, the wind, the humidity, the UV and today's sunrise and sunset;
 // - "Hour by hour": every hourly step MET gives from the one holding the moment the sheet opened, a row that scrolls
 //   sideways (from the start edge, so from the right in Hebrew), the day's name over the first step of each new day;
@@ -25,7 +26,7 @@ import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { isolateLtr } from '@/src/lib/bidi-isolate';
 import { formatForecastWeekday, formatWeekdayLong } from '@/src/lib/calendar-view/format';
 import { FORECAST_SHEET_CSS } from '@/src/lib/calendar-view/forecast-sheet-css';
-import { hourRow, laterWarnings, liveSteps, nearWarnings, stepClock, stepsOfDay, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
+import { hourRow, laterWarnings, liveSteps, stepClock, stepsOfDay, topWarnings, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
 import type { HomeWeather, HomeWeatherDay, HomeWeatherStep } from '@/src/lib/calendar-view/home-weather';
 import { UNKNOWN_WEATHER_ICON, WARNING_ICONS, WEATHER_ICONS } from './weather-icons';
 
@@ -48,7 +49,8 @@ interface Numbers {
 
 function StepRow({ steps, label, locale, f, n }: { steps: HomeWeatherStep[]; label: string; locale: string; f: ForecastT; n: Numbers }) {
   return (
-    <ol className="ch-fc-steps" aria-label={label}>
+    // Focusable so a keyboard can scroll it (it holds nothing focusable of its own)
+    <ol className="ch-fc-steps" aria-label={label} tabIndex={0}>
       {steps.map((step, i) => {
         const date = step.time.slice(0, 10);
         const newDay = i > 0 && date !== steps[i - 1].time.slice(0, 10);
@@ -99,7 +101,7 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
   const today = weather.days[0];
   const steps = liveSteps(weather.steps, nowMs);
   const hours = hourRow(steps);
-  const near = nearWarnings(weather);
+  const near = topWarnings(weather, nowMs);
   // Now is the step holding the moment (its icon has the night form); before any step, today's
   const current = steps[0];
   const NowIcon = WEATHER_ICONS[current?.icon ?? today.icon] ?? UNKNOWN_WEATHER_ICON;
@@ -131,7 +133,7 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
         <section className="ch-fc-now">
           <div className="ch-fc-now-main">
             <NowIcon size={32} aria-hidden="true" focusable="false" />
-            <bdi dir="ltr" className="ch-fc-now-temp">{n.deg(weather.now)}</bdi>
+            <bdi dir="ltr" className="ch-fc-now-temp">{n.deg(current?.temp ?? weather.now)}</bdi>
           </div>
           <p className="ch-fc-now-condition">{current?.condition ?? today.condition}</p>
           <p className="ch-fc-now-range">
