@@ -19,12 +19,13 @@
 // after its last word (owner 2026-11-29).
 
 import { useLocale, useTranslations } from 'next-intl';
-import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudRainWind, CloudSnow, CloudSun, Clock, Flame, MapPin, Moon, Snowflake, Sun, type LucideIcon } from 'lucide-react';
+import { Clock, MapPin } from 'lucide-react';
 import { daysBetween, formatDayLong, formatDayMonth, formatDayShort, formatForecastWeekday, formatTime, formatWeekdayLong, shabbatOf } from '@/src/lib/calendar-view/format';
 import { hebrewFullDate } from '@/src/lib/calendar-view/hebrew-date';
 import { hasChag, holidayTitles, isPortion, monthLanded, useHolidays, useNextHoliday } from '@/src/lib/calendar-view/holidays-client';
 import { zoneLabel } from '@/src/lib/calendar-view/home-client';
 import { HEADER_DAYS, type HomeWeather } from '@/src/lib/calendar-view/home-weather';
+import { UNKNOWN_WEATHER_ICON, WEATHER_ICONS } from './weather-icons';
 import type { DayKey } from '@/src/lib/calendar-view/types';
 import { zmanRowName } from '@/src/lib/calendar-view/zman-words';
 import { WINDOW_ROW_KEYS, type ZmanAt, type ZmanWindow } from '@/src/lib/calendar-view/zmanim-list';
@@ -52,22 +53,6 @@ export interface HomeHeaderProps {
   zmanWindow?: ZmanWindow | null;
 }
 
-/** The icon names the server sends (weatherIconName), as lucide icons; a name this build does not know is a cloud. */
-const WEATHER_ICONS: Record<string, LucideIcon> = {
-  sun: Sun,
-  cloudSun: CloudSun,
-  cloudFog: CloudFog,
-  cloudDrizzle: CloudDrizzle,
-  cloudRain: CloudRain,
-  cloudSnow: CloudSnow,
-  cloudRainWind: CloudRainWind,
-  snowflake: Snowflake,
-  cloudLightning: CloudLightning,
-  flame: Flame,
-  moon: Moon,
-  cloudMoon: CloudMoon,
-};
-
 /**
  * The weather at the person's place, not tappable: one image to a screen reader (the label says it all: the place, today and
  * each day), its parts hidden. The days are in the answer's order, tomorrow first; the strip shows as many as fit (CSS).
@@ -90,7 +75,7 @@ function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
   const now = number.format(weather.now);
   const low = number.format(today.low);
   const high = number.format(today.high);
-  const Icon = WEATHER_ICONS[today.icon] ?? Cloud;
+  const Icon = WEATHER_ICONS[today.icon] ?? UNKNOWN_WEATHER_ICON;
   const label = [
     t('weather', { place: weather.place, condition: today.condition, now, low, high }),
     ...later.map((day) => t('weatherDay', { weekday: formatWeekdayLong(day.date, locale), condition: day.condition, high: number.format(day.high) })),
@@ -115,7 +100,7 @@ function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
         </div>
         <div className="ch-head-weather-days">
           {later.map((day) => {
-            const DayIcon = WEATHER_ICONS[day.icon] ?? Cloud;
+            const DayIcon = WEATHER_ICONS[day.icon] ?? UNKNOWN_WEATHER_ICON;
             return (
               <span key={day.date} className="ch-head-weather-day">
                 <span className="ch-head-weather-day-name">{formatForecastWeekday(day.date, locale)}</span>

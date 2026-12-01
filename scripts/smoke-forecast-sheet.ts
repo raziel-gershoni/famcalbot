@@ -8,7 +8,17 @@
 //   v2. hourRow stops at MET's first block; stepsOfDay keeps the day's order; nearWarnings gives one per kind, the earlier
 //       of today and tomorrow, sharav first, and laterWarnings the rest on their own day; isStale is over 15 minutes;
 //   v3. every calendarHome.forecast message is in all three languages with the same arguments, and the Russian ones put a
-//       no-break space after each one-letter word.
+//       no-break space after each one-letter word;
+//   s1. the sheet in each language: the dialog and its title, the place, now (the temperature, the current step's condition,
+//       today's low and high, feels like with its number inside <bdi dir="ltr">, the wind, the humidity, the UV, the sun);
+//   s2. the hour row: the hours from the one holding the moment, in order, the time inside <bdi dir="ltr">, the weekday over
+//       the first hour of a new day, the rain only where there is some, a reader's line per hour; no direction of its own,
+//       so in Hebrew it starts at the right;
+//   s3. the days: today first, each with its weekday, icon, rain and low and high; a tap opens its steps (hours, then
+//       blocks with their low and high) and facts, a second tap closes it, one day open at a time; a later day's warning
+//       in its own row;
+//   s4. today's and tomorrow's warnings at the top (the flame, the wind), none without; the CSS (nothing under 11 px,
+//       logical properties, no hover, no colour literal, only theme tokens and held text pairs); React logs no warning.
 // No network, no DB. Run under three process zones (this file re-runs itself as child processes, so one command covers
 // UTC, Asia/Jerusalem and America/New_York): the times are the place's, never the process's.
 //   npx tsx scripts/smoke-forecast-sheet.ts
@@ -16,8 +26,18 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import React, { createElement, type ComponentProps, type ReactElement } from 'react';
+import { NextIntlClientProvider, createTranslator } from 'next-intl';
 import type { HomeWeather, HomeWeatherDay, HomeWeatherStep, HomeWeatherWarning } from '../src/lib/calendar-view/home-weather';
 import { FORECAST_STALE_MS, hourRow, isStale, laterWarnings, liveSteps, nearWarnings, stepClock, stepsOfDay, untilLabel } from '../src/lib/calendar-view/forecast-view';
+import { FORECAST_SHEET_CSS as PLAIN_SHEET_CSS } from '../src/lib/calendar-view/forecast-sheet-css';
+import { formatForecastWeekday, formatWeekdayLong } from '../src/lib/calendar-view/format';
+import { FORECAST_SHEET_CSS, ForecastSheet } from '../app/[locale]/(app)/dashboard/ForecastSheet';
+import { APP_THEME_CSS } from '../components/app-ui/theme';
+import { APP_SCREEN_CSS } from '../components/app-ui/screen';
+import { elements, installWindow, mount, type FakeElement, type FakeNode, type Mounted } from './lib/fake-dom';
+import { lintCss } from './lib/css-lint';
+import { cssBlocks, customProps, TEXT_PAIRS } from './lib/css-resolve';
 
 const ROOT = path.resolve(__dirname, '..');
 const ZONES = ['UTC', 'Asia/Jerusalem', 'America/New_York'] as const;
@@ -74,6 +94,32 @@ const messages: Record<Locale, Row> = {
   he: JSON.parse(fs.readFileSync(path.join(ROOT, 'messages/he.json'), 'utf8')),
   ru: JSON.parse(fs.readFileSync(path.join(ROOT, 'messages/ru.json'), 'utf8')),
 };
+
+// ---- React must not warn ----
+
+const reactWarnings: string[] = [];
+for (const level of ['error', 'warn'] as const) {
+  const original = console[level].bind(console);
+  console[level] = (...args: unknown[]) => {
+    const text = args.map(String).join(' ');
+    if (text.startsWith('(node:')) return original(...args);
+    reactWarnings.push(text.slice(0, 300));
+  };
+}
+
+const TZ = 'Asia/Jerusalem';
+function inIntl(locale: Locale, el: ReactElement): ReactElement {
+  const provider = { locale, messages: messages[locale], timeZone: TZ } as ComponentProps<typeof NextIntlClientProvider>;
+  return createElement(NextIntlClientProvider, provider, el);
+}
+const byClass = (node: FakeNode, cls: string): FakeElement[] => elements(node).filter((e) => e.className.split(' ').includes(cls));
+const textOf = (node: FakeNode): string => node.textContent.replace(/\s+/g, ' ').trim();
+const flat = (text: string): string => text.replace(/\s+/g, ' ').trim();
+async function settle(): Promise<void> {
+  await React.act(async () => {
+    for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve));
+  });
+}
 
 // ---- Fixtures: Harish, Tuesday 1 December 2026 (Israel is on standard time, UTC+2) ----
 
@@ -137,6 +183,190 @@ async function runChecks(): Promise<void> {
     for (const [key, text] of Object.entries(messages.ru.calendarHome.forecast as Record<string, string>)) {
       assert(!/(?:^|[\s({«])[А-Яа-яЁё] /.test(text) && !/ —/.test(text), `ru.${key}: a plain space after a one-letter word or before a dash: ${text}`);
     }
+  });
+
+  // ================= s. the sheet =================
+
+  const tr = (l: Locale) => createTranslator({ locale: l, messages: messages[l], namespace: 'calendarHome' }) as unknown as (key: string, values?: Row) => string;
+  const NOW = il('2026-12-01T14:00');
+  /** The hours 13:00 on 1 Dec to 01:00 on 2 Dec (13:00 is over at the moment the sheet opens), dark from 17:00, rain at 20:00. */
+  const hourSteps = (): HomeWeatherStep[] => Array.from({ length: 13 }, (_, k) => {
+    const h = 13 + k;
+    const time = `${h < 24 ? '2026-12-01' : '2026-12-02'}T${String(h % 24).padStart(2, '0')}:00`;
+    const night = h >= 17;
+    return step(time, { temp: 20 - k, icon: night ? 'moon' : 'sun', condition: night ? 'Clear night' : 'Clear', ...(h === 20 ? { rain: '0.4 mm', icon: 'cloudRain', condition: 'Rain' } : {}) });
+  });
+  const blockSteps = (): HomeWeatherStep[] => ['2026-12-02T02:00', '2026-12-02T08:00', '2026-12-02T14:00', '2026-12-02T20:00', '2026-12-03T02:00'].map((time, k) => block(time, { temp: 12, low: 9 + k, high: 15 + k, condition: 'Cloudy', icon: 'cloudSun' }));
+  const SHEET_DAYS = [
+    day(DATES[0], { low: 9, high: 21, icon: 'cloudSun', condition: 'Partly cloudy', sunrise: '06:30', sunset: '16:35', uvMax: 3 }),
+    day(DATES[1], { low: 8, high: 17, icon: 'cloudRain', condition: 'Rain', rain: 'rain 14:00–17:00, 3 mm', uvMax: null, sunrise: '06:31', sunset: '16:35', windMax: 32, windDir: 'SW', humidity: 81 }),
+    day(DATES[2]),
+    day(DATES[3]),
+    day(DATES[4]),
+  ];
+  const WARNINGS = [warning('sharav', DATES[0], { severity: 'severe', high: 38, until: 15 }), warning('dust', DATES[1], { severity: 'mild' }), warning('dust', DATES[3], { until: 9 })];
+  const W = weather({ now: 14, feelsLike: -1, days: SHEET_DAYS, steps: [...hourSteps(), ...blockSteps()], warnings: WARNINGS });
+
+  async function openSheet(locale: Locale, w: HomeWeather = W, nowMs = NOW): Promise<Mounted & { closed: number[] }> {
+    installWindow();
+    const closed: number[] = [];
+    const m = mount(inIntl(locale, createElement(ForecastSheet, { weather: w, locale, nowMs, onClose: () => closed.push(1) })));
+    await settle();
+    return Object.assign(m, { closed });
+  }
+  const only = (node: FakeNode, cls: string): FakeElement => {
+    const found = byClass(node, cls);
+    assert(found.length === 1, `${found.length} .${cls}`);
+    return found[0];
+  };
+  const noMarks = (text: string) => text.replace(/[‎‏]/g, '').replace(/−/g, '-');
+
+  await check('s1. the sheet in each language: a card dialog named by its title, the heading and the place; now: 14° in <bdi dir="ltr">, the current step\'s condition (not the day\'s), today\'s low and high, and the facts (feels like -1° in its own <bdi dir="ltr">, the wind, the humidity, the UV, today\'s sunrise and sunset)', async () => {
+    for (const l of LOCALES) {
+      const t = tr(l);
+      const m = await openSheet(l);
+      try {
+        const dialog = elements(m.container).filter((e) => e.getAttribute('role') === 'dialog');
+        assert(dialog.length === 1 && dialog[0].getAttribute('aria-label') === t('forecast.title'), `${l}: dialog ${dialog.map((d) => d.getAttribute('aria-label'))}`);
+        assert(byClass(m.container, 'ch-sheet-card').length === 1, `${l}: a card on a wide window`);
+        assert(textOf(elements(m.container).filter((e) => e.localName === 'h2')[0]) === t('forecast.title'), `${l}: heading`);
+        assert(textOf(only(m.container, 'ch-fc-place')) === 'חריש', `${l}: place`);
+        const temp = only(m.container, 'ch-fc-now-temp');
+        assert(temp.localName === 'bdi' && temp.getAttribute('dir') === 'ltr' && textOf(temp) === '14°', `${l}: now ${textOf(temp)}`);
+        assert(textOf(only(m.container, 'ch-fc-now-condition')) === 'Clear', `${l}: the 14:00 step's condition`);
+        assert(textOf(only(m.container, 'ch-fc-now-range')) === '9°–21°', `${l}: range ${textOf(only(m.container, 'ch-fc-now-range'))}`);
+        const facts = elements(byClass(only(m.container, 'ch-fc-now'), 'ch-fc-facts')[0]).filter((e) => e.localName === 'li');
+        const feels = facts[0];
+        const feelsNumber = elements(feels).filter((e) => e.localName === 'bdi');
+        assert(feelsNumber.length === 1 && feelsNumber[0].getAttribute('dir') === 'ltr' && noMarks(textOf(feelsNumber[0])) === '-1°', `${l}: feels like ${textOf(feels)}`);
+        const want = [t('forecast.wind', { speed: '12', dir: 'W' }), t('forecast.humidity', { value: '70' }), t('forecast.uv', { value: '2' }), t('forecast.sunrise', { time: '06:30' }), t('forecast.sunset', { time: '16:35' })].map(flat);
+        assert(show(facts.slice(1).map(textOf)) === show(want), `${l}: facts ${show(facts.slice(1).map(textOf))} vs ${show(want)}`);
+        assert(textOf(feels).startsWith({ en: 'Feels like', he: 'מרגיש כמו', ru: 'Ощущается как' }[l]), `${l}: ${textOf(feels)}`);
+      } finally {
+        m.unmount();
+      }
+    }
+  });
+
+  await check('s2. the hour row: 14:00 (the hour holding the moment) to 01:00, in order, each time inside <bdi dir="ltr">, the weekday over 00:00 of the next day only, the rain only at 20:00, a reader\'s line per hour (the weekday first at a new day), labelled "Hour by hour"; no direction of its own (so it starts at the right in Hebrew); none once the hours are over, and now is then the block\'s', async () => {
+    for (const l of LOCALES) {
+      const t = tr(l);
+      const m = await openSheet(l);
+      try {
+        const rows = byClass(m.container, 'ch-fc-steps');
+        assert(rows.length === 1 && rows[0].getAttribute('aria-label') === t('forecast.hoursTitle') && rows[0].getAttribute('dir') === null && rows[0].localName === 'ol', `${l}: one hour row`);
+        const items = byClass(rows[0], 'ch-fc-step');
+        const times = byClass(rows[0], 'ch-fc-step-time');
+        const want = ['14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '00', '01'].map((h) => `${h}:00`);
+        assert(show(times.map(textOf)) === show(want) && times.every((e) => e.localName === 'bdi' && e.getAttribute('dir') === 'ltr'), `${l}: times ${show(times.map(textOf))}`);
+        const marks = byClass(rows[0], 'ch-fc-step-day').map(textOf);
+        assert(marks.every((x, i) => (i === 10 ? x === formatForecastWeekday(DATES[1], l) : x === '')) && items[10].className.includes('is-new-day') && items.filter((e) => e.className.includes('is-new-day')).length === 1, `${l}: day marks ${show(marks)}`);
+        const rain = byClass(rows[0], 'ch-fc-step-rain').map(textOf);
+        assert(rain.every((x, i) => (i === 6 ? x === '0.4 mm' : x === '')), `${l}: rain ${show(rain)}`);
+        const said = items.map((e) => textOf(byClass(e, 'ch-visually-hidden')[0]));
+        assert(said[0] === flat(t('forecast.stepLabel', { time: '14:00', condition: 'Clear', temp: '19' })), `${l}: ${said[0]}`);
+        assert(said[6] === flat(t('forecast.stepLabelRain', { time: '20:00', condition: 'Rain', temp: '13', rain: '0.4 mm' })), `${l}: ${said[6]}`);
+        assert(said[10] === flat(`${formatWeekdayLong(DATES[1], l)}, ${t('forecast.stepLabel', { time: '00:00', condition: 'Clear night', temp: '9' })}`), `${l}: ${said[10]}`);
+        assert(textOf(byClass(rows[0], 'ch-fc-step-temp')[0]) === '19°', `${l}: temp`);
+      } finally {
+        m.unmount();
+      }
+    }
+    const late = await openSheet('en', W, il('2026-12-02T03:00'));
+    try {
+      assert(byClass(late.container, 'ch-fc-steps').length === 0 && !textOf(late.container).includes('Hour by hour'), 'no hour row once the hours are over');
+      assert(textOf(only(late.container, 'ch-fc-now-condition')) === 'Cloudy', 'now is the block holding the moment');
+    } finally {
+      late.unmount();
+    }
+  });
+
+  await check('s3. the days: today first ("Today"), each with its weekday, low and high in <bdi dir="ltr">, the rain line on a wet day, a later day\'s warning in its own row (not at the top); a tap opens a day (its hours, then its blocks with their low and high, and its facts: the sun, the UV only where there is one, the wind, the humidity), a second tap closes it, and opening another closes the first', async () => {
+    for (const l of LOCALES) {
+      const t = tr(l);
+      const m = await openSheet(l);
+      try {
+        const buttons = () => byClass(m.container, 'ch-fc-day-btn');
+        assert(buttons().length === 5 && buttons().every((b) => b.localName === 'button' && b.getAttribute('aria-expanded') === 'false'), `${l}: five closed day buttons`);
+        const names = buttons().map((b) => textOf(only(b, 'ch-fc-day-name')));
+        assert(names[0] === t('forecast.today') && names[1] === formatWeekdayLong(DATES[1], l), `${l}: names ${show(names)}`);
+        const ranges = buttons().map((b) => only(b, 'ch-fc-day-range'));
+        assert(textOf(ranges[0]) === '9°–21°' && textOf(ranges[1]) === '8°–17°' && ranges.every((r) => r.localName === 'bdi' && r.getAttribute('dir') === 'ltr'), `${l}: ranges`);
+        assert(byClass(buttons()[0], 'ch-fc-day-rain').length === 0 && textOf(only(buttons()[1], 'ch-fc-day-rain')) === 'rain 14:00–17:00, 3 mm', `${l}: rain`);
+        const later = byClass(buttons()[3], 'ch-fc-day-warn');
+        const hazard = t('forecast.hazard', { kind: 'dust', severity: 'moderate' });
+        assert(later.length === 1 && later[0].getAttribute('data-kind') === 'dust' && textOf(later[0]) === flat(t('forecast.warningUntil', { warning: hazard, time: '09:00' })), `${l}: a later day's warning ${later.map(textOf)}`);
+        assert(!byClass(m.container, 'ch-fc-warning').some((e) => textOf(e).includes(hazard)), `${l}: the later warning is not at the top`);
+        assert(buttons()[1].getAttribute('aria-label') === `${flat(t('forecast.dayLabel', { weekday: names[1], condition: 'Rain', low: '8', high: '17' }))}. rain 14:00–17:00, 3 mm`, `${l}: ${buttons()[1].getAttribute('aria-label')}`);
+        // Open the second day
+        await React.act(async () => { m.click(buttons()[1]); });
+        assert(buttons()[1].getAttribute('aria-expanded') === 'true' && buttons()[1].getAttribute('aria-controls') === `ch-fc-day-${DATES[1]}`, `${l}: opened`);
+        const detail = elements(m.container).filter((e) => e.getAttribute('id') === `ch-fc-day-${DATES[1]}`);
+        assert(detail.length === 1, `${l}: the day's detail`);
+        const dayRow = byClass(detail[0], 'ch-fc-steps')[0];
+        assert(dayRow.getAttribute('aria-label') === names[1], `${l}: its row is named by the day`);
+        assert(show(byClass(dayRow, 'ch-fc-step-time').map(textOf)) === show(['00:00', '01:00', '02:00', '08:00', '14:00', '20:00']), `${l}: its steps ${show(byClass(dayRow, 'ch-fc-step-time').map(textOf))}`);
+        assert(show(byClass(dayRow, 'ch-fc-step-temp').map(textOf)) === show(['9°', '8°', '9°–15°', '10°–16°', '11°–17°', '12°–18°']), `${l}: temps ${show(byClass(dayRow, 'ch-fc-step-temp').map(textOf))}`);
+        const blockSaid = textOf(byClass(byClass(dayRow, 'ch-fc-step')[2], 'ch-visually-hidden')[0]);
+        assert(blockSaid === flat(t('forecast.blockLabel', { time: '02:00', hours: 6, condition: 'Cloudy', low: '9', high: '15' })), `${l}: ${blockSaid}`);
+        const facts = elements(byClass(detail[0], 'ch-fc-facts')[0]).filter((e) => e.localName === 'li').map(textOf);
+        const want = [t('forecast.sunrise', { time: '06:31' }), t('forecast.sunset', { time: '16:35' }), t('forecast.wind', { speed: '32', dir: 'SW' }), t('forecast.humidity', { value: '81' })].map(flat);
+        assert(show(facts) === show(want), `${l}: facts ${show(facts)}`);
+        await React.act(async () => { m.click(buttons()[1]); });
+        assert(buttons()[1].getAttribute('aria-expanded') === 'false' && buttons()[1].getAttribute('aria-controls') === null && !elements(m.container).some((e) => e.getAttribute('id') === `ch-fc-day-${DATES[1]}`), `${l}: closed again`);
+        await React.act(async () => { m.click(buttons()[1]); });
+        await React.act(async () => { m.click(buttons()[0]); });
+        assert(buttons()[0].getAttribute('aria-expanded') === 'true' && buttons()[1].getAttribute('aria-expanded') === 'false', `${l}: one day at a time`);
+        const todayFacts = elements(byClass(byClass(m.container, 'ch-fc-day-detail')[0], 'ch-fc-facts')[0]).filter((e) => e.localName === 'li').map(textOf);
+        assert(todayFacts.includes(flat(t('forecast.uv', { value: '3' }))), `${l}: today's UV ${show(todayFacts)}`);
+      } finally {
+        m.unmount();
+      }
+    }
+  });
+
+  await check('s4. today\'s and tomorrow\'s warnings at the top: "Severe sharav today (38°), until 15:00" with the flame and "Mild dust storm tomorrow" with the wind, in each language; none without warnings', async () => {
+    const want: Record<Locale, string[]> = {
+      en: ['Severe sharav today (38°), until 15:00', 'Mild dust storm tomorrow'],
+      he: ['שרב כבד היום (38°), עד 15:00', 'סופת אבק קלה מחר'],
+      ru: ['Сильный шарав сегодня (38°), до 15:00', 'Слабая пылевая буря завтра'],
+    };
+    for (const l of LOCALES) {
+      const m = await openSheet(l);
+      try {
+        const lines = byClass(m.container, 'ch-fc-warning');
+        assert(show(lines.map(textOf)) === show(want[l]), `${l}: ${show(lines.map(textOf))}`);
+        const icons = lines.map((e) => elements(e).find((x) => x.localName === 'svg')?.getAttribute('class') ?? '');
+        assert(/lucide-flame/.test(icons[0]) && /lucide-wind/.test(icons[1]), `${l}: icons ${show(icons)}`);
+      } finally {
+        m.unmount();
+      }
+    }
+    const none = await openSheet('en', weather({ days: SHEET_DAYS, steps: hourSteps() }));
+    try {
+      assert(byClass(none.container, 'ch-fc-warnings').length === 0 && byClass(none.container, 'ch-fc-day-warn').length === 0, 'no warnings');
+    } finally {
+      none.unmount();
+    }
+  });
+
+  await check('s4. the sheet\'s CSS: the sheet re-exports the module\'s string; nothing under 11 px, logical properties only, no hover, no colour literal; every colour is a theme token, its text pairs held; the day buttons are at least 44 px; the rows scroll sideways inside themselves', () => {
+    assert(FORECAST_SHEET_CSS === PLAIN_SHEET_CSS, 'the re-export');
+    const problems = lintCss(FORECAST_SHEET_CSS);
+    assert(problems.length === 0, problems.join('; '));
+    const defined = new Set(cssBlocks(APP_THEME_CSS).flatMap(([, body]) => customProps(body).map(([name]) => name)).concat(cssBlocks(APP_SCREEN_CSS).flatMap(([, body]) => customProps(body).map(([name]) => name))));
+    const used = [...new Set([...FORECAST_SHEET_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))];
+    for (const token of used) assert(defined.has(token), `${token} is not a theme token`);
+    const colours = [...FORECAST_SHEET_CSS.matchAll(/(?:^|[;{\s])color:\s*(var\(--[\w-]+\))/g)].map((m) => m[1]);
+    assert(colours.length > 0 && colours.every((c) => ['var(--ch-muted)', 'var(--ch-accent)', 'var(--ch-text)'].includes(c)), `colours ${show(colours)}`);
+    for (const [fg, bg] of [['--ch-text', '--ch-section'], ['--ch-muted', '--ch-section'], ['--ch-accent', '--ch-section']]) assert(TEXT_PAIRS.some(([a, b]) => a === fg && b === bg), `${fg} on ${bg}`);
+    assert(/\.ch-fc-day-btn \{[^}]*min-block-size: 48px/.test(FORECAST_SHEET_CSS), 'a day button is at least 44 px');
+    assert(/\.ch-fc-steps \{[^}]*overflow-x: auto/.test(FORECAST_SHEET_CSS) && /\.ch-fc-step \{[^}]*flex: none/.test(FORECAST_SHEET_CSS), 'the rows scroll inside themselves');
+    assert(/\.ch-fc-day-btn:focus-visible \{[^}]*outline: 2px solid var\(--ch-accent\)/.test(FORECAST_SHEET_CSS), 'a visible focus');
+  });
+
+  await check('React logged no warning (keys, nesting, attributes, act)', () => {
+    assert(reactWarnings.length === 0, `React warned: ${show(reactWarnings.slice(0, 3))}`);
   });
 
   let failed = 0;

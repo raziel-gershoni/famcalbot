@@ -51,3 +51,18 @@ export function isStale(receivedAt: number, nowMs: number): boolean {
 export function untilLabel(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`;
 }
+
+/** The calendarHome.forecast translator, as next-intl gives it (a smoke can pass a plain one). */
+export type ForecastT = (key: string, values?: Record<string, string | number>) => string;
+
+/**
+ * A warning in words: "Severe sharav today", "Mild dust storm tomorrow", or the hazard alone on a later day (its own row in
+ * the sheet names the day); sharav's high in brackets when `withHigh`, then ", until 15:00" when the end hour is known.
+ */
+export function warningWords(t: ForecastT, warning: HomeWeatherWarning, weather: HomeWeather, withHigh: boolean): string {
+  const hazard = t('hazard', { kind: warning.kind, severity: warning.severity });
+  let text = warning.date === weather.days[0]?.date ? t('warningToday', { hazard }) : warning.date === weather.days[1]?.date ? t('warningTomorrow', { hazard }) : hazard;
+  if (withHigh && warning.high !== null) text = t('warningHigh', { warning: text, high: warning.high });
+  if (warning.until !== null) text = t('warningUntil', { warning: text, time: untilLabel(warning.until) });
+  return text;
+}

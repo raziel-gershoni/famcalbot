@@ -513,7 +513,8 @@ async function runChecks(): Promise<void> {
     airFails = () => Object.assign(new Error(poison), { name: 'AirDataError' });
     const thrown = await get('locale=he');
     assert(thrown.status === 200 && show(thrown.body.weather.warnings) === show(noAir.body.weather.warnings), `a throwing dust read: ${thrown.status} ${thrown.text.slice(0, 200)}`);
-    assert(consoleLines.length === 1 && consoleLines[0] === '[home-weather] user 1: no dust data (AirDataError)', `the line: ${show(consoleLines)}`);
+    // (the length is read afresh: the earlier assert narrowed it to 0 for the compiler)
+    assert((consoleLines.length as number) === 1 && consoleLines[0] === '[home-weather] user 1: no dust data (AirDataError)', `the line: ${show(consoleLines)}`);
     assert(SECRETS.every((secret) => !JSON.stringify({ consoleLines, captured }).includes(secret)), 'the place got out');
   });
 
@@ -714,7 +715,7 @@ async function runChecks(): Promise<void> {
   });
 
   await check('c. client-safe: the header, the home and the client module import nothing from src/services, and the icon names are the server\'s (every WeatherIconName has a lucide icon in the header)', () => {
-    for (const rel of ['src/lib/calendar-view/home-weather.ts', 'app/[locale]/(app)/dashboard/HomeHeader.tsx', 'app/[locale]/(app)/dashboard/CalendarHome.tsx']) {
+    for (const rel of ['src/lib/calendar-view/home-weather.ts', 'src/lib/calendar-view/forecast-view.ts', 'src/lib/calendar-view/forecast-sheet-css.ts', 'app/[locale]/(app)/dashboard/HomeHeader.tsx', 'app/[locale]/(app)/dashboard/CalendarHome.tsx', 'app/[locale]/(app)/dashboard/ForecastSheet.tsx', 'app/[locale]/(app)/dashboard/weather-icons.ts']) {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       assert(!/from '(?:@\/src|\.\.?(?:\/\.\.)*\/src)\/services\/|from '(?:\.\.\/)+services\//.test(src), `${rel} imports a service`);
     }
@@ -722,8 +723,9 @@ async function runChecks(): Promise<void> {
     const union = /export type WeatherIconName =([^;]*);/.exec(icons)?.[1] ?? '';
     const names = [...union.matchAll(/'(\w+)'/g)].map((m) => m[1]);
     assert(names.length === 12, `${names.length} names`);
-    const headerSrc = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/HomeHeader.tsx'), 'utf8');
-    for (const name of names) assert(new RegExp(`\\b${name}: \\w+,`).test(headerSrc), `${name} has no icon in the header`);
+    const iconMap = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/weather-icons.ts'), 'utf8');
+    for (const name of names) assert(new RegExp(`\\b${name}: \\w+,`).test(iconMap), `${name} has no icon in the home's map`);
+    assert(/from '\.\/weather-icons'/.test(fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/HomeHeader.tsx'), 'utf8')), 'the header reads the shared map');
   });
 
   // ================= d. the client's request =================

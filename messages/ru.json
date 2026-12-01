@@ -53,7 +53,7 @@
     "forecast": {
       "title": "Погода",
       "open": "Открыть полный прогноз.",
-      "feelsLike": "Ощущается как {temp}°",
+      "feelsLike": "Ощущается как <n>{temp}°</n>",
       "wind": "Ветер {speed} км/ч, {dir}",
       "humidity": "Влажность {value}%",
       "uv": "УФ-индекс {value}",
