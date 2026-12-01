@@ -156,7 +156,9 @@ export const FORECAST_SHEET_CSS = `
   border: 0;
   background: none;
   color: inherit;
-  font: inherit;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: inherit;
   text-align: start;
   cursor: pointer;
 }

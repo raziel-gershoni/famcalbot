@@ -181,6 +181,41 @@ export const HOME_SHELL_CSS = `
 .ch-head-weather {
   gap: 4px;
 }
+button.ch-head-weather {
+  /* The block as the button that opens the full forecast: no look of its own (the header's look is unchanged), a 44 px
+     target at least, and a visible focus. */
+  align-items: stretch;
+  min-block-size: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.ch-head-weather:focus-visible {
+  outline: 2px solid var(--ch-accent);
+  outline-offset: 2px;
+}
+.ch-head-weather-warn {
+  /* A sharav or a dust storm today or tomorrow, part of the forecast: the block's muted words, the icon in the accent. The
+     text wraps inside the column, which it never widens (the block's inline-size: 0). */
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--ch-muted);
+}
+.ch-head-weather-warn svg {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--ch-accent);
+}
 .ch-head-weather-place {
   display: flex;
   align-items: center;
@@ -659,7 +694,8 @@ export const HOME_SHELL_CSS = `
   .ch-head-next,
   .ch-head-weather-place,
   .ch-head-weather-range,
-  .ch-head-weather-days {
+  .ch-head-weather-days,
+  .ch-head-weather-warn {
     display: none;
   }
   .ch-head-side {

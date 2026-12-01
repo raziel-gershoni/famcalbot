@@ -7,7 +7,8 @@
 // when the user can add one, home editing spec §2), Send to chat (only for an account with a chat, 6c-1), the zmanim button (lucide Clock: a date on a button reads as one
 // that opens a calendar, owner 2026-11-26; today's zmanim, only for the Jewish calendar) and the ⋯ menu. Under the buttons, at the header's end edge, the weather at the person's place: the place as
 // they typed it, today (the icon, the temperature now and the low-high) and, as many as fit, the next days (the weekday,
-// the icon and the high); nothing where there is none. Until the first answer the day is a placeholder bar. Before the
+// the icon and the high), and a quiet line for a sharav or a dust storm today or tomorrow; nothing where there is none. One
+// button that opens the full forecast (ForecastSheet). Until the first answer the day is a placeholder bar. Before the
 // day's heading, its short forms ("Thu 26 Nov", and "26 Nov" where that has no room), hidden but on a short phone held
 // upright on the Month tab, where the header is one line (HOME_SHELL_CSS) and the long day stays the heading for screen
 // readers.
@@ -25,7 +26,8 @@ import { hebrewFullDate } from '@/src/lib/calendar-view/hebrew-date';
 import { hasChag, holidayTitles, isPortion, monthLanded, useHolidays, useNextHoliday } from '@/src/lib/calendar-view/holidays-client';
 import { zoneLabel } from '@/src/lib/calendar-view/home-client';
 import { HEADER_DAYS, type HomeWeather } from '@/src/lib/calendar-view/home-weather';
-import { UNKNOWN_WEATHER_ICON, WEATHER_ICONS } from './weather-icons';
+import { UNKNOWN_WEATHER_ICON, WARNING_ICONS, WEATHER_ICONS } from './weather-icons';
+import { nearWarnings, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
 import type { DayKey } from '@/src/lib/calendar-view/types';
 import { zmanRowName } from '@/src/lib/calendar-view/zman-words';
 import { WINDOW_ROW_KEYS, type ZmanAt, type ZmanWindow } from '@/src/lib/calendar-view/zmanim-list';
@@ -49,16 +51,25 @@ export interface HomeHeaderProps {
   zmanimOpen?: boolean;
   /** Today's weather under the buttons: 'loading' is a placeholder; null or absent (no place, no forecast) shows nothing. */
   weather?: HomeWeather | 'loading' | null;
+  /** Opens the full forecast (the weather block is then a button); absent, the block is an image. */
+  onWeather?: () => void;
+  /** Whether the forecast sheet is open, for the button's aria-expanded. */
+  weatherOpen?: boolean;
   /** The zman that passed last and the next one under the date lines, a tap away from the zmanim sheet; null or absent (or no zmanim button) shows nothing. */
   zmanWindow?: ZmanWindow | null;
 }
 
 /**
- * The weather at the person's place, not tappable: one image to a screen reader (the label says it all: the place, today and
- * each day), its parts hidden. The days are in the answer's order, tomorrow first; the strip shows as many as fit (CSS).
+ * The weather at the person's place. With `onOpen` (the home has an answer) it is one button that opens the full forecast
+ * (ForecastSheet), its label saying it all (the place, today, each day, today's and tomorrow's warnings, and that it opens
+ * the forecast); without one it is an image with the same words. Its parts are hidden from readers, and every part is a
+ * span (a button holds phrasing content only). The days are in the answer's order, tomorrow first; the strip shows as many
+ * as fit (CSS). Under them, a quiet line per warning (nearWarnings: a sharav or a dust storm today or tomorrow), its icon
+ * in the accent: part of the forecast, not a banner (owner 2026-12-01).
  */
-function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
+function WeatherBlock({ weather, onOpen, open }: { weather: HomeWeather | 'loading'; onOpen?: () => void; open?: boolean }) {
   const t = useTranslations('calendarHome.header');
+  const forecastT = useTranslations('calendarHome.forecast');
   const locale = useLocale();
   if (weather === 'loading') {
     return (
@@ -69,6 +80,7 @@ function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
       </div>
     );
   }
+  const f: ForecastT = (key, values) => forecastT(key, values);
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   const today = weather.days[0];
   const later = weather.days.slice(1, 1 + HEADER_DAYS);
@@ -76,20 +88,23 @@ function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
   const low = number.format(today.low);
   const high = number.format(today.high);
   const Icon = WEATHER_ICONS[today.icon] ?? UNKNOWN_WEATHER_ICON;
+  const warnings = nearWarnings(weather).map((warning) => ({ warning, text: warningWords(f, warning, weather, false) }));
   const label = [
     t('weather', { place: weather.place, condition: today.condition, now, low, high }),
     ...later.map((day) => t('weatherDay', { weekday: formatWeekdayLong(day.date, locale), condition: day.condition, high: number.format(day.high) })),
+    ...warnings.map((w) => `${w.text}.`),
+    ...(onOpen ? [f('open')] : []),
   ].join(' ');
-  return (
-    <div className="ch-head-weather" role="img" aria-label={label}>
+  const parts = (
+    <>
       {weather.place ? (
         <span className="ch-head-weather-place" aria-hidden="true">
           <MapPin size={14} aria-hidden="true" focusable="false" />
           <bdi>{weather.place}</bdi>
         </span>
       ) : null}
-      <div className="ch-head-weather-row" aria-hidden="true">
-        <div className="ch-head-weather-today">
+      <span className="ch-head-weather-row" aria-hidden="true">
+        <span className="ch-head-weather-today">
           <span className="ch-head-weather-now">
             <Icon size={22} aria-hidden="true" focusable="false" />
             <bdi dir="ltr">{t('weatherNow', { now })}</bdi>
@@ -97,8 +112,8 @@ function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
           <span className="ch-head-weather-range">
             <bdi dir="ltr">{t('weatherRange', { low, high })}</bdi>
           </span>
-        </div>
-        <div className="ch-head-weather-days">
+        </span>
+        <span className="ch-head-weather-days">
           {later.map((day) => {
             const DayIcon = WEATHER_ICONS[day.icon] ?? UNKNOWN_WEATHER_ICON;
             return (
@@ -109,8 +124,26 @@ function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
               </span>
             );
           })}
-        </div>
-      </div>
+        </span>
+      </span>
+      {warnings.map(({ warning, text }) => {
+        const WarnIcon = WARNING_ICONS[warning.kind];
+        return (
+          <span key={`${warning.kind}-${warning.date}`} className="ch-head-weather-warn" data-kind={warning.kind} aria-hidden="true">
+            <WarnIcon size={14} aria-hidden="true" focusable="false" />
+            <span>{text}</span>
+          </span>
+        );
+      })}
+    </>
+  );
+  return onOpen ? (
+    <button type="button" className="ch-head-weather" aria-label={label} aria-haspopup="dialog" aria-expanded={open ?? false} onClick={onOpen}>
+      {parts}
+    </button>
+  ) : (
+    <div className="ch-head-weather" role="img" aria-label={label}>
+      {parts}
     </div>
   );
 }
@@ -174,7 +207,7 @@ function ZmanWindowLines({ lines, open, onOpen }: { lines: ZmanWindow; open: boo
   );
 }
 
-export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSend, onMenu, onAdd, addOpen, onZmanim, zmanimOpen, weather, zmanWindow }: HomeHeaderProps) {
+export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSend, onMenu, onAdd, addOpen, onZmanim, zmanimOpen, weather, onWeather, weatherOpen, zmanWindow }: HomeHeaderProps) {
   const t = useTranslations('calendarHome');
   const locale = useLocale();
   // calendarHome.hebrewMonthGenitive: only Russian reads it (Ruling R9).
@@ -266,7 +299,7 @@ export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSen
             <MoreIcon />
           </button>
         </div>
-        {weather ? <WeatherBlock weather={weather} /> : null}
+        {weather ? <WeatherBlock weather={weather} onOpen={weather === 'loading' ? undefined : onWeather} open={weatherOpen} /> : null}
       </div>
     </header>
   );

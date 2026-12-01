@@ -113,6 +113,7 @@ import { postReminderAction, type ReminderActionFn, type ReminderActionName } fr
 import { REAL_EDITING, type EditingApi, type WriteOutcome } from '@/src/lib/calendar-view/editor-client';
 import { REAL_ZMANIM, zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
 import { REAL_HOME_WEATHER, type HomeWeather, type HomeWeatherApi } from '@/src/lib/calendar-view/home-weather';
+import { isStale } from '@/src/lib/calendar-view/forecast-view';
 import { allOfThem, createBody, crossesKinds, editItemForm, isNativeCalendar, newItemForm, updateBody, type EditorForm } from '@/src/lib/calendar-view/editor-model';
 import type { EditScope, EditorInfoResponse, ItemEditInfoResponse } from '@/src/lib/calendar-view/editor-types';
 import type { DayKey, ItemDTO, ItemReminderDTO, SourceName } from '@/src/lib/calendar-view/types';
@@ -140,6 +141,7 @@ import { DOM_VISIBILITY, afterShown } from '@/src/lib/visibility-timers';
 import { ConfirmSheet, ScopeSheet, type SubmitError } from './ScopeSheet';
 import { SendSheet } from './SendSheet';
 import { ZmanimSheet } from './ZmanimSheet';
+import { ForecastSheet } from './ForecastSheet';
 
 /**
  * The Month's parts, in a chunk of their own: PageGate preloads this file's chunk on
@@ -378,7 +380,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const [deps] = useState<HomeDeps>(() => ({ ...REAL_DEPS, ...depsIn }));
   const [store, dispatch] = useReducer(reduceStore, undefined, () => emptyStore());
   const [weeks, setWeeks] = useState(1);
-  const [sheet, setSheet] = useState<'send' | 'menu' | 'zmanim' | null>(null);
+  const [sheet, setSheet] = useState<'send' | 'menu' | 'zmanim' | 'forecast' | null>(null);
   /** The row whose item sheet is open (AgendaView or the Month's MonthView renders it; the BackButton here closes it). */
   const [selected, setSelected] = useState<AgendaRow | null>(null);
   /** The sheet's reminder action in flight (one at a time), and the note after a tap that changed nothing. */
@@ -702,6 +704,10 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const homeUsable = facts !== null && card === null && blocked === null;
   const weatherDay = facts?.today ?? null;
   const [weather, setWeather] = useState<'loading' | HomeWeather | null>('loading');
+  /** When the held answer arrived (the home's clock): opening the forecast asks again once it is FORECAST_STALE_MS old. */
+  const [weatherAt, setWeatherAt] = useState(0);
+  /** The moment the forecast sheet opened: the steps that ended by then are not shown. */
+  const [forecastAt, setForecastAt] = useState(0);
   // A new ask (the home turned usable, a new day, another user or language) shows the loading state from its own render.
   const weatherAsk = hasLocation && homeUsable ? JSON.stringify([weatherDay, userId, locale]) : null;
   const [weatherAsked, setWeatherAsked] = useState(weatherAsk);
@@ -718,6 +724,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         if (!live) return;
         if (outcome.kind === 'ok') {
           setWeather(outcome.weather);
+          setWeatherAt(deps.now());
         } else {
           console.warn('[home-weather] no forecast', outcome.status);
           setWeather(null);
@@ -731,6 +738,33 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
       live = false;
     };
   }, [hasLocation, homeUsable, weatherDay, userId, locale, deps]);
+
+  // The full forecast, from the header's weather (spec 2026-12-01-full-forecast-design.md). It opens at once on the held
+  // answer; one held for over 15 minutes is asked for again in the background, and the answer that lands replaces it in the
+  // sheet and the header. A failed re-ask keeps the held one (a line, nothing shown); an answer for another ask is dropped.
+  const weatherAskRef = useRef(weatherAsk);
+  useEffect(() => {
+    weatherAskRef.current = weatherAsk;
+  }, [weatherAsk]);
+  const openForecast = useCallback(() => {
+    const now = deps.now();
+    setForecastAt(now);
+    setSheet('forecast');
+    if (!isStale(weatherAt, now)) return;
+    const ask = weatherAskRef.current;
+    deps.weather
+      .load(userId, locale)
+      .then((outcome) => {
+        if (weatherAskRef.current !== ask) return;
+        if (outcome.kind === 'ok') {
+          setWeather(outcome.weather);
+          setWeatherAt(deps.now());
+        } else {
+          console.warn('[home-weather] re-ask failed', outcome.status);
+        }
+      })
+      .catch((error: unknown) => console.error('[home-weather] the re-ask threw:', error));
+  }, [deps, weatherAt, userId, locale]);
 
   // The zman that passed last and the next one under the header's date lines, wherever the sun is and a place is saved (a
   // list counted at the zone's main city shows nothing): today's list (the sheet's own request) asked once the home is
@@ -1390,6 +1424,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           onZmanim={canZmanim ? () => setSheet('zmanim') : undefined}
           zmanimOpen={sheet === 'zmanim'}
           weather={hasLocation && homeUsable ? weather : null}
+          onWeather={hasLocation && homeUsable && weather !== null && weather !== 'loading' ? openForecast : undefined}
+          weatherOpen={sheet === 'forecast'}
           zmanWindow={zmanWindow.window}
         />
         {tabsShown ? <HomeTabs tab={tab} onTab={switchTab} /> : null}
@@ -1410,6 +1446,9 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         agendaView
       )}
       {sheet === 'send' ? <SendSheet userId={userId} locale={locale} today={facts?.today ?? null} weekStart={facts?.weekStart ?? null} lookahead7={lookahead7} onClose={closeSheet} /> : null}
+      {sheet === 'forecast' && hasLocation && homeUsable && weather !== null && weather !== 'loading' ? (
+        <ForecastSheet weather={weather} locale={locale} nowMs={forecastAt} onClose={closeSheet} />
+      ) : null}
       {sheet === 'zmanim' && facts ? (
         <ZmanimSheet
           userId={userId}

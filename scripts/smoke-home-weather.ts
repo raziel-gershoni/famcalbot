@@ -604,7 +604,7 @@ async function runChecks(): Promise<void> {
     assert(/<span class="ch-head-weather-place" aria-hidden="true"><svg[^>]*width="14"[^>]*height="14"[^>]*>[\s\S]*?<\/svg><bdi>חריש<\/bdi><\/span>/.test(block), `place line: ${block.slice(0, 700)}`);
     assert(/<span class="ch-head-weather-now"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><bdi dir="ltr">22°<\/bdi><\/span>/.test(block), `today: ${block}`);
     assert(/<span class="ch-head-weather-range"><bdi dir="ltr">15°–24°<\/bdi><\/span>/.test(block), `range: ${block}`);
-    assert(/<div class="ch-head-weather-row" aria-hidden="true">/.test(block), 'the row is aria-hidden');
+    assert(/<span class="ch-head-weather-row" aria-hidden="true">/.test(block), 'the row is aria-hidden');
     const names = [...block.matchAll(/<span class="ch-head-weather-day-name">([^<]*)<\/span>/g)].map((m) => m[1]);
     const highs = [...block.matchAll(/<bdi dir="ltr" class="ch-head-weather-day-high">([^<]*)<\/bdi>/g)].map((m) => m[1]);
     assert(show(names) === show(['ד׳', 'ה׳', 'ו׳']) && show(highs) === show(['19°', '23°', '25°']), `days ${show(names)} ${show(highs)}`);
@@ -615,14 +615,14 @@ async function runChecks(): Promise<void> {
     assert(side >= 0 && side < html.indexOf('<div class="ch-head-buttons">') && html.indexOf('<div class="ch-head-buttons">') < html.indexOf('class="ch-head-weather"'), 'the side column holds the buttons, then the weather');
     assert(/<\/div><div class="ch-head-weather"/.test(html), 'the block is under the buttons row, not inside it');
     // Only the label speaks: the place line and the row are aria-hidden, and the days are not images of their own
-    assert(/<span class="ch-head-weather-day-name">/.test(block) && !/<div class="ch-head-weather-days"[^>]*role=/.test(block), 'the days are not separate images');
+    assert(/<span class="ch-head-weather-day-name">/.test(block) && !/<span class="ch-head-weather-days"[^>]*role=/.test(block), 'the days are not separate images');
   });
 
   await check('c. no place text (a blank one) leaves no place line, and the days still show; no days leaves an empty strip (today alone)', () => {
     const noPlace = header('he', { weather: { ...WEATHER, place: '' } });
     assert(!noPlace.includes('ch-head-weather-place') && noPlace.includes('ch-head-weather-day-name'), 'blank place');
     const noDays = header('he', { weather: { ...WEATHER, days: [TODAY] } });
-    assert(noDays.includes('<div class="ch-head-weather-days"></div>') && !noDays.includes('ch-head-weather-day"'), 'no days');
+    assert(noDays.includes('<span class="ch-head-weather-days"></span>') && !noDays.includes('ch-head-weather-day"'), 'no days');
     assert(/aria-label="[^"]*24°\.?"/.test(noDays), 'the label has only the first part');
   });
 
@@ -663,6 +663,46 @@ async function runChecks(): Promise<void> {
     const without = header('en', { onAdd: noop, onZmanim: noop });
     const row = (h: string) => /<div class="ch-head-buttons">[\s\S]*?<\/div>/.exec(h)?.[0];
     assert(row(withWeather) && row(withWeather) === row(without), 'the buttons row changed');
+  });
+
+  await check('c. with onWeather the block is one button (type button, aria-haspopup="dialog", aria-expanded from weatherOpen) whose label adds "Opens the full forecast."; every part inside is phrasing content (spans, bdi, svg); without onWeather it stays the role="img" block; the ghost is never a button', () => {
+    let opened = 0;
+    const html = header('en', { weather: { ...WEATHER, place: 'Harish' }, onWeather: () => { opened++; }, weatherOpen: true });
+    const start = html.indexOf('<button type="button" class="ch-head-weather"');
+    assert(start >= 0, `no button: ${html.slice(html.indexOf('ch-head-weather') - 40, html.indexOf('ch-head-weather') + 200)}`);
+    const tag = html.slice(start, html.indexOf('>', start) + 1);
+    assert(/aria-haspopup="dialog"/.test(tag) && /aria-expanded="true"/.test(tag) && !/role=/.test(tag), `the button: ${tag}`);
+    assert(/aria-label="[^"]*Opens the full forecast\."/.test(tag), `label ${tag}`);
+    const inside = html.slice(html.indexOf('>', start) + 1, html.indexOf('</button>', start));
+    assert(!/<(div|p|ul|li|h\d|button)\b/.test(inside), `only phrasing content inside: ${inside.slice(0, 300)}`);
+    assert(/aria-expanded="false"/.test(header('en', { weather: WEATHER, onWeather: noop }).match(/<button type="button" class="ch-head-weather"[^>]*>/)?.[0] ?? ''), 'closed');
+    assert(header('en', { weather: WEATHER }).includes('<div class="ch-head-weather" role="img"'), 'without onWeather it is an image');
+    assert(!/<button[^>]*ch-head-weather-ghost/.test(header('en', { weather: 'loading', onWeather: noop })) && header('en', { weather: 'loading', onWeather: noop }).includes('class="ch-head-weather-ghost"'), 'the ghost is no button');
+    assert(opened === 0, 'rendering opens nothing');
+  });
+
+  await check('c. the warning lines: a sharav today and a dust storm tomorrow are two lines under the days, in that order, each with its icon (the flame, the wind) and the forecast\'s words without the high ("Severe sharav today, until 15:00"), hidden from readers (the label carries them, before "Opens the full forecast."), in each language; a later day\'s and none give no line', () => {
+    const warnings = [
+      { kind: 'dust', date: '2026-11-04', severity: 'mild', high: null, until: null },
+      { kind: 'sharav', date: '2026-11-03', severity: 'severe', high: 38, until: 15 },
+      { kind: 'sharav', date: '2026-11-05', severity: 'mild', high: 33, until: null },
+    ];
+    const want: Record<Locale, string[]> = {
+      en: ['Severe sharav today, until 15:00', 'Mild dust storm tomorrow'],
+      he: ['שרב כבד היום, עד 15:00', 'סופת אבק קלה מחר'],
+      ru: ['Сильный шарав сегодня, до 15:00', 'Слабая пылевая буря завтра'],
+    };
+    for (const locale of ['en', 'he', 'ru'] as const) {
+      const html = header(locale, { weather: { ...WEATHER, warnings }, onWeather: noop });
+      const lines = [...html.matchAll(/<span class="ch-head-weather-warn" data-kind="(\w+)" aria-hidden="true"><svg[^>]*class="([^"]*)"[^>]*>[\s\S]*?<\/svg><span>([^<]*)<\/span><\/span>/g)].map((m) => ({ kind: m[1], icon: m[2], text: m[3] }));
+      assert(show(lines.map((l) => l.text)) === show(want[locale]) && show(lines.map((l) => l.kind)) === show(['sharav', 'dust']), `${locale}: ${show(lines)}`);
+      assert(/lucide-flame/.test(lines[0].icon) && /lucide-wind/.test(lines[1].icon), `${locale}: icons ${show(lines.map((l) => l.icon))}`);
+      const label = /<button type="button" class="ch-head-weather" aria-label="([^"]*)"/.exec(html)?.[1] ?? '';
+      const open = messages[locale].calendarHome.forecast.open as string;
+      assert(label.endsWith(`${want[locale][0]}. ${want[locale][1]}. ${open}`), `${locale}: label ${label}`);
+      assert(html.indexOf('ch-head-weather-warn') > html.indexOf('ch-head-weather-days'), `${locale}: under the days`);
+    }
+    assert(!header('en', { weather: { ...WEATHER, warnings: [warnings[2]] }, onWeather: noop }).includes('ch-head-weather-warn') && !header('en', { weather: WEATHER, onWeather: noop }).includes('ch-head-weather-warn'), 'a later day\'s and none');
   });
 
   await check('c. the CSS: the side column is flex, column, end-aligned, gap 10 px and carries the wrap (flex: none, margin-inline-start: auto) the buttons row had; the weather block adds nothing to its width (inline-size: 0 and min-inline-size: 100%, ghost too); the place line is 13 px muted with an ellipsis; today is 22 px / 600 / 1.25 over 14 px muted; the days strip wraps, hides its overflow and has a fixed height as tall as one column, the columns are 30 px wide with the weekday 12 px, the icon 16 px and the high 13 px; logical properties only, nothing under 11 px; the ghost reuses the header\'s look and pulse (the theme\'s reduced-motion rule covers it)', () => {
@@ -712,6 +752,13 @@ async function runChecks(): Promise<void> {
     assert([...weatherCss.matchAll(/font-size:\s*(\d+)px/g)].every((m) => Number(m[1]) >= 11), 'text under 11 px');
     const theme = fs.readFileSync(path.join(ROOT, 'components/app-ui/theme.ts'), 'utf8');
     assert(/@media \(prefers-reduced-motion: reduce\) \{\s*\.ch-app \*,[\s\S]*?animation: none !important;/.test(theme), 'the theme\'s reduced-motion rule is gone');
+    const btn = rule('button.ch-head-weather');
+    assert(/min-block-size: 44px;/.test(btn) && /border: 0;/.test(btn) && /background: none;/.test(btn) && /padding: 0;/.test(btn) && /text-align: start;/.test(btn) && /color: inherit;/.test(btn), `the button has no look of its own and a 44 px target: ${btn}`);
+    assert(/outline: 2px solid var\(--ch-accent\)/.test(rule('button.ch-head-weather:focus-visible')), 'a visible focus');
+    const warn = rule('.ch-head-weather-warn');
+    assert(/font-size: 13px;/.test(warn) && /color: var\(--ch-muted\);/.test(warn) && !/background|border/.test(warn), `a quiet line, no banner: ${warn}`);
+    assert(/color: var\(--ch-accent\);/.test(rule('.ch-head-weather-warn svg')), 'the icon in the accent');
+    assert(/\.ch-head-weather-days,\s*\.ch-head-weather-warn \{\s*display: none;/.test(HOME_SHELL_CSS), 'hidden in the one-line header of a phone held sideways');
   });
 
   await check('c. client-safe: the header, the home and the client module import nothing from src/services, and the icon names are the server\'s (every WeatherIconName has a lucide icon in the header)', () => {
