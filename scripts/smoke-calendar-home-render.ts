@@ -10906,7 +10906,8 @@ async function main() {
       fakeDocument.visibilityState = 'visible';
       fireDocument('visibilitychange');
       await settle();
-      assert(weatherCount() === 3 && releases.length === 2, `the new day's ask: ${weatherCount()}`);
+      // (the length is read afresh: the earlier assert narrowed it to 1 for the compiler)
+      assert(weatherCount() === 3 && (releases.length as number) === 2, `the new day's ask: ${weatherCount()}`);
       const nowTemp = () => elements(forecastDialog(m)[0] ?? m.container).filter((e) => e.className === 'ch-fc-now-temp').map((e) => textOf(htmlOf(e)));
       assert(forecastDialog(m).length === 1 && show(nowTemp()) === show(['22°']), `the sheet stays open on the held answer: ${show(nowTemp())}`);
       await React.act(async () => releases[1](ok200(forecastAnswer(5))));
