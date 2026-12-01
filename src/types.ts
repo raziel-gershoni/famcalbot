@@ -220,6 +220,13 @@ export interface WeatherData {
     windSpeed: number[];
     humidity: number[];
     windDirection: number[];
+    /** Each step's start instant, epoch ms (the same step as `time`). */
+    at: number[];
+    /** Each step's length in hours: 1 for an hourly step, else up to the next step (at most 6). */
+    hours: number[];
+    /** A 6-hour step's own highest and lowest temperature, 1 decimal; null for an hourly step (and where MET gave none). */
+    max: (number | null)[];
+    min: (number | null)[];
   };
   /** Up to 9 days, today first. */
   daily?: WeatherDay[];

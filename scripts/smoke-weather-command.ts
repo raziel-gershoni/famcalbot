@@ -127,6 +127,10 @@ const WEATHER: WeatherData = {
     windSpeed: Array.from({ length: 48 }, () => 12),
     humidity: Array.from({ length: 48 }, () => 70),
     windDirection: Array.from({ length: 48 }, () => 200),
+    at: Array.from({ length: 48 }, (_, h) => Date.parse('2026-10-13T00:00:00-04:00') + h * 3_600_000),
+    hours: Array.from({ length: 48 }, () => 1),
+    max: Array.from({ length: 48 }, () => null),
+    min: Array.from({ length: 48 }, () => null),
   },
   daily: [13, 14, 15].map(d => ({
     date: `2026-10-${d}`, tempMax: 18, tempMin: 11, precipitation: d === 14 ? 4.2 : 0, rainHours: d === 14 ? [{ start: '06:00', end: '12:00', mm: 4.2 }] : [], weatherCode: 3,

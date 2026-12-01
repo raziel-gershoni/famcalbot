@@ -1,23 +1,29 @@
-// Smoke test for today's weather in the calendar home's header: homeWeatherOf (src/services/weather/home-weather.ts),
-// GET /api/home-weather (app/api/home-weather/route.ts), the header's block (HomeHeader.tsx, CSS in home-shell.ts) and
-// the client's request (src/lib/calendar-view/home-weather.ts). The home's wiring (when it asks, the midnight re-ask, the
-// failure) is smoke-calendar-home-render.ts's #126w and #126x.
+// Smoke test for the weather in the calendar home: homeWeatherOf (src/services/weather/home-weather.ts), GET
+// /api/home-weather (app/api/home-weather/route.ts), the header's block (HomeHeader.tsx, CSS in home-shell.ts) and the
+// client's request (src/lib/calendar-view/home-weather.ts). The forecast sheet is smoke-forecast-sheet.ts's; the home's
+// wiring (when it asks, the midnight re-ask, the failure) is smoke-calendar-home-render.ts's #126w and #126x.
 //
 // What it pins:
-//   a. homeWeatherOf: whole degrees (.5 rounds up, as Math.round does), never "-0", today's code for the icon and the
-//      condition (in the language of the messages given), the one icon mapping (weatherIconName), the place as typed
-//      (trimmed) and the days after today (daily[1..4]: the high, the icon and the condition of each day's code);
-//   b. the route: no place saved is { weather: null } with no zone or forecast call; a forecast answers exactly the seven
-//      keys, in the person's language (a locale of no app is English), with the place only in `place` and no coordinates
-//      anywhere in the JSON, and the forecast asked at the place's own zone; a forecast that throws is 502 { error: 'no_forecast' } and no console
-//      line or captured field holds the place, the coordinates or the error's own message; no auth is 401;
+//   a. homeWeatherOf: exactly its keys, whole numbers (.5 rounds up, as Math.round does), never "-0"; today is days[0] with
+//      its own code's icon and condition (in the language of the messages given), up to 9 days, each with the rain phrase
+//      (rain.ts's) or null, the sun times as HH:mm, the UV or null, the wind and its direction worded; no days throws; the
+//      place as typed (trimmed); the one icon mapping (weatherIconName) and its night forms;
+//   b. the steps of MET's Tel Aviv answer (from the one holding the moment, hour by hour, then 6-hour blocks with MET's own
+//      low and high, through the ninth day), the steps that are over dropped, the night rule (the step's middle against its
+//      day's sun, on the place's clock, the same under three process zones), the warnings (the sharav and dust detectors'
+//      findings on the days shown); the route: no place saved is { weather: null } with no zone or forecast call; a
+//      forecast answers exactly the answer's keys, in the person's language (a locale of no app is English), with the
+//      place only in `place` and no coordinates anywhere in the JSON, the forecast and the dust asked at the place's own
+//      zone; a dust read that throws still answers, with one placeless line; a forecast that throws is 502
+//      { error: 'no_forecast' } and no console line or captured field holds the place, the coordinates or the error's own
+//      message; no auth is 401;
 //   c. HomeHeader in Hebrew (and the other languages): the role="img" block with its label (the place and each day), the
 //      place line, 22° and 15°–24° inside <bdi dir="ltr">, the days strip in order, the ghost while it loads, nothing for
 //      null or absent, the four buttons unchanged; the CSS (the block adds nothing to the side column's width, the strip
 //      drops the days that do not fit);
-//   e. the weekday of a forecast column (formatForecastWeekday), the same under three process zones;
-//   d. fetchHomeWeather and isHomeWeather: an answer of another shape (a bad day, a fraction, five days, no days), a 502
-//      and a network error read as `failed` and never throw.
+//   d. fetchHomeWeather and isHomeWeather: an answer of another shape (a bad day, step or warning, a fraction, ten days, no
+//      days), a 502 and a network error read as `failed` and never throw;
+//   e. the weekday of a forecast column (formatForecastWeekday), the same under three process zones.
 // No network, no database, no Redis. Run with the fake env (scripts/ci-smokes.sh shows it):
 //   npx tsx scripts/smoke-home-weather.ts
 
@@ -88,6 +94,9 @@ const zoneCalls: string[] = [];
 const forecastCalls: { location: string; zone: string }[] = [];
 let forecastFails: (() => unknown) | null = null;
 let forecast: Row = {};
+const airCalls: { location: string; zone: string }[] = [];
+let airFails: (() => unknown) | null = null;
+let air: Row | null = null;
 const PLACE_ZONE = 'Asia/Tokyo';
 
 const fakePrisma = {
@@ -160,27 +169,45 @@ function installStubs(): void {
       return forecast;
     },
   });
+  put('src/services/weather/air-quality.ts', {
+    fetchAirQuality: async (location: string, zone: string) => {
+      airCalls.push({ location, zone });
+      if (airFails) throw airFails();
+      return air;
+    },
+  });
 }
 
-/** The parts of WeatherData the header reads. */
-function weatherOf(o: { now: number; min: number; max: number; code: number; currentCode?: number; daily?: Row[] }): Row {
-  const out: Row = {
-    location: PLACE,
-    current: { temperature: o.now, feelsLike: o.now, humidity: 50, weatherCode: o.currentCode ?? o.code, windSpeed: 5, windDirection: 90, uvIndex: 3 },
-    today: { tempMax: o.max, tempMin: o.min, precipitation: 0, rainHours: [], weatherCode: o.code, sunrise: '', sunset: '', uvIndexMax: 5 },
+/** A forecast day from WeatherData (WeatherDay), dry, with no sun times and no UV unless given. */
+function dayRow(date: string, o: { max: number; min?: number; code: number } & Row): Row {
+  const { max, min, code, ...rest } = o;
+  return {
+    date, tempMax: max, tempMin: min ?? max - 9, precipitation: 0, rainHours: [], weatherCode: code,
+    sunrise: '', sunset: '', uvIndexMax: null, windSpeedMax: 10, windDirection: 90, humidity: 50, ...rest,
   };
-  if (o.daily) out.daily = o.daily;
-  return out;
 }
 
-/** A forecast's days from 2026-11-03: `daily[0]` is today, as the real forecast's list is. */
-function dailyOf(days: { max: number; code: number }[]): Row[] {
-  return days.map((d, i) => ({
-    date: `2026-11-${String(3 + i).padStart(2, '0')}`, tempMax: d.max, tempMin: d.max - 9, precipitation: 0, rainHours: [], weatherCode: d.code,
-    sunrise: '', sunset: '', uvIndexMax: null, windSpeedMax: 10, windDirection: 90, humidity: 50,
-  }));
+/** A WeatherData with today (2026-11-03) from `min`, `max` and `code` and the days after it from `later`; no steps. */
+function weatherOf(o: { now: number; min: number; max: number; code: number; currentCode?: number; later?: Row[] }): Row {
+  const today = dayRow('2026-11-03', { max: o.max, min: o.min, code: o.code, uvIndexMax: 5 });
+  return {
+    location: PLACE,
+    current: { temperature: o.now, feelsLike: o.now - 1, humidity: 50.4, weatherCode: o.currentCode ?? o.code, windSpeed: 12.6, windDirection: 90, uvIndex: 3.4 },
+    today: { tempMax: o.max, tempMin: o.min, precipitation: 0, rainHours: [], weatherCode: o.code, sunrise: '', sunset: '', uvIndexMax: 5 },
+    daily: [today, ...(o.later ?? [])],
+  };
 }
-const NINE_DAYS = dailyOf([61, 0, 3, 45, 71, 95, 53, 85, 81].map((code, i) => ({ max: 20 + i + 0.4, code })));
+
+/** Days after today, from 2026-11-04. */
+function laterOf(days: { max: number; code: number }[]): Row[] {
+  return days.map((d, i) => dayRow(`2026-11-${String(4 + i).padStart(2, '0')}`, d));
+}
+const EIGHT_LATER = laterOf([0, 3, 45, 71, 95, 53, 85, 81].map((code, i) => ({ max: 21 + i + 0.4, code })));
+
+/** The keys of the answer, in order. */
+const WEATHER_KEYS = ['place', 'now', 'feelsLike', 'humidity', 'wind', 'windDir', 'uv', 'days', 'steps', 'warnings'];
+const DAY_KEYS = ['date', 'low', 'high', 'icon', 'condition', 'rain', 'sunrise', 'sunset', 'uvMax', 'windMax', 'windDir', 'humidity'];
+const STEP_KEYS = ['at', 'time', 'hours', 'temp', 'low', 'high', 'rain', 'icon', 'condition'];
 
 /** Valid Telegram initData for a Telegram user id, signed with the bot token. */
 function initDataFor(tgId: number): string {
@@ -204,6 +231,9 @@ function seed(): void {
   zoneCalls.length = 0;
   forecastCalls.length = 0;
   forecastFails = null;
+  airCalls.length = 0;
+  airFails = null;
+  air = null;
   const base = {
     name: 'x', englishName: '', gender: 'male', language: 'he', latitude: null, longitude: null, elevationM: null, zmanimCommunity: 'sephardi',
     pauseOnShabbat: false, culture: 'jewish', messagingPlatform: 'telegram', googleRefreshToken: '', calendarAssignments: null, calendarSource: 'NATIVE',
@@ -246,52 +276,176 @@ async function runChecks(): Promise<void> {
 
   // ================= a. homeWeatherOf =================
 
-  await check('a. homeWeatherOf: whole degrees (21.6, 14.5 and 24.4 are 22, 15 and 24), -0.4 and -0.5 are 0 and never -0, the icon and the condition are today\'s code (not the current step\'s), the condition in the language of the messages', async () => {
-    const he = (await import(path.join(ROOT, 'src/lib/bot-messages.ts'))).getBotMessages as (l: string) => Promise<Row>;
-    const tHe = await he('he');
-    const tEn = await he('en');
-    const out = homeWeatherOf(weatherOf({ now: 21.6, min: 14.5, max: 24.4, code: 61, currentCode: 0 }), tHe, PLACE);
-    assert(show(Object.keys(out)) === show(['place', 'now', 'low', 'high', 'icon', 'condition', 'days']), `keys ${show(Object.keys(out))}`);
-    assert(out.now === 22 && out.low === 15 && out.high === 24, `numbers ${show(out)}`);
-    assert(out.icon === 'cloudRain', `today's code 61, not the current step's 0: ${out.icon}`);
-    assert(out.condition === bot('he').rainSlight && out.condition !== bot('en').rainSlight, `condition ${out.condition}`);
-    assert(homeWeatherOf(weatherOf({ now: 21.6, min: 1, max: 2, code: 61 }), tEn, PLACE).condition === bot('en').rainSlight, 'English words');
+  const getMessages = (await import(path.join(ROOT, 'src/lib/bot-messages.ts'))).getBotMessages as (l: string) => Promise<Row>;
+  const tHe = await getMessages('he');
+  const tEn = await getMessages('en');
+  const tRu = await getMessages('ru');
+  const rain = (await import(path.join(ROOT, 'src/services/weather/rain.ts'))) as Row;
+  const { wallTimeToInstant } = (await import(path.join(ROOT, 'src/utils/wall-time.ts'))) as Row;
+  const IL = 'Asia/Jerusalem';
+  const ctx = (o: Row = {}): Row => ({ zone: IL, language: 'he', air: null, now: new Date('2026-11-02T22:00:00Z'), ...o });
+  const build = (weather: Row, t: Row = tHe, o: Row = {}, place = PLACE) => homeWeatherOf(weather, t, place, ctx(o));
+
+  await check('a. homeWeatherOf: exactly place, now, feelsLike, humidity, wind, windDir, uv, days, steps, warnings; whole numbers (21.6, 14.5, 24.4 are 22, 15, 24; 12.6 km/h is 13, 50.4% is 50, UV 3.4 is 3), -0.4 and -0.5 are 0 and never -0; today is days[0] with its own code\'s icon and condition (not the current step\'s), in the language of the messages; the wind\'s direction worded', async () => {
+    const out = build(weatherOf({ now: 21.6, min: 14.5, max: 24.4, code: 61, currentCode: 0 }));
+    assert(show(Object.keys(out)) === show(WEATHER_KEYS), `keys ${show(Object.keys(out))}`);
+    assert(out.now === 22 && out.feelsLike === 21 && out.humidity === 50 && out.wind === 13 && out.uv === 3, `numbers ${show(out)}`);
+    assert(out.windDir === 'מז׳' && build(weatherOf({ now: 1, min: 1, max: 1, code: 0 }), tEn, { language: 'en' }).windDir === 'E', `wind ${out.windDir}`);
+    const today = out.days[0];
+    assert(show(Object.keys(today)) === show(DAY_KEYS), `day keys ${show(Object.keys(today))}`);
+    assert(today.date === '2026-11-03' && today.low === 15 && today.high === 24, `today ${show(today)}`);
+    assert(today.icon === 'cloudRain', `today's code 61, not the current step's 0: ${today.icon}`);
+    assert(today.condition === bot('he').rainSlight && build(weatherOf({ now: 1, min: 1, max: 2, code: 61 }), tEn, { language: 'en' }).days[0].condition === bot('en').rainSlight, `condition ${today.condition}`);
     for (const cold of [-0.4, -0.5]) {
-      const z = homeWeatherOf(weatherOf({ now: cold, min: cold, max: cold, code: 3 }), tHe, PLACE);
-      assert([z.now, z.low, z.high].every((n) => n === 0 && !Object.is(n, -0)), `${cold}: ${show([z.now, z.low, z.high])} / ${[z.now, z.low, z.high].map((n) => Object.is(n, -0))}`);
+      const z = build(weatherOf({ now: cold, min: cold, max: cold, code: 3 }));
+      const all = [z.now, z.days[0].low, z.days[0].high];
+      assert(all.every((n) => n === 0 && !Object.is(n, -0)), `${cold}: ${show(all)}`);
     }
-    assert(homeWeatherOf(weatherOf({ now: -3.4, min: -7.6, max: -0.6, code: 71 }), tEn, PLACE).low === -8, 'a real negative stays');
+    assert(build(weatherOf({ now: -3.4, min: -7.6, max: -0.6, code: 71 })).days[0].low === -8, 'a real negative stays');
   });
 
-  await check('a. the days: daily[1..4] (a 9-day forecast gives 4, 2 days give 1, one day and no `daily` give []), each high whole (and -0 is 0), the icon and the condition of that day\'s code, in the language of the messages; today is never among them', async () => {
-    const getMessages = (await import(path.join(ROOT, 'src/lib/bot-messages.ts'))).getBotMessages as (l: string) => Promise<Row>;
-    const tHe = await getMessages('he');
+  await check('a. the days: today and up to 8 more (a 10-day forecast gives 9), each whole, with its icon and condition, the rain phrase on a wet day (rain.ts\'s, in the person\'s language) and null on a dry one, the sun times as HH:mm (\'\' kept), the UV whole or null, the strongest wind and its direction, the humidity; a forecast with no days throws (the route answers it as no forecast)', async () => {
     const base = { now: 20, min: 10, max: 25, code: 3 };
-    const nine = homeWeatherOf(weatherOf({ ...base, daily: NINE_DAYS }), tHe, PLACE);
-    assert(nine.days.length === 4, `${nine.days.length} days`);
-    assert(show(nine.days.map((d: Row) => d.date)) === show(['2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07']), `dates ${show(nine.days.map((d: Row) => d.date))}`);
-    assert(show(nine.days.map((d: Row) => d.high)) === show([21, 22, 23, 24]), `highs ${show(nine.days.map((d: Row) => d.high))} (21.4 .. 24.4 rounded)`);
-    assert(show(nine.days.map((d: Row) => d.icon)) === show(['sun', 'cloudSun', 'cloudFog', 'cloudSnow']), `icons ${show(nine.days.map((d: Row) => d.icon))}`);
-    assert(show(nine.days.map((d: Row) => d.condition)) === show([bot('he').clear, bot('he').overcast, bot('he').fog, bot('he').snowSlight]), `conditions ${show(nine.days.map((d: Row) => d.condition))}`);
-    assert(show(Object.keys(nine.days[0])) === show(['date', 'high', 'icon', 'condition']), `day keys ${show(Object.keys(nine.days[0]))}`);
-    assert(homeWeatherOf(weatherOf({ ...base, daily: dailyOf([{ max: 25, code: 3 }, { max: 18, code: 0 }]) }), tHe, PLACE).days.length === 1, 'two days give one');
-    assert(homeWeatherOf(weatherOf({ ...base, daily: dailyOf([{ max: 25, code: 3 }]) }), tHe, PLACE).days.length === 0, 'one day gives none');
-    assert(show(homeWeatherOf(weatherOf(base), tHe, PLACE).days) === '[]', 'no daily gives []');
-    const cold = homeWeatherOf(weatherOf({ ...base, daily: dailyOf([{ max: 25, code: 3 }, { max: -0.4, code: 3 }, { max: -0.5, code: 3 }, { max: -3.6, code: 71 }]) }), tHe, PLACE);
-    assert(show(cold.days.map((d: Row) => d.high)) === show([0, 0, -4]) && cold.days.every((d: Row) => !Object.is(d.high, -0)), `cold ${show(cold.days.map((d: Row) => d.high))}`);
+    const nine = build(weatherOf({ ...base, later: EIGHT_LATER }));
+    assert(nine.days.length === 9 && show(nine.days.map((d: Row) => d.date)) === show(['2026-11-03', ...EIGHT_LATER.map((d) => d.date)]), `dates ${show(nine.days.map((d: Row) => d.date))}`);
+    assert(show(nine.days.slice(1, 5).map((d: Row) => d.high)) === show([21, 22, 23, 24]) && show(nine.days.slice(1, 5).map((d: Row) => d.low)) === show([12, 13, 14, 15]), `highs ${show(nine.days.map((d: Row) => [d.low, d.high]))}`);
+    assert(show(nine.days.slice(1, 5).map((d: Row) => d.icon)) === show(['sun', 'cloudSun', 'cloudFog', 'cloudSnow']), `icons ${show(nine.days.map((d: Row) => d.icon))}`);
+    assert(show(nine.days.slice(1, 5).map((d: Row) => d.condition)) === show([bot('he').clear, bot('he').overcast, bot('he').fog, bot('he').snowSlight]), 'conditions');
+    const ten = build(weatherOf({ ...base, later: [...EIGHT_LATER, dayRow('2026-11-12', { max: 1, code: 0 })] }));
+    assert(ten.days.length === 9 && ten.days[8].date === '2026-11-11', `ten gives nine: ${ten.days.length}`);
+    const wet = dayRow('2026-11-04', { max: 18, code: 61, precipitation: 3, rainHours: [{ start: '14:00', end: '17:00', mm: 3 }], sunrise: '2026-11-04T06:05', sunset: '2026-11-04T16:47', uvIndexMax: 4.6, windSpeedMax: 31.5, windDirection: 225, humidity: 81.6 });
+    for (const [t, language] of [[tHe, 'he'], [tEn, 'en'], [tRu, 'ru']] as const) {
+      const d = build(weatherOf({ ...base, later: [wet] }), t, { language }).days[1];
+      assert(d.rain === rain.rainPhrase(wet, t, language) && d.rain.includes('14:00') && /3/.test(d.rain), `${language} rain ${show(d.rain)}`);
+    }
+    const d = build(weatherOf({ ...base, later: [wet] })).days[1];
+    assert(d.sunrise === '06:05' && d.sunset === '16:47' && d.uvMax === 5 && d.windMax === 32 && d.windDir === 'דמ״ע' && d.humidity === 82, `day ${show(d)}`);
+    assert(nine.days[1].rain === null && nine.days[1].sunrise === '' && nine.days[1].sunset === '' && nine.days[1].uvMax === null, `dry, sunless, no UV: ${show(nine.days[1])}`);
+    let threw = false;
+    try { build({ ...weatherOf(base), daily: [] }); } catch { threw = true; }
+    assert(threw, 'no days must throw');
   });
 
-  await check('a. the place is the typed text, trimmed (inner spaces and other scripts kept)', async () => {
-    const getMessages = (await import(path.join(ROOT, 'src/lib/bot-messages.ts'))).getBotMessages as (l: string) => Promise<Row>;
-    const tEn = await getMessages('en');
+  await check('a. the place is the typed text, trimmed (inner spaces and other scripts kept)', () => {
     for (const [typed, want] of [['  Harish ', 'Harish'], ['\tתל אביב - יפו\n', 'תל אביב - יפו'], ['Bat  Yam', 'Bat  Yam']] as const) {
-      assert(homeWeatherOf(weatherOf({ now: 1, min: 1, max: 1, code: 0 }), tEn, typed).place === want, `${show(typed)}`);
+      assert(build(weatherOf({ now: 1, min: 1, max: 1, code: 0 }), tEn, { language: 'en' }, typed).place === want, `${show(typed)}`);
     }
   });
 
-  await check('a. the one icon mapping: 0 sun, 3 cloud and sun, 61 rain, 95 lightning, 71 snow, 45 fog, 85 snowflake, -1 flame (sharav); homeWeatherOf uses it', () => {
-    const want: Record<number, string> = { 0: 'sun', 3: 'cloudSun', 45: 'cloudFog', 53: 'cloudDrizzle', 61: 'cloudRain', 71: 'cloudSnow', 81: 'cloudRainWind', 85: 'snowflake', 95: 'cloudLightning', [-1]: 'flame' };
-    for (const [code, icon] of Object.entries(want)) assert(weatherIconName(Number(code)) === icon, `${code}: ${weatherIconName(Number(code))}`);
+  await check('a. the one icon mapping: 0 sun, 3 cloud and sun, 61 rain, 95 lightning, 71 snow, 45 fog, 85 snowflake, -1 flame (sharav); at night 0 is the moon and 1 to 3 the cloud with a moon, and every other code keeps its icon', () => {
+    const want: Record<number, string> = { 0: 'sun', 1: 'cloudSun', 3: 'cloudSun', 45: 'cloudFog', 53: 'cloudDrizzle', 61: 'cloudRain', 71: 'cloudSnow', 81: 'cloudRainWind', 85: 'snowflake', 95: 'cloudLightning', [-1]: 'flame' };
+    for (const [code, icon] of Object.entries(want)) assert(weatherIconName(Number(code)) === icon && weatherIconName(Number(code), false) === icon, `${code}: ${weatherIconName(Number(code))}`);
+    const night: Record<number, string> = { 0: 'moon', 1: 'cloudMoon', 2: 'cloudMoon', 3: 'cloudMoon', 45: 'cloudFog', 61: 'cloudRain', 81: 'cloudRainWind', 95: 'cloudLightning', [-1]: 'flame' };
+    for (const [code, icon] of Object.entries(night)) assert(weatherIconName(Number(code), true) === icon, `${code} at night: ${weatherIconName(Number(code), true)}`);
+  });
+
+  // ================= b. the steps, the night, the warnings =================
+
+  const metFixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/met-tel-aviv.json'), 'utf8'));
+  const forecastModule = nodeRequire(path.join(ROOT, 'src/services/weather/forecast.ts')) as Row;
+  /** MET's Tel Aviv answer (17:00 UTC on 31 Oct to 10 Nov; hourly until 05:00 UTC on 3 Nov, then 6-hour steps) as fetchWeather maps it. */
+  const telAviv = (now: Date): Row => forecastModule.mapMetForecast({ location: 'Tel Aviv', forecast: metFixture, timezone: IL, now, sun: forecastModule.sunFor(32.0853, 34.7818, IL), warn: () => undefined });
+  const CLOCK = new Date('2026-10-31T17:30:00Z');
+
+  await check('b. the steps of MET\'s Tel Aviv answer: they start at the step holding the moment (19:00 in Israel), keep their order, run hour by hour to 07:00 on 3 Nov and then in 6-hour blocks whose low and high are MET\'s (null for an hour), stop at the ninth day (8 Nov: none of 9 or 10 Nov), and each has exactly its keys, a whole temperature and its start instant', () => {
+    const weather = telAviv(CLOCK);
+    const out = build(weather, tEn, { language: 'en', now: CLOCK });
+    const steps: Row[] = out.steps;
+    assert(steps.length > 0 && show(Object.keys(steps[0])) === show(STEP_KEYS), `step keys ${show(Object.keys(steps[0] ?? {}))}`);
+    assert(steps[0].time === '2026-10-31T19:00' && steps[0].at === Date.parse('2026-10-31T17:00:00Z'), `first ${show(steps[0])}`);
+    assert(steps.every((s, i) => i === 0 || s.at > steps[i - 1].at), 'in order');
+    const firstBlock = steps.findIndex((s) => s.hours !== 1);
+    assert(steps[firstBlock - 1].time === '2026-11-03T07:00' && steps[firstBlock].time === '2026-11-03T08:00' && steps[firstBlock].hours === 6, `the hours end at 07:00 on 3 Nov: ${show(steps.slice(firstBlock - 1, firstBlock + 1))}`);
+    assert(steps.slice(0, firstBlock).every((s) => s.hours === 1 && s.low === null && s.high === null), 'an hour has no low or high');
+    assert(steps.slice(firstBlock).every((s) => s.hours > 1 && Number.isInteger(s.low) && Number.isInteger(s.high) && s.low <= s.high), `blocks ${show(steps.slice(firstBlock, firstBlock + 3))}`);
+    assert(steps[steps.length - 1].time.startsWith('2026-11-08') && !steps.some((s) => s.time >= '2026-11-09'), `last ${steps[steps.length - 1].time}`);
+    const atOf = new Map((weather.hourly.time as string[]).map((t, i) => [t, weather.hourly.at[i]]));
+    assert(steps.every((s) => Number.isInteger(s.temp) && s.at === atOf.get(s.time)), 'whole temperatures, each step at its own start');
+    assert(out.days.length === 9 && out.days[0].date === '2026-10-31' && out.days[8].date === '2026-11-08', `days ${show(out.days.map((d: Row) => d.date))}`);
+  });
+
+  await check('b. the steps that are over are dropped: at 19:00 UTC (21:00 in Israel) the first step is 21:00, the one ending exactly then (20:00) is gone, and a block that started two hours before the moment stays', () => {
+    const weather = telAviv(CLOCK);
+    const later = build(weather, tEn, { language: 'en', now: new Date('2026-10-31T19:00:00Z') });
+    assert(later.steps[0].time === '2026-10-31T21:00', `first ${later.steps[0].time}`);
+    const blockStart = later.steps.find((s: Row) => s.hours === 6);
+    const midBlock = build(weather, tEn, { language: 'en', now: new Date(blockStart.at + 2 * 3_600_000) });
+    assert(midBlock.steps[0].time === blockStart.time, `the block holding the moment: ${midBlock.steps[0].time} vs ${blockStart.time}`);
+  });
+
+  /**
+   * Steps in Israel over three days: 3 Nov (sunrise 06:00, sunset 16:45), 4 Nov with no sun times (as a polar day has none)
+   * and 5 Nov (06:02, 16:43), the last day shown; each step its own code.
+   */
+  const nightDay = (): Row => {
+    const steps: [string, number, number][] = [
+      ['2026-11-03T05:00', 1, 0], ['2026-11-03T06:00', 1, 0], ['2026-11-03T16:00', 1, 2], ['2026-11-03T17:00', 1, 2],
+      ['2026-11-03T18:00', 1, 61], ['2026-11-03T20:00', 6, 0], ['2026-11-04T02:00', 6, 3], ['2026-11-04T23:00', 1, 0],
+      ['2026-11-05T02:00', 6, 3], ['2026-11-05T22:00', 6, 0],
+    ];
+    const base = weatherOf({ now: 15, min: 10, max: 20, code: 0 });
+    base.daily[0] = { ...base.daily[0], sunrise: '2026-11-03T06:00', sunset: '2026-11-03T16:45' };
+    base.daily.push(dayRow('2026-11-04', { max: 18, code: 0 }), dayRow('2026-11-05', { max: 18, code: 0, sunrise: '2026-11-05T06:02', sunset: '2026-11-05T16:43' }));
+    base.hourly = {
+      time: steps.map((s) => s[0]), temperature: steps.map(() => 15), precipitation: steps.map((_, i) => (i === 4 ? 0.4 : 0)),
+      weatherCode: steps.map((s) => s[2]), windSpeed: steps.map(() => 5), humidity: steps.map(() => 50), windDirection: steps.map(() => 90),
+      at: steps.map((s) => wallTimeToInstant(s[0], IL).getTime()), hours: steps.map((s) => s[1]),
+      max: steps.map((s) => (s[1] === 1 ? null : 17.6)), min: steps.map((s) => (s[1] === 1 ? null : 12.4)),
+    };
+    return base;
+  };
+  const NIGHT_ICONS = ['moon', 'sun', 'cloudSun', 'cloudMoon', 'cloudRain', 'moon', 'cloudSun', 'sun', 'cloudMoon', 'moon'];
+
+  await check('b. the night rule: a step is in the dark when its middle is before its day\'s sunrise or at or after its sunset (05:00 moon, 06:00 sun, 16:00 cloud and sun, 17:00 cloud and moon), rain keeps its icon at night, a block from 20:00 is judged at 23:00, one from 02:00 at 05:00 against that day\'s sunrise, a day with no sun times is day all day, and a block whose middle is past the last day is judged against its own day\'s sunset; a block\'s low and high are whole; the rain is rain.ts\'s amount in each language, and nothing where there is none', () => {
+    const out = build(nightDay(), tHe, { now: new Date('2026-11-02T22:00:00Z') });
+    assert(show(out.steps.map((s: Row) => s.icon)) === show(NIGHT_ICONS), `icons ${show(out.steps.map((s: Row) => s.icon))}`);
+    assert(out.steps[5].low === 12 && out.steps[5].high === 18 && out.steps[0].low === null, `block ${show(out.steps[5])}`);
+    assert(out.steps[4].rain === rain.formatRainAmount(0.4, tHe, 'he') && out.steps.filter((s: Row) => s.rain !== null).length === 1, `rain ${show(out.steps.map((s: Row) => s.rain))}`);
+    assert(build(nightDay(), tRu, { language: 'ru', now: new Date('2026-11-02T22:00:00Z') }).steps[4].rain === '0,4 мм', 'ru');
+    assert(out.steps[4].condition === bot('he').rainSlight, `condition ${out.steps[4].condition}`);
+  });
+
+  await check('b. the night rule is the same under three process zones (the steps are read on the place\'s clock, never the server\'s)', () => {
+    const { spawnSync } = nodeRequire('node:child_process');
+    const esm = path.resolve(ROOT, 'node_modules/@hebcal/core/dist/esm/index.js');
+    const probe = [
+      `const M=require('module');const r=M._resolveFilename;M._resolveFilename=function(q,...a){if(q==='@hebcal/core')return ${JSON.stringify(esm)};return r.call(this,q,...a)};`,
+      `const {homeWeatherOf}=require(${JSON.stringify(path.join(ROOT, 'src/services/weather/home-weather.ts'))});`,
+      `const {getBotMessages}=require(${JSON.stringify(path.join(ROOT, 'src/lib/bot-messages.ts'))});`,
+      `getBotMessages('en').then(t=>{const o=homeWeatherOf(JSON.parse(process.env.W),t,'x',{zone:'Asia/Jerusalem',language:'en',air:null,now:new Date('2026-11-02T22:00:00Z')});process.stdout.write(JSON.stringify(o.steps.map(s=>s.icon)))});`,
+    ].join('');
+    for (const zone of ['UTC', 'Asia/Jerusalem', 'America/New_York']) {
+      const out = spawnSync(process.execPath, ['--import', 'tsx', '-e', probe], { env: { ...process.env, TZ: zone, W: JSON.stringify(nightDay()) }, encoding: 'utf8' });
+      assert(out.status === 0 && out.stdout === show(NIGHT_ICONS), `${zone}: ${out.status} ${out.stdout || out.stderr.slice(0, 400)}`);
+    }
+  });
+
+  const sharavFixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/weather-he-sharav-heatwave.json'), 'utf8'));
+  const dustFixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/weather-en-dust-storm.json'), 'utf8'));
+  const { detectSharav } = (await import(path.join(ROOT, 'src/services/weather/sharav.ts'))) as Row;
+  const { detectDustStorm } = (await import(path.join(ROOT, 'src/services/weather/dust-storm.ts'))) as Row;
+  /** An eval fixture's weather with the step arrays mapMetForecast adds (hourly steps on Israel's clock). */
+  const withSteps = (w: Row): Row => ({
+    ...w,
+    hourly: { ...w.hourly, at: w.hourly.time.map((t: string) => wallTimeToInstant(t, IL).getTime()), hours: w.hourly.time.map(() => 1), max: w.hourly.time.map(() => null), min: w.hourly.time.map(() => null) },
+  });
+  /** What the detectors find, as the answer words it: on the days shown, in date order, sharav first on a day. */
+  const expectedWarnings = (weather: Row, air: Row | null): Row[] => {
+    const dates = new Set((weather.daily as Row[]).slice(0, 9).map((d) => d.date));
+    const sharav = (detectSharav(weather) as Row[]).filter((s) => dates.has(s.date)).map((s) => ({ kind: 'sharav', date: s.date, severity: s.severity, high: Math.round(s.tempMax), until: s.sharavBreakHour ?? null }));
+    const dust = (detectDustStorm(air) as Row[]).filter((d) => dates.has(d.date)).map((d) => ({ kind: 'dust', date: d.date, severity: d.severity, high: null, until: d.clearingHour ?? null }));
+    return [...sharav, ...dust].sort((a, b) => (a.date === b.date ? (a.kind === 'sharav' ? -1 : 1) : a.date < b.date ? -1 : 1));
+  };
+
+  await check('b. the warnings: the sharav the forecast shows and the dust storm the air data shows, on the days shown, in date order with sharav first on a day, each with its severity, sharav\'s high and the hour it ends when known; none without either', () => {
+    const weather = withSteps(sharavFixture.weather);
+    const air = dustFixture.airQuality;
+    const out = build(weather, tHe, { air, now: new Date('2026-10-12T21:00:00Z') });
+    const want = expectedWarnings(weather, air);
+    assert(want.some((w) => w.kind === 'sharav') && want.some((w) => w.kind === 'dust'), `the fixtures give both: ${show(want)}`);
+    assert(show(out.warnings) === show(want), `warnings ${show(out.warnings)} vs ${show(want)}`);
+    assert(out.warnings.some((w: Row) => w.until !== null), `an end hour: ${show(out.warnings)}`);
+    assert(show(build(weatherOf({ now: 20, min: 10, max: 25, code: 3 })).warnings) === '[]', 'none');
   });
 
   // ================= b. the route =================
@@ -316,19 +470,22 @@ async function runChecks(): Promise<void> {
     assert(zoneCalls.length === 0 && forecastCalls.length === 0, `zone ${zoneCalls.length}, forecast ${forecastCalls.length}`);
   });
 
-  await check('b. a place and a forecast: 200 with exactly place, now, low, high, icon, condition, days; the forecast is asked at the place\'s own zone; the place is only in `place` and no latitude or longitude is anywhere in the answer', async () => {
+  await check('b. the route, a place and a forecast: 200 with exactly the answer\'s keys; the forecast and the dust are asked at the place\'s own zone; the place is only in `place` and no latitude or longitude is anywhere in the answer', async () => {
     seed();
-    forecast = weatherOf({ now: 21.6, min: 14.5, max: 24.4, code: 0, daily: NINE_DAYS });
+    forecast = weatherOf({ now: 21.6, min: 14.5, max: 24.4, code: 0, later: EIGHT_LATER });
     const r = await get('locale=he');
     assert(r.status === 200 && show(Object.keys(r.body)) === show(['weather']), `${r.status} ${r.text}`);
-    assert(show(Object.keys(r.body.weather)) === show(['place', 'now', 'low', 'high', 'icon', 'condition', 'days']), `keys ${show(Object.keys(r.body.weather))}`);
-    assert(r.body.weather.place === PLACE && r.body.weather.now === 22 && r.body.weather.low === 15 && r.body.weather.high === 24 && r.body.weather.icon === 'sun' && r.body.weather.condition === bot('he').clear, r.text);
-    assert(r.body.weather.days.length === 4 && r.body.weather.days[0].date === '2026-11-04' && r.body.weather.days[0].high === 21 && r.body.weather.days[0].condition === bot('he').clear, `days ${show(r.body.weather.days)}`);
+    const w = r.body.weather;
+    assert(show(Object.keys(w)) === show(WEATHER_KEYS), `keys ${show(Object.keys(w))}`);
+    assert(w.place === PLACE && w.now === 22 && w.days[0].low === 15 && w.days[0].high === 24 && w.days[0].icon === 'sun' && w.days[0].condition === bot('he').clear && w.windDir === 'מז׳', r.text);
+    assert(w.days.length === 9 && w.days[1].date === '2026-11-04' && w.days[1].high === 21 && w.days[1].condition === bot('he').clear, `days ${show(w.days)}`);
+    assert(show(w.steps) === '[]' && show(w.warnings) === '[]', `no steps (none in the forecast), no warnings: ${show([w.steps, w.warnings])}`);
     assert(r.res.headers.get('cache-control') === 'private, no-store', 'private');
     assert(zoneCalls.length === 1 && zoneCalls[0] === PLACE && forecastCalls.length === 1 && forecastCalls[0].location === PLACE && forecastCalls[0].zone === PLACE_ZONE, `calls ${show({ zoneCalls, forecastCalls })}`);
-    const { place, ...rest } = r.body.weather;
+    assert(airCalls.length === 1 && airCalls[0].location === PLACE && airCalls[0].zone === PLACE_ZONE, `dust ${show(airCalls)}`);
+    const { place, ...rest } = w;
     assert(place === PLACE, 'the place');
-    assert(SECRETS.every((s) => !JSON.stringify(rest).includes(s)), `the place or a coordinate is outside \`place\`: ${r.text}`);
+    assert(SECRETS.every((secret) => !JSON.stringify(rest).includes(secret)), `the place or a coordinate is outside \`place\`: ${r.text}`);
     assert(![LAT, LON, '12.35', '65.43', '12.3', '65.4'].some((c) => r.text.includes(c)) && !/lat|lon/i.test(r.text), `a coordinate in the answer: ${r.text}`);
     assert(consoleLines.length === 0, `the route logged on success: ${show(consoleLines)}`);
     // The place is trimmed on its way out
@@ -337,12 +494,35 @@ async function runChecks(): Promise<void> {
     assert(padded.body.weather.place === PLACE, `trimmed: ${show(padded.body.weather.place)}`);
   });
 
+  await check('b. the route with sharav and dust: the warnings the two detectors find come in the answer; a dust read with no data gives no dust warning; a dust read that throws (its message holding the place and the coordinates) still answers 200 with the forecast and the sharav, and logs one line with the user id and the error\'s name only', async () => {
+    seed();
+    forecast = withSteps(sharavFixture.weather);
+    air = dustFixture.airQuality;
+    const both = await get('locale=he');
+    const dates = new Set(both.body.weather?.days?.map((d: Row) => d.date) ?? []);
+    const want = expectedWarnings(forecast, air).filter((x) => dates.has(x.date));
+    assert(both.status === 200 && show(both.body.weather.warnings) === show(want) && want.some((x) => x.kind === 'dust') && want.some((x) => x.kind === 'sharav'), `${both.status} ${show(both.body.weather?.warnings)} vs ${show(want)}`);
+    seed();
+    forecast = withSteps(sharavFixture.weather);
+    const noAir = await get('locale=he');
+    assert(noAir.status === 200 && noAir.body.weather.warnings.every((x: Row) => x.kind === 'sharav') && noAir.body.weather.warnings.length > 0, `no dust data: ${show(noAir.body.weather?.warnings)}`);
+    assert(consoleLines.length === 0, `null dust is not a failure here (the reader reports its own): ${show(consoleLines)}`);
+    seed();
+    forecast = withSteps(sharavFixture.weather);
+    const poison = `dust failed for ${PLACE} at ${LAT},${LON}`;
+    airFails = () => Object.assign(new Error(poison), { name: 'AirDataError' });
+    const thrown = await get('locale=he');
+    assert(thrown.status === 200 && show(thrown.body.weather.warnings) === show(noAir.body.weather.warnings), `a throwing dust read: ${thrown.status} ${thrown.text.slice(0, 200)}`);
+    assert(consoleLines.length === 1 && consoleLines[0] === '[home-weather] user 1: no dust data (AirDataError)', `the line: ${show(consoleLines)}`);
+    assert(SECRETS.every((secret) => !JSON.stringify({ consoleLines, captured }).includes(secret)), 'the place got out');
+  });
+
   await check('b. the locale: en, he and ru are worded in their language; a locale of no app, or none, is English', async () => {
     seed();
     forecast = weatherOf({ now: 20, min: 10, max: 25, code: 3 });
     for (const [asked, want] of [['en', 'en'], ['he', 'he'], ['ru', 'ru'], ['xx', 'en'], ['', 'en'], ['HE', 'en'], ['../../etc', 'en']] as const) {
       const r = await get(asked === '' ? '' : `locale=${encodeURIComponent(asked)}`);
-      assert(r.status === 200 && r.body.weather.condition === bot(want as Locale).overcast, `${show(asked)}: ${r.text}`);
+      assert(r.status === 200 && r.body.weather.days[0].condition === bot(want as Locale).overcast, `${show(asked)}: ${r.text}`);
     }
     assert(bot('en').overcast !== bot('he').overcast && bot('en').overcast !== bot('ru').overcast, 'the three words differ');
   });
@@ -395,13 +575,16 @@ async function runChecks(): Promise<void> {
 
   const header = (locale: Locale, extra: Row) =>
     renderToString(inIntl(locale, createElement(HomeHeader, { today: null, hebrewDates: true, zone: null, sendOpen: false, menuOpen: false, onSend: noop, onMenu: noop, ...extra })));
+  /** A day of the answer (HomeWeatherDay). */
+  const ansDay = (date: string, o: Row): Row => ({ date, low: 10, high: 20, icon: 'sun', condition: 'x', rain: null, sunrise: '06:00', sunset: '16:45', uvMax: null, windMax: 10, windDir: 'מז׳', humidity: 50, ...o });
+  const TODAY = ansDay('2026-11-03', { low: 15, high: 24, icon: 'cloudSun', condition: 'מעונן חלקית' });
   const DAYS = [
-    { date: '2026-11-04', high: 19, icon: 'cloudRain', condition: 'גשם קל' },
-    { date: '2026-11-05', high: 23, icon: 'cloudSun', condition: 'מעונן חלקית' },
-    { date: '2026-11-06', high: 25, icon: 'sun', condition: 'שמיים בהירים' },
+    ansDay('2026-11-04', { high: 19, icon: 'cloudRain', condition: 'גשם קל' }),
+    ansDay('2026-11-05', { high: 23, icon: 'cloudSun', condition: 'מעונן חלקית' }),
+    ansDay('2026-11-06', { high: 25, icon: 'sun', condition: 'שמיים בהירים' }),
   ];
   const HE_PLACE = 'חריש';
-  const WEATHER = { place: HE_PLACE, now: 22, low: 15, high: 24, icon: 'cloudSun', condition: 'מעונן חלקית', days: DAYS };
+  const WEATHER = { place: HE_PLACE, now: 22, feelsLike: 21, humidity: 50, wind: 10, windDir: 'מז׳', uv: 3, days: [TODAY, ...DAYS], steps: [], warnings: [] };
   const buttonLabels = (html: string) => [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]);
 
   await check('c. HomeHeader in Hebrew with a weather: the role="img" block with the Hebrew label (the place, today, then each day\'s phrase), the place line (a map pin and the place in <bdi>), 22° and 15°–24° each inside <bdi dir="ltr">, the days strip with ד׳ ה׳ ו׳ and 19° 23° 25° in that DOM order (tomorrow first), every visible part aria-hidden, in the side column under the buttons, not tappable', () => {
@@ -437,14 +620,15 @@ async function runChecks(): Promise<void> {
   await check('c. no place text (a blank one) leaves no place line, and the days still show; no days leaves an empty strip (today alone)', () => {
     const noPlace = header('he', { weather: { ...WEATHER, place: '' } });
     assert(!noPlace.includes('ch-head-weather-place') && noPlace.includes('ch-head-weather-day-name'), 'blank place');
-    const noDays = header('he', { weather: { ...WEATHER, days: [] } });
+    const noDays = header('he', { weather: { ...WEATHER, days: [TODAY] } });
     assert(noDays.includes('<div class="ch-head-weather-days"></div>') && !noDays.includes('ch-head-weather-day"'), 'no days');
     assert(/aria-label="[^"]*24°\.?"/.test(noDays), 'the label has only the first part');
   });
 
   await check('c. the other languages: English and Russian labels with their words, the icon names map to icons (an unknown name is a cloud), a negative reads inside the ltr bdi', () => {
     for (const locale of ['en', 'ru'] as const) {
-      const html = header(locale, { weather: { place: 'Harish', now: -3, low: -7, high: 1, icon: 'snowflake', condition: bot(locale).snowSlight, days: [{ date: '2026-11-04', high: -2, icon: 'cloudSnow', condition: bot(locale).snowSlight }] } });
+      const days = [ansDay('2026-11-03', { low: -7, high: 1, icon: 'snowflake', condition: bot(locale).snowSlight }), ansDay('2026-11-04', { low: -9, high: -2, icon: 'cloudSnow', condition: bot(locale).snowSlight })];
+      const html = header(locale, { weather: { ...WEATHER, place: 'Harish', now: -3, days } });
       const label = /role="img" aria-label="([^"]*)"/.exec(html)?.[1];
       const want = locale === 'en'
         ? `Weather today, Harish: ${bot('en').snowSlight}. Now -3°, from -7° to 1°. Wednesday: ${bot('en').snowSlight}, up to -2°.`
@@ -453,10 +637,10 @@ async function runChecks(): Promise<void> {
       assert(label?.replace(/[‎‏−]/g, (c) => (c === '−' ? '-' : '')) === want, `${locale}: ${label}`);
       assert(/<bdi dir="ltr">[^<]*3°<\/bdi>/.test(html) && /<bdi dir="ltr">[^<]*7°[^<]*1°<\/bdi>/.test(html) && /<bdi dir="ltr" class="ch-head-weather-day-high">[^<]*2°<\/bdi>/.test(html), `${locale}: ${html.slice(html.indexOf('ch-head-weather'))}`);
     }
-    for (const icon of ['sun', 'cloudSun', 'cloudFog', 'cloudDrizzle', 'cloudRain', 'cloudSnow', 'cloudRainWind', 'snowflake', 'cloudLightning', 'flame', 'no-such-icon']) {
-      const html = header('en', { weather: { ...WEATHER, icon } });
+    for (const icon of ['sun', 'cloudSun', 'cloudFog', 'cloudDrizzle', 'cloudRain', 'cloudSnow', 'cloudRainWind', 'snowflake', 'cloudLightning', 'flame', 'moon', 'cloudMoon', 'no-such-icon']) {
+      const html = header('en', { weather: { ...WEATHER, days: [{ ...TODAY, icon }, ...DAYS] } });
       assert(/<span class="ch-head-weather-now"><svg[^>]*width="22"[^>]*height="22"/.test(html), `${icon}: ${html.slice(html.indexOf('ch-head-weather'), html.indexOf('ch-head-weather') + 300)}`);
-      const dayHtml = header('en', { weather: { ...WEATHER, days: [{ ...DAYS[0], icon }] } });
+      const dayHtml = header('en', { weather: { ...WEATHER, days: [TODAY, { ...DAYS[0], icon }] } });
       assert(/<span class="ch-head-weather-day"><span class="ch-head-weather-day-name">[^<]*<\/span><svg[^>]*width="16"[^>]*height="16"/.test(dayHtml), `${icon}: the day's icon`);
     }
   });
@@ -537,16 +721,21 @@ async function runChecks(): Promise<void> {
     const icons = fs.readFileSync(path.join(ROOT, 'src/services/weather/weather-icons.tsx'), 'utf8');
     const union = /export type WeatherIconName =([^;]*);/.exec(icons)?.[1] ?? '';
     const names = [...union.matchAll(/'(\w+)'/g)].map((m) => m[1]);
-    assert(names.length === 10, `${names.length} names`);
+    assert(names.length === 12, `${names.length} names`);
     const headerSrc = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/HomeHeader.tsx'), 'utf8');
     for (const name of names) assert(new RegExp(`\\b${name}: \\w+,`).test(headerSrc), `${name} has no icon in the header`);
   });
 
   // ================= d. the client's request =================
 
+  const okDay = (date: string, o: Row = {}): Row => ({ date, low: 15, high: 24, icon: 'sun', condition: 'Clear', rain: null, sunrise: '06:00', sunset: '16:45', uvMax: 5, windMax: 20, windDir: 'NE', humidity: 60, ...o });
+  const okStep = (o: Row = {}): Row => ({ at: Date.parse('2026-11-03T17:00:00Z'), time: '2026-11-03T19:00', hours: 1, temp: 18, low: null, high: null, rain: null, icon: 'moon', condition: 'Clear', ...o });
+  const okWarning = (o: Row = {}): Row => ({ kind: 'sharav', date: '2026-11-03', severity: 'severe', high: 38, until: 15, ...o });
   const GOOD = {
-    place: 'Harish', now: 22, low: 15, high: 24, icon: 'sun', condition: 'Clear',
-    days: [{ date: '2026-11-04', high: 19, icon: 'cloudRain', condition: 'Rain' }, { date: '2026-11-05', high: 23, icon: 'sun', condition: 'Clear' }],
+    place: 'Harish', now: 22, feelsLike: 21, humidity: 60, wind: 20, windDir: 'NE', uv: 3,
+    days: [okDay('2026-11-03'), okDay('2026-11-04', { rain: 'rain 14:00–17:00, 3 mm', uvMax: null, sunrise: '', sunset: '' })],
+    steps: [okStep(), okStep({ at: Date.parse('2026-11-04T06:00:00Z'), time: '2026-11-04T08:00', hours: 6, low: 12, high: 19, rain: '0.4 mm', icon: 'cloudRain' })],
+    warnings: [okWarning(), okWarning({ kind: 'dust', high: null, until: null, severity: 'mild' })],
   };
   const realFetch = globalThis.fetch;
   const sent: { url: string; init: Row }[] = [];
@@ -562,8 +751,8 @@ async function runChecks(): Promise<void> {
       assert(ok.kind === 'ok' && ok.weather?.now === 22 && ok.weather.place === 'Harish' && ok.weather.days.length === 2, show(ok));
       const call = sent[0];
       assert(call.url === '/api/home-weather?user_id=77&locale=he' && call.init.method === 'GET' && call.init.credentials === 'same-origin' && call.init.cache === 'no-store', show(call));
-      for (const n of [0, 1, 4]) {
-        globalThis.fetch = answer(200, { weather: { ...GOOD, days: [1, 2, 3, 4].slice(0, n).map((k) => ({ date: `2026-11-0${k + 3}`, high: -k, icon: 'sun', condition: 'x' })) } });
+      for (const n of [1, 2, 9]) {
+        globalThis.fetch = answer(200, { weather: { ...GOOD, days: Array.from({ length: n }, (_, k) => okDay(`2026-11-${String(3 + k).padStart(2, '0')}`, { high: -k, low: -k - 5 })), steps: [], warnings: [] } });
         const r = await client.fetchHomeWeather(77, 'en');
         assert(r.kind === 'ok' && r.weather?.days.length === n, `${n} days: ${show(r)}`);
       }
@@ -574,21 +763,43 @@ async function runChecks(): Promise<void> {
         return client.fetchHomeWeather(77, 'en');
       };
       const w = (o: Row) => answer(200, { weather: { ...GOOD, ...o } });
-      const day = (o: Row = {}) => ({ date: '2026-11-04', high: 19, icon: 'cloudRain', condition: 'x', ...o });
+      const days = (o: Row) => w({ days: [okDay('2026-11-03'), okDay('2026-11-04', o)] });
+      const steps = (o: Row) => w({ steps: [okStep(o)] });
+      const warnings = (o: Row) => w({ warnings: [okWarning(o)] });
+      const noUv: Row = { ...GOOD };
+      delete noUv.uv;
       const bad: [string, typeof fetch, unknown][] = [
         ['a string for a number', w({ now: 'warm' }), { kind: 'failed', status: 200 }],
         ['a fraction', w({ now: 21.5 }), { kind: 'failed', status: 200 }],
-        ['a missing key', answer(200, { weather: { now: 1, low: 1, high: 2, icon: 'sun' } }), { kind: 'failed', status: 200 }],
-        ['no days', answer(200, { weather: { place: 'Harish', now: 22, low: 15, high: 24, icon: 'sun', condition: 'Clear' } }), { kind: 'failed', status: 200 }],
-        ['days that are not a list', w({ days: { 0: day() } }), { kind: 'failed', status: 200 }],
-        ['no place', answer(200, { weather: { now: 22, low: 15, high: 24, icon: 'sun', condition: 'Clear', days: [] } }), { kind: 'failed', status: 200 }],
+        ['no UV', answer(200, { weather: noUv }), { kind: 'failed', status: 200 }],
+        ['a UV of null', w({ uv: null }), { kind: 'failed', status: 200 }],
+        ['a wind direction that is not text', w({ windDir: 45 }), { kind: 'failed', status: 200 }],
+        ['no days', w({ days: [] }), { kind: 'failed', status: 200 }],
+        ['ten days', w({ days: Array.from({ length: 10 }, (_, k) => okDay(`2026-11-${String(3 + k).padStart(2, '0')}`)) }), { kind: 'failed', status: 200 }],
+        ['days that are not a list', w({ days: { 0: okDay('2026-11-03') } }), { kind: 'failed', status: 200 }],
+        ['no place', answer(200, { weather: { ...GOOD, place: undefined } }), { kind: 'failed', status: 200 }],
         ['a place that is not text', w({ place: 5 }), { kind: 'failed', status: 200 }],
-        ['a day with a bad date (2026-02-30)', w({ days: [day({ date: '2026-02-30' })] }), { kind: 'failed', status: 200 }],
-        ['a day with a date that is not a day', w({ days: [day({ date: 'tomorrow' })] }), { kind: 'failed', status: 200 }],
-        ['a day with a fractional high', w({ days: [day({ high: 19.5 })] }), { kind: 'failed', status: 200 }],
-        ['a day with no icon', w({ days: [day({ icon: undefined })] }), { kind: 'failed', status: 200 }],
-        ['a day that is not an object', w({ days: [null] }), { kind: 'failed', status: 200 }],
-        ['five days', w({ days: [4, 5, 6, 7, 8].map((n) => day({ date: `2026-11-0${n}` })) }), { kind: 'failed', status: 200 }],
+        ['a day with a bad date (2026-02-30)', days({ date: '2026-02-30' }), { kind: 'failed', status: 200 }],
+        ['a day with a date that is not a day', days({ date: 'tomorrow' }), { kind: 'failed', status: 200 }],
+        ['a day with a fractional high', days({ high: 19.5 }), { kind: 'failed', status: 200 }],
+        ['a day with no icon', days({ icon: undefined }), { kind: 'failed', status: 200 }],
+        ['a day whose rain is a number', days({ rain: 3 }), { kind: 'failed', status: 200 }],
+        ['a day whose sunrise is not HH:mm', days({ sunrise: '2026-11-04T06:00' }), { kind: 'failed', status: 200 }],
+        ['a day with a fractional UV', days({ uvMax: 4.5 }), { kind: 'failed', status: 200 }],
+        ['a day that is not an object', w({ days: [okDay('2026-11-03'), null] }), { kind: 'failed', status: 200 }],
+        ['steps that are not a list', w({ steps: null }), { kind: 'failed', status: 200 }],
+        ['a step with a time that is not a wall time', steps({ time: '2026-11-03 19:00' }), { kind: 'failed', status: 200 }],
+        ['a step with an hour 24', steps({ time: '2026-11-03T24:00' }), { kind: 'failed', status: 200 }],
+        ['a step of 7 hours', steps({ hours: 7 }), { kind: 'failed', status: 200 }],
+        ['a step of 0 hours', steps({ hours: 0 }), { kind: 'failed', status: 200 }],
+        ['a step with no instant', steps({ at: undefined }), { kind: 'failed', status: 200 }],
+        ['a step with a fractional low', steps({ low: 12.5 }), { kind: 'failed', status: 200 }],
+        ['a step with no condition', steps({ condition: undefined }), { kind: 'failed', status: 200 }],
+        ['warnings that are not a list', w({ warnings: {} }), { kind: 'failed', status: 200 }],
+        ['a warning of another kind', warnings({ kind: 'heat' }), { kind: 'failed', status: 200 }],
+        ['a warning of another severity', warnings({ severity: 'extreme' }), { kind: 'failed', status: 200 }],
+        ['a warning ending at 24', warnings({ until: 24 }), { kind: 'failed', status: 200 }],
+        ['a warning with a bad date', warnings({ date: '2026-13-01' }), { kind: 'failed', status: 200 }],
         ['no weather key', answer(200, { forecast: 1 }), { kind: 'failed', status: 200 }],
         ['an array', answer(200, []), { kind: 'failed', status: 200 }],
         ['a 502', answer(502, { error: 'no_forecast' }), { kind: 'failed', status: 502 }],

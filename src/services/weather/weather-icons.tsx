@@ -194,12 +194,20 @@ export function getHumidityIcon(size = 24, color = '#64b5f6'): React.ReactElemen
   }, ...children);
 }
 
-/** The names of the lucide weather icons the forecast uses (the keys of ICONS that a WMO code maps to). */
-export type WeatherIconName = 'flame' | 'sun' | 'cloudSun' | 'cloudFog' | 'cloudDrizzle' | 'cloudRain' | 'cloudSnow' | 'cloudRainWind' | 'snowflake' | 'cloudLightning';
+/**
+ * The names of the lucide weather icons the forecast uses (the keys of ICONS that a WMO code maps to). 'moon' and 'cloudMoon'
+ * are the night forms the forecast sheet's steps use; the infographic never asks for them (it draws days).
+ */
+export type WeatherIconName = 'flame' | 'sun' | 'cloudSun' | 'cloudFog' | 'cloudDrizzle' | 'cloudRain' | 'cloudSnow' | 'cloudRainWind' | 'snowflake' | 'cloudLightning' | 'moon' | 'cloudMoon';
 
-/** WMO weather code → lucide icon name: the one mapping (the infographic and the home header's icon). Code -1 = flame (sharav). */
-export function weatherIconName(code: number): WeatherIconName {
+/**
+ * WMO weather code → lucide icon name: the one mapping (the infographic, the home header's icon and the forecast sheet's).
+ * Code -1 = flame (sharav). `night` (a forecast step in the dark) changes only the clear and cloudy skies, whose day icons
+ * show a sun: 0 is the moon and 1 to 3 the cloud with a moon; every other code keeps its icon.
+ */
+export function weatherIconName(code: number, night = false): WeatherIconName {
   if (code === -1) return 'flame';
+  if (night && code >= 0 && code <= 3) return code === 0 ? 'moon' : 'cloudMoon';
   if (code === 0) return 'sun';
   if (code <= 3) return 'cloudSun';
   if (code <= 48) return 'cloudFog';

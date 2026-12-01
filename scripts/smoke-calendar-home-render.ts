@@ -10545,12 +10545,15 @@ async function main() {
 
   const weatherCount = () => weatherCalls.length;
   // 2026-10-16 is a Friday: the days after today (the Thursday 15th) are Fri, Sat, Sun
+  /** A day of the weather answer (HomeWeatherDay). */
+  const weatherDay = (date: string, o: Row): Row => ({ date, low: 10, high: 20, icon: 'sun', condition: 'x', rain: null, sunrise: '06:30', sunset: '17:40', uvMax: null, windMax: 12, windDir: 'W', humidity: 60, ...o });
+  const WEATHER_TODAY = weatherDay('2026-10-15', { low: 15, high: 24, icon: 'cloudSun', condition: 'Partly cloudy' });
   const WEATHER_DAYS = [
-    { date: '2026-10-16', high: 19, icon: 'cloudRain', condition: 'Slight rain' },
-    { date: '2026-10-17', high: 23, icon: 'cloudSun', condition: 'Overcast' },
-    { date: '2026-10-18', high: 25, icon: 'sun', condition: 'Clear sky' },
+    weatherDay('2026-10-16', { high: 19, icon: 'cloudRain', condition: 'Slight rain' }),
+    weatherDay('2026-10-17', { high: 23, icon: 'cloudSun', condition: 'Overcast' }),
+    weatherDay('2026-10-18', { high: 25, icon: 'sun', condition: 'Clear sky' }),
   ];
-  const WEATHER_OK = { weather: { place: 'Harish', now: 22, low: 15, high: 24, icon: 'cloudSun', condition: 'Partly cloudy', days: WEATHER_DAYS } };
+  const WEATHER_OK = { weather: { place: 'Harish', now: 22, feelsLike: 21, humidity: 60, wind: 12, windDir: 'W', uv: 2, days: [WEATHER_TODAY, ...WEATHER_DAYS], steps: [], warnings: [] } };
   const weatherBlock = (m: Home) => elements(m.container).filter((e) => e.getAttribute('role') === 'img' && e.className === 'ch-head-weather');
 
   await check('#126s the zmanim button draws lucide Clock (owner 2026-11-26: a date on a button reads as one that opens a calendar; the date tile is gone): HomeHeader imports Clock, renders it in the button labelled header.zmanim, and no Sunset, SunIcon or date tile remains', async () => {
@@ -10587,7 +10590,7 @@ async function main() {
     resetHome();
     fakeWindow.Telegram = { WebApp: fakeTelegramHome().webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
-    serveWeather = () => ok200({ weather: { ...WEATHER_OK.weather, place: 'חריש', condition: 'מעונן חלקית', days: WEATHER_DAYS.map((d) => ({ ...d, condition: 'מעונן חלקית' })) } });
+    serveWeather = () => ok200({ weather: { ...WEATHER_OK.weather, place: 'חריש', days: [WEATHER_TODAY, ...WEATHER_DAYS].map((d) => ({ ...d, condition: 'מעונן חלקית' })) } });
     const he = await mountHome('he', { hasLocation: true }, fakeClock('2026-10-15T07:00:00Z'));
     try {
       assert(weatherCalls[0]?.query.get('locale') === 'he', 'the locale is asked');

@@ -19,12 +19,12 @@
 // after its last word (owner 2026-11-29).
 
 import { useLocale, useTranslations } from 'next-intl';
-import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudRainWind, CloudSnow, CloudSun, Clock, Flame, MapPin, Snowflake, Sun, type LucideIcon } from 'lucide-react';
+import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudRainWind, CloudSnow, CloudSun, Clock, Flame, MapPin, Moon, Snowflake, Sun, type LucideIcon } from 'lucide-react';
 import { daysBetween, formatDayLong, formatDayMonth, formatDayShort, formatForecastWeekday, formatTime, formatWeekdayLong, shabbatOf } from '@/src/lib/calendar-view/format';
 import { hebrewFullDate } from '@/src/lib/calendar-view/hebrew-date';
 import { hasChag, holidayTitles, isPortion, monthLanded, useHolidays, useNextHoliday } from '@/src/lib/calendar-view/holidays-client';
 import { zoneLabel } from '@/src/lib/calendar-view/home-client';
-import type { HomeWeather } from '@/src/lib/calendar-view/home-weather';
+import { HEADER_DAYS, type HomeWeather } from '@/src/lib/calendar-view/home-weather';
 import type { DayKey } from '@/src/lib/calendar-view/types';
 import { zmanRowName } from '@/src/lib/calendar-view/zman-words';
 import { WINDOW_ROW_KEYS, type ZmanAt, type ZmanWindow } from '@/src/lib/calendar-view/zmanim-list';
@@ -64,6 +64,8 @@ const WEATHER_ICONS: Record<string, LucideIcon> = {
   snowflake: Snowflake,
   cloudLightning: CloudLightning,
   flame: Flame,
+  moon: Moon,
+  cloudMoon: CloudMoon,
 };
 
 /**
@@ -83,13 +85,15 @@ function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
     );
   }
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  const today = weather.days[0];
+  const later = weather.days.slice(1, 1 + HEADER_DAYS);
   const now = number.format(weather.now);
-  const low = number.format(weather.low);
-  const high = number.format(weather.high);
-  const Icon = WEATHER_ICONS[weather.icon] ?? Cloud;
+  const low = number.format(today.low);
+  const high = number.format(today.high);
+  const Icon = WEATHER_ICONS[today.icon] ?? Cloud;
   const label = [
-    t('weather', { place: weather.place, condition: weather.condition, now, low, high }),
-    ...weather.days.map((day) => t('weatherDay', { weekday: formatWeekdayLong(day.date, locale), condition: day.condition, high: number.format(day.high) })),
+    t('weather', { place: weather.place, condition: today.condition, now, low, high }),
+    ...later.map((day) => t('weatherDay', { weekday: formatWeekdayLong(day.date, locale), condition: day.condition, high: number.format(day.high) })),
   ].join(' ');
   return (
     <div className="ch-head-weather" role="img" aria-label={label}>
@@ -110,7 +114,7 @@ function WeatherBlock({ weather }: { weather: HomeWeather | 'loading' }) {
           </span>
         </div>
         <div className="ch-head-weather-days">
-          {weather.days.map((day) => {
+          {later.map((day) => {
             const DayIcon = WEATHER_ICONS[day.icon] ?? Cloud;
             return (
               <span key={day.date} className="ch-head-weather-day">

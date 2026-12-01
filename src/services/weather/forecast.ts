@@ -322,6 +322,10 @@ export function mapMetForecast({ location, forecast, timezone, now, sun, warn }:
       windSpeed: steps.map(s => round1(s.windKmh)),
       humidity: steps.map(s => Math.round(s.humidity)),
       windDirection: steps.map(s => Math.round(s.windFrom)),
+      at: steps.map(s => s.at),
+      hours: steps.map(s => s.hours),
+      max: steps.map(s => (s.max === undefined ? null : round1(s.max))),
+      min: steps.map(s => (s.min === undefined ? null : round1(s.min))),
     },
     daily,
   };

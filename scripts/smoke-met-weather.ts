@@ -193,6 +193,14 @@ async function main(): Promise<void> {
     const w = map(MET_TLV);
     assert(show(w.current) === show({ temperature: 23, feelsLike: 23, humidity: 66, weatherCode: 1, windSpeed: 19, windDirection: 7, uvIndex: 0 }), `current ${show(w.current)}`);
     assert(w.hourly!.time[0] === '2026-10-31T19:00' && w.hourly!.time.length === 88, `hourly ${w.hourly!.time[0]} x${w.hourly!.time.length}`);
+    // Each step's instant, length and (for a 6-hour step) MET's own extremes, aligned with its wall time
+    const h = w.hourly!;
+    assert([h.at, h.hours, h.max, h.min].every(a => a.length === h.time.length), 'the step arrays align');
+    assert(h.at[0] === Date.parse('2026-10-31T17:00:00Z') && h.hours[0] === 1 && h.max[0] === null && h.min[0] === null, `first step ${show([h.at[0], h.hours[0], h.max[0], h.min[0]])}`);
+    const block = h.time.indexOf('2026-11-03T08:00');
+    assert(block > 0 && h.hours[block - 1] === 1 && h.time[block - 1] === '2026-11-03T07:00' && h.hours[block] === 6 && h.at[block] === Date.parse('2026-11-03T06:00:00Z'), `the first block ${show([h.time[block - 1], h.hours[block - 1], h.hours[block]])}`);
+    assert(h.hours.slice(block).every((n, i) => n === 6 || block + i === h.hours.length - 1) && h.max.slice(block).every(n => typeof n === 'number') && h.min.slice(block).every((n, i) => typeof n === 'number' && n <= (h.max[block + i] as number)), `blocks ${show(h.hours.slice(block))} ${show(h.max.slice(block))}`);
+    assert(h.max.slice(0, block).every(n => n === null), 'an hour has no extremes');
     assert(show(w.daily!.map(d => d.date)) === show(['2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08']), `days ${show(w.daily!.map(d => d.date))}`);
     const nov1 = w.daily![1];
     assert(nov1.tempMax === 25 && nov1.tempMin === 17 && nov1.uvIndexMax === 5.1 && nov1.windSpeedMax === 14 && nov1.humidity === 71 && nov1.weatherCode === 2 && nov1.precipitation === 0 && nov1.rainHours.length === 0, `1 Nov ${show(nov1)}`);
