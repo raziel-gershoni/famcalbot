@@ -75,6 +75,28 @@ const KEYS: Record<string, readonly string[]> = {
   'header.weatherRange': ['low', 'high'],
   'header.weather': ['place', 'condition', 'now', 'low', 'high'],
   'header.weatherDay': ['weekday', 'condition', 'high'],
+  // The full forecast sheet and the header's warning lines (scripts/smoke-forecast-sheet.ts)
+  'forecast.title': [],
+  'forecast.open': [],
+  'forecast.feelsLike': ['temp'],
+  'forecast.wind': ['speed', 'dir'],
+  'forecast.humidity': ['value'],
+  'forecast.uv': ['value'],
+  'forecast.sunrise': ['time'],
+  'forecast.sunset': ['time'],
+  'forecast.hoursTitle': [],
+  'forecast.daysTitle': [],
+  'forecast.today': [],
+  'forecast.hazard': ['kind', 'severity'],
+  'forecast.warningToday': ['hazard'],
+  'forecast.warningTomorrow': ['hazard'],
+  'forecast.warningUntil': ['warning', 'time'],
+  'forecast.warningHigh': ['warning', 'high'],
+  'forecast.stepLabel': ['time', 'condition', 'temp'],
+  'forecast.stepLabelRain': ['time', 'condition', 'temp', 'rain'],
+  'forecast.blockLabel': ['time', 'hours', 'condition', 'low', 'high'],
+  'forecast.blockLabelRain': ['time', 'hours', 'condition', 'low', 'high', 'rain'],
+  'forecast.dayLabel': ['weekday', 'condition', 'low', 'high'],
   'header.nextZmanTomorrow': ['name'],
   'header.nextZmanLabel': ['name', 'time'],
   'header.nextZmanLabelTomorrow': ['name', 'time'],
@@ -532,6 +554,16 @@ const SAMPLES: Record<string, string | number> = {
   high: 24,
   condition: 'Partly cloudy',
   place: 'Harish',
+  temp: 17,
+  speed: 31,
+  dir: 'SW',
+  value: 64,
+  kind: 'sharav',
+  severity: 'severe',
+  hazard: 'Severe sharav',
+  warning: 'Severe sharav today',
+  hours: 6,
+  rain: '0.4 mm',
 };
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
@@ -680,6 +712,8 @@ async function main() {
           if (arg === 'weekday' || arg === 'unit') continue; // #4 runs every weekday; a unit only picks the wording (smoke-event-alerts.ts)
           // The Repeat sheet's selectors only pick a word (a gender, an ordinal, how many days), and a unit's number is the stepper's own.
           if (arg === 'g' || arg === 'ord' || (arg === 'n' && key === 'editor.repeat.weeklyOn') || (arg === 'count' && /\.unit\.|timesUnit|zman(Hours|Offset)Unit/.test(key))) continue;
+          // The forecast's hazard selectors only pick its words (smoke-forecast-sheet.ts reads them in each language)
+          if (arg === 'kind' || arg === 'severity') continue;
           if (!out.includes(String(SAMPLES[arg]))) problems.push(`${locale} ${key} never shows {${arg}}: "${out}"`);
         }
       }
@@ -802,7 +836,8 @@ async function main() {
       const strings = [...leavesOf(messages.calendarHome ?? {}).entries()];
       for (const [key, value] of strings) {
         for (const s of Array.isArray(value) ? value : [value]) {
-          if (typeof s === 'string' && gendered.test(s)) problems.push(`${locale} ${key}: "${s}"`);
+          // A unit's slash (км/ч, km/h) is no gender form
+          if (typeof s === 'string' && gendered.test(s.replace(/км\/ч/g, ''))) problems.push(`${locale} ${key}: "${s}"`);
         }
       }
     }

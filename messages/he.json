@@ -53,7 +53,7 @@
     "forecast": {
       "title": "מזג האוויר",
       "open": "לתחזית המלאה.",
-      "feelsLike": "מרגיש כמו <n>{temp}°</n>",
+      "feelsLike": "מרגיש כמו {temp}°",
       "wind": "רוח {speed} קמ״ש {dir}",
       "humidity": "לחות {value}%",
       "uv": "מדד UV {value}",

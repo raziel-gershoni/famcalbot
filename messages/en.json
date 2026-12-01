@@ -53,7 +53,7 @@
     "forecast": {
       "title": "Weather",
       "open": "Opens the full forecast.",
-      "feelsLike": "Feels like <n>{temp}°</n>",
+      "feelsLike": "Feels like {temp}°",
       "wind": "Wind {speed} km/h {dir}",
       "humidity": "Humidity {value}%",
       "uv": "UV {value}",

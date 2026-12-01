@@ -16,12 +16,13 @@
 //
 // The answer is the home's (src/lib/calendar-view/home-weather.ts): the server words the conditions, the rain and the
 // wind's direction; every other word is here. Times are the place's, read from the steps' wall text; numbers sit in
-// <bdi dir="ltr"> so a negative reads right inside Hebrew. Its CSS lives in src/lib/calendar-view/forecast-sheet-css.ts.
+// <bdi dir="ltr"> (or, inside a sentence, a left-to-right isolate) so a negative reads right inside Hebrew. Its CSS lives in src/lib/calendar-view/forecast-sheet-css.ts.
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ChevronDown } from 'lucide-react';
 import { BottomSheet } from '@/components/app-ui/BottomSheet';
+import { isolateLtr } from '@/src/lib/bidi-isolate';
 import { formatForecastWeekday, formatWeekdayLong } from '@/src/lib/calendar-view/format';
 import { FORECAST_SHEET_CSS } from '@/src/lib/calendar-view/forecast-sheet-css';
 import { hourRow, laterWarnings, liveSteps, nearWarnings, stepClock, stepsOfDay, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
@@ -137,7 +138,7 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
             <bdi dir="ltr">{n.range(today.low, today.high)}</bdi>
           </p>
           <ul className="ch-fc-facts">
-            <li>{t.rich('forecast.feelsLike', { temp: n.whole(weather.feelsLike), n: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}</li>
+            <li>{f('feelsLike', { temp: isolateLtr(n.whole(weather.feelsLike)) })}</li>
             <li>{f('wind', { speed: n.whole(weather.wind), dir: weather.windDir })}</li>
             <li>{f('humidity', { value: n.whole(weather.humidity) })}</li>
             <li>{f('uv', { value: n.whole(weather.uv) })}</li>

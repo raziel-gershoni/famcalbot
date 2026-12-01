@@ -10,7 +10,7 @@
 //   v3. every calendarHome.forecast message is in all three languages with the same arguments, and the Russian ones put a
 //       no-break space after each one-letter word;
 //   s1. the sheet in each language: the dialog and its title, the place, now (the temperature, the current step's condition,
-//       today's low and high, feels like with its number inside <bdi dir="ltr">, the wind, the humidity, the UV, the sun);
+//       today's low and high, feels like with its number in a left-to-right isolate, the wind, the humidity, the UV, the sun);
 //   s2. the hour row: the hours from the one holding the moment, in order, the time inside <bdi dir="ltr">, the weekday over
 //       the first hour of a new day, the rain only where there is some, a reader's line per hour; no direction of its own,
 //       so in Hebrew it starts at the right;
@@ -221,7 +221,7 @@ async function runChecks(): Promise<void> {
   };
   const noMarks = (text: string) => text.replace(/[‎‏]/g, '').replace(/−/g, '-');
 
-  await check('s1. the sheet in each language: a card dialog named by its title, the heading and the place; now: 14° in <bdi dir="ltr">, the current step\'s condition (not the day\'s), today\'s low and high, and the facts (feels like -1° in its own <bdi dir="ltr">, the wind, the humidity, the UV, today\'s sunrise and sunset)', async () => {
+  await check('s1. the sheet in each language: a card dialog named by its title, the heading and the place; now: 14° in <bdi dir="ltr">, the current step\'s condition (not the day\'s), today\'s low and high, and the facts (feels like -1° in a left-to-right isolate, the wind, the humidity, the UV, today\'s sunrise and sunset)', async () => {
     for (const l of LOCALES) {
       const t = tr(l);
       const m = await openSheet(l);
@@ -237,8 +237,8 @@ async function runChecks(): Promise<void> {
         assert(textOf(only(m.container, 'ch-fc-now-range')) === '9°–21°', `${l}: range ${textOf(only(m.container, 'ch-fc-now-range'))}`);
         const facts = elements(byClass(only(m.container, 'ch-fc-now'), 'ch-fc-facts')[0]).filter((e) => e.localName === 'li');
         const feels = facts[0];
-        const feelsNumber = elements(feels).filter((e) => e.localName === 'bdi');
-        assert(feelsNumber.length === 1 && feelsNumber[0].getAttribute('dir') === 'ltr' && noMarks(textOf(feelsNumber[0])) === '-1°', `${l}: feels like ${textOf(feels)}`);
+        // The number is a left-to-right isolate inside the sentence (U+2066 … U+2069), so "-1" keeps its minus in Hebrew
+        assert(/\u2066-1\u2069°/.test(noMarks(feels.textContent)), `${l}: feels like ${show(feels.textContent)}`);
         const want = [t('forecast.wind', { speed: '12', dir: 'W' }), t('forecast.humidity', { value: '70' }), t('forecast.uv', { value: '2' }), t('forecast.sunrise', { time: '06:30' }), t('forecast.sunset', { time: '16:35' })].map(flat);
         assert(show(facts.slice(1).map(textOf)) === show(want), `${l}: facts ${show(facts.slice(1).map(textOf))} vs ${show(want)}`);
         assert(textOf(feels).startsWith({ en: 'Feels like', he: 'מרגיש כמו', ru: 'Ощущается как' }[l]), `${l}: ${textOf(feels)}`);
