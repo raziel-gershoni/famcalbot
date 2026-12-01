@@ -79,6 +79,10 @@ export const FORECAST_SHEET_CSS = `
   font-weight: 600;
 }
 .ch-fc-steps {
+  /* Positioned, so it is the containing block of each step's reader line (.ch-visually-hidden, position: absolute): an
+     absolutely positioned box escapes a scroll box that is not, and the lines along the row would widen the whole sheet,
+     which would then scroll sideways. */
+  position: relative;
   display: flex;
   gap: 2px;
   margin: 0;

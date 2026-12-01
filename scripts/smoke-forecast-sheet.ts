@@ -18,7 +18,8 @@
 //       blocks with their low and high) and facts, a second tap closes it, one day open at a time; a later day's warning
 //       in its own row;
 //   s4. today's and tomorrow's warnings at the top (the flame, the wind), none without; the CSS (nothing under 11 px,
-//       logical properties, no hover, no colour literal, only theme tokens and held text pairs); React logs no warning.
+//       logical properties, no hover, no colour literal, only theme tokens and held text pairs; the row positioned, so its
+//       hidden lines never widen the sheet); React logs no warning.
 // No network, no DB. Run under three process zones (this file re-runs itself as child processes, so one command covers
 // UTC, Asia/Jerusalem and America/New_York): the times are the place's, never the process's.
 //   npx tsx scripts/smoke-forecast-sheet.ts
@@ -394,6 +395,11 @@ async function runChecks(): Promise<void> {
     for (const [fg, bg] of [['--ch-text', '--ch-section'], ['--ch-muted', '--ch-section'], ['--ch-accent', '--ch-section']]) assert(TEXT_PAIRS.some(([a, b]) => a === fg && b === bg), `${fg} on ${bg}`);
     assert(/\.ch-fc-day-btn \{[^}]*min-block-size: 48px/.test(FORECAST_SHEET_CSS), 'a day button is at least 44 px');
     assert(/\.ch-fc-steps \{[^}]*overflow-x: auto/.test(FORECAST_SHEET_CSS) && /\.ch-fc-step \{[^}]*flex: none/.test(FORECAST_SHEET_CSS), 'the rows scroll inside themselves');
+    // Each step holds a reader's line (.ch-visually-hidden, position: absolute). An absolutely positioned box escapes a scroll
+    // box that is not positioned: its containing block would be the sheet (position: relative), so the lines along a 3000 px
+    // row widened the whole sheet, which then scrolled sideways (owner 2026-12-01; headless Chrome: the sheet 3229 px wide in
+    // 500, and 500 with the row positioned). The row is their containing block, so only the row scrolls.
+    assert(/\.ch-fc-steps \{[^}]*position: relative;/.test(FORECAST_SHEET_CSS), 'the row is positioned: its hidden lines stay inside it, and only the row scrolls sideways');
     assert(/\.ch-fc-day-btn:focus-visible \{[^}]*outline: 2px solid var\(--ch-accent\)/.test(FORECAST_SHEET_CSS) && /\.ch-fc-steps:focus-visible \{[^}]*outline: 2px solid var\(--ch-accent\)/.test(FORECAST_SHEET_CSS), 'a visible focus');
   });
 
