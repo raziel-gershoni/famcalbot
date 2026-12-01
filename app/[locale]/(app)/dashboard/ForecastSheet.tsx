@@ -157,7 +157,7 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
         <section>
           <h3 className="ch-fc-title">{f('daysTitle')}</h3>
           <ul className="ch-fc-days">
-            {weather.days.map((day, i) => {
+            {weather.days.map((day) => {
               const isOpen = open === day.date;
               const DayIcon = WEATHER_ICONS[day.icon] ?? UNKNOWN_WEATHER_ICON;
               const name = dayWords(f, day.date, today.date, formatWeekdayLong(day.date, locale));

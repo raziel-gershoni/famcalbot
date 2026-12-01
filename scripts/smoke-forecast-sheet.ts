@@ -32,7 +32,7 @@ import { NextIntlClientProvider, createTranslator } from 'next-intl';
 import type { HomeWeather, HomeWeatherDay, HomeWeatherStep, HomeWeatherWarning } from '../src/lib/calendar-view/home-weather';
 import { FORECAST_STALE_MS, dayWords, hourRow, isStale, laterWarnings, liveSteps, nearDayOf, nearWarnings, nextWarningEnd, stepClock, stepsOfDay, topWarnings, untilLabel, warningEnded } from '../src/lib/calendar-view/forecast-view';
 import { FORECAST_SHEET_CSS as PLAIN_SHEET_CSS } from '../src/lib/calendar-view/forecast-sheet-css';
-import { formatForecastWeekday, formatWeekdayLong } from '../src/lib/calendar-view/format';
+import { formatWeekdayLong } from '../src/lib/calendar-view/format';
 import { FORECAST_SHEET_CSS, ForecastSheet } from '../app/[locale]/(app)/dashboard/ForecastSheet';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import { APP_SCREEN_CSS } from '../components/app-ui/screen';
