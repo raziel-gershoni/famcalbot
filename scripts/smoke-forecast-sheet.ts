@@ -411,6 +411,9 @@ async function runChecks(): Promise<void> {
     // row widened the whole sheet, which then scrolled sideways (owner 2026-12-01; headless Chrome: the sheet 3229 px wide in
     // 500, and 500 with the row positioned). The row is their containing block, so only the row scrolls.
     assert(/\.ch-fc-steps \{[^}]*position: relative;/.test(FORECAST_SHEET_CSS), 'the row is positioned: its hidden lines stay inside it, and only the row scrolls sideways');
+    // The row scrolls freely with the platform's own momentum (owner 2026-12-01: "can horizontal scroll have some inertia?"):
+    // no snap points, which on iOS cut a fling short at the next hour every ~54 px.
+    assert(!/scroll-snap/.test(FORECAST_SHEET_CSS), 'no scroll snapping: the row keeps its inertia');
     assert(/\.ch-fc-day-btn:focus-visible \{[^}]*outline: 2px solid var\(--ch-accent\)/.test(FORECAST_SHEET_CSS) && /\.ch-fc-steps:focus-visible \{[^}]*outline: 2px solid var\(--ch-accent\)/.test(FORECAST_SHEET_CSS), 'a visible focus');
   });
 

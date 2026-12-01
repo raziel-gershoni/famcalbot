@@ -89,8 +89,8 @@ export const FORECAST_SHEET_CSS = `
   padding: 0 0 6px;
   list-style: none;
   overflow-x: auto;
+  /* Free scrolling with the platform's own momentum: no snap points (on iOS they cut a fling short at the next hour). */
   overscroll-behavior-x: contain;
-  scroll-snap-type: inline proximity;
   scrollbar-width: thin;
 }
 .ch-fc-steps:focus-visible {
@@ -106,7 +106,6 @@ export const FORECAST_SHEET_CSS = `
   gap: 4px;
   min-inline-size: 52px;
   padding: 4px 6px;
-  scroll-snap-align: start;
   font-variant-numeric: tabular-nums;
 }
 .ch-fc-step.is-new-day {
