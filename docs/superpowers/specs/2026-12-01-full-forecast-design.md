@@ -95,6 +95,11 @@ The owner wants "hours" and "regular stuff": weather conditions, rain and temper
 - Its title is "Weather", with the place under it.
 - The header's weather block becomes a button with an accessible name that says it opens the full forecast. Its look and its place in the header don't change. The loading ghost is not tappable.
 
+**Rulings made while building** (2026-12-01):
+- A later day's warnings (after tomorrow) sit in that day's own row in the sheet, not in the top line naming its weekday: the row already names the day, and Russian would need the weekday's case form ("в четверг"). Today's and tomorrow's stay at the top, as in the header.
+- The UV now is always within MET's UV reach (the current step), so the answer's `uv` is a number; a day's `uvMax` is null where MET gives none.
+- The now block's icon and condition are the step holding the moment (with its night icon); the header keeps the day's.
+
 **Privacy.** As now: the answer holds the place only in `place` and no coordinates. No log line, Sentry field or tag holds the place, the coordinates or a dust grid cell.
 
 ## Left to the builder
