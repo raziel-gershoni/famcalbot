@@ -117,6 +117,11 @@ export const FORECAST_SHEET_CSS = `
   color: var(--ch-muted);
 }
 .ch-fc-step-day {
+  /* The day's name over its first step ("Tomorrow", "מחרתיים") runs on from the column's start over the next columns (whose
+     names are empty) instead of widening its column. */
+  align-self: flex-start;
+  inline-size: 0;
+  overflow: visible;
   block-size: 16px;
   font-size: 12px;
   font-weight: 600;

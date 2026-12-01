@@ -62,6 +62,8 @@
       "hoursTitle": "По часам",
       "daysTitle": "По дням",
       "today": "Сегодня",
+      "tomorrow": "Завтра",
+      "dayAfter": "Послезавтра",
       "hazard": "{kind, select, sharav {{severity, select, mild {Слабый шарав} moderate {Умеренный шарав} other {Сильный шарав}}} other {{severity, select, mild {Слабая пылевая буря} moderate {Умеренная пылевая буря} other {Сильная пылевая буря}}}}",
       "warningToday": "{hazard} сегодня",
       "warningTomorrow": "{hazard} завтра",

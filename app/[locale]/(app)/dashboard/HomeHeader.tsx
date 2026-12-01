@@ -27,7 +27,7 @@ import { hasChag, holidayTitles, isPortion, monthLanded, useHolidays, useNextHol
 import { zoneLabel } from '@/src/lib/calendar-view/home-client';
 import { HEADER_DAYS, type HomeWeather } from '@/src/lib/calendar-view/home-weather';
 import { UNKNOWN_WEATHER_ICON, WARNING_ICONS, WEATHER_ICONS } from './weather-icons';
-import { nearWarnings, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
+import { dayWords, nearWarnings, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
 import type { DayKey } from '@/src/lib/calendar-view/types';
 import { zmanRowName } from '@/src/lib/calendar-view/zman-words';
 import { WINDOW_ROW_KEYS, type ZmanAt, type ZmanWindow } from '@/src/lib/calendar-view/zmanim-list';
@@ -94,7 +94,7 @@ function WeatherBlock({ weather, onOpen, open, nowMs }: { weather: HomeWeather |
   const warnings = nearWarnings(weather, nowMs).map((warning) => ({ warning, text: warningWords(f, warning, weather, false) }));
   const label = [
     t('weather', { place: weather.place, condition: today.condition, now, low, high }),
-    ...later.map((day) => t('weatherDay', { weekday: formatWeekdayLong(day.date, locale), condition: day.condition, high: number.format(day.high) })),
+    ...later.map((day) => t('weatherDay', { weekday: dayWords(f, day.date, today.date, formatWeekdayLong(day.date, locale)), condition: day.condition, high: number.format(day.high) })),
     ...warnings.map((w) => `${w.text}.`),
     ...(onOpen ? [f('open')] : []),
   ].join(' ');

@@ -10579,7 +10579,7 @@ async function main() {
       assert(!/hash=|auth_date|query_id/.test(call.url) && call.body === null, 'the init data is in no URL or body');
       const block = weatherBlock(ok);
       assert(block.length === 1, `${block.length} weather blocks`);
-      assert(block[0].getAttribute('aria-label') === 'Weather today, Harish: Partly cloudy. Now 22°, from 15° to 24°. Friday: Slight rain, up to 19°. Saturday: Overcast, up to 23°. Sunday: Clear sky, up to 25°. Opens the full forecast.', `${block[0].getAttribute('aria-label')}`);
+      assert(block[0].getAttribute('aria-label') === 'Weather today, Harish: Partly cloudy. Now 22°, from 15° to 24°. Tomorrow: Slight rain, up to 19°. Day after tomorrow: Overcast, up to 23°. Sunday: Clear sky, up to 25°. Opens the full forecast.', `${block[0].getAttribute('aria-label')}`);
       assertHas(ok.text(), ['Harish', '22°', '15°–24°', 'Fri', 'Sat', 'Sun', '19°', '23°', '25°'], 'the place, the numbers and the days');
       const side = block[0].parentNode as FakeElement;
       assert(side.className === 'ch-head-side' && elements(side).some((e) => e.className === 'ch-head-buttons'), 'the block is under the buttons in the side column');
@@ -10595,7 +10595,7 @@ async function main() {
     const he = await mountHome('he', { hasLocation: true }, fakeClock('2026-10-15T07:00:00Z'));
     try {
       assert(weatherCalls[0]?.query.get('locale') === 'he', 'the locale is asked');
-      assert(weatherBlock(he)[0]?.getAttribute('aria-label') === 'מזג האוויר היום, חריש: מעונן חלקית. עכשיו 22°, בין 15° ל־24°. שישי: מעונן חלקית, עד 19°. שבת: מעונן חלקית, עד 23°. ראשון: מעונן חלקית, עד 25°. לתחזית המלאה.', `${weatherBlock(he)[0]?.getAttribute('aria-label')}`);
+      assert(weatherBlock(he)[0]?.getAttribute('aria-label') === 'מזג האוויר היום, חריש: מעונן חלקית. עכשיו 22°, בין 15° ל־24°. מחר: מעונן חלקית, עד 19°. מחרתיים: מעונן חלקית, עד 23°. ראשון: מעונן חלקית, עד 25°. לתחזית המלאה.', `${weatherBlock(he)[0]?.getAttribute('aria-label')}`);
       const place = elements(weatherBlock(he)[0]).filter((e) => e.className === 'ch-head-weather-place');
       assert(place.length === 1 && place[0].textContent === 'חריש' && elements(place[0]).some((e) => e.localName === 'bdi'), 'the place line, the place inside a bdi');
       const names = elements(weatherBlock(he)[0]).filter((e) => e.className === 'ch-head-weather-day-name').map((e) => e.textContent);

@@ -3,6 +3,7 @@
 // wall text or its instant, never through the device's zone.
 
 import type { HomeWeather, HomeWeatherStep, HomeWeatherWarning } from './home-weather';
+import { addDaysToKey } from './store';
 
 const HOUR_MS = 3_600_000;
 /** How old the held answer may be when the sheet opens before the home asks again in the background. */
@@ -96,4 +97,22 @@ export function warningWords(t: ForecastT, warning: HomeWeatherWarning, weather:
   if (withHigh && warning.high !== null) text = t('warningHigh', { warning: text, high: warning.high });
   if (warning.until !== null) text = t('warningUntil', { warning: text, time: untilLabel(warning.until) });
   return text;
+}
+
+/** Today, tomorrow and the day after tomorrow by the answer's today (days[0], a plain date at the place); null for a later day. */
+export type NearDay = 'today' | 'tomorrow' | 'dayAfter';
+export function nearDayOf(date: string, today: string): NearDay | null {
+  if (date === today) return 'today';
+  if (date === addDaysToKey(today, 1)) return 'tomorrow';
+  if (date === addDaysToKey(today, 2)) return 'dayAfter';
+  return null;
+}
+
+/**
+ * A day named as people say it (owner 2026-12-01: "use natural language like tomorrow, מחרתיים"): "Today", "Tomorrow" and
+ * "The day after tomorrow" in the person's language, a later day by `weekday` (its weekday, long or short as the place asks).
+ */
+export function dayWords(t: ForecastT, date: string, today: string, weekday: string): string {
+  const near = nearDayOf(date, today);
+  return near ? t(near) : weekday;
 }

@@ -11,7 +11,7 @@
 //   high, and the facts: feels like, the wind, the humidity, the UV and today's sunrise and sunset;
 // - "Hour by hour": every hourly step MET gives from the one holding the moment the sheet opened, a row that scrolls
 //   sideways (from the start edge, so from the right in Hebrew), the day's name over the first step of each new day;
-// - "Day by day": a row per day (today first), its weekday, icon, the rain phrase and low and high, and a later day's
+// - "Day by day": a row per day (today first), named Today, Tomorrow, the day after tomorrow, then by its weekday, its icon, the rain phrase and low and high, and a later day's
 //   warnings; tapping one opens its steps (hours, then MET's 6-hour blocks with their low and high) and its facts, and
 //   tapping it again closes it (one day open at a time).
 //
@@ -26,7 +26,7 @@ import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { isolateLtr } from '@/src/lib/bidi-isolate';
 import { formatForecastWeekday, formatWeekdayLong } from '@/src/lib/calendar-view/format';
 import { FORECAST_SHEET_CSS } from '@/src/lib/calendar-view/forecast-sheet-css';
-import { hourRow, laterWarnings, liveSteps, stepClock, stepsOfDay, topWarnings, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
+import { dayWords, hourRow, laterWarnings, liveSteps, stepClock, stepsOfDay, topWarnings, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
 import type { HomeWeather, HomeWeatherDay, HomeWeatherStep } from '@/src/lib/calendar-view/home-weather';
 import { UNKNOWN_WEATHER_ICON, WARNING_ICONS, WEATHER_ICONS } from './weather-icons';
 
@@ -47,7 +47,7 @@ interface Numbers {
   whole: (n: number) => string;
 }
 
-function StepRow({ steps, label, locale, f, n }: { steps: HomeWeatherStep[]; label: string; locale: string; f: ForecastT; n: Numbers }) {
+function StepRow({ steps, label, locale, today, f, n }: { steps: HomeWeatherStep[]; label: string; locale: string; today: string; f: ForecastT; n: Numbers }) {
   return (
     // Focusable so a keyboard can scroll it (it holds nothing focusable of its own)
     <ol className="ch-fc-steps" aria-label={label} tabIndex={0}>
@@ -63,8 +63,8 @@ function StepRow({ steps, label, locale, f, n }: { steps: HomeWeatherStep[]; lab
           : f(step.rain ? 'stepLabelRain' : 'stepLabel', { time, condition: step.condition, temp: n.whole(step.temp), rain: step.rain ?? '' });
         return (
           <li key={`${step.time}-${step.at}`} className={newDay ? 'ch-fc-step is-new-day' : 'ch-fc-step'}>
-            <span className="ch-visually-hidden">{newDay ? `${formatWeekdayLong(date, locale)}, ${spoken}` : spoken}</span>
-            <span className="ch-fc-step-day" aria-hidden="true">{newDay ? formatForecastWeekday(date, locale) : ''}</span>
+            <span className="ch-visually-hidden">{newDay ? `${dayWords(f, date, today, formatWeekdayLong(date, locale))}, ${spoken}` : spoken}</span>
+            <span className="ch-fc-step-day" aria-hidden="true">{newDay ? dayWords(f, date, today, formatForecastWeekday(date, locale)) : ''}</span>
             <bdi dir="ltr" className="ch-fc-step-time" aria-hidden="true">{time}</bdi>
             <Icon size={22} aria-hidden="true" focusable="false" />
             <bdi dir="ltr" className="ch-fc-step-temp" aria-hidden="true">{temp}</bdi>
@@ -151,7 +151,7 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
         {hours.length > 0 ? (
           <section>
             <h3 className="ch-fc-title">{f('hoursTitle')}</h3>
-            <StepRow steps={hours} label={f('hoursTitle')} locale={locale} f={f} n={n} />
+            <StepRow steps={hours} label={f('hoursTitle')} locale={locale} today={today.date} f={f} n={n} />
           </section>
         ) : null}
         <section>
@@ -160,7 +160,7 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
             {weather.days.map((day, i) => {
               const isOpen = open === day.date;
               const DayIcon = WEATHER_ICONS[day.icon] ?? UNKNOWN_WEATHER_ICON;
-              const name = i === 0 ? f('today') : formatWeekdayLong(day.date, locale);
+              const name = dayWords(f, day.date, today.date, formatWeekdayLong(day.date, locale));
               const later = laterWarnings(weather, day.date);
               const daySteps = stepsOfDay(steps, day.date);
               const detailId = `ch-fc-day-${day.date}`;
@@ -189,7 +189,7 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
                   </button>
                   {isOpen ? (
                     <div className="ch-fc-day-detail" id={detailId}>
-                      {daySteps.length > 0 ? <StepRow steps={daySteps} label={name} locale={locale} f={f} n={n} /> : null}
+                      {daySteps.length > 0 ? <StepRow steps={daySteps} label={name} locale={locale} today={today.date} f={f} n={n} /> : null}
                       <DayFacts day={day} f={f} n={n} />
                     </div>
                   ) : null}

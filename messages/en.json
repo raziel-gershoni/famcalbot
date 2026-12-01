@@ -62,6 +62,8 @@
       "hoursTitle": "Hour by hour",
       "daysTitle": "Day by day",
       "today": "Today",
+      "tomorrow": "Tomorrow",
+      "dayAfter": "Day after tomorrow",
       "hazard": "{kind, select, sharav {{severity, select, mild {Mild sharav} moderate {Moderate sharav} other {Severe sharav}}} other {{severity, select, mild {Mild dust storm} moderate {Moderate dust storm} other {Severe dust storm}}}}",
       "warningToday": "{hazard} today",
       "warningTomorrow": "{hazard} tomorrow",

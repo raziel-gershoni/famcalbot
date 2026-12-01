@@ -625,8 +625,8 @@ async function runChecks(): Promise<void> {
     const label = /aria-label="([^"]*)"/.exec(block)?.[1];
     const want = [
       'מזג האוויר היום, חריש: מעונן חלקית. עכשיו 22°, בין 15° ל־24°.',
-      'רביעי: גשם קל, עד 19°.',
-      'חמישי: מעונן חלקית, עד 23°.',
+      'מחר: גשם קל, עד 19°.',
+      'מחרתיים: מעונן חלקית, עד 23°.',
       'שישי: שמיים בהירים, עד 25°.',
     ].join(' ');
     assert(label === want, `label ${label}`);
@@ -661,8 +661,8 @@ async function runChecks(): Promise<void> {
       const html = header(locale, { weather: { ...WEATHER, place: 'Harish', now: -3, days } });
       const label = /role="img" aria-label="([^"]*)"/.exec(html)?.[1];
       const want = locale === 'en'
-        ? `Weather today, Harish: ${bot('en').snowSlight}. Now -3°, from -7° to 1°. Wednesday: ${bot('en').snowSlight}, up to -2°.`
-        : `Погода сегодня, Harish: ${bot('ru').snowSlight}. Сейчас -3°, от -7° до 1°. Среда: ${bot('ru').snowSlight}, до -2°.`;
+        ? `Weather today, Harish: ${bot('en').snowSlight}. Now -3°, from -7° to 1°. Tomorrow: ${bot('en').snowSlight}, up to -2°.`
+        : `Погода сегодня, Harish: ${bot('ru').snowSlight}. Сейчас -3°, от -7° до 1°. Завтра: ${bot('ru').snowSlight}, до -2°.`;
       assert(html.includes(`<span class="ch-head-weather-day-name">${locale === 'en' ? 'Wed' : 'Ср'}</span>`), `${locale}: the column's weekday`);
       assert(label?.replace(/[‎‏−]/g, (c) => (c === '−' ? '-' : '')) === want, `${locale}: ${label}`);
       assert(/<bdi dir="ltr">[^<]*3°<\/bdi>/.test(html) && /<bdi dir="ltr">[^<]*7°[^<]*1°<\/bdi>/.test(html) && /<bdi dir="ltr" class="ch-head-weather-day-high">[^<]*2°<\/bdi>/.test(html), `${locale}: ${html.slice(html.indexOf('ch-head-weather'))}`);

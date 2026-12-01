@@ -30,7 +30,7 @@ import path from 'node:path';
 import React, { createElement, type ComponentProps, type ReactElement } from 'react';
 import { NextIntlClientProvider, createTranslator } from 'next-intl';
 import type { HomeWeather, HomeWeatherDay, HomeWeatherStep, HomeWeatherWarning } from '../src/lib/calendar-view/home-weather';
-import { FORECAST_STALE_MS, hourRow, isStale, laterWarnings, liveSteps, nearWarnings, nextWarningEnd, stepClock, stepsOfDay, topWarnings, untilLabel, warningEnded } from '../src/lib/calendar-view/forecast-view';
+import { FORECAST_STALE_MS, dayWords, hourRow, isStale, laterWarnings, liveSteps, nearDayOf, nearWarnings, nextWarningEnd, stepClock, stepsOfDay, topWarnings, untilLabel, warningEnded } from '../src/lib/calendar-view/forecast-view';
 import { FORECAST_SHEET_CSS as PLAIN_SHEET_CSS } from '../src/lib/calendar-view/forecast-sheet-css';
 import { formatForecastWeekday, formatWeekdayLong } from '../src/lib/calendar-view/format';
 import { FORECAST_SHEET_CSS, ForecastSheet } from '../app/[locale]/(app)/dashboard/ForecastSheet';
@@ -190,6 +190,17 @@ async function runChecks(): Promise<void> {
     assert(nextWarningEnd(w, il('2026-12-01T13:30')) === end && nextWarningEnd(w, end) === il('2026-12-01T16:00') && nextWarningEnd(w, il('2026-12-01T16:00')) === null, `next ${nextWarningEnd(w, il('2026-12-01T13:30'))}`);
   });
 
+  await check('v2. the days are named as people say them: today, tomorrow and the day after tomorrow by the answer\'s today (across a month\'s and a year\'s end), a later day by its weekday; in each language "Tomorrow" / "מחר" / "Завтра" and "Day after tomorrow" / "מחרתיים" / "Послезавтра"', () => {
+    assert(nearDayOf('2026-12-01', '2026-12-01') === 'today' && nearDayOf('2026-12-02', '2026-12-01') === 'tomorrow' && nearDayOf('2026-12-03', '2026-12-01') === 'dayAfter' && nearDayOf('2026-12-04', '2026-12-01') === null, 'near days');
+    assert(nearDayOf('2027-01-01', '2026-12-31') === 'tomorrow' && nearDayOf('2026-12-01', '2026-11-29') === 'dayAfter' && nearDayOf('2026-11-30', '2026-12-01') === null, 'across a month and a year');
+    const want: Record<Locale, [string, string]> = { en: ['Tomorrow', 'Day after tomorrow'], he: ['מחר', 'מחרתיים'], ru: ['Завтра', 'Послезавтра'] };
+    for (const l of LOCALES) {
+      const t = (key: string) => messages[l].calendarHome.forecast[key] as string;
+      assert(t('tomorrow') === want[l][0] && t('dayAfter') === want[l][1], `${l}: ${t('tomorrow')} / ${t('dayAfter')}`);
+      assert(dayWords(t, '2026-12-02', '2026-12-01', 'x') === want[l][0] && dayWords(t, '2026-12-03', '2026-12-01', 'x') === want[l][1] && dayWords(t, '2026-12-04', '2026-12-01', 'Friday') === 'Friday', `${l}: dayWords`);
+    }
+  });
+
   await check('v3. the words: every calendarHome.forecast message is in all three languages with the same arguments; the Russian ones put a no-break space after each one-letter word and before a dash', () => {
     const keys = (l: Locale) => Object.keys(messages[l].calendarHome.forecast).sort();
     assert(show(keys('he')) === show(keys('en')) && show(keys('ru')) === show(keys('en')), `keys ${show([keys('en'), keys('he'), keys('ru')])}`);
@@ -267,7 +278,7 @@ async function runChecks(): Promise<void> {
     }
   });
 
-  await check('s2. the hour row: 14:00 (the hour holding the moment) to 01:00, in order, each time inside <bdi dir="ltr">, the weekday over 00:00 of the next day only, the rain only at 20:00, a reader\'s line per hour (the weekday first at a new day), labelled "Hour by hour"; no direction of its own (so it starts at the right in Hebrew); none once the hours are over, and now is then the block\'s', async () => {
+  await check('s2. the hour row: 14:00 (the hour holding the moment) to 01:00, in order, each time inside <bdi dir="ltr">, "Tomorrow" over 00:00 of the next day only, the rain only at 20:00, a reader\'s line per hour (the weekday first at a new day), labelled "Hour by hour"; no direction of its own (so it starts at the right in Hebrew); none once the hours are over, and now is then the block\'s', async () => {
     for (const l of LOCALES) {
       const t = tr(l);
       const m = await openSheet(l);
@@ -279,13 +290,13 @@ async function runChecks(): Promise<void> {
         const want = ['14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '00', '01'].map((h) => `${h}:00`);
         assert(show(times.map(textOf)) === show(want) && times.every((e) => e.localName === 'bdi' && e.getAttribute('dir') === 'ltr'), `${l}: times ${show(times.map(textOf))}`);
         const marks = byClass(rows[0], 'ch-fc-step-day').map(textOf);
-        assert(marks.every((x, i) => (i === 10 ? x === formatForecastWeekday(DATES[1], l) : x === '')) && items[10].className.includes('is-new-day') && items.filter((e) => e.className.includes('is-new-day')).length === 1, `${l}: day marks ${show(marks)}`);
+        assert(marks.every((x, i) => (i === 10 ? x === t('forecast.tomorrow') : x === '')) && items[10].className.includes('is-new-day') && items.filter((e) => e.className.includes('is-new-day')).length === 1, `${l}: day marks ${show(marks)}`);
         const rain = byClass(rows[0], 'ch-fc-step-rain').map(textOf);
         assert(rain.every((x, i) => (i === 6 ? x === '0.4 mm' : x === '')), `${l}: rain ${show(rain)}`);
         const said = items.map((e) => textOf(byClass(e, 'ch-visually-hidden')[0]));
         assert(said[0] === flat(t('forecast.stepLabel', { time: '14:00', condition: 'Clear', temp: '19' })), `${l}: ${said[0]}`);
         assert(said[6] === flat(t('forecast.stepLabelRain', { time: '20:00', condition: 'Rain', temp: '13', rain: '0.4 mm' })), `${l}: ${said[6]}`);
-        assert(said[10] === flat(`${formatWeekdayLong(DATES[1], l)}, ${t('forecast.stepLabel', { time: '00:00', condition: 'Clear night', temp: '9' })}`), `${l}: ${said[10]}`);
+        assert(said[10] === flat(`${t('forecast.tomorrow')}, ${t('forecast.stepLabel', { time: '00:00', condition: 'Clear night', temp: '9' })}`), `${l}: ${said[10]}`);
         assert(textOf(byClass(rows[0], 'ch-fc-step-temp')[0]) === '19°', `${l}: temp`);
       } finally {
         m.unmount();
@@ -300,7 +311,7 @@ async function runChecks(): Promise<void> {
     }
   });
 
-  await check('s3. the days: today first ("Today"), each with its weekday, low and high in <bdi dir="ltr">, the rain line on a wet day, a later day\'s warning in its own row (not at the top); a tap opens a day (its hours, then its blocks with their low and high, and its facts: the sun, the UV only where there is one, the wind, the humidity), a second tap closes it, and opening another closes the first', async () => {
+  await check('s3. the days: "Today", "Tomorrow", "Day after tomorrow", then each by its weekday, each with low and high in <bdi dir="ltr">, the rain line on a wet day, a later day\'s warning in its own row (not at the top); a tap opens a day (its hours, then its blocks with their low and high, and its facts: the sun, the UV only where there is one, the wind, the humidity), a second tap closes it, and opening another closes the first', async () => {
     for (const l of LOCALES) {
       const t = tr(l);
       const m = await openSheet(l);
@@ -308,7 +319,7 @@ async function runChecks(): Promise<void> {
         const buttons = () => byClass(m.container, 'ch-fc-day-btn');
         assert(buttons().length === 5 && buttons().every((b) => b.localName === 'button' && b.getAttribute('aria-expanded') === 'false'), `${l}: five closed day buttons`);
         const names = buttons().map((b) => textOf(only(b, 'ch-fc-day-name')));
-        assert(names[0] === t('forecast.today') && names[1] === formatWeekdayLong(DATES[1], l), `${l}: names ${show(names)}`);
+        assert(names[0] === t('forecast.today') && names[1] === t('forecast.tomorrow') && names[2] === t('forecast.dayAfter') && names[3] === formatWeekdayLong(DATES[3], l) && names[4] === formatWeekdayLong(DATES[4], l), `${l}: names ${show(names)}`);
         const ranges = buttons().map((b) => only(b, 'ch-fc-day-range'));
         assert(textOf(ranges[0]) === '9°–21°' && textOf(ranges[1]) === '8°–17°' && ranges.every((r) => r.localName === 'bdi' && r.getAttribute('dir') === 'ltr'), `${l}: ranges`);
         assert(byClass(buttons()[0], 'ch-fc-day-rain').length === 0 && textOf(only(buttons()[1], 'ch-fc-day-rain')) === 'rain 14:00–17:00, 3 mm', `${l}: rain`);

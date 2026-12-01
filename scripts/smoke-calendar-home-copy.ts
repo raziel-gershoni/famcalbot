@@ -87,6 +87,8 @@ const KEYS: Record<string, readonly string[]> = {
   'forecast.hoursTitle': [],
   'forecast.daysTitle': [],
   'forecast.today': [],
+  'forecast.tomorrow': [],
+  'forecast.dayAfter': [],
   'forecast.hazard': ['kind', 'severity'],
   'forecast.warningToday': ['hazard'],
   'forecast.warningTomorrow': ['hazard'],

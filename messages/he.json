@@ -62,6 +62,8 @@
       "hoursTitle": "לפי שעות",
       "daysTitle": "לפי ימים",
       "today": "היום",
+      "tomorrow": "מחר",
+      "dayAfter": "מחרתיים",
       "hazard": "{kind, select, sharav {{severity, select, mild {שרב קל} moderate {שרב בינוני} other {שרב כבד}}} other {{severity, select, mild {סופת אבק קלה} moderate {סופת אבק בינונית} other {סופת אבק כבדה}}}}",
       "warningToday": "{hazard} היום",
       "warningTomorrow": "{hazard} מחר",
