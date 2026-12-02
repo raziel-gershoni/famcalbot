@@ -106,6 +106,11 @@ export function getWhatsAppChatId(user: { whatsappPhone?: string | null; whatsap
   return user.whatsappPhone || user.whatsappBsuid || null;
 }
 
+/** What a log line says of the address getWhatsAppChatId sends to: its kind, never the number or the BSUID. */
+export function whatsAppAddressKind(user: { whatsappPhone?: string | null; whatsappBsuid?: string | null }): 'phone' | 'bsuid' | 'none' {
+  return user.whatsappPhone ? 'phone' : user.whatsappBsuid ? 'bsuid' : 'none';
+}
+
 /**
  * Get user by identifier (Telegram ID or WhatsApp phone/BSUID)
  */

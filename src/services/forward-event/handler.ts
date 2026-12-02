@@ -22,28 +22,20 @@ import { startTypingInterval } from '../telegram/command-pipeline';
 
 const MAX_TEXT_LENGTH = 2000;
 
-interface TelegramUser {
-  id: number;
-  first_name: string;
-  last_name?: string;
-  username?: string;
-}
-
 /**
  * Handle forwarded text message for event creation
  */
 export async function handleForwardedMessage(
   chatId: number,
   userId: number,
-  messageText: string,
-  from: TelegramUser
+  messageText: string
 ): Promise<void> {
   console.log(`[Forward] Starting forward handler for user ${userId}`);
   const messagingService = getMessagingService();
   let user: Awaited<ReturnType<typeof getUserByTelegramId>> | null = null;
   let stopTyping: (() => void) | null = null;
 
-  setUserContext(userId, from.first_name);
+  setUserContext(userId);
 
   addBreadcrumb('forward_processing_started', {
     user_id: userId,

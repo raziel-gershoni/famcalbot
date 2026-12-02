@@ -17,6 +17,7 @@ import { trackCreatedEvent } from './event-resolution';
 import { writeFailureText } from './write-failure';
 import { resolveUserTimezone } from '../../lib/timezone';
 import { reminderCreateFields, zmanAnalytics } from '../native-reminders/resolve';
+import { calendarIdForLog } from '../../lib/log-safe';
 import {
   chooseZmanOpinion,
   getPendingEvent,
@@ -145,7 +146,7 @@ export async function handleEventCallback(
       }
 
       trackActivityAsync(user.id, 'voice_event_created', {
-        calendar_id: calendarId,
+        calendar_id: calendarIdForLog(calendarId),
       });
       if (reminder) {
         trackActivityAsync(user.id, 'native_reminder_created', {

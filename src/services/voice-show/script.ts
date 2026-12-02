@@ -221,13 +221,13 @@ function normalizeTurn(value: unknown, n: number, warnings: string[], source: st
   if (typeof t.mood === 'string' && (MOODS as readonly string[]).includes(t.mood)) {
     mood = t.mood as Mood;
   } else {
-    warnings.push(`Turn ${n}: unknown mood ${JSON.stringify(t.mood)}, using hype`);
+    warnings.push(`Turn ${n}: unknown mood, using hype`);
   }
 
   const text = cleanText(t.text, n, warnings, source);
   // A reaction that is only a sound ({B: '<laugh>'}) is not worth a regeneration.
   if (!/\p{L}/u.test(text.replace(SOUND_TAG, ''))) {
-    warnings.push(`Turn ${n}: dropped, no words to speak (${JSON.stringify(t.text)})`);
+    warnings.push(`Turn ${n}: dropped, no words to speak (${t.text.length} chars)`);
     return null;
   }
   if (text.length > MAX_TURN_CHARS) {
@@ -252,7 +252,7 @@ function parseCalmParagraphs(rawTurns: unknown[], source: string): ShowScript {
     if (typeof t.text !== 'string') throw new ShowScriptError(`Paragraph ${n}: text must be a string`);
     const text = cleanText(t.text, n, warnings, source, false);
     if (!/\p{L}/u.test(text)) {
-      warnings.push(`Paragraph ${n}: dropped, no words to speak (${JSON.stringify(t.text)})`);
+      warnings.push(`Paragraph ${n}: dropped, no words to speak (${t.text.length} chars)`);
       return;
     }
     if (text.length > MAX_TURN_CHARS) throw new ShowScriptError(`Paragraph ${n}: ${text.length} characters, limit ${MAX_TURN_CHARS}`);
@@ -285,12 +285,12 @@ function cleanText(input: string, n: number, warnings: string[], source: string,
   // direction, so "*יופי*", "(בזום)" and a summary's own "(ערב צחוק)" keep their words.
   // Before the markdown strip, which would otherwise turn "*צוחק*" into the word itself.
   text = text.replace(/\[[^\]\n]{0,30}\]/g, m => {
-    warnings.push(`Turn ${n}: removed cue ${m}`);
+    warnings.push(`Turn ${n}: removed a cue of ${m.length} chars`);
     return ' ';
   });
   text = text.replace(STAGE_SPAN, (m, starred: string | undefined, underscored: string | undefined, paren: string | undefined) => {
     if (!isStageDirection(starred ?? underscored ?? paren ?? '', source)) return m;
-    warnings.push(`Turn ${n}: removed cue ${m}`);
+    warnings.push(`Turn ${n}: removed a cue of ${m.length} chars`);
     return ' ';
   });
 
@@ -298,7 +298,7 @@ function cleanText(input: string, n: number, warnings: string[], source: string,
 
   // |wow| backchannels make a phantom second voice in a single-voice request.
   text = text.replace(/\|[^|\n]{0,40}\|/g, m => {
-    warnings.push(`Turn ${n}: removed backchannel ${m}`);
+    warnings.push(`Turn ${n}: removed a backchannel of ${m.length} chars`);
     return ' ';
   }).replace(/\|/g, ' ');
 
@@ -306,7 +306,7 @@ function cleanText(input: string, n: number, warnings: string[], source: string,
   text = text.replace(ANY_TAG, (m, slash: string, name: string) => {
     const tag = name.toLowerCase();
     if (keepSounds && !slash && SOUNDS.has(tag)) return ` <${tag}> `;
-    warnings.push(`Turn ${n}: removed tag ${m}`);
+    warnings.push(`Turn ${n}: removed a tag of ${m.length} chars`);
     return ' ';
   });
 

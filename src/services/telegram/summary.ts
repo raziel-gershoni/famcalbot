@@ -2,7 +2,7 @@
  * Telegram summary generation and delivery functions
  */
 
-import { getUserByIdentifier, getAllUsers, getWhatsAppChatId } from '../user-service';
+import { getUserByIdentifier, getAllUsers, getWhatsAppChatId, whatsAppAddressKind } from '../user-service';
 import { getCalendarAssignmentsForUser } from '../calendar-provider';
 import { DEFAULT_ON_DEMAND_READ, googleGapError, readDigestDay, type DigestEvents, type DigestRead } from '../calendar-read/digest';
 import type { DayKey, SourceName } from '../calendar-read/types';
@@ -314,7 +314,7 @@ export async function sendSummaryToUser(
   // Platform-agnostic user lookup
   const user = await getUserByIdentifier(chatId);
   if (!user) {
-    console.error(`User not found for ${chatId}`);
+    console.error(`User not found for ${typeof chatId === 'number' ? `Telegram chat ${chatId}` : 'a WhatsApp chat'}`);
     return false;
   }
 
@@ -484,8 +484,9 @@ async function sendReconnectNotice(user: UserConfig, platform: DeliveryPlatform,
   await notifyAdminWarning(
     reason === 'scopes' ? 'Insufficient Scopes' : 'Token Expired',
     reason === 'scopes'
-      ? `User ${user.id} (${user.name}) has a Google token with insufficient scopes; their summary went out with FamCal only`
-      : `User ${user.id} (${user.name}) needs to refresh their Google Calendar token`
+      ? `User ${user.id} has a Google token with insufficient scopes; their summary went out with FamCal only`
+      : `User ${user.id} needs to refresh their Google Calendar token`,
+    { userId: user.id, name: user.name }
   );
 }
 
@@ -571,12 +572,12 @@ async function sendSummaryToAll(
     }
 
     // One-line WA cohort visibility — useful when only some users seem to receive WA.
-    // Lists every user whose platform is whatsapp/all and what identifier they'd be sent to.
+    // Lists every user whose platform is whatsapp/all and the kind of address they'd be sent to (never the number).
     const waCohort = allUsers.filter(u => {
       const p = deliveryPlatformFor(u);
       return p === 'whatsapp' || p === 'all';
     });
-    const waCohortSummary = waCohort.map(u => `${u.id}:${deliveryPlatformFor(u)}:${getWhatsAppChatId(u) ?? 'NONE'}`).join(', ');
+    const waCohortSummary = waCohort.map(u => `${u.id}:${deliveryPlatformFor(u)}:${whatsAppAddressKind(u)}`).join(', ');
     console.log(`[Summary] WA cohort (${waCohort.length}/${allUsers.length} users): ${waCohortSummary || '<empty>'}`);
 
     // Filter by preferred hour if requested (hourly cron mode)
@@ -699,7 +700,7 @@ async function sendSummaryToAll(
 
       // Diagnostic: log WA delivery details for dual-platform users
       if (platform === 'whatsapp' || platform === 'all') {
-        console.log(`[Summary] User ${user.id}: platform=${platform} waPhone=${user.whatsappPhone || 'null'} waBsuid=${user.whatsappBsuid || 'null'} waChatId=${getWhatsAppChatId(user) || 'null'}`);
+        console.log(`[Summary] User ${user.id}: platform=${platform} sends to ${whatsAppAddressKind(user)} waBsuid=${user.whatsappBsuid ? 'set' : 'none'}`);
       }
 
       // Everyone has FamCal ("Google as a connection"), so no Google token skips nobody:
@@ -989,7 +990,7 @@ async function wantsWhatsAppTemplate(user: UserConfig): Promise<boolean> {
  * person is flagged unreachable so the scheduled passes stop retrying them (as for a blocked Telegram chat).
  */
 async function failedWhatsAppSend(user: UserConfig, what: string, error: unknown): Promise<void> {
-  console.error(`[Delivery] WA ${what} failed for user ${user.id} (${getWhatsAppChatId(user)}):`, error);
+  console.error(`[Delivery] WA ${what} failed for user ${user.id} (${whatsAppAddressKind(user)}):`, error);
   captureError(error, 'whatsapp-delivery', { user_id: user.id, service: 'sendMessage' });
   const { markUnreachableAfterSendFailure } = await import('../../lib/user-reachability');
   await markUnreachableAfterSendFailure(user, error);
@@ -1011,7 +1012,7 @@ async function sendWhatsAppSummaryTemplate(user: UserConfig, payload: string | u
     const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
     const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
     const template = buildWhatsAppTemplate(user.language || 'en', payload);
-    console.log(`[Delivery] Sending WA template to user ${user.id} (${waChatId}) tpl=${template.name} payload=${payload || 'none'}`);
+    console.log(`[Delivery] Sending WA template to user ${user.id} (${whatsAppAddressKind(user)}) tpl=${template.name} payload=${payload || 'none'}`);
     const tplId = await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
     console.log(`[Delivery] WA template sent (msgId=${tplId})`);
   } catch (e) {
@@ -1035,7 +1036,7 @@ export async function routeTextMessage(
     captureError(
       new Error('Attempted to send empty message'),
       'telegram-delivery',
-      { user_id: userId, service: 'routeTextMessage' }
+      { user_id: user.id, service: 'routeTextMessage' }
     );
     return;
   }
@@ -1074,7 +1075,7 @@ export async function routeTextMessage(
       });
     } catch (e) {
       console.error(`[Delivery] TG text failed for user ${user.id}:`, e);
-      captureError(e, 'telegram-delivery', { user_id: userId, service: 'sendMessage' });
+      captureError(e, 'telegram-delivery', { user_id: user.id, service: 'sendMessage' });
 
       // This is where a blocked user first shows up - the text send 403s before the
       // voice one does. Marking here is what actually stops the retries; the voice
@@ -1097,7 +1098,7 @@ export async function routeTextMessage(
       const waChatId = getWhatsAppChatId(user)!;
       try {
         const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
-        console.log(`[Delivery] Sending WA text to user ${user.id} (${waChatId})`);
+        console.log(`[Delivery] Sending WA text to user ${user.id} (${whatsAppAddressKind(user)})`);
         const telegramCta = getLabel(TELEGRAM_CTA_LABELS, user.language || 'en');
         await whatsappService.sendMessage(waChatId, text, { format: MessageFormat.HTML, telegramCta });
       } catch (e) {
@@ -1153,7 +1154,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
     captureError(
       new Error('AI returned empty summary'),
       'summary-generation',
-      { user_id: userId, service: 'deliverSummary' }
+      { user_id: user.id, service: 'deliverSummary' }
     );
     const t = await getBotMessages(user.language || 'en');
     const errorText = t.errors?.summaryGenerationFailed || 'Sorry, could not generate summary. Please try again.';
@@ -1213,7 +1214,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
   if (sendVoiceEnabled) {
     const voiceAccess = await checkFeatureAccess(user.id, 'voice_summary');
     if (!voiceAccess.allowed) {
-      console.log(`[Delivery Timing] user=${userId} total=${Date.now() - t0}ms featureCheck=${featureCheckMs}ms textDelivery=${textDeliveryMs}ms voiceDispatch=0ms`);
+      console.log(`[Delivery Timing] user=${user.id} total=${Date.now() - t0}ms featureCheck=${featureCheckMs}ms textDelivery=${textDeliveryMs}ms voiceDispatch=0ms`);
       return true;
     }
 
@@ -1244,7 +1245,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
     voiceDispatchMs = Date.now() - tVoice;
   }
 
-  console.log(`[Delivery Timing] user=${userId} total=${Date.now() - t0}ms featureCheck=${featureCheckMs}ms textDelivery=${textDeliveryMs}ms voiceDispatch=${voiceDispatchMs}ms`);
+  console.log(`[Delivery Timing] user=${user.id} total=${Date.now() - t0}ms featureCheck=${featureCheckMs}ms textDelivery=${textDeliveryMs}ms voiceDispatch=${voiceDispatchMs}ms`);
 
   // Kid name detection follow-up (non-blocking, TG only)
   if ((targetPlatform === 'telegram' || targetPlatform === 'all') && user.telegramId && options.otherEvents?.length) {

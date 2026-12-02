@@ -15,6 +15,7 @@ import { isFamcalId } from '../utils/calendar-helpers';
 import { decodeCalendarId } from './native-calendar/event-store';
 import { fillHtml } from '../utils/html';
 import { liveGoogleChoices } from '../lib/google-state';
+import { calendarIdForLog } from '../lib/log-safe';
 
 interface KidNamePending {
   name: string;
@@ -164,7 +165,7 @@ async function confirmOnFamcal(userId: number, pending: KidNamePending, ruleText
     // A partner's calendar is theirs to set, so a plain thanks; a calendar that is gone (deleted since the question)
     // says nothing was added, as a Google one no longer chosen does
     const partners = cuid ? await prisma.nativeCalendar.count({ where: { id: cuid, isDeleted: false } }) : 0;
-    console.warn(`[KidName] user ${userId}: ${pending.calendarId} is not a FamCal calendar of theirs (${partners ? 'a partner\'s' : 'gone'}); nothing written`);
+    console.warn(`[KidName] user ${userId}: ${calendarIdForLog(pending.calendarId)} is not a FamCal calendar of theirs (${partners ? 'a partner\'s' : 'gone'}); nothing written`);
     return { text: partners ? (kd.declined || 'Got it, thanks!') : kd.calendarGone, written: false };
   }
   if (calendar.labels.includes('kids') && !calendar.personName?.trim()) {

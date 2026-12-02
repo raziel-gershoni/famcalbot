@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
     // (every track's attempts; the Google track's start went with the row above, as the admin reset does)
     await redis.del(...setupTrackKeys(user_id));
 
-    console.log(`[switch-platform] Admin ${auth.adminId} set WhatsApp ${cleaned} for user ${user_id} (${user.name}), switched platform to whatsapp, reminders reset`);
+    console.log(`[switch-platform] Admin ${auth.adminId} set a WhatsApp number for user ${user_id}, switched platform to whatsapp, reminders reset`);
 
     return NextResponse.json({
       success: true,

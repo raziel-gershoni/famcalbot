@@ -675,7 +675,7 @@ async function extractionChecks() {
     bulkCalls.length = 0;
     editCalls.length = 0;
     user = USER;
-    await handleForwardedMessage(5551, 5551, FORWARDED, { id: 5551, first_name: 'Raziel' });
+    await handleForwardedMessage(5551, 5551, FORWARDED);
   };
 
   await check('a forwarded message with two events gets one bulk card that quotes it', async () => {

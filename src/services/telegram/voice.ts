@@ -125,7 +125,7 @@ export async function sendVoiceMessage(
   }
 
   try {
-    console.log(`[Voice] Generating ${kind} voice message for user ${chatId}...`);
+    console.log(`[Voice] Generating ${kind} voice message for user ${user.id}...`);
 
     const voice = await produceVoice(summary, user, kind);
     voiceFilePath = voice.filePath;
@@ -143,9 +143,9 @@ export async function sendVoiceMessage(
 
     recordVoiceSent(user, voice.durationSeconds);
 
-    console.log(`[Voice] Voice message sent successfully to user ${chatId}`);
+    console.log(`[Voice] Voice message sent successfully to user ${user.id}`);
   } catch (error) {
-    console.error(`[Voice] Voice generation failed for user ${chatId}:`, error);
+    console.error(`[Voice] Voice generation failed for user ${user.id}:`, error);
 
     if (stopTyping) stopTyping();
 
@@ -232,7 +232,7 @@ export async function sendWeeklyVoiceMessage(
   const stopTyping = startTypingInterval(chatId, msgService, platform === MessagingPlatform.WHATSAPP ? 'text' : 'audio', msgId);
 
   try {
-    console.log(`[Voice] Generating weekly voice message for user ${chatId}...`);
+    console.log(`[Voice] Generating weekly voice message for user ${user.id}...`);
 
     const voice = await produceVoice(summary, user, 'weekly', isNextWeek);
     voiceFilePath = voice.filePath;
@@ -249,9 +249,9 @@ export async function sendWeeklyVoiceMessage(
 
     recordVoiceSent(user, voice.durationSeconds);
 
-    console.log(`[Voice] Weekly voice message sent successfully to user ${chatId}`);
+    console.log(`[Voice] Weekly voice message sent successfully to user ${user.id}`);
   } catch (error) {
-    console.error(`[Voice] Weekly voice generation failed for user ${chatId}:`, error);
+    console.error(`[Voice] Weekly voice generation failed for user ${user.id}:`, error);
 
     if (stopTyping) stopTyping();
 

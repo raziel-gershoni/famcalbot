@@ -543,10 +543,10 @@ async function fix1() {
         const from = { id: tg, first_name: 'T' };
         if (via === 'voice') {
           const { handleVoiceMessage } = await import('../src/services/voice/handler');
-          await withLogs(() => handleVoiceMessage(tg, tg, { file_id: 'f', duration: 3, file_size: 1000 } as never, from));
+          await withLogs(() => handleVoiceMessage(tg, tg, { file_id: 'f', duration: 3, file_size: 1000 } as never));
         } else if (via === 'forwarded text') {
           const { handleForwardedMessage } = await import('../src/services/forward-event/handler');
-          await withLogs(() => handleForwardedMessage(tg, tg, 'Dinner with Sam on Friday at 8', from));
+          await withLogs(() => handleForwardedMessage(tg, tg, 'Dinner with Sam on Friday at 8'));
         } else {
           const { handleMediaMessage } = await import('../src/services/image-event/handler');
           await withLogs(() => handleMediaMessage(tg, tg, from, [{ fileId: 'f', mimeType: 'image/jpeg', kind: 'image' }]));

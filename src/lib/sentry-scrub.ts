@@ -27,6 +27,9 @@
  * The Jewish times API's place (spec 2026-11-07-zmanim-api §3.6): the lat, lon and city query values leave URLs and
  * queries, so an error event of /api/v1/* holds no place.
  *
+ * A Google calendar's id, which for a person's calendar is their email address: it leaves the Calendar API's URL paths
+ * in every URL, breadcrumb, name and description (GOOGLE_CALENDAR_ID_PATH).
+ *
  * No imports: the server, edge and client Sentry configs all load this module. The types
  * are structural so Sentry's own event types fit them.
  */
@@ -115,12 +118,19 @@ const INVITE_PATH = /\/invite\/[0-9a-f]{64}(?![0-9a-f])/gi;
  * it is, so a second scrub changes nothing.
  */
 const PUSH_SERVICE_PATH = /(https?:\/\/(?:[a-z0-9-]+\.)*(?:fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)(?::\d+)?)\/(?!\[scrubbed\])[^\s?#"']+/gi;
+/**
+ * A Google Calendar API path's calendar id (googleapis.com/calendar/v3/calendars/<id>/events/..., users/me/calendarList/<id>):
+ * a person's calendar is named by their email address (the primary one, and a calendar someone shares), and every outgoing
+ * call's breadcrumb, span and transaction name carries the URL. The id goes; the host and the rest of the path stay. A
+ * path already scrubbed is left as it is.
+ */
+const GOOGLE_CALENDAR_ID_PATH = /(googleapis\.com\/calendar\/v3\/(?:calendars|users\/me\/calendarList))\/(?!\[scrubbed\])[^/?#\s"']+/gi;
 /** Request headers that carry a credential, lower-cased. */
 const SECRET_HEADERS = new Set(['x-telegram-init-data', 'cookie', 'authorization', 'x-telegram-bot-api-secret-token']);
 /** The same headers as span attribute names: http.request.header.<name>, '-' as '_'. */
 const SECRET_HEADER_ATTRIBUTE = /^http\.request\.header\.(x_telegram_init_data|cookie|authorization|x_telegram_bot_api_secret_token)(\..*)?$/;
 
-/** initData, the secret query values, a bot token and a push service's path scrubbed from a URL, a path or a description. */
+/** initData, the secret query values, a bot token, a push service's path and a Google calendar id scrubbed from a URL, a path or a description. */
 function scrubSecrets(text: string): string {
   return text
     .replace(INIT_DATA_PARAM, `initData=${SCRUBBED}`)
@@ -132,7 +142,8 @@ function scrubSecrets(text: string): string {
     .replace(INVITE_START, `$1${SCRUBBED}`)
     .replace(CONNECT_TOKEN, `w_${SCRUBBED}`)
     .replace(INVITE_PATH, `/invite/${SCRUBBED}`)
-    .replace(PUSH_SERVICE_PATH, `$1/${SCRUBBED}`);
+    .replace(PUSH_SERVICE_PATH, `$1/${SCRUBBED}`)
+    .replace(GOOGLE_CALENDAR_ID_PATH, `$1/${SCRUBBED}`);
 }
 
 /** A URL or path with initData, the secret query values and a bot token scrubbed, and no #fragment. */

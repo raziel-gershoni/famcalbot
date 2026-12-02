@@ -82,7 +82,7 @@ export interface ShowTurn {
 
 export interface ShowScript {
   turns: ShowTurn[];
-  /** What the validator repaired silently (stripped tags, unknown moods). For logs. */
+  /** What the validator repaired silently (stripped tags, unknown moods). For logs: kinds and lengths, never the model's words. */
   warnings: string[];
 }
 

@@ -35,6 +35,7 @@ import { liveGoogleChoices } from '../../lib/google-state';
 import { minYearFor } from '../../lib/calendar-view/year-limits';
 import { weekStartOfUser } from '../../utils/locale-rules';
 import { nearestReminderLead, normalizeOverrides } from '../../lib/calendar-view/alert-leads';
+import { calendarIdForLog } from '../../lib/log-safe';
 
 export { parseGoogleKey };
 // The rule lives with the reader (calendar-read/google-map.ts), which marks each listed event with it.
@@ -115,7 +116,7 @@ export function failureOutcome(cls: GoogleErrorClass): WriteResult {
 function readFailure(error: unknown, user: UserConfig, key: GoogleItemKey): Loaded {
   const cls = classifyGoogleError(error);
   if (cls === 'gone') return { status: 'not_found' };
-  captureError(new Error(`Google ${cls} reading an item`), 'calendar-google-item', { user_id: user.id, calendar_id: key.calendarId, event_id: key.eventId }, cls === 'transient' ? 'warning' : 'error');
+  captureError(new Error(`Google ${cls} reading an item`), 'calendar-google-item', { user_id: user.id, calendar_id: calendarIdForLog(key.calendarId), event_id: key.eventId }, cls === 'transient' ? 'warning' : 'error');
   return { status: 'error', result: failureOutcome(cls) };
 }
 
@@ -330,7 +331,7 @@ export async function createGoogleItem(user: UserConfig, cmd: CreateCommand, tz:
     ...(rule ? { recurrence: [rule] } : {}),
   });
   if (!result.success || !result.eventId) return outcomeOf(result.error);
-  trackActivityAsync(user.id, 'voice_event_created', { calendar_id: target, source: 'app', provider: 'google' });
+  trackActivityAsync(user.id, 'voice_event_created', { calendar_id: calendarIdForLog(target), source: 'app', provider: 'google' });
   return { status: 'ok', key: googleKeyOf(target, result.instanceId ?? result.eventId) };
 }
 
@@ -439,7 +440,7 @@ export async function updateGoogleItem(user: UserConfig, cmd: UpdateCommand & { 
       const patched = await googleProvider.updateEvent(user, moveTo, key.eventId, data);
       if (!patched.success) {
         captureError(new Error(`The patch after a move failed: ${patched.error}`), 'calendar-google-item-patch-after-move', {
-          user_id: user.id, calendar_id: moveTo, event_id: key.eventId,
+          user_id: user.id, calendar_id: calendarIdForLog(moveTo), event_id: key.eventId,
         });
       } else {
         movedKey = googleKeyOf(patched.calendarId ?? moveTo, patched.instanceId ?? key.eventId);

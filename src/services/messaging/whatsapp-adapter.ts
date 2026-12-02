@@ -175,7 +175,7 @@ export class WhatsAppAdapter implements IMessagingService {
       const data = await response.json() as { messages?: Array<{ id: string }> };
       return data.messages?.[0]?.id || '';
     } catch (error) {
-      console.error(`[WhatsApp] Failed to send message to ${chatId}:`, error);
+      console.error('[WhatsApp] Failed to send a message:', error);
       captureError(error, 'whatsapp-adapter');
       throw error;
     }
@@ -225,7 +225,7 @@ export class WhatsAppAdapter implements IMessagingService {
         throw new Error(`WhatsApp API error: ${JSON.stringify(error)}`);
       }
     } catch (error) {
-      console.error(`[WhatsApp] Failed to send voice to ${chatId}:`, error);
+      console.error('[WhatsApp] Failed to send a voice note:', error);
       captureError(error, 'whatsapp-adapter');
       throw error;
     }
@@ -272,7 +272,7 @@ export class WhatsAppAdapter implements IMessagingService {
       const data = await response.json() as { messages?: Array<{ id: string }> };
       return data.messages?.[0]?.id || '';
     } catch (error) {
-      console.error(`[WhatsApp] Failed to send photo to ${chatId}:`, error);
+      console.error('[WhatsApp] Failed to send a photo:', error);
       captureError(error, 'whatsapp-adapter');
       throw error;
     } finally {

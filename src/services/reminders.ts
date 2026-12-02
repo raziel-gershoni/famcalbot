@@ -398,16 +398,14 @@ export async function getDueReminders(
     const candidates = alertCandidates(event, user, assignments);
     if (candidates.length === 0) continue;
 
-    // Debug logging with actual times. A title is the user's text: an account with no chat (a notification, which
-    // never logs its title or place) gets none of it in a log line.
-    const logName = hasChat(user) ? event.summary : '(title not logged)';
+    // Debug logging with actual times. The event by its id: a title is the person's own text and never logged.
     const reminderMinutes = (candidates[0].eventTime.getTime() - candidates[0].reminderTime.getTime()) / 60_000;
-    console.log(`[Reminders] Event: ${logName}, start: ${hhmm(new Date(event.start))}, end: ${hhmm(new Date(event.end))}, window: [${hhmm(now)}-${hhmm(windowEnd)}), reminderMin: ${reminderMinutes}`);
+    console.log(`[Reminders] Event ${event.eventId}, start: ${hhmm(new Date(event.start))}, end: ${hhmm(new Date(event.end))}, window: [${hhmm(now)}-${hhmm(windowEnd)}), reminderMin: ${reminderMinutes}`);
 
     for (const candidate of candidates) {
       const { type, reminderTime, eventTime } = candidate;
       if (type === 'pickup') {
-        console.log(`[Reminders] Pickup check: ${logName}, pickupAt: ${hhmm(eventTime)}, reminderTime: ${hhmm(reminderTime)}, inWindow: ${reminderTime >= now && reminderTime < windowEnd}`);
+        console.log(`[Reminders] Pickup check ${event.eventId}, pickupAt: ${hhmm(eventTime)}, reminderTime: ${hhmm(reminderTime)}, inWindow: ${reminderTime >= now && reminderTime < windowEnd}`);
       }
       copies.push({ event, candidate });
     }
@@ -638,7 +636,7 @@ export async function sendReminder(
     // Mark as sent, under the key getDueReminders checked; the activity and the plan's count
     await recordAlertSent(user, reminder);
 
-    console.log(`[Reminders] Sent ${reminder.type} reminder to user ${user.id} for event: ${reminder.event.summary}`);
+    console.log(`[Reminders] Sent ${reminder.type} reminder to user ${user.id} for event ${reminder.event.eventId}`);
     return true;
   } catch (error) {
     // A 403 means the chat will never take our messages again. Record it, so the hourly

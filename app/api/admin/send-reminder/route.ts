@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
       await waService.sendMessage(waChatId, '', { whatsappTemplate: template });
     }
 
-    console.log(`[send-reminder] Admin ${auth.adminId} sent ${reminder_type} reminder to user ${user_id} (${user.name}) via ${user.telegramId ? 'TG' : 'WA'}`);
+    console.log(`[send-reminder] Admin ${auth.adminId} sent ${reminder_type} reminder to user ${user_id} via ${user.telegramId ? 'TG' : 'WA'}`);
 
     return NextResponse.json({
       success: true,

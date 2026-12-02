@@ -146,7 +146,8 @@ export async function POST(request: NextRequest) {
         captureError(err, 'execute-command', {
           command,
           user_id,
-          args,
+          // Not the args: they are what the person typed (a place, a deep link's token)
+          has_args: Boolean(args),
           api_route: '/api/execute-command'
         });
 

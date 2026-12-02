@@ -78,7 +78,9 @@ export async function notifyAdminError(
 }
 
 /**
- * Notify admin of a warning (non-critical)
+ * Notify admin of a warning (non-critical). Sentry gets the context, the message and the user id; a person's name
+ * (the subject's, and `chatOnly`'s lines) goes only to the admins' own Telegram chat, never to Sentry or a log line.
+ * `message` therefore names no one: who it is about goes in `subject` or `chatOnly`.
  */
 export async function notifyAdminWarning(
   context: string,
@@ -86,10 +88,12 @@ export async function notifyAdminWarning(
   // Who the warning is about. Without this a warning names a failure but not its
   // subject, which makes it undiagnosable - you get an error string and no way to
   // tell which user it concerns, or whether it is one user or twenty.
-  subject?: { userId?: number; name?: string | null }
+  subject?: { userId?: number; name?: string | null },
+  /** Lines for the admins' chat only, HTML-escaped by the caller (e.g. the names of the users a pass reached) */
+  chatOnly?: string
 ): Promise<void> {
   const subjectLine = subject?.userId
-    ? `User ${subject.userId}${subject.name ? ` (${subject.name})` : ''}`
+    ? `User ${subject.userId}${subject.name ? ` (${escapeHtml(subject.name)})` : ''}`
     : null;
 
   // Capture warning to Sentry
@@ -98,7 +102,7 @@ export async function notifyAdminWarning(
     scope.setLevel('warning');
     scope.setTag('notified_admin', 'true');
     if (subject?.userId) {
-      scope.setUser({ id: String(subject.userId), username: subject.name ?? undefined });
+      scope.setUser({ id: String(subject.userId) });
       scope.setTag('user_id', String(subject.userId));
     }
     Sentry.captureMessage(message);
@@ -107,7 +111,8 @@ export async function notifyAdminWarning(
   // Then notify via Telegram
   try {
     const bot = getBot();
-    const body = subjectLine ? `${subjectLine}\n\n${message}` : message;
+    const text = chatOnly ? `${message}\n\n${chatOnly}` : message;
+    const body = subjectLine ? `${subjectLine}\n\n${text}` : text;
     const warningMessage = `⚠️ <b>Warning: ${context}</b>\n\n${body}\n\n<i>Time: ${new Date().toISOString()}</i>`;
 
     const adminIds = await getAdminUserIds();

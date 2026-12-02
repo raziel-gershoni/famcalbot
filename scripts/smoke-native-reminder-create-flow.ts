@@ -414,7 +414,6 @@ async function main() {
     return intents[0].event;
   };
   const voice = { file_id: 'f1', file_unique_id: 'u1', duration: 4 };
-  const from = { id: 1001, first_name: 'Dana' };
 
   // ---- resolveReminderForCreate: calendar and target ----
 
@@ -953,7 +952,7 @@ async function main() {
 
   await check('voice: a supported user\'s prompt gets both names, and "remind Raziel" shows the reminder card', async () => {
     extracted = [createIntent(parsedReminder({ forPerson: 'partner' }))];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     const context = voiceCalls[0][6];
     assert(JSON.stringify(context) === '{"userName":"Dana","userEnglishName":"Dana","partnerName":"Raziel","partnerEnglishName":"Raziel"}', JSON.stringify(context));
     assert(lastBot()?.text.includes('📆 Thu, Oct 15, 10:00 · for Raziel'), JSON.stringify(botCalls));
@@ -963,14 +962,14 @@ async function main() {
     support = { supported: false, reason: 'no_access' };
     const event: ParsedEvent = { title: 'Dentist', startTime: at('2026-10-15 10:00'), endTime: at('2026-10-15 11:00'), allDay: false, calendarId: 'native:main-1', calendarName: 'Dana', confidence: 'medium' };
     extracted = [createIntent(event)];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     assert(voiceCalls[0].length === 7 && voiceCalls[0][6] === undefined, `args ${voiceCalls[0].length}: ${JSON.stringify(voiceCalls[0][6])}`);
     assert(lastBot()?.text.startsWith(t.voice.confirmTitle), JSON.stringify(botCalls));
   });
 
   await check('voice: an anchor it can\'t find asks for a time and shows no card', async () => {
     extracted = [createIntent(anchored('the dentist', -60))];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     const question = await getBotMessage('en', 'nativeReminders.anchor.notFound', { description: 'the dentist' });
     assert(serviceCalls.some(c => c.text === question), JSON.stringify(serviceCalls));
     assert(botCalls.length === 0 && created.length === 0, JSON.stringify(botCalls));
@@ -980,7 +979,7 @@ async function main() {
     flags.autoCreate = true;
     partner = { ...raziel, telegramId: null };
     extracted = [createIntent(parsedReminder({ forPerson: 'partner' }), 'high')];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     assert(created.length === 0, `auto-created ${JSON.stringify(created)}`);
     assert(buttonsOf(lastBot())[0][0].text === t.nativeReminders.card.keepAsMine, JSON.stringify(botCalls));
   });
@@ -988,7 +987,7 @@ async function main() {
   await check('voice: a HIGH reminder auto-creates like an event', async () => {
     flags.autoCreate = true;
     extracted = [createIntent(parsedReminder(), 'high')];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     assert(created.length === 1 && created[0].input.kind === 'reminder' && created[0].calendarId === 'native:main-1', JSON.stringify(created));
   });
 
@@ -1000,12 +999,12 @@ async function main() {
     flags.autoCreate = true;
     // Unflagged, the same parse auto-creates: the flag is what holds it back
     extracted = [createIntent(promo, 'high')];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     assert(created.length === 1, `created ${JSON.stringify(created)}`);
     assert(!tracked.some(e => e.action === 'voice_not_addressed'), `tracked ${JSON.stringify(tracked)}`);
     created = [];
     extracted = [notAddressed(promo)];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     assert(created.length === 0, `auto-created ${JSON.stringify(created)}`);
     assert(lastBot()?.text.startsWith(t.voice.confirmTitle), JSON.stringify(botCalls));
     // Recorded against the user's id, so the rate of wrong NOs shows in production
@@ -1073,7 +1072,7 @@ async function main() {
 
   await check('forwarded text: no partner in the prompt, and "remind my husband" stays the forwarder\'s', async () => {
     extracted = [createIntent(parsedReminder({ forPerson: 'partner' }))];
-    await handleForwardedMessage(555, 1001, 'remind my husband to call the plumber tomorrow at 10', from);
+    await handleForwardedMessage(555, 1001, 'remind my husband to call the plumber tomorrow at 10');
     assert(JSON.stringify(textCalls[0][4]) === '{"userName":"Dana","userEnglishName":"Dana","partnerName":null,"partnerEnglishName":null}', JSON.stringify(textCalls[0][4]));
     assert(partnerLookups === 0, `${partnerLookups} partner lookups`);
     assert(lastBot()?.text.startsWith('⏰ <b>Call the plumber</b>\n📆 Thu, Oct 15, 10:00\n'), JSON.stringify(botCalls));
@@ -1106,7 +1105,7 @@ async function main() {
   await check('voice: [edit, create] still routes the edit, as before', async () => {
     const edit: VoiceIntentResult = { intent: 'edit', confidence: 'high', eventReference: { type: 'last_created' } };
     extracted = [edit, createIntent(parsedReminder({ title: 'Buy milk' }))];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     assert(!botCalls.some(b => b.text.includes('Buy milk')) && created.length === 0, JSON.stringify(botCalls));
   });
 
@@ -1118,13 +1117,13 @@ async function main() {
     };
     await check(`voice: ${order} - the valid reminder still gets its card and the failure is asked about`, async () => {
       extracted = list();
-      await handleVoiceMessage(555, 1001, voice, from);
+      await handleVoiceMessage(555, 1001, voice);
       assert(lastBot()?.text.includes('Buy milk'), JSON.stringify(botCalls));
       assert(serviceCalls.some(s => s.text === questionText), JSON.stringify(serviceCalls));
     });
     await check(`forwarded text: ${order} - the valid reminder still gets its card and the failure is asked about`, async () => {
       extracted = list();
-      await handleForwardedMessage(555, 1001, 'buy milk, and an hour before the dentist', from);
+      await handleForwardedMessage(555, 1001, 'buy milk, and an hour before the dentist');
       assert(lastBot()?.text.includes('Buy milk'), JSON.stringify(botCalls));
       assert(serviceCalls.some(s => s.text === questionText), JSON.stringify(serviceCalls));
     });
@@ -1134,7 +1133,7 @@ async function main() {
     flags.autoCreate = true;
     rangeEvents = [calendarEvent('Dentist', iso('2026-10-14 11:00'), iso('2026-10-14 12:00'))];
     extracted = [createIntent(anchored('the dentist', -150), 'high')]; // 08:30; it's 10:30
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     const timePassed = await getBotMessage('en', 'nativeReminders.card.timePassed');
     assert(created.length === 0, `auto-created ${JSON.stringify(created)}`);
     assert(lastBot()?.text.includes(`📆 Wed, Oct 14, 08:30\n\n<i>${timePassed}</i>`), JSON.stringify(botCalls));
@@ -1145,7 +1144,7 @@ async function main() {
   await check('voice: a date-only reminder for today after 09:00 never auto-creates; its card says no time was set', async () => {
     flags.autoCreate = true;
     extracted = [createIntent(parsedReminder(dateOnly('2026-10-14')), 'high')];
-    await handleVoiceMessage(555, 1001, voice, from);
+    await handleVoiceMessage(555, 1001, voice);
     const noTime = await getBotMessage('en', 'nativeReminders.card.noTimeSet');
     assert(created.length === 0 && lastBot().text.includes(noTime), JSON.stringify({ created, botCalls }));
   });

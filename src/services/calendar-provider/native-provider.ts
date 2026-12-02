@@ -49,6 +49,7 @@ import { captureError } from '../../lib/error-capture';
 import { readZmanSpec } from '../../lib/calendar-view/zman-spec';
 import { asZmanSpec, communityOfUser, offeredIn } from '../zmanim/spec';
 import { anniversaryOf } from '../../lib/hebrew-anniversary';
+import { calendarIdForLog } from '../../lib/log-safe';
 
 const PROVIDER_NAME = 'native' as const;
 
@@ -317,7 +318,7 @@ export async function wouldRefuseFixedDays(user: UserConfig, calendarId: string,
     return await refusesFixedDays(updateInput(user, eventId, data));
   } catch (error) {
     // The early answer only: the confirmation's write asks the store again and answers then.
-    captureError(error, 'native-fixed-days-check', { user_id: user.id, calendar_id: calendarId, event_id: eventId }, 'warning');
+    captureError(error, 'native-fixed-days-check', { user_id: user.id, calendar_id: calendarIdForLog(calendarId), event_id: eventId }, 'warning');
     return false;
   }
 }

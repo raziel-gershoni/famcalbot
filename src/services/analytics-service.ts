@@ -140,13 +140,10 @@ export interface ActivityMetadata {
 
 /**
  * Set user context for all Sentry events in this request
- * This associates all errors and breadcrumbs with a specific user
+ * This associates all errors and breadcrumbs with a specific user: by the id only, never a name
  */
-export function setUserContext(userId: number, name?: string): void {
-  Sentry.setUser({
-    id: String(userId),
-    username: name,
-  });
+export function setUserContext(userId: number): void {
+  Sentry.setUser({ id: String(userId) });
 }
 
 /**

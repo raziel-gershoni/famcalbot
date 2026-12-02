@@ -768,7 +768,7 @@ export async function redeemLinkCode(code: string, whatsappPhone: string): Promi
         },
       });
 
-      console.log(`[AccountLink] Linked WhatsApp ${whatsappPhone} to TG user ${telegramUser.id}`);
+      console.log(`[AccountLink] Linked WhatsApp (${isBsuid ? 'BSUID' : 'phone'}) to TG user ${telegramUser.id}`);
     }
     // If waOnlyUser.id === telegramUser.id, the user is already linked (shouldn't happen)
 

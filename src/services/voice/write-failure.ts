@@ -10,6 +10,7 @@
 
 import type { BotMessages } from '../../lib/bot-messages';
 import type { ProviderErrorCode } from '../calendar-provider/types';
+import { calendarIdForLog } from '../../lib/log-safe';
 
 export type WriteAction = 'create' | 'update' | 'delete';
 
@@ -29,7 +30,7 @@ export interface WriteFailureLog {
 const HEADING = { create: 'failedToCreate', update: 'failedToUpdate', delete: 'failedToDelete' } as const;
 
 function logFailure(result: WriteFailure, action: WriteAction, log: WriteFailureLog): void {
-  const where = `user ${log.userId}${log.calendarId ? `, calendar ${log.calendarId}` : ''}`;
+  const where = `user ${log.userId}${log.calendarId ? `, calendar ${calendarIdForLog(log.calendarId)}` : ''}`;
   console.error(
     `[voice-write] ${action} failed code=${result.error ?? 'none'} retryable=${result.retryable === true}: ${result.errorMessage ?? '(no message)'} (${where})`
   );

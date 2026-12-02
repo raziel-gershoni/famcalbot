@@ -126,7 +126,7 @@ export async function handleStartCommand(
     command: '/start',
     user_id: userId,
     platform,
-    args,
+    has_args: Boolean(args),
   }, 'command');
 
   const userIdNum = typeof userId === 'number' ? userId : parseInt(String(userId));
@@ -227,7 +227,7 @@ export async function handleSummaryCommand(
     command: '/summary',
     user_id: userId,
     platform,
-    args,
+    has_args: Boolean(args),
   }, 'command');
 
   if (!(await isUserAuthorized(userId))) {
@@ -286,7 +286,7 @@ export async function handleWeatherCommand(
     command: '/weather',
     user_id: userId,
     platform,
-    args,
+    has_args: Boolean(args),
   }, 'command');
 
   if (!(await isUserAuthorized(userId))) {

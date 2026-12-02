@@ -425,7 +425,7 @@ async function main() {
         assert(!scrub.scrubUrl(url).includes('tok-'), `${host} is accepted for devices, but its path reaches Sentry: ${scrub.scrubUrl(url)}`);
       }
     }
-    for (const kept of ['https://example.test/fcm/send/abc', 'https://fcm.googleapis.com.example.test/fcm/send/abc', 'https://famcal.bot/api/push/devices', 'https://www.googleapis.com/calendar/v3/calendars/primary']) {
+    for (const kept of ['https://example.test/fcm/send/abc', 'https://fcm.googleapis.com.example.test/fcm/send/abc', 'https://famcal.bot/api/push/devices', 'https://www.googleapis.com/calendar/v3/colors']) {
       assert(scrub.scrubUrl(kept) === kept, `${kept} was changed: ${scrub.scrubUrl(kept)}`);
     }
   });
@@ -465,6 +465,30 @@ async function main() {
       assert(!/31\.769|35\.2163|jerusalem/.test(show(value)), `${label} still has the place: ${show(value)}`);
     }
     assert(scrub.scrubUrl(scrub.scrubUrl(`/api/v1/day?${query}`)) === scrub.scrubUrl(`/api/v1/day?${query}`), 'a second scrub changes the URL');
+  });
+
+  await check('#18 a Google calendar\'s id (a person\'s email address, for their primary calendar or one shared with them) scrubbed from the Calendar API\'s paths in urls, breadcrumbs, the transaction name and span descriptions, encoded or not; a second scrub changes nothing; the host, the rest of the path, the event id and other Google paths kept', () => {
+    const ADDRESS = 'dana.levi@gmail.com';
+    const cases: [string, string][] = [
+      [`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(ADDRESS)}/events?timeMin=2026-12-02`, 'https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events?timeMin=2026-12-02'],
+      [`https://www.googleapis.com/calendar/v3/calendars/${ADDRESS}/events/abc123_20261202`, 'https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events/abc123_20261202'],
+      [`https://www.googleapis.com/calendar/v3/users/me/calendarList/${encodeURIComponent(ADDRESS)}`, 'https://www.googleapis.com/calendar/v3/users/me/calendarList/[scrubbed]'],
+      ['https://www.googleapis.com/calendar/v3/calendars/primary/events', 'https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events'],
+    ];
+    const leaks = (value: unknown) => /dana|levi/i.test(show(value));
+    for (const [url, want] of cases) {
+      assert(scrub.scrubUrl(url) === want, `url ${scrub.scrubUrl(url)}`);
+      assert(scrub.scrubUrl(scrub.scrubUrl(url)) === want, `a second scrub changes ${url}`);
+      const crumb = scrub.scrubServerBreadcrumb({ category: 'http', message: `GET ${url}`, data: { url, 'http.method': 'GET', status_code: 403 } });
+      const tx = scrub.scrubServerTransaction({ type: 'transaction', transaction: `GET ${url}`, spans: [{ description: `GET ${url}`, data: { 'url.full': url } }] });
+      for (const [label, value] of [['breadcrumb', crumb], ['transaction', tx]] as [string, Row][]) {
+        assert(!leaks(value), `${label} still has the address: ${show(value)}`);
+      }
+      assert(crumb.data.status_code === 403, `breadcrumb lost its status: ${show(crumb)}`);
+    }
+    for (const kept of ['https://www.googleapis.com/calendar/v3/colors', 'https://oauth2.googleapis.com/token', 'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader']) {
+      assert(scrub.scrubUrl(kept) === kept, `${kept} was changed: ${scrub.scrubUrl(kept)}`);
+    }
   });
 
   let failed = 0;

@@ -46,12 +46,8 @@ export async function handleTelegramWebhook(
     || update.callback_query?.from?.id
     || update.pre_checkout_query?.from?.id
     || update.guest_message?.from?.id;
-  const userName = update.message?.from?.first_name
-    || update.callback_query?.from?.first_name
-    || update.pre_checkout_query?.from?.first_name;
-
   if (userId) {
-    setUserContext(userId, userName);
+    setUserContext(userId);
   }
 
   // Moderation gate: drop everything from blocked or suspended Telegram users (a guest message's caller too).
@@ -381,7 +377,6 @@ export async function handleTelegramWebhook(
     const chatId = update.message.chat.id;
     const voiceUserId = update.message.from.id;
     const voice = update.message.voice;
-    const from = update.message.from;
     const fileUniqueId = voice.file_unique_id;
 
     // Add breadcrumb for voice message
@@ -406,7 +401,7 @@ export async function handleTelegramWebhook(
     // Process voice message; the lock lives as long as the job does
     const stopRenewing = keepVoiceLock(fileUniqueId);
     try {
-      await handleVoiceMessage(chatId, voiceUserId, voice, from);
+      await handleVoiceMessage(chatId, voiceUserId, voice);
     } catch (error) {
       console.error('[Webhook] Error in voice handler:', error);
     } finally {
@@ -543,7 +538,6 @@ export async function handleTelegramWebhook(
     const chatId = update.message.chat.id;
     const fwdUserId = update.message.from.id;
     const fwdText = update.message.text;
-    const from = update.message.from;
 
     addBreadcrumb('forwarded_message_received', {
       user_id: fwdUserId,
@@ -554,7 +548,7 @@ export async function handleTelegramWebhook(
 
     try {
       const { handleForwardedMessage } = await import('./forward-event');
-      await handleForwardedMessage(chatId, fwdUserId, fwdText, from);
+      await handleForwardedMessage(chatId, fwdUserId, fwdText);
     } catch (error) {
       console.error('[Webhook] Error in forward handler:', error);
     }
@@ -691,10 +685,11 @@ export async function handleWhatsAppWebhook(
     for (const status of statuses) {
       const errorInfo = status.errors?.[0];
       if (status.status === 'failed') {
-        const summary = errorInfo
+        const metaError = errorInfo
           ? `code=${errorInfo.code} title="${errorInfo.title}" ${errorInfo.message || ''}`
           : '';
-        console.error(`[WhatsApp Status] FAILED msg=${status.id} to=${status.recipient_id}`, summary);
+        // The message id says which send it was; the recipient's number stays out of the logs and Sentry
+        console.error(`[WhatsApp Status] FAILED msg=${status.id}`, metaError);
         // Surface every Meta delivery failure to Sentry so they're not lost in stdout.
         // 131026 (Message undeliverable) and 131047 (24h window) are the common ones — they typically
         // mean policy/state issues (closed 24h window, recipient not on WA, ToS not accepted).
@@ -703,7 +698,6 @@ export async function handleWhatsAppWebhook(
           'whatsapp-status-failed',
           {
             message_id: status.id,
-            recipient_id: status.recipient_id,
             error_code: errorInfo?.code,
             error_title: errorInfo?.title,
             error_message: errorInfo?.message,
@@ -723,16 +717,16 @@ export async function handleWhatsAppWebhook(
                 const { markUnreachableAfterWhatsAppFailure } = await import('../lib/user-reachability');
                 await markUnreachableAfterWhatsAppFailure(failedUser, failure);
               } else {
-                console.warn(`[WhatsApp Status] No user for failed recipient ${status.recipient_id}; nothing to flag`);
+                console.warn(`[WhatsApp Status] No user for the failed recipient of msg=${status.id}; nothing to flag`);
               }
             }
           } catch (statusError) {
             console.error('[WhatsApp Status] Could not flag the unreachable recipient:', statusError);
-            captureError(statusError, 'whatsapp-status-unreachable', { recipient_id: status.recipient_id }, 'warning');
+            captureError(statusError, 'whatsapp-status-unreachable', { message_id: status.id }, 'warning');
           }
         }
       } else {
-        console.log(`[WhatsApp Status] ${status.status} msg=${status.id} to=${status.recipient_id}`);
+        console.log(`[WhatsApp Status] ${status.status} msg=${status.id}`);
       }
     }
   }
@@ -824,7 +818,7 @@ export async function handleWhatsAppWebhook(
     ? (contactPhone.startsWith('+') ? contactPhone : `+${contactPhone}`)
     : (isBsuid ? null : fromId);
   if (candidatePhone && await isIdentifierBlocked({ whatsappPhone: candidatePhone })) {
-    console.log(`[Moderation] Dropped WhatsApp message from blocked phone ${candidatePhone}`);
+    console.log('[Moderation] Dropped a WhatsApp message from a blocked phone');
     res.status(200).json({ ok: true });
     return;
   }
@@ -889,16 +883,15 @@ export async function handleWhatsAppWebhook(
       await updateWhatsAppBsuid(user.id, externalUserId);
       user.whatsappBsuid = externalUserId;
     } catch (err) {
-      console.error(`[WhatsApp] BSUID backfill failed for user ${user.id} (${externalUserId}):`, err);
-      captureError(err, 'wa-bsuid-backfill', {
-        user_id: user.id,
-        external_user_id: externalUserId,
-      }, 'warning');
+      console.error(`[WhatsApp] BSUID backfill failed for user ${user.id}:`, err);
+      captureError(err, 'wa-bsuid-backfill', { user_id: user.id }, 'warning');
     }
   }
 
   const lowerText = text.toLowerCase().trim();
-  console.log(`[WhatsApp] Processing from ${from} (${isNewUser ? 'new' : 'existing'}): "${text}"`);
+  // A button's id is our own; a message the person typed is told by its length only
+  const buttonId = message.text?.body ? null : text;
+  console.log(`[WhatsApp] Processing ${buttonId === null ? `a message of ${text.length} chars` : `button ${buttonId}`} from user ${user?.id ?? 'unknown'} (${isNewUser ? 'new' : 'existing'})`);
 
   try {
     const waService = getWhatsAppService();
@@ -1476,7 +1469,7 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
     trackActivityAsync(user.id, 'voice_event_started', { language: user.language, platform: 'whatsapp' });
   } catch (error) {
     console.error('[WhatsApp Voice] Error:', error);
-    await waService.sendMessage(phone, wa.voiceError || 'Sorry, could not process your voice message.').catch(e => captureError(e, 'wa-voice-error-send', { phone }, 'warning'));
+    await waService.sendMessage(phone, wa.voiceError || 'Sorry, could not process your voice message.').catch(e => captureError(e, 'wa-voice-error-send', { user_id: user.id }, 'warning'));
   }
 }
 
@@ -1644,7 +1637,7 @@ async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, 
     }
   } catch (error) {
     console.error('[WhatsApp Voice Callback] Error:', error);
-    await waService.sendMessage(phone, wa.genericError || 'Something went wrong. Please try again.').catch(e => captureError(e, 'wa-callback-error-send', { phone }, 'warning'));
+    await waService.sendMessage(phone, wa.genericError || 'Something went wrong. Please try again.').catch(e => captureError(e, 'wa-callback-error-send', { user_id: userRecord?.id }, 'warning'));
   }
 }
 

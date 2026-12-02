@@ -266,6 +266,8 @@ type Sent = { via: string; platform: string; chatId: unknown; text?: string; opt
 const sent: Sent[] = [];
 const captured: string[] = [];
 const adminNotes: string[] = [];
+/** Who each admin warning is about (its third argument): the name goes to the admins' chat only, never in the message */
+const adminSubjects: (Row | undefined)[] = [];
 /** Send methods that throw while listed, as a Telegram or Meta outage does. */
 const failingSends = new Set<string>();
 /** Which limiter each rate-limit check used. */
@@ -359,7 +361,7 @@ function installStubs() {
   const capture = (e: unknown, ctx: string) => { captured.push(`${ctx}: ${e instanceof Error ? e.message : String(e)}`); };
   stub('src/lib/error-capture.ts', { captureError: capture, captureWarning: capture, captureInfo: () => undefined });
   stub('src/utils/error-notifier.ts', {
-    notifyAdminWarning: async (title: string, message: string) => { adminNotes.push(`${title}: ${message}`); },
+    notifyAdminWarning: async (title: string, message: string, subject?: Row) => { adminNotes.push(`${title}: ${message}`); adminSubjects.push(subject); },
     notifyAdminError: async () => undefined,
     notifyAdminFeedback: async () => undefined,
     getAdminUserIds: async () => [],
@@ -455,6 +457,7 @@ function seed() {
   sent.length = 0;
   captured.length = 0;
   adminNotes.length = 0;
+  adminSubjects.length = 0;
   failingSends.clear();
   limiterUses.length = 0;
   syncDenied.clear();
@@ -822,7 +825,7 @@ async function main() {
     const cached = decode(rawCache) as Row[] | null;
     const { openSecret } = await load('src/utils/encryption.ts');
     assert(cached?.some(u => u.id === 9 && openSecret(u.googleToken) === 'google-rt-new' && u.calendarSource === 'NATIVE'), `reminder cache ${show(cached)}`);
-    assert(adminNotes.some(n => n.includes(String(TAL_TG))), `admin notes ${show(adminNotes)}`);
+    assert(adminNotes.some(n => n.startsWith('Token Refreshed: User 9 ')), `admin notes ${show(adminNotes)}`);
     assert(redisStore.has('googleConnected:9') && redisTtl.get('googleConnected:9') === 15 * 60, `flag ${redisStore.get('googleConnected:9')} ttl ${redisTtl.get('googleConnected:9')}`);
     assert(pendingKeys().length === 0, 'the pending entry is still there');
     const reply = sentTo(TAL_TG).at(-1);
@@ -922,6 +925,7 @@ async function main() {
     const writes = userWrites.length;
     assert(writes > 0, 'the first claim committed nothing');
     adminNotes.length = 0;
+    adminSubjects.length = 0;
     await tgWebhook(tgText(TAL_TG, `/start gc_${id}`));
     assert(userWrites.length === writes && adminNotes.length === 0, 'the reused id committed again');
     assert(/expired/i.test(sentTo(TAL_TG).at(-1)?.text ?? ''), `reused id: ${show(sentTo(TAL_TG).at(-1))}`);
@@ -1455,12 +1459,16 @@ async function main() {
     }
   });
 
-  await check('#30 the admin "Token Refreshed" notice escapes the user\'s name for parse_mode HTML', async () => {
+  await check('#30 the admin "Token Refreshed" notice names the user only as its subject (the admins\' chat, escaped there: smoke-no-personal-logs #5), never in the message Sentry gets', async () => {
     seed();
     userRow(9).name = '<a href="https://evil.example">Open admin panel</a> & co';
+    adminNotes.length = 0;
+    adminSubjects.length = 0;
     await tgWebhook(tgText(TAL_TG, `/start gc_${await pendingFor(9)}`));
-    const note = adminNotes.find(n => n.startsWith('Token Refreshed')) ?? '';
-    assert(note.includes('(&lt;a href="https://evil.example"&gt;Open admin panel&lt;/a&gt; &amp; co)') && !note.includes('<a'), `note ${show(note)}`);
+    const at = adminNotes.findIndex(n => n.startsWith('Token Refreshed'));
+    const note = adminNotes[at] ?? '';
+    assert(note === 'Token Refreshed: User 9 successfully refreshed their Google Calendar token', `note ${show(note)}`);
+    assert(show(adminSubjects[at]) === show({ userId: 9, name: userRow(9).name }), `subject ${show(adminSubjects[at])}`);
   });
 
 

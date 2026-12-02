@@ -844,7 +844,7 @@ async function main() {
     const parsed = parseGeminiEventResponse(json, FLOW_CALENDARS, IL, true, now);
     assert(!!parsed.event && !parsed.error, `the parser refused: ${show(parsed)}`);
     extracted = [parsed];
-    await quiet(() => handleVoiceMessage(555, 1001, { file_id: 'f1', file_unique_id: 'u1', duration: 4 }, from));
+    await quiet(() => handleVoiceMessage(555, 1001, { file_id: 'f1', file_unique_id: 'u1', duration: 4 }));
     return parsed;
   }
   /** How many were stored (a function, so a check after `=== 0` is not narrowed). */
@@ -907,7 +907,7 @@ async function main() {
     currentUser = chabad;
     const parsed = parseGeminiEventResponse({ intent: 'create', confidence: 'high', event: { title: 'Say Shema', calendarId: FLOW_CALENDARS[0].calendarId, kind: 'reminder', forPerson: 'self', zman: SHEMA() } }, FLOW_CALENDARS, IL, true, new Date());
     extracted = [parsed];
-    await quiet(() => handleVoiceMessage(555, 1001, { file_id: 'f1', file_unique_id: 'u1', duration: 4 }, from));
+    await quiet(() => handleVoiceMessage(555, 1001, { file_id: 'f1', file_unique_id: 'u1', duration: 4 }));
     const buttons = buttonsOf(lastBot());
     assert(!buttons.some((b) => b.callback_data.startsWith('event_pick:')) && buttons.some((b) => b.callback_data.startsWith('event_create:')), show(buttons));
     await tap(buttons.find((b) => b.callback_data.startsWith('event_create:'))!.callback_data);
@@ -969,7 +969,7 @@ async function main() {
         currentUser = user({ language, zmanimCommunity: 'chabad' });
         const parsed = parseGeminiEventResponse({ intent: 'create', confidence: 'high', event: { title: 'Say Shema', calendarId: FLOW_CALENDARS[0].calendarId, kind: 'reminder', forPerson: 'self', zman } }, FLOW_CALENDARS, IL, true, now);
         extracted = [parsed];
-        await quiet(() => handleVoiceMessage(555, 1001, { file_id: 'f1', file_unique_id: 'u1', duration: 4 }, from));
+        await quiet(() => handleVoiceMessage(555, 1001, { file_id: 'f1', file_unique_id: 'u1', duration: 4 }));
         assert(made() === 0, `${language} ${show(zman)}: created ${show(created)}`);
         const text = lastBot().text;
         assert(text.includes('Say Shema') && !text.includes('nativeReminders.') && buttonsOf(lastBot()).length === 0, `${language} ${show(zman)}: ${text}`);
@@ -1063,7 +1063,7 @@ async function main() {
         const parsed = parseGeminiEventResponse(json, FLOW_CALENDARS, IL, true, now);
         assert(!parsed.event && !!parsed.error && !!parsed.zmanParseError, `${language} ${refusal.name}: ${show(parsed)}`);
         extracted = [parsed];
-        await quiet(() => handleVoiceMessage(555, 1001, { file_id: 'f1', file_unique_id: 'u1', duration: 4 }, from));
+        await quiet(() => handleVoiceMessage(555, 1001, { file_id: 'f1', file_unique_id: 'u1', duration: 4 }));
         assert(made() === 0 && lastBot().text === expected && !lastBot().text.includes(notUnderstood), `voice ${language} ${refusal.name}: ${lastBot().text}`);
         // Typed
         reset();

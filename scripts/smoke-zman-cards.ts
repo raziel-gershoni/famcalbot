@@ -909,7 +909,7 @@ async function main() {
 
   await check('the voice handler: a bulk of three with a choice, through the real handler, lists two and cards the choice', async () => {
     extracted = [intentOf(zmanReminder(SHKIA(-30))), intentOf(zmanReminder(SHEMA(-10))), intentOf(plainReminder())];
-    await quiet(() => handleVoiceMessage(555, 1001, voice, from));
+    await quiet(() => handleVoiceMessage(555, 1001, voice));
     assert(serviceCalls[0]?.text.includes('1. ') && serviceCalls[0].text.includes('2. ') && !serviceCalls[0].text.includes('3. '), show(serviceCalls.map((c) => c.text)));
     assert(botCalls.some((c) => c.text.includes('Which opinion?')), show(botCalls.map((c) => c.text)));
   });
@@ -917,18 +917,18 @@ async function main() {
   await check('no zman reminder is auto-created on Telegram (a rule or choices, HIGH confidence, the flag on), while a plain one still is', async () => {
     flags.autoCreate = true;
     extracted = [intentOf(zmanReminder(SHEMA(-10, 'gra')), 'high')];
-    await quiet(() => handleVoiceMessage(555, 1001, voice, from));
+    await quiet(() => handleVoiceMessage(555, 1001, voice));
     assert(made() === 0, `auto-created ${show(created)}`);
     assert(buttonsOf(lastBot()).some((b) => b.callback_data.startsWith('event_create:')) && lastBot().text.includes('08:27'), show(lastBot()));
     botCalls = [];
     extracted = [intentOf(zmanReminder(SHEMA(-10)), 'high')];
-    await quiet(() => handleVoiceMessage(555, 1001, voice, from));
+    await quiet(() => handleVoiceMessage(555, 1001, voice));
     assert(made() === 0 && buttonsOf(lastBot()).some((b) => b.callback_data.startsWith('event_pick:')), show(lastBot()));
     // the same through the function itself
     const spec = await graReminder();
     assert((await quiet(() => autoCreateEvent(dana, spec, {}, fakeService as never, 555))) === false && made() === 0, 'autoCreateEvent created a reminder by zman');
     extracted = [intentOf(plainReminder(), 'high')];
-    await quiet(() => handleVoiceMessage(555, 1001, voice, from));
+    await quiet(() => handleVoiceMessage(555, 1001, voice));
     assert(made() === 1 && created[0].input.kind === 'reminder', `a plain reminder should still auto-create: ${show(created)}`);
   });
 

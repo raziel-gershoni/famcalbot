@@ -200,7 +200,7 @@ export async function handleMediaMessage(
   let stopTyping: (() => void) | null = options.stopTyping ?? null;
   let sentEncryptedPdf = false;
 
-  setUserContext(userId, from.first_name);
+  setUserContext(userId);
   addBreadcrumb('image_processing_started', { user_id: userId, files: files.length }, 'image');
 
   try {

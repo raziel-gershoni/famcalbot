@@ -33,13 +33,6 @@ interface TelegramVoice {
   file_size?: number;
 }
 
-interface TelegramUser {
-  id: number;
-  first_name: string;
-  last_name?: string;
-  username?: string;
-}
-
 /**
  * What the user is told when their calendars could not all be read and the event wasn't in the
  * rest: Google couldn't be reached (the summaries' copy), or the calendar fetch error.
@@ -267,8 +260,7 @@ export async function handleDeleteIntent(
 export async function handleVoiceMessage(
   chatId: number,
   userId: number,
-  voice: TelegramVoice,
-  from: TelegramUser
+  voice: TelegramVoice
 ): Promise<void> {
   console.log(`[Voice] Starting voice handler for user ${userId}`);
   const messagingService = getMessagingService();
@@ -276,7 +268,7 @@ export async function handleVoiceMessage(
   let stopTyping: (() => void) | null = null;
   let audioBuffer: Buffer | null = null;
 
-  setUserContext(userId, from.first_name);
+  setUserContext(userId);
 
   addBreadcrumb('voice_processing_started', {
     user_id: userId,
@@ -296,7 +288,7 @@ export async function handleVoiceMessage(
     }
 
     const t = await getBotMessages(user.language || 'en');
-    console.log(`[Voice] User ${userId} found: ${user.name}, hasToken: ${!!user.googleRefreshToken}, voiceInputEnabled: ${user.voiceInputEnabled}`);
+    console.log(`[Voice] User ${userId} found, hasToken: ${!!user.googleRefreshToken}, voiceInputEnabled: ${user.voiceInputEnabled}`);
 
     if (!user.voiceInputEnabled) {
       console.log(`[Voice] Voice input disabled for user ${userId}, sending settings prompt`);
@@ -413,7 +405,7 @@ export async function handleVoiceMessage(
 
     addBreadcrumb('voice_transcribed', {
       text_length: transcription?.length || 0,
-      has_text: !!transcription,
+      has_text: (transcription?.length ?? 0) > 0,
     }, 'voice');
 
     console.log(`[Voice] Intent detected: ${intentResult.intent}, confidence: ${intentResult.confidence}`);

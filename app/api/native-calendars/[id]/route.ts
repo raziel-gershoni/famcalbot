@@ -20,6 +20,7 @@ import { captureError } from '@/src/lib/error-capture';
 import { addsPrimary, clearOtherPrimaries } from '@/src/services/calendar-provider/primary';
 import { markSyncDirty, markedTransaction, unlinkSync, type UnlinkChoice } from '@/src/services/google-sync/marks';
 import { openEventAlertsGate } from '@/src/services/event-alerts-gate';
+import { calendarIdForLog } from '@/src/lib/log-safe';
 
 const VALID_LABELS = new Set(['primary', 'yours', 'spouse', 'kids', 'birthdays']);
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -125,7 +126,7 @@ export async function PATCH(request: NextRequest, { params }: PathProps) {
     }
     return NextResponse.json({ success: true, calendar: updated });
   } catch (error) {
-    captureError(error, 'native-calendar-patch', { calendarId });
+    captureError(error, 'native-calendar-patch', { calendarId: calendarIdForLog(calendarId) });
     return NextResponse.json({ error: 'Failed to update calendar' }, { status: 500 });
   }
 }
@@ -176,7 +177,7 @@ export async function DELETE(request: NextRequest, { params }: PathProps) {
     if (turnedOff > 0) console.log(`[GoogleSync] Calendar ${calendar.id} deleted: its copy turned off (${googleCopy})`);
     return NextResponse.json({ success: true });
   } catch (error) {
-    captureError(error, 'native-calendar-delete', { calendarId });
+    captureError(error, 'native-calendar-delete', { calendarId: calendarIdForLog(calendarId) });
     return NextResponse.json({ error: 'Failed to delete calendar' }, { status: 500 });
   }
 }

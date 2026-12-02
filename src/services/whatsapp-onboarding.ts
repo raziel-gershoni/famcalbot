@@ -63,7 +63,7 @@ export async function handleOnboardingMessage(phone: string, text: string): Prom
     // Upstash may return already-parsed object or raw string
     state = typeof raw === 'string' ? JSON.parse(raw) : raw as unknown as OnboardState;
   } catch (e) {
-    captureError(e, 'wa-onboarding', { phone }, 'warning');
+    captureError(e, 'wa-onboarding', {}, 'warning');
     await redis.del(REDIS_KEYS.waOnboard(phone));
     return false;
   }

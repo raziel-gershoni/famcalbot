@@ -30,6 +30,7 @@ import {
   type YearlyMove,
   type YearlySeries,
 } from './native-calendar/recurrence';
+import { calendarIdForLog } from '../lib/log-safe';
 
 // Re-export TIMEZONE and CalendarEvent for convenience
 export { TIMEZONE };
@@ -428,8 +429,8 @@ export async function fetchEventsInRange(
     }
     const calendarId = calendarIds[i];
     const error = result.reason;
-    console.error(`Error fetching calendar ${calendarId}:`, error);
-    captureError(error, 'calendar-fetch-range', { calendarId }, 'warning');
+    console.error(`Error fetching calendar ${calendarIdForLog(calendarId)}:`, error);
+    captureError(error, 'calendar-fetch-range', { calendarId: calendarIdForLog(calendarId) }, 'warning');
 
     // A dead token (a 401, invalid_grant), by Google's own table: a 403 rate limit or a 5xx is not one
     if (classifyGoogleError(error) === 'token') {
@@ -630,7 +631,7 @@ async function eventZone(calendar: GClient, calendarId: string, events: Array<GE
     const entry = await calendar.calendarList.get({ calendarId });
     if (entry.data.timeZone) return entry.data.timeZone;
   } catch (error) {
-    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-write-zone', { calendar_id: calendarId }, 'warning');
+    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-write-zone', { calendar_id: calendarIdForLog(calendarId) }, 'warning');
   }
   return userTz ?? TIMEZONE;
 }
@@ -837,7 +838,7 @@ async function firstInstanceId(calendar: GClient, calendarId: string, eventId: s
     const res = await calendar.events.instances({ calendarId, eventId, maxResults: 1 });
     return res.data.items?.[0]?.id ?? undefined;
   } catch (error) {
-    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-instance-lookup', { calendar_id: calendarId, event_id: eventId }, 'warning');
+    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-instance-lookup', { calendar_id: calendarIdForLog(calendarId), event_id: eventId }, 'warning');
     return undefined;
   }
 }
@@ -849,7 +850,7 @@ async function instanceIdAt(calendar: GClient, calendarId: string, masterId: str
     const res = await calendar.events.instances({ calendarId, eventId: masterId, originalStart: allDay ? localDate(slot, zone) : slot.toISOString(), maxResults: 1 });
     return res.data.items?.[0]?.id ?? conventional;
   } catch (error) {
-    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-instance-lookup', { calendar_id: calendarId, event_id: masterId }, 'warning');
+    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-instance-lookup', { calendar_id: calendarIdForLog(calendarId), event_id: masterId }, 'warning');
     return conventional;
   }
 }
@@ -874,10 +875,10 @@ async function deleteStrays(calendar: GClient, calendarId: string, masterId: str
       pageToken = res.data.nextPageToken ?? undefined;
     } while (pageToken && ++pages < 10);
   } catch (error) {
-    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-following-strays', { calendar_id: calendarId, event_id: masterId, deleted }, 'warning');
+    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-following-strays', { calendar_id: calendarIdForLog(calendarId), event_id: masterId, deleted }, 'warning');
     return;
   }
-  if (deleted > 0) console.log(`[calendar] following: ${deleted} stray occurrence(s) after the cut deleted (calendar ${calendarId}, series ${masterId})`);
+  if (deleted > 0) console.log(`[calendar] following: ${deleted} stray occurrence(s) after the cut deleted (calendar ${calendarIdForLog(calendarId)}, series ${masterId})`);
 }
 
 /**
@@ -1062,7 +1063,7 @@ async function updateFromOccurrence(calendar: GClient, calendarId: string, insta
         // so the failure is logged and its key there returned, the occurrence as it was.
         if (!destination) throw error;
         captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'calendar-update-following-patch-after-move', {
-          calendar_id: onCalendar, event_id: masterId,
+          calendar_id: calendarIdForLog(onCalendar), event_id: masterId,
         });
         return { success: true, eventId: masterId, eventLink: link, instanceId, calendarId: onCalendar };
       }
@@ -1184,7 +1185,7 @@ export async function wouldRefuseFixedDays(refreshToken: string, calendarId: str
     const to = requestedTimes(updates, shown, zone, updates.timeZone ?? zone);
     return to !== null && movesDay(shown.start, to.start, zone);
   } catch (error) {
-    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'google-fixed-days-check', { calendar_id: calendarId, event_id: eventId }, 'warning');
+    captureError(scrubbedGoogleError(error, classifyGoogleError(error)), 'google-fixed-days-check', { calendar_id: calendarIdForLog(calendarId), event_id: eventId }, 'warning');
     return false;
   }
 }

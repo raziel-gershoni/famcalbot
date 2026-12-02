@@ -54,6 +54,7 @@ import { minYearFor } from '../../lib/calendar-view/year-limits';
 import { alertChoiceOf } from '../../lib/calendar-view/alert-leads';
 import { readZmanSpec, sameZmanSpec, type ZmanSpecValue } from '../../lib/calendar-view/zman-spec';
 import { communityOfUser, offeredIn } from '../zmanim/spec';
+import { calendarIdForLog } from '../../lib/log-safe';
 
 export type WriteResult =
   // leftIn: a cross-source move made its copy, but the original is still in that calendar
@@ -163,7 +164,7 @@ export async function createItem(user: UserConfig, cmd: CreateCommand, tz: strin
       const event = await createNativeEvent({ ...base, ...times, calendarCuid, ...(cmd.alert !== undefined ? { alert: cmd.alert } : {}), ...(cmd.birthday ? { birthday: true } : {}) });
       const calendar = await prisma.nativeCalendar.findUnique({ where: { id: event.calendarId } });
       if (calendar) await clearCaches(user, [calendar], [null]);
-      trackActivityAsync(user.id, 'voice_event_created', { calendar_id: placed ?? `native:${calendarCuid}`, source: 'app' });
+      trackActivityAsync(user.id, 'voice_event_created', { calendar_id: calendarIdForLog(placed ?? `native:${calendarCuid}`), source: 'app' });
       return { status: 'ok', key: itemKeyOf(event.id, rrule ? event.startsAt : undefined) };
     }
 
@@ -203,7 +204,7 @@ export async function createItem(user: UserConfig, cmd: CreateCommand, tz: strin
     });
     const calendar = await prisma.nativeCalendar.findUnique({ where: { id: reminder.calendarId } });
     if (calendar) await clearCaches(user, [calendar], [resolved.forUserId]);
-    trackActivityAsync(user.id, 'voice_event_created', { calendar_id: resolved.calendarId, source: 'app' });
+    trackActivityAsync(user.id, 'voice_event_created', { calendar_id: calendarIdForLog(resolved.calendarId), source: 'app' });
     trackActivityAsync(user.id, 'native_reminder_created', {
       for_partner: resolved.forUserId !== null,
       ...(resolved.forBoth ? { for_both: true } : {}),

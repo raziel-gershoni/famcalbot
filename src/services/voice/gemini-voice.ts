@@ -18,6 +18,7 @@ import { wallTimeToInstant } from '../../utils/wall-time';
 import type { ModelZman } from '../zmanim/spec';
 import { readSpokenHebrewDate, resolveSpokenHebrewDate } from '../hebrew-date-resolve';
 import { geminiRetryVerdict, withGeminiRetry } from '../gemini-retry';
+import { calendarIdForLog } from '../../lib/log-safe';
 
 /**
  * Who a reminder can be for, as the extraction prompt names them. Each name comes as the
@@ -807,7 +808,8 @@ export function parseGeminiEventResponse(
     if (!matchedCalendar) {
       const defaultId = defaultCalendarFor(calendars);
       matchedCalendar = defaultId ? calendars.find(c => c.calendarId === defaultId) : undefined;
-      console.warn(`[Gemini] Could not match calendarId "${geminiCalId}" / name "${eventData.calendarName}" to user calendars, using the default "${matchedCalendar?.calendarId ?? 'the FamCal main'}"`);
+      // Not the model's id or name: a calendar can be named after a person, and a Google id is an address
+      console.warn(`[Gemini] Could not match the calendar the model named (${geminiCalId ? 'an id' : 'a name'}) to the user's calendars, using the default ${matchedCalendar ? calendarIdForLog(matchedCalendar.calendarId) : 'the FamCal main'}`);
     }
     const resolvedCalendarId = matchedCalendar?.calendarId;
     const resolvedCalendarName = matchedCalendar?.name;
