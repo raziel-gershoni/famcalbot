@@ -511,7 +511,7 @@ async function main() {
       assert(unhandled.length === 0, `${variant.name}: unhandledRejection fired: ${unhandled.map(String).join(', ')}`);
       assert(sentBy('sendPhoto').length === 1, `${variant.name}: photos ${sentBy('sendPhoto').length}`);
       const failure = errorsMatching('[Weather] Voice generation failed');
-      assert(failure.length === 1 && failure[0].text.includes('forecast boom') && failure[0].text.includes(String(TG_CHAT)), `${variant.name}: log ${JSON.stringify(failure)}`);
+      assert(failure.length === 1 && failure[0].text.includes('forecast boom') && failure[0].text.includes('for user 7:'), `${variant.name}: log ${JSON.stringify(failure)}`);
       assert(voiceCalls.length === 0, `${variant.name}: voice calls ${voiceCalls.length}`);
       const recording = intervalsLabelled('telegram:audio', run.startedAt);
       assert(recording.length === 1 && recording[0].clearedAt !== undefined, `${variant.name}: "recording" interval ${recording.length ? 'never cleared' : 'never started'}`);
