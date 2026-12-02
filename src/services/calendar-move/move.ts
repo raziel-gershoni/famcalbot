@@ -51,6 +51,7 @@ import {
   deleteNativeEvent,
 } from '../native-calendar/event-store';
 import { MOVED_FROM, fromGoogleEvent, googleCrossRefusal, googleSlotOf, isInstanceAt, toGoogleEvent, type CrossRefusal } from './mapper';
+import { calendarIdForLog } from '../../lib/log-safe';
 
 type GClient = calendar_v3.Calendar;
 type Scope = UpdateCommand['scope'];
@@ -219,7 +220,7 @@ async function famcalToGoogle(user: UserConfig, key: ItemKey, scope: Scope, to: 
   const { copy } = mapped;
 
   const client = getCalendarClient(user.googleRefreshToken);
-  const ids: Record<string, unknown> = { user_id: user.id, series_id: series.id, from_calendar_id: `native:${calendar.id}`, to_calendar_id: to };
+  const ids: Record<string, unknown> = { user_id: user.id, series_id: series.id, from_calendar_id: calendarIdForLog(`native:${calendar.id}`), to_calendar_id: calendarIdForLog(to) };
   run.touchedGoogle = true;
 
   // 1. The copy, new and whole. An earlier attempt's copy in the destination is taken back
@@ -348,7 +349,7 @@ async function googleToFamcal(user: UserConfig, key: GoogleItemKey, scope: Scope
   if (googleCrossRefusal({ ...read.event, recurrence: undefined }) === 'meet') return refused('meet');
 
   const client = getCalendarClient(user.googleRefreshToken);
-  const ids: Record<string, unknown> = { user_id: user.id, event_id: masterId, from_calendar_id: key.calendarId, to_calendar_id: to };
+  const ids: Record<string, unknown> = { user_id: user.id, event_id: masterId, from_calendar_id: calendarIdForLog(key.calendarId), to_calendar_id: calendarIdForLog(to) };
   const master = read.master ?? read.event;
   let listed: calendar_v3.Schema$Event[] = [];
   if (read.master) {

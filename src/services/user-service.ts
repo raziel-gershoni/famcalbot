@@ -87,7 +87,7 @@ export async function updateWhatsAppBsuid(userId: number, bsuid: string): Promis
     where: { id: userId },
     data: { whatsappBsuid: bsuid }
   });
-  console.log(`[User] Backfilled BSUID for user ${userId}: ${bsuid.substring(0, 10)}...`);
+  console.log(`[User] Backfilled BSUID for user ${userId}`);
 }
 
 /**

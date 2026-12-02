@@ -825,7 +825,7 @@ async function main() {
     const cached = decode(rawCache) as Row[] | null;
     const { openSecret } = await load('src/utils/encryption.ts');
     assert(cached?.some(u => u.id === 9 && openSecret(u.googleToken) === 'google-rt-new' && u.calendarSource === 'NATIVE'), `reminder cache ${show(cached)}`);
-    assert(adminNotes.some(n => n.startsWith('Token Refreshed: User 9 ')), `admin notes ${show(adminNotes)}`);
+    assert(adminNotes.some(n => n === 'Token Refreshed: Refreshed their Google Calendar token'), `admin notes ${show(adminNotes)}`);
     assert(redisStore.has('googleConnected:9') && redisTtl.get('googleConnected:9') === 15 * 60, `flag ${redisStore.get('googleConnected:9')} ttl ${redisTtl.get('googleConnected:9')}`);
     assert(pendingKeys().length === 0, 'the pending entry is still there');
     const reply = sentTo(TAL_TG).at(-1);
@@ -1467,7 +1467,7 @@ async function main() {
     await tgWebhook(tgText(TAL_TG, `/start gc_${await pendingFor(9)}`));
     const at = adminNotes.findIndex(n => n.startsWith('Token Refreshed'));
     const note = adminNotes[at] ?? '';
-    assert(note === 'Token Refreshed: User 9 successfully refreshed their Google Calendar token', `note ${show(note)}`);
+    assert(note === 'Token Refreshed: Refreshed their Google Calendar token', `note ${show(note)}`);
     assert(show(adminSubjects[at]) === show({ userId: 9, name: userRow(9).name }), `subject ${show(adminSubjects[at])}`);
   });
 

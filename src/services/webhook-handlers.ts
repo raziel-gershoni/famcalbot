@@ -685,11 +685,19 @@ export async function handleWhatsAppWebhook(
     for (const status of statuses) {
       const errorInfo = status.errors?.[0];
       if (status.status === 'failed') {
+        // Who it was for, by their FamCal id: the recipient's number stays out of the logs and Sentry
+        let failedUser: UserConfig | null = null;
+        try {
+          const { getUserByWhatsAppId } = await import('./user-service');
+          failedUser = await getUserByWhatsAppId(/^\d+$/.test(status.recipient_id) ? `+${status.recipient_id}` : status.recipient_id);
+        } catch (lookupError) {
+          console.error(`[WhatsApp Status] Could not read the recipient of msg=${status.id}:`, lookupError);
+          captureError(lookupError, 'whatsapp-status-recipient', { message_id: status.id }, 'warning');
+        }
         const metaError = errorInfo
           ? `code=${errorInfo.code} title="${errorInfo.title}" ${errorInfo.message || ''}`
           : '';
-        // The message id says which send it was; the recipient's number stays out of the logs and Sentry
-        console.error(`[WhatsApp Status] FAILED msg=${status.id}`, metaError);
+        console.error(`[WhatsApp Status] FAILED msg=${status.id} user=${failedUser?.id ?? 'unknown'}`, metaError);
         // Surface every Meta delivery failure to Sentry so they're not lost in stdout.
         // 131026 (Message undeliverable) and 131047 (24h window) are the common ones — they typically
         // mean policy/state issues (closed 24h window, recipient not on WA, ToS not accepted).
@@ -698,6 +706,7 @@ export async function handleWhatsAppWebhook(
           'whatsapp-status-failed',
           {
             message_id: status.id,
+            user_id: failedUser?.id,
             error_code: errorInfo?.code,
             error_title: errorInfo?.title,
             error_message: errorInfo?.message,
@@ -710,9 +719,6 @@ export async function handleWhatsAppWebhook(
             const { isUnreachableError } = await import('../lib/delivery-errors');
             const failure = Object.assign(new Error(`WhatsApp delivery failed: ${errorInfo.title}`), { whatsappError: errorInfo });
             if (isUnreachableError(failure)) {
-              const recipient = /^\d+$/.test(status.recipient_id) ? `+${status.recipient_id}` : status.recipient_id;
-              const { getUserByWhatsAppId } = await import('./user-service');
-              const failedUser = await getUserByWhatsAppId(recipient);
               if (failedUser) {
                 const { markUnreachableAfterWhatsAppFailure } = await import('../lib/user-reachability');
                 await markUnreachableAfterWhatsAppFailure(failedUser, failure);

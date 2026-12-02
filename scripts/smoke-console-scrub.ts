@@ -80,7 +80,22 @@ check('a logged HTTP client error prints none of the request it sent (a message\
   assert(!line.includes('GQ-SENTINEL-77') && !line.includes('Dinner') && !line.includes('answerGuestQuery'), `the request is in the log:\n${line}`);
   assert(line.includes('[ETELEGRAM] (HTTP 400): ETELEGRAM: 400 Bad Request: query is too old'), `the line lost its meaning:\n${line}`);
   const plain = new Error('no response here');
-  assert(withoutHttpResponse(plain) === plain && withoutHttpResponse('text') === 'text', 'an error with no response, or a non-error, is changed');
+  assert(withoutHttpResponse(plain) === plain && withoutHttpResponse('text') === 'text', 'an error with no response and no request, or a non-error, is changed');
+});
+
+check('a Google request that got no answer (gaxios: a `.config` with the URL and the body, no response) prints neither its body (an event\'s title) nor a calendar\'s address, only its name, code, status and message; a Google answer\'s status is read too; a Calendar API URL anywhere in a line loses its calendar id and a move\'s destination', () => {
+  const config = { method: 'POST', url: 'https://www.googleapis.com/calendar/v3/calendars/dana.levi%40gmail.com/events', data: { summary: 'TITLE-SENTINEL dentist', description: 'DESC-SENTINEL' } };
+  const noAnswer = Object.assign(new Error('request to https://www.googleapis.com/calendar/v3/calendars/dana.levi%40gmail.com/events failed, reason: socket hang up'), { code: 'ECONNRESET', config });
+  const answered = Object.assign(new Error('Requested entity was not found.'), { status: 404, config, response: { status: 404, data: { error: { message: 'Not Found' } }, config } });
+  const { target, lines } = capturedConsole();
+  target.error('[calendar-fetch-range]', noAnswer);
+  target.warn('[calendar-google-item]', answered);
+  target.log(`[calendar] moved to https://www.googleapis.com/calendar/v3/calendars/c_1%40group.calendar.google.com/events/ev1/move?destination=noa%40gmail.com&sendUpdates=none`);
+  const line = lines.join('\n');
+  assert(!/TITLE-SENTINEL|DESC-SENTINEL|dana|noa/.test(line), `the request or an address is in the log:\n${line}`);
+  assert(line.includes('[ECONNRESET]: request to https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events failed, reason: socket hang up'), `the no-answer line lost its meaning:\n${line}`);
+  assert(line.includes('(HTTP 404): Requested entity was not found.'), `the answered line lost its status:\n${line}`);
+  assert(line.includes('/calendars/[scrubbed]/events/ev1/move?destination=[scrubbed]&sendUpdates=none'), `the move line:\n${line}`);
 });
 
 check('a logged Bot API network failure whose cause names the request URL prints no bot token, but still says what went wrong', () => {

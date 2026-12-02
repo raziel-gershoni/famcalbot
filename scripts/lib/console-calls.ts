@@ -100,7 +100,7 @@ export function callsIn(text: string, pattern: RegExp = CONSOLE_CALL): MaskedCal
  * (`place.timeZone`, `location.length`) and true when it is the value itself (a ${} expression's end, an argument, an
  * object's key or shorthand, a spread).
  */
-export function wordsOf(args: string): { word: string; isValue: boolean; isKey: boolean; owner: string | null }[] {
+export function wordsOf(args: string): { word: string; isValue: boolean; isKey: boolean; afterDot: boolean; owner: string | null }[] {
   return [...args.matchAll(/[A-Za-z_$][\w$]*/g)].map(w => {
     const head = args.slice(0, w.index);
     const after = args.slice(w.index! + w[0].length).trimStart();
@@ -112,6 +112,8 @@ export function wordsOf(args: string): { word: string; isValue: boolean; isKey: 
       isValue: !(after.startsWith('.') && !after.startsWith('...')) && !after.startsWith('?.'),
       // An object's key (`{ phone: x }`, `, name: y`): its name, not data; the value after it is read on its own
       isKey: /[{,]\s*$/.test(head) && after.startsWith(':'),
+      // Read as a property of something (`user!.name`, `list[0].name`, `(await f()).name` too, whose owner is no name)
+      afterDot: /(?:^|[^.])\??\.\s*$/.test(head),
       owner: before && !spread ? before[1] : null,
     };
   });

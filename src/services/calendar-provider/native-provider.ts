@@ -396,7 +396,7 @@ export const nativeProvider: CalendarProvider = {
         eventId: encodeEventId(event.id),
       };
     } catch (err) {
-      return toErrorResult<CreateEventResult>(err, { user_id: user.id, calendar_id: calendarId });
+      return toErrorResult<CreateEventResult>(err, { user_id: user.id, calendar_id: calendarIdForLog(calendarId) });
     }
   },
 
@@ -417,7 +417,7 @@ export const nativeProvider: CalendarProvider = {
         ...(result.clearedPings.length > 0 ? { clearedPings: result.clearedPings } : {}),
       };
     } catch (err) {
-      return toErrorResult<UpdateEventResult>(err, { user_id: user.id, calendar_id: calendarId, event_id: eventId });
+      return toErrorResult<UpdateEventResult>(err, { user_id: user.id, calendar_id: calendarIdForLog(calendarId), event_id: eventId });
     }
   },
 
@@ -441,7 +441,7 @@ export const nativeProvider: CalendarProvider = {
       });
       return { success: true };
     } catch (err) {
-      return toErrorResult<DeleteEventResult>(err, { user_id: user.id, calendar_id: calendarId, event_id: eventId });
+      return toErrorResult<DeleteEventResult>(err, { user_id: user.id, calendar_id: calendarIdForLog(calendarId), event_id: eventId });
     }
   },
 

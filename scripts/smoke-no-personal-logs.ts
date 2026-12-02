@@ -66,22 +66,28 @@ const TEXT = new Set(['summary', 'title', 'description', 'attendees', 'organizer
 /** A person's name. */
 const NAME = new Set(['name', 'first_name', 'firstName', 'last_name', 'lastName', 'username', 'userName', 'personName', 'contactName', 'displayName']);
 /** A calendar's id: a person's Google calendar is named by their email address (calendarIdForLog shows it as <address>). */
-const CALENDAR_ID = new Set(['calendarId', 'onCalendar', 'moveTo', 'googleCalendarId', 'targetCalendarId', 'sourceCalendarId', 'destinationCalendarId']);
+// A FamCal calendar's id (nativeCalendarId) is no address and stays as it is
+const CALENDAR_ID = /^(?:(?!native)\w*calendar_?id|onCalendar|moveTo)$/i;
 /**
  * What a TEXT or NAME word may be read from: an error's, a status's or our own fixed thing's, never a person's. `error.name`,
  * `errorInfo.title` (Meta's error title), `template.name` (our WhatsApp template), `provider.name` (FamCal or Google).
  */
-const NOT_A_PERSON = new Set(['error', 'err', 'e', 'cause', 'errorInfo', 'problem', 'provider', 'template', 'MODEL_CONFIG', 'config', 'constructor', 'step', 'tool', 'model', 'plan', 'feature', 'track', 'command', 'cmd', 'module', 'mod', 'fn', 'zone', 'cookie', 'header', 'field', 'key', 'kind', 'job', 'task', 'queue', 'test', 'check', 'route', 'action', 'span']);
+const NOT_A_PERSON = new Set(['error', 'err', 'errorInfo', 'problem', 'provider', 'template', 'config', 'MODEL_CONFIG', 'constructor']);
 
 /** The Sentry calls (and the admin notifier, which sends to Sentry): every argument but notifyAdminWarning's 3rd and 4th, which go to the admins' Telegram chat only. */
-const SENTRY_CALL = /\b(?:captureError|captureWarning|captureInfo|captureException|captureMessage|captureSignInFailure|addBreadcrumb|setUser|setUserContext|setExtra|setExtras|setTag|setTags|setContext|notifyAdminError|trackActivity|trackActivityAsync)\s*\(/g;
+const SENTRY_CALL = /\b(?:captureError|captureWarning|captureInfo|captureException|captureMessage|captureSignInFailure|addBreadcrumb|setUser|setUserContext|setExtra|setExtras|setTag|setTags|setContext|notifyAdminError|trackActivity|trackActivityAsync|googleWriteFailure|googleFailure)\s*\(/g;
 const ADMIN_WARNING_CALL = /\bnotifyAdminWarning\s*\(/g;
 
 /** The arguments with every calendarIdForLog(...) emptied: what it is given is shown safely. */
 const withoutSafeIds = (args: string) => args.replace(/\bcalendarIdForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'calendarIdForLog()');
 
-/** A calendar id's entry whose value is anything but calendarIdForLog(...), whatever the value is called. */
-const UNSAFE_CALENDAR_ENTRY = /\b(?:calendar_id|calendarId)\s*:(?!\s*calendarIdForLog\(\)\s*[,}])/g;
+/** A calendar id's entry (`calendar_id:`, `to_calendar_id:`, `calendarId:`) whose value is anything but calendarIdForLog(...), whatever the value is called. */
+const UNSAFE_CALENDAR_ENTRY = /\b(?!native)\w*calendar_?id\s*:(?!\s*(?:calendarIdForLog\(\)\s*[,}]|string\b))/gi;
+/**
+ * A log field named in snake case (`calendar_id`, `to_calendar_id`: the codebase's name for a Sentry extra or an analytics
+ * field), anywhere in a file: an extras object is often built before the call that sends it (`const ids = { ... }`).
+ */
+const UNSAFE_CALENDAR_FIELD = /\b(?!native)[a-z_]*calendar_id\s*:(?!\s*(?:calendarIdForLog\(\)\s*[,}]|string\b))/g;
 
 /** What a call's masked arguments hold that a log must not: '<word> (<kind>)' per hit. */
 function personalIn(args: string): string[] {
@@ -90,29 +96,33 @@ function personalIn(args: string): string[] {
   for (const w of wordsOf(withoutSafeIds(args))) {
     if (!w.isValue || w.isKey) continue;
     if (PHONE.has(w.word)) hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (phone)`);
-    else if (CALENDAR_ID.has(w.word) && w.word !== 'calendarIdForLog') hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (calendar id)`);
+    else if (CALENDAR_ID.test(w.word)) hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (calendar id)`);
     else if ((TEXT.has(w.word) || NAME.has(w.word)) && !(w.owner && NOT_A_PERSON.has(w.owner))) {
       // A bare `name` is a variable of the code (a step's, an error's, a route's); a person's name is read from someone
-      if (w.word === 'name' && !w.owner) continue;
+      if (w.word === 'name' && !w.afterDot) continue;
       hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (${NAME.has(w.word) ? 'name' : 'text'})`);
     }
   }
   return hits;
 }
 
-/** Every console and Sentry call of a text that holds a person's data, as 'line N: what'. */
+/** Every console and Sentry call of a text that holds a person's data, as 'line N: what' (each once). */
 function personalCalls(text: string): string[] {
-  const out: string[] = [];
+  const out = new Set<string>();
   const report = (calls: MaskedCall[], pick: (call: MaskedCall) => string) => {
     for (const call of calls) {
       const hits = personalIn(pick(call));
-      if (hits.length) out.push(`line ${call.line}: ${hits.join(', ')}`);
+      for (const hit of hits) out.add(`line ${call.line}: ${hit}`);
     }
   };
   report(callsIn(text, CONSOLE_CALL), c => c.args);
   report(callsIn(text, SENTRY_CALL), c => c.args);
   report(callsIn(text, ADMIN_WARNING_CALL), c => `(${argsOf(c.args).slice(0, 2).join(',')})`);
-  return out;
+  const masked = withoutSafeIds(maskCode(text));
+  for (const m of masked.matchAll(UNSAFE_CALENDAR_FIELD)) {
+    out.add(`line ${masked.slice(0, m.index).split('\n').length}: ${m[0].replace(/\s*:.*$/, '')}: not through calendarIdForLog (calendar id)`);
+  }
+  return [...out];
 }
 
 async function main() {
@@ -135,7 +145,15 @@ async function main() {
       "trackActivityAsync(user.id, 'voice_event_created', { calendar_id: target, source: 'app' })",
       'console.warn(`calendar ${log.calendarId} failed`)',
       'console.warn(`[VoiceShow] dropped ${JSON.stringify(t.text)}`)',
-    ]) assert(personalCalls(probe).length === 1, `the scanner misses ${show(probe)}: ${show(personalCalls(probe))}`);
+      "console.log('[x] created', cmd.title)",
+      "console.log('[x] titles', events.map(e => e.summary))",
+      'console.log(`[x] for ${user!.name}`)',
+      'console.log(`[x] for ${users[0].name}`)',
+      "captureError(e, 'x', { from_calendar_id: key.calendarId, to_calendar_id: to })",
+      "captureError(e, 'x', { calendar_id })",
+      "const ids = { user_id: user.id, to_calendar_id: to };",
+      "return googleWriteFailure(error, 'calendar-create-event', { who: user.name });",
+    ]) assert(personalCalls(probe).length >= 1, `the scanner misses ${show(probe)}: ${show(personalCalls(probe))}`);
   });
 
   await check('#2 and lets the right ones be: ids, counts, lengths, kinds, keys, an error\'s or our own thing\'s name, a calendar id through calendarIdForLog, an admin warning\'s chat-only name, a word in a string or a comment', () => {
@@ -157,6 +175,10 @@ async function main() {
       "/* console.log(phone) */ console.log('x')",
       'const phone = 1; foo(phone)',
       'console.log(`${summary.length} chars`)',
+      "const ids = { user_id: user.id, to_calendar_id: calendarIdForLog(to), from_calendar_id: calendarIdForLog(`native:${id}`) };",
+      'await calendar.events.insert({ calendarId, requestBody })',
+      "console.warn(`[google-sync] link for calendar ${request.nativeCalendarId}`)",
+      'function f(ids: { user_id: number; calendar_id: string }) {}',
     ]) assert(personalCalls(fine).length === 0, `the scanner flags ${show(fine)}: ${show(personalCalls(fine))}`);
   });
 
@@ -175,6 +197,7 @@ async function main() {
     const { calendarIdForLog } = (await import(path.join(ROOT, 'src/lib/log-safe.ts'))) as Row;
     const want: [string | null | undefined, string][] = [
       ['dana.levi@gmail.com', '<address>'],
+      ['dana.levi%40gmail.com', '<address>'],
       ['someone@company.co.il', '<address>'],
       ['c_8f2a1b3c4d5e6f@group.calendar.google.com', 'c_8f2a1b3c4d5e6f@group.calendar.google.com'],
       ['he.jewish#holiday@group.v.calendar.google.com', 'he.jewish#holiday@group.v.calendar.google.com'],

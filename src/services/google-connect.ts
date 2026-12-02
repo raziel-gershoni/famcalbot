@@ -292,7 +292,7 @@ export async function commitGoogleToken(ownerUserId: number, refreshToken: strin
   const { notifyAdminWarning } = await import('../utils/error-notifier');
   await notifyAdminWarning(
     'Token Refreshed',
-    `User ${user.id} successfully refreshed their Google Calendar token`,
+    'Refreshed their Google Calendar token',
     { userId: user.id, name: user.name }
   ).catch(err => captureError(err, 'oauth-admin-notify', {}, 'warning'));
 

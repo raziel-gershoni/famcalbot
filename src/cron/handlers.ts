@@ -650,19 +650,17 @@ export async function handleSetupReminders(): Promise<CronResult> {
     try {
       const { notifyAdminWarning } = await import('../utils/error-notifier');
       const { escapeHtml } = await import('../utils/html');
-      // Sentry gets the user ids; the names are for the admins' chat only (notifyAdminWarning's chatOnly)
-      const formatUserList = (type: ReminderResult['type'], line: (r: ReminderResult) => string) => {
-        const users = results.filter(r => r.type === type && r.success);
-        if (users.length === 0) return null;
-        return `${type.charAt(0).toUpperCase() + type.slice(1)} (${users.length}):\n${users.map(line).join('\n')}`;
-      };
-      const list = (line: (r: ReminderResult) => string) =>
-        (['calendars', 'reconnect', 'location'] as const).map(type => formatUserList(type, line)).filter(Boolean).join('\n\n');
+      // Sentry gets the counts; who they went to, by id and name, is for the admins' chat only (chatOnly)
+      const sent = (type: ReminderResult['type']) => results.filter(r => r.type === type && r.success);
+      const TYPES = ['calendars', 'reconnect', 'location'] as const;
+      const details = TYPES.filter(type => sent(type).length > 0)
+        .map(type => `${type.charAt(0).toUpperCase() + type.slice(1)} (${sent(type).length}):\n${sent(type).map(r => `• user ${r.userId} ${escapeHtml(r.name)} (attempt ${r.attempt + 1})`).join('\n')}`)
+        .join('\n\n');
       await notifyAdminWarning(
         'Setup Reminders Sent',
-        `Sent ${successCount} setup reminder(s) to incomplete users.\n\n${list(r => `• user ${r.userId} (attempt ${r.attempt + 1})`)}`,
+        `Sent ${successCount} setup reminder(s) to incomplete users: ${TYPES.map(type => `${type} ${sent(type).length}`).join(', ')}.`,
         undefined,
-        list(r => `• ${escapeHtml(r.name)} (attempt ${r.attempt + 1})`)
+        details
       );
     } catch (notifyError) {
       console.error('[Setup Reminders] Failed to notify admin:', notifyError);

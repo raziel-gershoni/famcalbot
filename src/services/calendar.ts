@@ -357,7 +357,7 @@ export async function createEvent(
       ...(eventId && eventBody.recurrence ? { instanceId: await firstInstanceId(calendar, calendarId, eventId) } : {}),
     };
   } catch (error) {
-    return googleWriteFailure(error, 'calendar-create-event', { calendar_id: calendarId });
+    return googleWriteFailure(error, 'calendar-create-event', { calendar_id: calendarIdForLog(calendarId) });
   }
 }
 
@@ -906,7 +906,7 @@ export async function updateEvent(
     if (masterId && scope === 'all') return await updateSeries(calendar, calendarId, eventId, masterId, updates);
     return await updateOne(calendar, calendarId, eventId, updates);
   } catch (error) {
-    return googleWriteFailure(error, fromOccurrence ? 'calendar-update-following' : 'calendar-update-event', { calendar_id: calendarId, event_id: eventId, scope });
+    return googleWriteFailure(error, fromOccurrence ? 'calendar-update-following' : 'calendar-update-event', { calendar_id: calendarIdForLog(calendarId), event_id: eventId, scope });
   }
 }
 
@@ -1132,7 +1132,7 @@ export async function deleteEvent(
     await calendar.events.delete({ calendarId, eventId: scope === 'all' && masterId ? masterId : eventId });
     return { success: true };
   } catch (error) {
-    return googleWriteFailure(error, scope === 'following' ? 'calendar-delete-following' : 'calendar-delete-event', { calendar_id: calendarId, event_id: eventId, scope });
+    return googleWriteFailure(error, scope === 'following' ? 'calendar-delete-following' : 'calendar-delete-event', { calendar_id: calendarIdForLog(calendarId), event_id: eventId, scope });
   }
 }
 
@@ -1156,7 +1156,7 @@ export async function moveEvent(refreshToken: string, fromCalendarId: string, ev
     const response = await calendar.events.move({ calendarId: fromCalendarId, eventId, destination: toCalendarId });
     return { success: true, eventId: response.data.id || eventId };
   } catch (error) {
-    return googleWriteFailure(error, 'calendar-move-event', { calendar_id: fromCalendarId, to_calendar_id: toCalendarId, event_id: eventId });
+    return googleWriteFailure(error, 'calendar-move-event', { calendar_id: calendarIdForLog(fromCalendarId), to_calendar_id: calendarIdForLog(toCalendarId), event_id: eventId });
   }
 }
 

@@ -289,6 +289,8 @@ async function main() {
       if (show(names) !== show(want)) problems.push(`the server's integrations ${show(names)}, want ${show(want)}`);
       const http = list.find((i) => i.name === 'Http');
       if (http?.options?.trackIncomingRequestsAsSessions !== false || http?.options?.disableIncomingRequestSpans !== true) problems.push(`the server's Http integration ${show(http?.options)}`);
+      // No request body: a webhook's is a person's message, name and phone number (the SDK attaches up to 10 kB by default)
+      if (http?.options?.maxIncomingRequestBodySize !== 'none') problems.push(`the server's Http integration attaches request bodies: ${show(http?.options)}`);
     }
     assert(problems.length === 0, problems.join('; '));
   });
@@ -467,7 +469,7 @@ async function main() {
     assert(scrub.scrubUrl(scrub.scrubUrl(`/api/v1/day?${query}`)) === scrub.scrubUrl(`/api/v1/day?${query}`), 'a second scrub changes the URL');
   });
 
-  await check('#18 a Google calendar\'s id (a person\'s email address, for their primary calendar or one shared with them) scrubbed from the Calendar API\'s paths in urls, breadcrumbs, the transaction name and span descriptions, encoded or not; a second scrub changes nothing; the host, the rest of the path, the event id and other Google paths kept', () => {
+  await check('#18 a Google calendar\'s id (a person\'s email address, for their primary calendar or one shared with them) scrubbed from the Calendar API\'s paths and a move\'s destination in urls, breadcrumbs, the transaction name, span descriptions and an error\'s message, encoded or not; a second scrub changes nothing; the host, the rest of the path, the event id and other Google paths kept', () => {
     const ADDRESS = 'dana.levi@gmail.com';
     const cases: [string, string][] = [
       [`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(ADDRESS)}/events?timeMin=2026-12-02`, 'https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events?timeMin=2026-12-02'],
@@ -489,6 +491,13 @@ async function main() {
     for (const kept of ['https://www.googleapis.com/calendar/v3/colors', 'https://oauth2.googleapis.com/token', 'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader']) {
       assert(scrub.scrubUrl(kept) === kept, `${kept} was changed: ${scrub.scrubUrl(kept)}`);
     }
+    // A move names its destination in the query; a request that got no answer names its URL in the error's message
+    const move = `https://www.googleapis.com/calendar/v3/calendars/c_1%40group.calendar.google.com/events/ev1/move?destination=${encodeURIComponent(ADDRESS)}&sendUpdates=none`;
+    assert(scrub.scrubUrl(move) === 'https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events/ev1/move?destination=[scrubbed]&sendUpdates=none', `move ${scrub.scrubUrl(move)}`);
+    const failed = `request to https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(ADDRESS)}/events failed, reason: socket hang up`;
+    const event = scrub.scrubServerEvent({ exception: { values: [{ type: 'GaxiosError', value: failed }] }, message: `GET ${move}`, logentry: { message: failed } });
+    assert(!leaks(event) && event.exception.values[0].value === 'request to https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events failed, reason: socket hang up', `error event ${show(event)}`);
+    assert(scrub.scrubGoogleCalendarIds(`${failed} (then ${move})`) === 'request to https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events failed, reason: socket hang up (then https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events/ev1/move?destination=[scrubbed]&sendUpdates=none)', `text ${scrub.scrubGoogleCalendarIds(`${failed} (then ${move})`)}`);
   });
 
   let failed = 0;

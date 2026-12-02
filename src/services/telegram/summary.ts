@@ -484,8 +484,8 @@ async function sendReconnectNotice(user: UserConfig, platform: DeliveryPlatform,
   await notifyAdminWarning(
     reason === 'scopes' ? 'Insufficient Scopes' : 'Token Expired',
     reason === 'scopes'
-      ? `User ${user.id} has a Google token with insufficient scopes; their summary went out with FamCal only`
-      : `User ${user.id} needs to refresh their Google Calendar token`,
+      ? 'Has a Google token with insufficient scopes; their summary went out with FamCal only'
+      : 'Needs to refresh their Google Calendar token',
     { userId: user.id, name: user.name }
   );
 }

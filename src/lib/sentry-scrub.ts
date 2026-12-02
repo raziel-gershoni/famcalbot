@@ -52,6 +52,10 @@ interface ScrubbableBreadcrumb {
 
 interface ScrubbableEvent {
   request?: ScrubbableRequest;
+  /** An error's type and message: a Google request that got no answer names its URL, a calendar id in its path */
+  exception?: { values?: { value?: string }[] };
+  message?: string;
+  logentry?: { message?: string };
   /** A transaction event's name: a root span for an outgoing call is named by its URL */
   transaction?: string;
   contexts?: Record<string, Dict | undefined>;
@@ -63,10 +67,11 @@ const SCRUBBED = '[scrubbed]';
 const INIT_DATA_PARAM = /initData=[^&#]*/gi;
 /**
  * Query names whose value is a secret: the cron secret, image-link signatures, Meta's verify token, an OAuth code and
- * state, a one-time link's token, an id_token, an email address, and a partner invite's token.
+ * state, a one-time link's token, an id_token, an email address, a partner invite's token, and the Calendar API's move
+ * destination (a calendar id: a person's is their address).
  */
-const SECRET_PARAM_NAMES = ['secret', 'sig', 'hub.verify_token', 'code', 'state', 'token', 'id_token', 'email', 'invite'];
-const SECRET_PARAM = /(^|[?&])(secret|sig|hub\.verify_token|code|state|token|id_token|email|invite)=[^&#]*/gi;
+const SECRET_PARAM_NAMES = ['secret', 'sig', 'hub.verify_token', 'code', 'state', 'token', 'id_token', 'email', 'invite', 'destination'];
+const SECRET_PARAM = /(^|[?&])(secret|sig|hub\.verify_token|code|state|token|id_token|email|invite|destination)=[^&#]*/gi;
 /**
  * The Jewish times API's place (spec 2026-11-07-zmanim-api §3.6): /api/v1/*?city=…&lat=…&lon=… names a place, and no
  * Sentry field holds one. Its own rule beside the secret query values: URLs and queries, as SECRET_PARAM.
@@ -144,6 +149,16 @@ function scrubSecrets(text: string): string {
     .replace(INVITE_PATH, `/invite/${SCRUBBED}`)
     .replace(PUSH_SERVICE_PATH, `$1/${SCRUBBED}`)
     .replace(GOOGLE_CALENDAR_ID_PATH, `$1/${SCRUBBED}`);
+}
+
+/**
+ * A Google calendar's id out of any text: the Calendar API's paths and a move's destination. The console scrub
+ * (src/lib/console-scrub.ts) runs it on every line: a Google request that got no answer names its URL in its message.
+ */
+export function scrubGoogleCalendarIds(text: string): string {
+  return text
+    .replace(GOOGLE_CALENDAR_ID_PATH, `$1/${SCRUBBED}`)
+    .replace(/([?&])destination=[^&#\s"')]*/gi, `$1destination=${SCRUBBED}`);
 }
 
 /** A URL or path with initData, the secret query values and a bot token scrubbed, and no #fragment. */
@@ -265,6 +280,12 @@ export function scrubServerEvent<E extends ScrubbableEvent>(event: E): E {
   // onRequestError records the request path, query included
   const nextjs = event.contexts?.nextjs;
   if (nextjs && typeof nextjs.request_path === 'string') nextjs.request_path = scrubUrl(nextjs.request_path);
+  // An error's message and a captured message: a failed request's message names its URL
+  for (const exception of event.exception?.values ?? []) {
+    if (typeof exception.value === 'string') exception.value = scrubSecrets(exception.value);
+  }
+  if (typeof event.message === 'string') event.message = scrubSecrets(event.message);
+  if (typeof event.logentry?.message === 'string') event.logentry.message = scrubSecrets(event.logentry.message);
   return event;
 }
 

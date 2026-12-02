@@ -17,6 +17,14 @@ import { escapeHtml } from '../../utils/html';
 import { SOURCE_LINKS } from '../../site/data-sources';
 import { policyLinks, withPolicy } from '../../lib/plan-disclosure';
 import { trackActivityAsync, addBreadcrumb } from '../analytics-service';
+
+/**
+ * A command's caller as a log line or Sentry may show it before the account is read: a Telegram id, or only "whatsapp"
+ * (a WhatsApp chat's id is the person's phone number or BSUID). After the lookup, a line names the FamCal user id.
+ */
+function callerForLog(userId: number | string, platform: MessagingPlatform): number | string {
+  return platform === MessagingPlatform.TELEGRAM ? userId : 'whatsapp';
+}
 import { incrementUsage } from '../subscription-service';
 import { captureError } from '../../lib/error-capture';
 import { prisma } from '../../utils/prisma';
@@ -124,7 +132,7 @@ export async function handleStartCommand(
 
   addBreadcrumb('command_started', {
     command: '/start',
-    user_id: userId,
+    user_id: callerForLog(userId, platform),
     platform,
     has_args: Boolean(args),
   }, 'command');
@@ -225,7 +233,7 @@ export async function handleSummaryCommand(
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/summary',
-    user_id: userId,
+    user_id: callerForLog(userId, platform),
     platform,
     has_args: Boolean(args),
   }, 'command');
@@ -284,7 +292,7 @@ export async function handleWeatherCommand(
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/weather',
-    user_id: userId,
+    user_id: callerForLog(userId, platform),
     platform,
     has_args: Boolean(args),
   }, 'command');
@@ -300,7 +308,7 @@ export async function handleWeatherCommand(
 
   const user = await getUserByIdentifier(userId);
   if (!user) {
-    console.error(`User with ID ${userId} not found`);
+    console.error(`User with ID ${callerForLog(userId, platform)} not found`);
     return;
   }
 
@@ -342,7 +350,7 @@ export async function handleWeatherCommand(
     errorKey: 'weatherFetch',
     userId: user.id,
     commandName: 'Weather Command',
-    context: `User: ${userId}`, // never the place: the context goes to Sentry and the admin's chat
+    context: `User: ${user.id}`, // never the place: the context goes to Sentry and the admin's chat
     typingType: 'photo',
     operation: async () => {
       const { fetchWeather } = await import('../weather/forecast');
@@ -372,7 +380,7 @@ export async function handleWeatherCommand(
         const { generateWeatherInfographic } = await import('../weather/infographic');
         imageBuffer = await generateWeatherInfographic(buildInfographicConfig(weatherData, user.language, timezone, user.culture, airQualityData));
       } catch (err) {
-        console.error(`[Weather] Infographic generation failed for user ${userId}:`, err);
+        console.error(`[Weather] Infographic generation failed for user ${user.id}:`, err);
       }
 
       // Without a photo the forecast is the reply, so it stays inside the time budget.
@@ -419,7 +427,7 @@ export async function handleWeatherCommand(
           })
           .catch(err => {
             stopRecording();
-            console.error(`[Weather] Voice generation failed for user ${userId}:`, err);
+            console.error(`[Weather] Voice generation failed for user ${user.id}:`, err);
           });
       }
 
@@ -443,7 +451,7 @@ export async function handleLookaheadCommand(
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/lookahead',
-    user_id: userId,
+    user_id: callerForLog(userId, platform),
     platform,
   }, 'command');
 
@@ -458,7 +466,7 @@ export async function handleLookaheadCommand(
 
   const user = await getUserByIdentifier(userId);
   if (!user) {
-    console.error(`User with ID ${userId} not found`);
+    console.error(`User with ID ${callerForLog(userId, platform)} not found`);
     return;
   }
 
@@ -496,7 +504,7 @@ export async function handleLookaheadCommand(
     errorKey: 'lookaheadFetch',
     userId: user.id,
     commandName: 'Lookahead Command',
-    context: `User: ${userId}`,
+    context: `User: ${user.id}`,
     streamHandle,
     operation: async () => {
       const stageMessages = streamHandle ? await getBotMessages(userLanguage) : null;
@@ -532,7 +540,7 @@ export async function handleLookaheadCommand(
       // Generate voice message if enabled
       if (user.voiceSummaryEnabled) {
         sendWeeklyVoiceMessage(chatId, formattedLookahead, user, false, undefined, platform).catch(err =>
-          console.error(`[Lookahead] Voice generation failed for user ${userId}:`, err)
+          console.error(`[Lookahead] Voice generation failed for user ${user.id}:`, err)
         );
       }
     },
@@ -552,7 +560,7 @@ export async function handleNextWeekCommand(
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/nextweek',
-    user_id: userId,
+    user_id: callerForLog(userId, platform),
     platform,
   }, 'command');
 
@@ -567,7 +575,7 @@ export async function handleNextWeekCommand(
 
   const user = await getUserByIdentifier(userId);
   if (!user) {
-    console.error(`User with ID ${userId} not found`);
+    console.error(`User with ID ${callerForLog(userId, platform)} not found`);
     return;
   }
 
@@ -605,7 +613,7 @@ export async function handleNextWeekCommand(
     errorKey: 'nextWeekFetch',
     userId: user.id,
     commandName: 'Next Week Command',
-    context: `User: ${userId}`,
+    context: `User: ${user.id}`,
     streamHandle,
     operation: async () => {
       const stageMessages = streamHandle ? await getBotMessages(userLanguage) : null;
@@ -641,7 +649,7 @@ export async function handleNextWeekCommand(
       // Generate voice message if enabled
       if (user.voiceSummaryEnabled) {
         sendWeeklyVoiceMessage(chatId, formattedSummary, user, true, undefined, platform).catch(err =>
-          console.error(`[NextWeek] Voice generation failed for user ${userId}:`, err)
+          console.error(`[NextWeek] Voice generation failed for user ${user.id}:`, err)
         );
       }
     },
@@ -696,7 +704,7 @@ export async function handleFeedbackCommand(
 
   const user = await getUserByIdentifier(userId);
   if (!user) {
-    console.error(`[Feedback] User ${userId} (${platform}) not found`);
+    console.error(`[Feedback] User ${callerForLog(userId, platform)} (${platform}) not found`);
     return;
   }
 

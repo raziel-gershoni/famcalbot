@@ -10,8 +10,9 @@ Sentry.init({
 
   // Error reports only (src/lib/sentry-errors-only.ts; the Privacy Policy says error reports): no tracesSampleRate or
   // tracesSampler, no session (the SDK's defaults without ProcessSession, and the Http integration as @sentry/nextjs
-  // sets it up, with request sessions off), no count-only client reports
-  integrations: serverIntegrations(Sentry.httpIntegration({ disableIncomingRequestSpans: true, trackIncomingRequestsAsSessions: false })),
+  // sets it up, with request sessions off), no count-only client reports. No request body either (the SDK attaches up to
+  // 10 kB by default): a webhook's body is a person's message, name and phone number, an editor's save an event's title
+  integrations: serverIntegrations(Sentry.httpIntegration({ disableIncomingRequestSpans: true, trackIncomingRequestsAsSessions: false, maxIncomingRequestBodySize: 'none' })),
   sendClientReports: false,
 
   // Set environment
