@@ -86,7 +86,7 @@ Copy `.env.example` (production) or `.env.local.example` (local dev) and fill in
 | `TELEGRAM_LOGIN_CLIENT_ID`, `TELEGRAM_LOGIN_CLIENT_SECRET` | Optional. Telegram sign-in on famcal.bot (OpenID Connect): the Client ID and Client Secret from @BotFather → the bot → Login Widget (the secret is not the bot token); unset, the Telegram way is hidden and production startup logs a warning |
 | `GOOGLE_SIGNIN_CLIENT_ID`, `GOOGLE_SIGNIN_CLIENT_SECRET` | Optional. Google sign-in on famcal.bot: a Web client of its own in the Calendar's Google Cloud project, never `GOOGLE_CLIENT_ID`'s, with the redirect URI `https://famcal.bot/api/auth/google/callback`; unset, or the Calendar client's, the Google way is hidden and production startup logs a warning |
 | `GEMINI_API_KEY` | Gemini API key for text and voice |
-| `AI_MAX_TOKENS`, `AI_MAX_RETRIES` | Optional output-token and retry overrides |
+| `AI_MAX_TOKENS` | Optional output-token override (retries are fixed in code, `src/services/gemini-retry.ts`) |
 | `DATABASE_URL`, `DIRECT_URL` | Postgres: `DATABASE_URL` pooled, for the app (pool size and idle time are set in code, `src/utils/prisma-client.ts`; URL knobs such as `connection_limit` do nothing); `DIRECT_URL` direct, for migrations |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Redis for locks, caching, rate limiting |
 | `RESEND_API_KEY` | Optional. Resend's API key for the email sign-in codes (from `FamCal <signin@famcal.bot>`, replies to `privacy@famcal.bot`); unset, email sign-in is not offered, its routes answer 503 and production startup logs a warning |

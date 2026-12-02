@@ -31,13 +31,13 @@
 import { ThinkingLevel } from '@google/genai';
 import { getGemini } from '../ai-provider';
 import { getExtractionThinkingLevel } from '../../config/ai-models';
+import { withGeminiRetry } from '../gemini-retry';
 
 export { isSilent, loudestWindowDbfs, SILENCE_THRESHOLD_DBFS } from './audio-level';
 
 /** Result marker for "the voice note had no speech" - see VoiceIntentResult.error. */
 export const NO_SPEECH = 'no_speech';
 
-const SPEECH_GATE_TIMEOUT_MS = 15_000;
 const SPEECH_QUESTION =
   'Does this audio contain human speech (spoken words)? Answer with exactly one word: YES or NO.';
 const ADDRESSED_QUESTION =
@@ -68,7 +68,8 @@ export function detectAddressedSpeech(ogg: Buffer, modelId: string): Promise<boo
 async function askYesNo(ogg: Buffer, modelId: string, question: string): Promise<boolean> {
   const level = getExtractionThinkingLevel(modelId);
   try {
-    const response = await getGemini().models.generateContent({
+    // Retried by the one Gemini policy, with no timeout of our own (gemini-retry.ts).
+    const response = await withGeminiRetry('[SpeechGate]', () => getGemini().models.generateContent({
       model: modelId,
       contents: [{
         role: 'user',
@@ -83,9 +84,8 @@ async function askYesNo(ogg: Buffer, modelId: string, question: string): Promise
         // Thinking tokens count against this. Running out leaves no answer, which reads
         // as YES, so leave room well beyond the one-word answer.
         maxOutputTokens: 8192,
-        abortSignal: AbortSignal.timeout(SPEECH_GATE_TIMEOUT_MS),
       },
-    });
+    }));
     const answer = (response.text ?? '').trim().toUpperCase();
     // Anything other than a clear NO - YES, an empty reply, a hedge - counts as YES.
     return !(/\bNO\b/.test(answer) && !/\bYES\b/.test(answer));

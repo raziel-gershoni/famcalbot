@@ -5,6 +5,7 @@
  */
 
 import { getGemini, extractionConfig } from '../ai-provider';
+import { withGeminiRetry } from '../gemini-retry';
 import { ParsedEvent } from '../event-parser';
 import { getMessagingService } from '../telegram';
 import { MessageFormat } from '../messaging/types';
@@ -165,11 +166,12 @@ export async function handleEventCorrection(
       parts.push({ text: `\n\nUSER'S CORRECTION: "${correctionInput.text}"` });
     }
 
-    const response = await getGemini().models.generateContent({
+    // Retried by the one Gemini policy (gemini-retry.ts).
+    const response = await withGeminiRetry('[Correction Gemini]', () => getGemini().models.generateContent({
       model: AI_MODEL_ID,
       ...extractionConfig(AI_MODEL_ID),
       contents: [{ role: 'user', parts }],
-    });
+    }));
 
     let responseText: string;
     try {

@@ -194,7 +194,8 @@ function buildPromptData(
 type AITextDelta = (delta: string, accumulated: string) => void | Promise<void>;
 
 /**
- * Call AI provider with retry logic
+ * Call AI provider (retried by src/services/gemini-retry.ts). Throws once it gives up: no
+ * apology text stands in for a summary.
  * @param prompt - The prompt to send to AI
  * @param includeModelInfo - Whether to append model info footer (for admin only)
  * @param modelId - Optional model ID to override default model
@@ -220,9 +221,10 @@ async function callAI(
     const result = await generateAICompletion(prompt, modelId);
     return result.text + formatAdminFooter(result, includeModelInfo);
   } catch (error) {
+    // Logged and reported here; the caller decides what the person is told.
     console.error('Error generating summary with AI:', error);
     captureError(error, 'claude-ai-summary');
-    return 'Sorry, I could not generate a summary at this time.';
+    throw error;
   }
 }
 
@@ -361,7 +363,9 @@ ${weatherData.tomorrow ? `Tomorrow: High ${weatherData.tomorrow.tempMax}°C, Low
 
   // Call AI provider with retry logic, including model info if requested
   const tAICall = Date.now();
-  const result = await callAI(prompt, includeModelInfo, modelId, onTextDelta);
+  // A summary the model could not write (callAI logged why) is empty: deliverSummary answers it with the person's own
+  // "could not generate" line, and no voice note is made from it.
+  const result = await callAI(prompt, includeModelInfo, modelId, onTextDelta).catch(() => '');
   const aiCallMs = Date.now() - tAICall;
 
   console.log(`[AI Summary Timing] total=${Date.now() - t0}ms weather=${weatherMs}ms prompt=${promptMs}ms aiCall=${aiCallMs}ms`);

@@ -12,6 +12,7 @@
 import { redis } from '../../utils/redis';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { getGemini, extractionConfig } from '../ai-provider';
+import { withGeminiRetry } from '../gemini-retry';
 import { AI_MODEL_ID } from '../../config/ai-models';
 import { formatInTimeZone } from 'date-fns-tz';
 import { wallTimeToInstant } from '../../utils/wall-time';
@@ -142,11 +143,12 @@ export async function extractFieldPatch(
   }
 
   try {
-    const response = await getGemini().models.generateContent({
+    // Retried by the one Gemini policy (gemini-retry.ts).
+    const response = await withGeminiRetry('[Quick Correction Gemini]', () => getGemini().models.generateContent({
       model: AI_MODEL_ID,
       ...extractionConfig(AI_MODEL_ID),
       contents: [{ role: 'user', parts }],
-    });
+    }));
     const responseText = response.text ?? '';
     const codeBlockMatch = responseText.match(/```(?:json)?\s*([\s\S]*?)```/);
     const jsonSource = codeBlockMatch ? codeBlockMatch[1] : responseText;

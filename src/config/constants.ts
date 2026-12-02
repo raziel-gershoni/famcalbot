@@ -8,13 +8,7 @@ export const TIMEZONE = 'Asia/Jerusalem';
 
 export { AI_MODEL };
 
-// Retry configuration (static)
-// MAX_RETRIES=1 means 2 total attempts (initial + 1 retry).
-// SDK-level retries are disabled (maxRetries:0), so this is the only retry layer.
-export const AI_RETRY_CONFIG = {
-  MAX_RETRIES: parseInt(process.env.AI_MAX_RETRIES || '1', 10),
-  INITIAL_RETRY_DELAY: 1000, // 1 second, will exponentially backoff
-} as const;
+// Retries: every Gemini call goes through src/services/gemini-retry.ts.
 
 /**
  * AI configuration. Everything runs on AI_MODEL; the optional id is for scripts that

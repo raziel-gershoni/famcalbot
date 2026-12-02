@@ -76,7 +76,7 @@ const fakeGemini = {
     generateContent: async (request: { contents: Array<{ parts: Array<{ text?: string }> }> }) => {
       const prompt = request.contents[0].parts[0].text ?? '';
       const verdict = (v: Verdict) => {
-        if (v === 'THROW') throw new Error('stub timeout');
+        if (v === 'THROW') throw new Error('stub failure');
         return { text: v };
       };
       if (prompt.startsWith(SPEECH_PROMPT)) return verdict(presence);
@@ -109,6 +109,9 @@ ModuleInternals._load = function (request, parent, isMain) {
 };
 
 async function main() {
+  // The one Gemini policy (gemini-retry.ts) waits between its tries: recorded as nothing here.
+  const { __useRetryForTests } = await import('../src/utils/fetch-retry');
+  __useRetryForTests({ sleep: async () => {} });
   const { processVoiceWithGemini, notAddressedTelemetry } = await import('../src/services/voice/gemini-voice');
   const { encodePcmToOggOpus } = await import('../src/utils/pcm-to-ogg-opus');
 
@@ -160,10 +163,11 @@ async function main() {
     assert(addressedAsked === 1, `asked ${addressedAsked} times`);
   });
 
-  await check('a medium-confidence create is kept when the check fails (fail open)', async () => {
+  await check('a medium-confidence create is kept when the check fails every try (fail open)', async () => {
     const r = await run({ addressed: 'THROW', extraction: promoCreate('medium') });
     assert(r.intentResult.event?.title === 'Season Finale', `event ${r.intentResult.event?.title}, error ${r.intentResult.error}`);
-    assert(addressedAsked === 1, `asked ${addressedAsked} times`);
+    // The first try and the one Gemini policy's 3 retries (gemini-retry.ts), then YES.
+    assert(addressedAsked === 4, `asked ${addressedAsked} times`);
   });
 
   await check('a medium-confidence delete (an event reference) the check says was not addressed is kept, flagged', async () => {

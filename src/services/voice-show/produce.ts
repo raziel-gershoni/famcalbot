@@ -34,11 +34,15 @@ export async function produceShowVoice(
 ): Promise<ProducedVoice> {
   const language = user.language || 'en';
   const context = buildShowContext(summary, user, kind, isNextWeek, await resolveShowCalendars(user));
+  const writeStarted = Date.now();
   const written = await writeShowScript(context, { complete: deps.complete });
+  const writeMs = Date.now() - writeStarted;
   const { turns, warnings } = written.script;
   if (warnings.length) console.warn(`[VoiceShow] Script repaired for user ${user.id}:`, warnings);
   const format = context.format ?? 'show';
-  console.log(`[VoiceShow] ${kind} ${format} script for user ${user.id}: ${turns.length} turns from ${summary.length} chars`);
+  // The writer's time and the script's size, so a slow model or a long show shows up in the log (counts only, no words).
+  const words = turns.reduce((sum, turn) => sum + turn.text.split(/\s+/).filter(Boolean).length, 0);
+  console.log(`[VoiceShow] ${kind} ${format} script for user ${user.id}: ${turns.length} turns, ${words} words, written in ${writeMs} ms (${written.attempts} attempt(s)) from ${summary.length} chars`);
 
   const show = await generateShowVoice(toShowLines(turns, language, context.listener.gender, format), language, {
     synthesize: deps.synthesize,

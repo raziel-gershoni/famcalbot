@@ -40,7 +40,8 @@ export interface KindRules {
 export function kindRules(context: ShowPromptContext, format: ShowFormat = 'show'): KindRules {
   const calm = format === 'calm';
   const oneUnit = calm ? 'one paragraph' : 'one turn';
-  const turns: [number, number] = calm ? [4, 8] : [6, 20];
+  // Summaries run 40-50 s and never past a minute (owner 2026-12-02: shows reached 1:20 on the old 45-60 s ask).
+  const turns: [number, number] = calm ? [4, 6] : [6, 14];
   if (context.kind === 'weekly') {
     const weekRef = context.isNextWeek ? 'next week' : 'this week';
     return {
@@ -55,7 +56,7 @@ export function kindRules(context: ShowPromptContext, format: ShowFormat = 'show
         "For family events, say naturally whose event it is.",
         "A week with no events: say the calendar is clear. Never invent events.",
       ],
-      length: 'about 45-60 seconds of speech (roughly 130-170 words). A busy week may run longer, but never at the cost of events.',
+      length: 'about 40-50 seconds of speech (roughly 115-145 words), and never more than a minute. In a busy week say each event in a few words, but never leave one out.',
       turns,
     };
   }
@@ -95,7 +96,7 @@ export function kindRules(context: ShowPromptContext, format: ShowFormat = 'show
         calm ? "Nothing on tomorrow: say calmly that tomorrow's calendar is clear. Never invent events." : "Nothing on tomorrow: say tomorrow's calendar is clear and celebrate it. Never invent events.",
         'A closing that fits the evening and gets the listener ready for tomorrow.',
       ],
-      length: 'about 45-60 seconds of speech (roughly 130-170 words). A busy day may run longer, but never at the cost of events.',
+      length: 'about 40-50 seconds of speech (roughly 115-145 words), and never more than a minute. On a busy day say each event in a few words, but never leave one out.',
       turns,
     };
   }
@@ -113,7 +114,7 @@ export function kindRules(context: ShowPromptContext, format: ShowFormat = 'show
       'A look at the week, if the summary has one: brief, only the main events.',
       calm ? 'A day with no events: say calmly that the calendar is clear. Never invent events.' : 'A day with no events: say the calendar is clear and celebrate it. Never invent events.',
     ],
-    length: 'about 45-60 seconds of speech (roughly 130-170 words). A busy day may run longer, but never at the cost of events.',
+    length: 'about 40-50 seconds of speech (roughly 115-145 words), and never more than a minute. On a busy day say each event in a few words, but never leave one out.',
     turns,
   };
 }

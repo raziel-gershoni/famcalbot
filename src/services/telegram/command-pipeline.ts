@@ -36,7 +36,8 @@ export function isAIOverloadError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const e = error as Record<string, unknown>;
   const status = e.status ?? (e as Record<string, unknown>).statusCode;
-  if (status === 429 || status === 529) return true;
+  // 503 is Gemini's "This model is currently experiencing high demand".
+  if (status === 429 || status === 503 || status === 529) return true;
   const name = (e as Record<string, unknown>).name;
   if (name === 'RateLimitError') return true;
   return false;

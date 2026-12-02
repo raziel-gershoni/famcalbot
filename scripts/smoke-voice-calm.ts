@@ -471,17 +471,35 @@ async function main() {
     for (const word of ['מְחַכֶּה', 'מְחַכָּה', 'תּוֹרֵךְ', 'אַתְּ']) assert(POINTING_RULE.includes(word), word);
   });
 
-  await check('P6 calm asks for paragraphs: 4 to 8 (the weather 3 to 6) in each language, and says a free day calmly', async () => {
+  await check('P6 calm asks for paragraphs: 4 to 6 (the weather 3 to 6) in each language, and says a free day calmly', async () => {
     const counts: Record<Locale, [string, string]> = {
-      he: ['בין 4 ל-8 פסקאות', 'בין 3 ל-6 פסקאות'],
-      en: ['4 to 8 paragraphs', '3 to 6 paragraphs'],
-      ru: ['от 4 до 8 абзацев', 'от 3 до 6 абзацев'],
+      he: ['בין 4 ל-6 פסקאות', 'בין 3 ל-6 פסקאות'],
+      en: ['4 to 6 paragraphs', '3 to 6 paragraphs'],
+      ru: ['от 4 до 6 абзацев', 'от 3 до 6 абзацев'],
     };
     const calmly: Record<Locale, string> = { he: 'אמרו ברוגע שהיומן פנוי', en: 'say calmly that the calendar is clear', ru: 'спокойно скажите, что календарь свободен' };
     for (const locale of LOCALES) {
       assert(buildShowPrompt(calmContext(locale)).includes(counts[locale][0]), `${locale}: daily count`);
       assert(buildShowPrompt(calmContext(locale, { kind: 'weather' })).includes(counts[locale][1]), `${locale}: weather count`);
       assert(buildShowPrompt(calmContext(locale)).includes(calmly[locale]), `${locale}: the free day`);
+    }
+  });
+
+  await check('P6b a summary asks for 40-50 s and never more than a minute, in the show and the calm voice, in each language (owner 2026-12-02); the weather keeps 35-50 s', async () => {
+    const minute: Record<Locale, [string, string]> = {
+      he: ['כ-40-50 שניות דיבור', 'ולעולם לא יותר מדקה'],
+      en: ['about 40-50 seconds of speech', 'never more than a minute'],
+      ru: ['около 40-50 секунд речи', 'никогда не дольше минуты'],
+    };
+    const weather: Record<Locale, string> = { he: 'כ-35-50 שניות דיבור', en: 'about 35-50 seconds of speech', ru: 'около 35-50 секунд речи' };
+    for (const locale of LOCALES) {
+      for (const format of ['show', 'calm'] as const) {
+        for (const kind of ['daily', 'tomorrow', 'weekly'] as const) {
+          const prompt = buildShowPrompt(calmContext(locale, { kind, format }));
+          assert(minute[locale].every(words => prompt.includes(words)), `${locale} ${format} ${kind}: the length`);
+        }
+        assert(buildShowPrompt(calmContext(locale, { kind: 'weather', format })).includes(weather[locale]), `${locale} ${format}: the weather's length`);
+      }
     }
   });
 

@@ -17,11 +17,7 @@ import { addDaysToDate, localDate, nextDate, startOfLocalDay } from '../../utils
 import { wallTimeToInstant } from '../../utils/wall-time';
 import type { ModelZman } from '../zmanim/spec';
 import { readSpokenHebrewDate, resolveSpokenHebrewDate } from '../hebrew-date-resolve';
-
-const VOICE_RETRY_CONFIG = {
-  maxRetries: 1,
-  baseDelayMs: 500,
-} as const;
+import { geminiRetryVerdict, withGeminiRetry } from '../gemini-retry';
 
 /**
  * Who a reminder can be for, as the extraction prompt names them. Each name comes as the
@@ -454,10 +450,6 @@ REMINDER FIELDS (inside "event", and inside the "event" of each "intents" entry)
 REMINDER EXAMPLES:
 
 ${examples.join('\n\n')}`;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 /**
@@ -922,7 +914,7 @@ export async function processVoiceWithGemini(
   reminders?: ReminderPromptContext
 ): Promise<{ intentResult: VoiceIntentResult; intentResults?: VoiceIntentResult[]; transcription: string; metrics: VoiceProcessingMetrics }> {
   const startTime = Date.now();
-  let lastError: Error | null = null;
+  let attempt = 0;
 
   // Speech presence. Without these gates, non-speech audio - silence, a pocket
   // recording, music - came back as a high-confidence create, edit or delete in every
@@ -955,8 +947,10 @@ export async function processVoiceWithGemini(
   // device is asked the same way. Never rejects, so it can sit unawaited.
   const addressedCheck = detectAddressedSpeech(audioBuffer, AI_MODEL_ID);
 
-  for (let attempt = 0; attempt <= VOICE_RETRY_CONFIG.maxRetries; attempt++) {
-    try {
+  // A failed call or an answer we could not read is asked again (gemini-retry.ts).
+  try {
+    return await withGeminiRetry('[Voice Gemini]', async () => {
+      attempt++;
       const retryNote = priorAudioBuffer
         ? '\n\nNOTE: The next attached audio is a PRIOR attempt that failed to parse. The audio AFTER it is the user clarifying or correcting. Treat the second audio as the authoritative input and use the first only if it adds context.'
         : '';
@@ -983,7 +977,7 @@ export async function processVoiceWithGemini(
       const inputTokens = response.usageMetadata?.promptTokenCount || 0;
       const outputTokens = response.usageMetadata?.candidatesTokenCount || 0;
 
-      console.log(`[Voice Gemini] Response in ${duration}ms, model: ${AI_MODEL_ID}, tokens: ${inputTokens}in/${outputTokens}out, attempt: ${attempt + 1}`);
+      console.log(`[Voice Gemini] Response in ${duration}ms, model: ${AI_MODEL_ID}, tokens: ${inputTokens}in/${outputTokens}out, attempt: ${attempt}`);
 
       // response.text getter can throw if no candidates are present
       let responseText: string;
@@ -1040,28 +1034,20 @@ export async function processVoiceWithGemini(
       }
 
       return { intentResult, intentResults, transcription, metrics };
-
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-
+    }, {
       // A failed parse of audio already judged speechless is not worth a retry.
-      if (speechVerdict === false) return noSpeechResult('speech gate');
+      retryable: error => (speechVerdict === false ? { retry: false } : geminiRetryVerdict(error)),
+    });
+  } catch (error) {
+    // Every attempt failed. If there was no speech, say so rather than report an
+    // outage - the handler's error path would also stash this clip and merge it into
+    // the user's next message.
+    if (!(await speechCheck)) return noSpeechResult('speech gate');
 
-      if (attempt < VOICE_RETRY_CONFIG.maxRetries) {
-        const delay = VOICE_RETRY_CONFIG.baseDelayMs * Math.pow(2, attempt);
-        console.warn(`[Voice Gemini] Error (attempt ${attempt + 1}/${VOICE_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms:`, error);
-        await sleep(delay);
-      }
-    }
+    const lastError = error instanceof Error ? error : new Error(String(error));
+    console.error(`[Voice Gemini] Failed after ${attempt} attempt(s):`, lastError);
+    throw new Error(`Voice processing failed: ${lastError.message || 'Unknown error'}`);
   }
-
-  // Every attempt failed. If there was no speech, say so rather than report an
-  // outage - the handler's error path would also stash this clip and merge it into
-  // the user's next message.
-  if (!(await speechCheck)) return noSpeechResult('speech gate');
-
-  console.error(`[Voice Gemini] Failed after ${VOICE_RETRY_CONFIG.maxRetries + 1} attempts:`, lastError);
-  throw new Error(`Voice processing failed: ${lastError?.message || 'Unknown error'}`);
 }
 
 /**

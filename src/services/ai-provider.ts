@@ -4,10 +4,11 @@
  */
 
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import { getAIConfig, AI_RETRY_CONFIG } from '../config/constants';
+import { getAIConfig } from '../config/constants';
 import { thinkingLevelFor, getExtractionThinkingLevel } from '../config/ai-models';
 import { notifyAdminWarning } from '../utils/error-notifier';
 import { captureError } from '../lib/error-capture';
+import { withGeminiRetry } from './gemini-retry';
 
 // Lazy initialization of API clients to avoid build-time errors
 let gemini: GoogleGenAI | null = null;
@@ -56,13 +57,6 @@ export interface AICompletionResult {
 }
 
 /**
- * Sleep utility for retry delays
- */
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/**
  * Send alert to admin about token ceiling hit
  */
 async function alertTokenCeiling(
@@ -88,8 +82,8 @@ async function callGemini(prompt: string, modelId?: string, options: AICompletio
   const response = await getGemini().models.generateContent({
     model: config.MODEL_CONFIG.modelId,
     contents: prompt,
+    // No timeout of our own: the call runs to Gemini's limit (gemini-retry.ts).
     config: {
-      abortSignal: AbortSignal.timeout(45_000),
       ...(thinkingLevel && {
         thinkingConfig: { thinkingLevel: ThinkingLevel[thinkingLevel as keyof typeof ThinkingLevel] },
       }),
@@ -134,88 +128,39 @@ async function callGemini(prompt: string, modelId?: string, options: AICompletio
 }
 
 /**
- * Check if an error should NOT be retried (overload, auth, forbidden).
- * These resolve in minutes/never, not seconds — retrying wastes time.
- */
-function isNonRetryableError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const e = error as Record<string, unknown>;
-  const status = e.status ?? e.statusCode;
-  if (status === 429 || status === 529 || status === 401 || status === 403) return true;
-  const name = e.name;
-  if (name === 'RateLimitError' || name === 'AuthenticationError') return true;
-  // AbortError from AbortSignal.timeout means the model didn't finish in
-  // time. Retrying produces the same slow generation; surface the timeout
-  // fast so the pipeline can render a user-facing error instead of burning
-  // the whole 50s budget on two doomed attempts.
-  if (name === 'AbortError') return true;
-  const code = e.code;
-  if (code === 20 /* DOMException.ABORT_ERR */ || code === 'ABORT_ERR') return true;
-  return false;
-}
-
-/**
- * Generate AI completion with retry logic and exponential backoff
+ * Generate an AI completion, retried by the one Gemini policy (src/services/gemini-retry.ts): an overload, a server
+ * error or no answer is tried again with growing waits; a refusal fails at once.
  *
  * @param prompt - The prompt to send to the AI
  * @param modelId - Optional catalog key; defaults to AI_MODEL (the live eval's --model passes one)
  * @param options - Optional request options (JSON mode)
  * @returns AI completion result with text and usage statistics
- * @throws Original error if all retries fail (preserves .status for downstream detection)
+ * @throws The last error once the policy gives up (its .status kept for downstream detection)
  */
 export async function generateAICompletion(prompt: string, modelId?: string, options?: AICompletionOptions): Promise<AICompletionResult> {
-  let lastError: unknown = null;
-  const maxRetries = AI_RETRY_CONFIG.MAX_RETRIES;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
+  let attempt = 0;
+  try {
+    return await withGeminiRetry('[ai]', async () => {
+      attempt++;
       const startMs = Date.now();
       const result = await callGemini(prompt, modelId, options);
       result.durationMs = Date.now() - startMs;
 
-      // Log successful completion
       console.log('AI Completion Success:', {
         model: result.model,
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
         stopReason: result.stopReason,
-        attempt: attempt + 1,
+        durationMs: result.durationMs,
+        attempt,
       });
 
       return result;
-    } catch (error) {
-      lastError = error;
-
-      // Fail fast on non-retryable errors (429, 529, auth)
-      if (isNonRetryableError(error)) {
-        console.error(`AI API non-retryable error (${(error as Record<string, unknown>).status || (error as Record<string, unknown>).name}):`, error);
-        throw error;
-      }
-
-      // Don't retry on last attempt
-      if (attempt === maxRetries) {
-        break;
-      }
-
-      // Calculate exponential backoff delay: 1s, 2s, etc.
-      const delay = AI_RETRY_CONFIG.INITIAL_RETRY_DELAY * Math.pow(2, attempt);
-
-      console.warn(
-        `AI API error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms:`,
-        error
-      );
-
-      // Wait before retrying
-      await sleep(delay);
-    }
+    });
+  } catch (error) {
+    console.error(`AI API failed after ${attempt} attempt(s):`, error);
+    throw error;
   }
-
-  // All retries failed — re-throw original error to preserve .status
-  console.error(`AI API failed after ${maxRetries + 1} attempts:`, lastError);
-  if (lastError instanceof Error) {
-    throw lastError;
-  }
-  throw new Error(`AI API failed: ${lastError}`);
 }
 
 export { streamAICompletion } from './streaming/text-stream';

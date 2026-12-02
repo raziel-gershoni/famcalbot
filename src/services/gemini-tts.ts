@@ -24,6 +24,7 @@ export interface SynthesizeSpeechInput {
   voiceName: string;
   /** Delivery style, e.g. "softly and warmly". Omit for a plain read. */
   style?: string;
+  /** A time limit for this request. None by default (CLAUDE.md): only the voice show's lines set one, from its spec. */
   timeoutMs?: number;
 }
 
@@ -46,7 +47,6 @@ export class TtsHttpError extends Error {
 }
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
-const DEFAULT_TIMEOUT_MS = 45_000;
 const DEFAULT_PCM_RATE = 24_000;
 
 export function buildTtsRequestBody(input: SynthesizeSpeechInput): Record<string, unknown> {
@@ -76,12 +76,12 @@ export async function synthesizeSpeech(input: SynthesizeSpeechInput): Promise<Sp
     // Header rather than ?key= so the credential never lands in a URL or a log line.
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': input.apiKey },
     body: JSON.stringify(buildTtsRequestBody(input)),
-    signal: AbortSignal.timeout(input.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    ...(input.timeoutMs !== undefined ? { signal: AbortSignal.timeout(input.timeoutMs) } : {}),
   });
 
   // On an error status the body is only a nicety for the message, so tolerate a bad
-  // one. On success it IS the audio: the timeout above also covers reading it, so a
-  // multi-MB body cut off by the timer or a connection reset must surface as what it
+  // one. On success it IS the audio: a timeout the caller set also covers reading it, so
+  // a multi-MB body cut off by the timer or a connection reset must surface as what it
   // is - not be swallowed and reported further down as "returned no audio".
   const body = response.ok
     ? ((await response.json()) as TtsResponseBody)

@@ -9,6 +9,7 @@ import { VoiceIntentResult } from '../event-parser';
 import { CalendarAssignment } from '../../types';
 import { AI_MODEL_ID } from '../../config/ai-models';
 import { buildEventExtractionPrompt, extractIntents } from '../voice/gemini-voice';
+import { geminiRetryVerdict, withGeminiRetry } from '../gemini-retry';
 
 /**
  * Gemini refused or could not use the file itself (an unreadable or password-protected
@@ -32,20 +33,11 @@ function isUnusableAnswer(error: Error): boolean {
   return /empty response|Failed to extract JSON/.test(error.message);
 }
 
-const IMAGE_RETRY_CONFIG = {
-  maxRetries: 1,
-  baseDelayMs: 500,
-} as const;
-
 export interface ImageProcessingMetrics {
   model: string;
   inputTokens: number;
   outputTokens: number;
   durationMs: number;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 /** One file for Gemini: an image or a PDF. */
@@ -100,7 +92,7 @@ export async function processMediaWithGemini(
   timezone: string
 ): Promise<{ intentResult: VoiceIntentResult; intentResults?: VoiceIntentResult[]; metrics: ImageProcessingMetrics }> {
   const startTime = Date.now();
-  let lastError: Error | null = null;
+  let attempt = 0;
 
   // Encoded once: base64 of many large files is big, and a retry reuses it.
   const fileParts = media.flatMap((m, i) => [
@@ -108,8 +100,10 @@ export async function processMediaWithGemini(
     { inlineData: { mimeType: m.mimeType, data: m.buffer.toString('base64') } },
   ]);
 
-  for (let attempt = 0; attempt <= IMAGE_RETRY_CONFIG.maxRetries; attempt++) {
-    try {
+  // A failed call or an answer we could not read is asked again (gemini-retry.ts); a file Gemini refused is not.
+  try {
+    return await withGeminiRetry('[Image Gemini]', async () => {
+      attempt++;
       const promptText = buildEventExtractionPrompt(language, calendars, timezone, 'image')
         + (media.length > 1 ? MULTI_FILE_RULES(media.length) : '')
         + (caption?.trim() ? `\n\nUSER CAPTION (extra context):\n${caption.trim()}` : '');
@@ -131,7 +125,7 @@ export async function processMediaWithGemini(
       const inputTokens = response.usageMetadata?.promptTokenCount || 0;
       const outputTokens = response.usageMetadata?.candidatesTokenCount || 0;
 
-      console.log(`[Image Gemini] Response in ${duration}ms, model: ${AI_MODEL_ID}, tokens: ${inputTokens}in/${outputTokens}out, attempt: ${attempt + 1}`);
+      console.log(`[Image Gemini] Response in ${duration}ms, model: ${AI_MODEL_ID}, tokens: ${inputTokens}in/${outputTokens}out, attempt: ${attempt}`);
 
       // response.text getter can throw if no candidates are present
       let responseText: string;
@@ -165,23 +159,17 @@ export async function processMediaWithGemini(
         intentResults,
         metrics: { model: AI_MODEL_ID, inputTokens, outputTokens, durationMs: duration },
       };
-
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-
-      if (isClientRejection(lastError)) {
-        console.error('[Image Gemini] Gemini refused the file, not retrying:', lastError);
-        throw new MediaRejectedError(lastError);
-      }
-      if (attempt < IMAGE_RETRY_CONFIG.maxRetries) {
-        const delay = IMAGE_RETRY_CONFIG.baseDelayMs * Math.pow(2, attempt);
-        console.warn(`[Image Gemini] Error (attempt ${attempt + 1}/${IMAGE_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms:`, error);
-        await sleep(delay);
-      }
+    }, {
+      retryable: error => (error instanceof Error && isClientRejection(error) ? { retry: false } : geminiRetryVerdict(error)),
+    });
+  } catch (error) {
+    const lastError = error instanceof Error ? error : new Error(String(error));
+    if (isClientRejection(lastError)) {
+      console.error('[Image Gemini] Gemini refused the file, not retrying:', lastError);
+      throw new MediaRejectedError(lastError);
     }
+    console.error(`[Image Gemini] Failed after ${attempt} attempt(s):`, lastError);
+    if (isUnusableAnswer(lastError)) throw new MediaRejectedError(lastError);
+    throw new Error(`Image processing failed: ${lastError.message || 'Unknown error'}`);
   }
-
-  console.error(`[Image Gemini] Failed after ${IMAGE_RETRY_CONFIG.maxRetries + 1} attempts:`, lastError);
-  if (lastError && isUnusableAnswer(lastError)) throw new MediaRejectedError(lastError);
-  throw new Error(`Image processing failed: ${lastError?.message || 'Unknown error'}`);
 }

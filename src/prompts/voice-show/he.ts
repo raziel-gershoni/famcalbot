@@ -53,7 +53,8 @@ export function kindRules(context: ShowPromptContext, format: ShowFormat = 'show
   const female = context.listener.gender === 'female';
   const calm = format === 'calm';
   const oneUnit = calm ? 'בפסקה אחת' : 'בתור אחד';
-  const turns: [number, number] = calm ? [4, 8] : [6, 20];
+  // Summaries run 40-50 s and never past a minute (owner 2026-12-02: shows reached 1:20 on the old 45-60 s ask).
+  const turns: [number, number] = calm ? [4, 6] : [6, 14];
   if (context.kind === 'weekly') {
     const weekRef = context.isNextWeek ? 'בשבוע הבא' : 'השבוע';
     return {
@@ -68,7 +69,7 @@ export function kindRules(context: ShowPromptContext, format: ShowFormat = 'show
         'לאירועי משפחה ציינו בטבעיות של מי האירוע.',
         'שבוע בלי אירועים: אמרו שהיומן פנוי. אל תמציאו אירועים.',
       ],
-      length: 'כ-45-60 שניות דיבור (בערך 110-150 מילים). בשבוע עמוס מותר יותר, אבל אף פעם לא על חשבון אירועים.',
+      length: 'כ-40-50 שניות דיבור (בערך 80-100 מילים), ולעולם לא יותר מדקה. בשבוע עמוס אמרו כל אירוע בכמה מילים, אבל אל תשמיטו אף אירוע.',
       turns,
     };
   }
@@ -111,7 +112,7 @@ export function kindRules(context: ShowPromptContext, format: ShowFormat = 'show
         calm ? 'מחר בלי אירועים: אמרו ברוגע שהיומן של מחר פנוי. אל תמציאו אירועים.' : 'מחר בלי אירועים: אמרו שהיומן של מחר פנוי וחגגו את זה. אל תמציאו אירועים.',
         'סגירה שמתאימה לערב ומכינה למחר.',
       ],
-      length: 'כ-45-60 שניות דיבור (בערך 110-150 מילים). ביום עמוס מותר יותר, אבל אף פעם לא על חשבון אירועים.',
+      length: 'כ-40-50 שניות דיבור (בערך 80-100 מילים), ולעולם לא יותר מדקה. ביום עמוס אמרו כל אירוע בכמה מילים, אבל אל תשמיטו אף אירוע.',
       turns,
     };
   }
@@ -129,7 +130,7 @@ export function kindRules(context: ShowPromptContext, format: ShowFormat = 'show
       'מבט לשבוע, אם יש בסיכום: בקצרה, רק האירועים המרכזיים.',
       calm ? 'יום בלי אירועים: אמרו ברוגע שהיומן פנוי. אל תמציאו אירועים.' : 'יום בלי אירועים: אמרו שהיומן פנוי וחגגו את זה. אל תמציאו אירועים.',
     ],
-    length: 'כ-45-60 שניות דיבור (בערך 110-150 מילים). ביום עמוס מותר יותר, אבל אף פעם לא על חשבון אירועים.',
+    length: 'כ-40-50 שניות דיבור (בערך 80-100 מילים), ולעולם לא יותר מדקה. ביום עמוס אמרו כל אירוע בכמה מילים, אבל אל תשמיטו אף אירוע.',
     turns,
   };
 }

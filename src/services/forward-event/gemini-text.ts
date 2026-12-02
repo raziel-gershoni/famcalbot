@@ -8,21 +8,13 @@ import { VoiceIntentResult } from '../event-parser';
 import { CalendarAssignment } from '../../types';
 import { AI_MODEL_ID } from '../../config/ai-models';
 import { buildEventExtractionPrompt, extractIntents, ReminderPromptContext } from '../voice/gemini-voice';
-
-const TEXT_RETRY_CONFIG = {
-  maxRetries: 1,
-  baseDelayMs: 500,
-} as const;
+import { withGeminiRetry } from '../gemini-retry';
 
 export interface TextProcessingMetrics {
   model: string;
   inputTokens: number;
   outputTokens: number;
   durationMs: number;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 /**
@@ -52,10 +44,12 @@ export async function processTextWithGemini(
   source: TextSource = 'forwarded'
 ): Promise<{ intentResult: VoiceIntentResult; intentResults: VoiceIntentResult[]; metrics: TextProcessingMetrics }> {
   const startTime = Date.now();
-  let lastError: Error | null = null;
+  let attempt = 0;
 
-  for (let attempt = 0; attempt <= TEXT_RETRY_CONFIG.maxRetries; attempt++) {
-    try {
+  // A failed call or an answer we could not read is asked again (gemini-retry.ts).
+  try {
+    return await withGeminiRetry('[Forward Gemini]', async () => {
+      attempt++;
       const promptText = buildEventExtractionPrompt(language, calendars, timezone, 'text', undefined, reminders);
 
       const response = await getGemini().models.generateContent({
@@ -75,7 +69,7 @@ export async function processTextWithGemini(
       const inputTokens = response.usageMetadata?.promptTokenCount || 0;
       const outputTokens = response.usageMetadata?.candidatesTokenCount || 0;
 
-      console.log(`[Forward Gemini] Response in ${duration}ms, model: ${AI_MODEL_ID}, tokens: ${inputTokens}in/${outputTokens}out, attempt: ${attempt + 1}`);
+      console.log(`[Forward Gemini] Response in ${duration}ms, model: ${AI_MODEL_ID}, tokens: ${inputTokens}in/${outputTokens}out, attempt: ${attempt}`);
 
       // response.text getter can throw if no candidates are present
       let responseText: string;
@@ -109,18 +103,10 @@ export async function processTextWithGemini(
         intentResults,
         metrics: { model: AI_MODEL_ID, inputTokens, outputTokens, durationMs: duration },
       };
-
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-
-      if (attempt < TEXT_RETRY_CONFIG.maxRetries) {
-        const delay = TEXT_RETRY_CONFIG.baseDelayMs * Math.pow(2, attempt);
-        console.warn(`[Forward Gemini] Error (attempt ${attempt + 1}/${TEXT_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms:`, error);
-        await sleep(delay);
-      }
-    }
+    });
+  } catch (error) {
+    const lastError = error instanceof Error ? error : new Error(String(error));
+    console.error(`[Forward Gemini] Failed after ${attempt} attempt(s):`, lastError);
+    throw new Error(`Text processing failed: ${lastError.message || 'Unknown error'}`);
   }
-
-  console.error(`[Forward Gemini] Failed after ${TEXT_RETRY_CONFIG.maxRetries + 1} attempts:`, lastError);
-  throw new Error(`Text processing failed: ${lastError?.message || 'Unknown error'}`);
 }

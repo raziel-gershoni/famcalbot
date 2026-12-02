@@ -80,13 +80,12 @@ GEMINI_API_KEY=...
 
 # Optional: cap output tokens (defaults to the model's maxOutputTokens)
 AI_MAX_TOKENS=8192
-
-# Optional: retry attempts on API failure (default: 1, i.e. 2 total attempts)
-AI_MAX_RETRIES=1
 ```
 
-SDK-level retries are disabled (`maxRetries: 0`), so `AI_MAX_RETRIES` is the only
-retry layer. Streaming completions are not retried - partial streams can't be safely
+Every Gemini call retries through one policy, `src/services/gemini-retry.ts`: an overload
+(429, 503), a server error or no answer is tried up to 3 more times with growing random
+waits (a 2 s base); a refusal fails at once. There is no timeout of our own: a call runs to
+Gemini's limit. Streaming completions are not retried - partial streams can't be safely
 replayed, so callers fall back to the buffered path.
 
 ## Text-to-speech

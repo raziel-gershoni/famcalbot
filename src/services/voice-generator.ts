@@ -23,6 +23,7 @@ import {
   synthesizeSpeech, type SpeechAudio, type SynthesizeSpeechInput,
 } from './gemini-tts';
 import { synthesizeDialogue } from './dialogue-tts';
+import { withGeminiRetry } from './gemini-retry';
 import type { ShowFormat, ShowLine } from './voice-show/types';
 
 /** The two show hosts' voices for a language: Gemini built-in voices, by name. */
@@ -88,32 +89,6 @@ function narratorVoice(language: string): string {
   return (getShowVoices(language) ?? getShowVoices('en') ?? SHOW_VOICES.he).A;
 }
 
-// Retry configuration
-const TTS_MAX_RETRIES = 1;
-const TTS_BASE_DELAY_MS = 500;
-
-/**
- * Retry wrapper for transient TTS errors (503/429).
- * No artificial timeout — relies on SDK-level timeouts.
- */
-async function callWithRetry<T>(
-  fn: () => Promise<T>,
-  maxRetries: number,
-  baseDelay: number
-): Promise<T> {
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await fn();
-    } catch (error: unknown) {
-      const err = error as { status?: number };
-      const isRetryable = err.status === 503 || err.status === 429;
-      if (attempt === maxRetries || !isRetryable) throw error;
-      await new Promise(r => setTimeout(r, baseDelay * Math.pow(2, attempt)));
-    }
-  }
-  throw new Error('Unreachable');
-}
-
 export interface VoiceGenerationResult {
   filePath: string;
   ttsMs: number;
@@ -158,16 +133,13 @@ export async function generateVoiceMessage(
     model,
   });
 
-  const audio = await callWithRetry(
-    () => synthesizeSpeech({
-      apiKey: process.env.GEMINI_API_KEY || '',
-      model,
-      text: condensedText,
-      voiceName,
-    }),
-    TTS_MAX_RETRIES,
-    TTS_BASE_DELAY_MS,
-  );
+  // Retried by the one Gemini policy (gemini-retry.ts), with no timeout of our own.
+  const audio = await withGeminiRetry('[TTS]', () => synthesizeSpeech({
+    apiKey: process.env.GEMINI_API_KEY || '',
+    model,
+    text: condensedText,
+    voiceName,
+  }));
 
   // The Opus encoder is fixed at 24 kHz. Audio at any other rate would play at the
   // wrong speed and pitch with no error, so refuse it instead.

@@ -35,7 +35,8 @@ const EVENT = { title: 'Dentist', startTime: new Date('2026-10-20T08:00:00Z'), e
 
 const stubs: Record<string, object> = {
   [`${SRC}/services/ai-provider.ts`]: {
-    getGemini: () => ({ models: { generateContent: async (req: unknown) => { geminiCalls.push(req); throw new Error('model stopped (smoke)'); } } }),
+    // A refusal (a 400) stops the flow after the call: the one Gemini policy (gemini-retry.ts) does not ask again.
+    getGemini: () => ({ models: { generateContent: async (req: unknown) => { geminiCalls.push(req); throw Object.assign(new Error('model stopped (smoke)'), { status: 400 }); } } }),
     extractionConfig: () => ({}),
   },
   [`${SRC}/services/telegram/index.ts`]: {
