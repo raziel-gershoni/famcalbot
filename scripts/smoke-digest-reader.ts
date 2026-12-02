@@ -1450,7 +1450,8 @@ async function main() {
       'list Gali ×5 10-22 00:00..10-23 00:00 7500',
       'send Gali unreachable',
     ], 'the run');
-    assertList(longTimers().map(String), ['50000', '10000', '1000', '8000'], 'the pipeline\'s limit, the deadline, the pause, the retry\'s deadline');
+    // The command pipeline has no limit of its own (gemini-retry.ts, December 2026): only the reader's timers.
+    assertList(longTimers().map(String), ['10000', '1000', '8000'], 'the deadline, the pause, the retry\'s deadline');
     assert(prompts.length === 0, 'the AI was asked');
   });
 
@@ -1465,7 +1466,8 @@ async function main() {
       'list Gali ×5 10-22 07:00..10-25 00:00 7500',
       'send Gali unreachable',
     ], 'the run');
-    assertList(longTimers().map(String), ['50000', '10000', '1000', '8000'], 'the pipeline\'s limit, the deadline, the pause, the retry\'s deadline');
+    // The command pipeline has no limit of its own (gemini-retry.ts, December 2026): only the reader's timers.
+    assertList(longTimers().map(String), ['10000', '1000', '8000'], 'the deadline, the pause, the retry\'s deadline');
   });
 
   await check('(d) a fast 500 on demand that the quick retry gets past: the summary, delivered by onSuccess', async () => {
@@ -1484,14 +1486,14 @@ async function main() {
     assert(prompts.length === 1 && prompts[0].includes('Team standup'), 'the retry\'s events are not in the prompt');
   });
 
-  await check('(d) a hanging token server on demand: a timeout gets no quick retry, and R13\'s text replaces the draft within 50 s, with no admin notice', async () => {
+  await check('(d) a hanging token server on demand: a timeout gets no quick retry, and R13\'s text replaces the draft within the reader\'s deadline, with no admin notice', async () => {
     reset();
     behaviours[GALI.googleRefreshToken] = { token: () => 'hang' };
     const started = performance.now();
     await summary.sendDailySummaryToUser(tg(GALI), MessagingPlatform.TELEGRAM, draftFor(GALI));
     const seconds = (performance.now() - started) / 1000;
     assertList(folded(), ['token Gali', 'draft Gali replaced: unreachable'], 'the run');
-    assertList(longTimers().map(String), ['50000', '10000'], "the pipeline's limit and the reader's deadline");
+    assertList(longTimers().map(String), ['10000'], "the reader's deadline (the pipeline has no limit of its own)");
     assert(seconds >= 9.5 && seconds < 50, `R13's text after ${seconds.toFixed(1)} s`);
   });
 
