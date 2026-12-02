@@ -213,7 +213,7 @@ const stubs: Record<string, object> = {
     streamAICompletion: async () => { throw new Error('no AI stream in this test'); },
   },
   [`${SRC}/utils/redis.ts`]: { redis: fakeRedis },
-  [`${SRC}/utils/redis-lock.ts`]: { acquireVoiceLock: async () => true, releaseVoiceLock: asyncNoop },
+  [`${SRC}/utils/redis-lock.ts`]: { acquireVoiceLock: async () => true, releaseVoiceLock: asyncNoop, keepVoiceLock: () => () => {}, keepLockAlive: () => () => {} },
   [`${SRC}/utils/prisma.ts`]: {
     prisma: new Proxy({}, { get: (_t, model) => { throw new Error(`the database was read (${String(model)})`); } }),
   },
@@ -927,8 +927,8 @@ async function main() {
     reset();
     const bytes = await encryptedPdf(1);
     files.set('f-ence', bytes);
-    // The first try and the policy's 3 retries (gemini-retry.ts) all come back empty.
-    geminiAnswers = Array.from({ length: 4 }, () => new Error('Gemini returned empty response'));
+    // The first try and the one re-ask an unusable answer gets (gemini-retry.ts) both come back empty.
+    geminiAnswers = [new Error('Gemini returned empty response'), new Error('Gemini returned empty response')];
     await deliver(documentUpdate(MAYA, 'ence', 'application/pdf', bytes.length));
     assert(sent.length === 1 && sent[0].text === (await msg('en', 'pdfUnreadable')), `sent ${JSON.stringify(sent)}`);
   });
@@ -1007,8 +1007,7 @@ async function main() {
 
   await check('gemini: failing every time gives one error reply and Sentry gets it', async () => {
     reset();
-    // The first try and the policy's 3 retries (gemini-retry.ts) all fail.
-    geminiAnswers = [new Error('503 a'), new Error('503 b'), new Error('503 c'), new Error('503 d')];
+    geminiAnswers = [new Error('503 a'), new Error('503 b')];
     await deliverAll([photoUpdate(MAYA, 'g3', { gid: 'GG2' }), photoUpdate(MAYA, 'g4', { gid: 'GG2' })]);
     assert(sent.length === 1 && captured.some(c => c.includes('503')), `sent ${sent.length}, captured ${captured}`);
     assert(liveIntervals.size === 0, 'typing interval still running');

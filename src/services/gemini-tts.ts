@@ -38,12 +38,24 @@ export interface SpeechAudio {
   audioTokens?: number;
 }
 
-/** Carries the HTTP status so a retry wrapper can tell 429/503 from a hard failure. */
+/**
+ * Carries the HTTP status so a retry wrapper can tell 429/503 from a hard failure, and the wait a
+ * 429 asks for in its RetryInfo (`retryDelay`), which the message does not hold.
+ */
 export class TtsHttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly retryAfterMs?: number) {
     super(message);
     this.name = 'TtsHttpError';
   }
+}
+
+/** The wait an error body's RetryInfo asks for ("retryDelay": "17s"), in ms. */
+function retryDelayOf(body: TtsResponseBody | null): number | undefined {
+  for (const detail of body?.error?.details ?? []) {
+    const match = /^(\d+(?:\.\d+)?)s$/.exec(detail?.retryDelay ?? '');
+    if (match) return Math.ceil(Number(match[1]) * 1000);
+  }
+  return undefined;
 }
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -65,7 +77,7 @@ export function buildTtsRequestBody(input: SynthesizeSpeechInput): Record<string
 }
 
 export interface TtsResponseBody {
-  error?: { message?: string };
+  error?: { message?: string; details?: Array<{ retryDelay?: string }> };
   candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }>;
   usageMetadata?: { candidatesTokenCount?: number };
 }
@@ -89,7 +101,7 @@ export async function synthesizeSpeech(input: SynthesizeSpeechInput): Promise<Sp
 
   if (!response.ok) {
     const detail = body?.error?.message || response.statusText;
-    throw new TtsHttpError(`Gemini TTS ${input.model} returned ${response.status}: ${detail}`, response.status);
+    throw new TtsHttpError(`Gemini TTS ${input.model} returned ${response.status}: ${detail}`, response.status, retryDelayOf(body));
   }
 
   return extractSpeechAudio(body ?? {}, input.model);

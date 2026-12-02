@@ -4,15 +4,18 @@
 //
 //   v   geminiRetryVerdict: 408, 429 (with the wait its retryDelay asks), 5xx and no status are retried; any other 4xx
 //       is not.
-//   l   withGeminiRetry runs fetch-retry's loop with a 2 s base: up to 3 retries, waits of random() * 2 s * 2^n; a
-//       refusal fails at once; a 429 asking more than 10 s fails at once; a parse error's text (the model's words)
-//       never reaches the error or a console line.
+//   l   withGeminiRetry runs fetch-retry's loop with a 2 s base: up to 3 retries, waits of random() * 2 s * 2^n, for an
+//       overload or no answer; an answer that could not be used is asked again once; a refusal fails at once; a 429
+//       asking more than 10 s fails at once (the speech request's 429 carries its ask too); a parse error's text (the
+//       model's words) never reaches the error or a console line.
 //   a   generateAICompletion (the real ai-provider, its SDK call faked) sends no abort signal (no timeout of our own),
 //       and rides out three 503s.
 //   s   a summary the model could not write is '' (deliverSummary answers it with the person's own "could not
 //       generate" line and makes no voice note), never the old English apology; the week lookahead throws, so the
 //       command pipeline answers with its busy line, which a 503 now gets (isAIOverloadError).
 //   t   the speech request has no time limit of its own: only a caller's timeoutMs sets a signal.
+//   k   a media job's lock is kept alive while the job runs (keepLockAlive), and the command pipeline has no time limit
+//       of its own, so a long Gemini read is neither run twice nor answered "took too long" while it still runs.
 //
 // No network: the SDK's generateContent and global fetch are replaced; the loop's waits are recorded, not slept.
 //   npx tsx scripts/smoke-gemini-retry.ts
@@ -67,6 +70,9 @@ stub('lib/error-capture.ts', {
   captureInfo: () => {},
 });
 stub('utils/error-notifier.ts', { notifyAdminWarning: async () => {}, notifyAdminError: async () => {} });
+stub('services/analytics-service.ts', { trackActivityAsync: () => {}, addBreadcrumb: () => {} });
+const expires: Array<[string, number]> = [];
+stub('utils/redis.ts', { redis: { expire: async (key: string, seconds: number) => { expires.push([key, seconds]); return 1; } } });
 
 // ---- Console capture: every line the run prints, to check what reaches the logs ----
 
@@ -197,9 +203,49 @@ async function main() {
     }
     assert(thrown instanceof SyntaxError, `thrown ${String(thrown)}`);
     assert(!thrown.message.includes(words), `the error says: ${thrown.message}`);
-    assert(waits.length === 3, `a bad answer is asked again: waits ${show(waits)}`);
+    assert(waits.length === 1, `a bad answer is asked again once: waits ${show(waits)}`);
     const leaked = lines.filter(line => line.includes(words));
     assert(leaked.length === 0, `console lines with the words: ${show(leaked)}`);
+  });
+
+  await check('l: an answer that could not be used is asked again once; no answer (fetch failed) up to 3 times', async () => {
+    let calls = 0;
+    try {
+      await withGeminiRetry('[t]', async () => { calls++; throw new Error('Gemini returned empty response'); });
+    } catch { /* expected */ }
+    assert(calls === 2, `an empty answer: ${calls} calls`);
+
+    calls = 0;
+    try {
+      await withGeminiRetry('[t]', async () => { calls++; throw new TypeError('fetch failed'); });
+    } catch { /* expected */ }
+    assert(calls === 4, `no answer: ${calls} calls`);
+
+    calls = 0;
+    const reset = Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    try {
+      await withGeminiRetry('[t]', async () => { calls++; throw reset; });
+    } catch { /* expected */ }
+    assert(calls === 4, `a cut connection: ${calls} calls`);
+  });
+
+  await check("l: the speech request's 429 carries the wait its RetryInfo asks for; 40 s fails at once", async () => {
+    const realFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: { code: 429, message: 'Resource has been exhausted', details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '40s' }] } }), { status: 429 });
+    }) as typeof fetch;
+    let thrown: unknown;
+    try {
+      await withGeminiRetry('[TTS]', () => synthesizeSpeech({ apiKey: 'k', model: 'm', text: 'hello', voiceName: 'Schedar' }));
+    } catch (error) {
+      thrown = error;
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert((thrown as { retryAfterMs?: number }).retryAfterMs === 40_000, `retryAfterMs ${show((thrown as { retryAfterMs?: number })?.retryAfterMs)}`);
+    assert(calls === 1 && waits.length === 0, `calls ${calls}, waits ${show(waits)}`);
   });
 
   await check('a: generateAICompletion sends no abort signal and rides out three 503s', async () => {
@@ -272,6 +318,46 @@ async function main() {
     }
     assert(signals[0] === undefined, 'a signal without timeoutMs');
     assert(signals[1] instanceof AbortSignal, 'no signal with timeoutMs');
+  });
+
+  await check("k: a lock is kept alive every third of its TTL while the job runs, and not after it stops", async () => {
+    const { keepLockAlive } = await import('../src/utils/redis-lock');
+    expires.length = 0;
+    const stop = keepLockAlive('voice:lock:f1', 3);
+    await new Promise(resolve => setTimeout(resolve, 2_300));
+    stop();
+    const renewed = expires.length;
+    await new Promise(resolve => setTimeout(resolve, 1_200));
+    assert(renewed === 2 && expires.every(([key, seconds]) => key === 'voice:lock:f1' && seconds === 3), `renewals ${show(expires)}`);
+    assert(expires.length === renewed, `renewed after the stop: ${show(expires)}`);
+  });
+
+  await check('k: the command pipeline lets a long operation finish (no "took too long" of its own)', async () => {
+    const { executeCommand } = await import('../src/services/telegram/command-pipeline');
+    // Any timer of a minute or more fires at once: a limit of our own would win the race.
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) =>
+      realSetTimeout(fn, (ms ?? 0) >= 10_000 ? 0 : ms, ...rest)) as typeof setTimeout;
+    const sent: string[] = [];
+    let delivered: unknown;
+    try {
+      const ok = await executeCommand({
+        chatId: 1,
+        language: 'en',
+        messagingService: {
+          sendTypingIndicator: async () => {},
+          sendMessage: async (_chat: unknown, text: string) => { sent.push(text); },
+        } as never,
+        errorKey: 'generic',
+        commandName: 'Smoke',
+        operation: () => new Promise<string>(resolve => realSetTimeout(() => resolve('the answer'), 50)),
+        onSuccess: async result => { delivered = result; },
+      });
+      assert(ok === true, 'executeCommand did not finish');
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    assert(delivered === 'the answer' && sent.length === 0, `delivered ${show(delivered)}, sent ${show(sent)}`);
   });
 
   __useRetryForTests(null);

@@ -17,6 +17,7 @@
  */
 
 import { redis } from '../../utils/redis';
+import { keepLockAlive } from '../../utils/redis-lock';
 import { getMessagingService } from '../telegram';
 import { startTypingInterval } from '../telegram/command-pipeline';
 import { captureError } from '../../lib/error-capture';
@@ -39,7 +40,7 @@ export const albumConfig = {
   quietMs: 1500,
 };
 
-/** Outlives a long Gemini read with its retry, so a second leader cannot start mid-read. */
+/** The leader's lock: kept alive through the read (keepLockAlive; a Gemini read has no time limit of our own), so a second leader cannot start mid-read; it lasts this long after the last renewal. */
 const LOCK_TTL_SECONDS = 300;
 /** Collected parts and the seen set expire on their own if nothing drains them. */
 const KEY_TTL_SECONDS = 600;
@@ -226,7 +227,12 @@ async function leadAlbum(
       } else if (files.length === 0) {
         console.log(`[Album] ${key}: nothing to read (${skippedVideos} video); ignoring like a lone video`);
       } else {
-        await handleMediaMessage(chatId, from.id, from, files, caption || undefined, { skippedVideos, unsupportedParts, stopTyping });
+        const stopRenewing = keepLockAlive(lockKey, LOCK_TTL_SECONDS);
+        try {
+          await handleMediaMessage(chatId, from.id, from, files, caption || undefined, { skippedVideos, unsupportedParts, stopTyping });
+        } finally {
+          stopRenewing();
+        }
       }
 
       answered = true;

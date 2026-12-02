@@ -394,7 +394,7 @@ export async function handleTelegramWebhook(
     console.log(`[Webhook] Voice message received from user ${voiceUserId}, file_unique_id: ${fileUniqueId}, duration: ${voice.duration}s`);
 
     // Use Redis lock to prevent duplicate processing on webhook retries
-    const { acquireVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
+    const { acquireVoiceLock, keepVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
     const lockAcquired = await acquireVoiceLock(fileUniqueId);
 
     if (!lockAcquired) {
@@ -403,12 +403,14 @@ export async function handleTelegramWebhook(
       return;
     }
 
-    // Process voice message (await to prevent Vercel from killing the function)
+    // Process voice message; the lock lives as long as the job does
+    const stopRenewing = keepVoiceLock(fileUniqueId);
     try {
       await handleVoiceMessage(chatId, voiceUserId, voice, from);
     } catch (error) {
       console.error('[Webhook] Error in voice handler:', error);
     } finally {
+      stopRenewing();
       await releaseVoiceLock(fileUniqueId);
     }
 
@@ -467,7 +469,7 @@ export async function handleTelegramWebhook(
     // Reuse the generic Redis lock to dedupe webhook retries. Image OCR can be
     // slower than voice, so use a longer TTL to avoid mid-processing expiry.
     const IMAGE_LOCK_TTL_SECONDS = 180;
-    const { acquireVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
+    const { acquireVoiceLock, keepVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
     const lockAcquired = await acquireVoiceLock(fileUniqueId, IMAGE_LOCK_TTL_SECONDS);
     if (!lockAcquired) {
       console.log(`[Webhook] Photo ${fileUniqueId} already being processed - skipping duplicate`);
@@ -475,12 +477,14 @@ export async function handleTelegramWebhook(
       return;
     }
 
+    const stopRenewing = keepVoiceLock(fileUniqueId, IMAGE_LOCK_TTL_SECONDS);
     try {
       const { handleImageMessage } = await import('./image-event');
       await handleImageMessage(chatId, photoUserId, photo, from, caption);
     } catch (error) {
       console.error('[Webhook] Error in image handler:', error);
     } finally {
+      stopRenewing();
       await releaseVoiceLock(fileUniqueId);
     }
 
@@ -509,7 +513,7 @@ export async function handleTelegramWebhook(
     console.log(`[Webhook] Document received from user ${from.id}, file_unique_id: ${fileUniqueId}, mime: ${document.mime_type}`);
 
     // Same webhook-retry dedupe and lock lifetime as a photo (a PDF read is as slow).
-    const { acquireVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
+    const { acquireVoiceLock, keepVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
     const lockAcquired = await acquireVoiceLock(fileUniqueId, 180);
     if (!lockAcquired) {
       console.log(`[Webhook] Document ${fileUniqueId} already being processed - skipping duplicate`);
@@ -517,6 +521,7 @@ export async function handleTelegramWebhook(
       return;
     }
 
+    const stopRenewing = keepVoiceLock(fileUniqueId, 180);
     try {
       const { handleDocumentMessage } = await import('./image-event');
       await handleDocumentMessage(chatId, from.id, document, from, update.message.caption);
@@ -524,6 +529,7 @@ export async function handleTelegramWebhook(
       console.error('[Webhook] Error in document handler:', error);
       captureError(error, 'document-webhook');
     } finally {
+      stopRenewing();
       await releaseVoiceLock(fileUniqueId);
     }
 
@@ -772,13 +778,14 @@ export async function handleWhatsAppWebhook(
       // Duplicate-prevention lock keyed by mediaId. Meta retries delivery on
       // non-2xx or slow responses; without this lock, a retry would re-run
       // the all-HIGH bulk auto-create loop and produce N duplicate events.
-      const { acquireVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
+      const { acquireVoiceLock, keepVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
       const lockAcquired = await acquireVoiceLock(mediaId);
       if (!lockAcquired) {
         console.log(`[WhatsApp Voice] Media ${mediaId} already being processed — skipping duplicate`);
         res.status(200).json({ ok: true });
         return;
       }
+      const stopRenewing = keepVoiceLock(mediaId);
       try {
         const { getUserByWhatsAppId } = await import('./user-service');
         const user = await getUserByWhatsAppId(fromId);
@@ -790,6 +797,7 @@ export async function handleWhatsAppWebhook(
           await handleWhatsAppVoice(fromId, user, mediaId);
         }
       } finally {
+        stopRenewing();
         await releaseVoiceLock(mediaId);
       }
     }

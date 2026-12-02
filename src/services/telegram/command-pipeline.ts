@@ -8,14 +8,12 @@ import { IMessagingService, StreamMessageHandle } from '../messaging/types';
 import { getBotMessages } from '../../lib/bot-messages';
 import { trackActivityAsync } from '../analytics-service';
 
-const DEFAULT_OPERATION_TIMEOUT_MS = 50_000;
 const TYPING_INTERVAL_MS = 4_000;
 
 export interface CommandPipelineOptions<T> {
   chatId: number | string;
   language: string;
   messagingService: IMessagingService;
-  operationTimeoutMs?: number;
   errorKey: string;
   commandName: string;
   /** The user's DB id: when set, an error the pipeline shows the user is logged as user_error_shown. */
@@ -43,13 +41,6 @@ export function isAIOverloadError(error: unknown): boolean {
   return false;
 }
 
-class OperationTimeoutError extends Error {
-  constructor() {
-    super('Operation timed out');
-    this.name = 'OperationTimeoutError';
-  }
-}
-
 /**
  * Start a repeating typing indicator that fires every 4s.
  * Returns a cleanup function.
@@ -73,7 +64,8 @@ export function startTypingInterval(
  * Unified command execution pipeline.
  *
  * 1. Start typing indicator (repeating every 4s)
- * 2. Run operation() with a timeout
+ * 2. Run operation() to its end: no time limit of our own (CLAUDE.md); each call it makes has its own
+ *    retry policy, and typing keeps showing meanwhile
  * 3. On success  -> onSuccess callback sends the result
  * 4. On error    -> send error as new message, notify admin
  *
@@ -85,7 +77,6 @@ export async function executeCommand<T>(opts: CommandPipelineOptions<T>): Promis
     chatId,
     language,
     messagingService,
-    operationTimeoutMs = DEFAULT_OPERATION_TIMEOUT_MS,
     errorKey,
     commandName,
     userId,
@@ -100,14 +91,9 @@ export async function executeCommand<T>(opts: CommandPipelineOptions<T>): Promis
   // 1. Start typing indicator
   const stopTyping = startTypingInterval(chatId, messagingService, typingType);
 
-  // 2. Run operation with timeout
+  // 2. Run the operation
   try {
-    const result = await Promise.race<T>([
-      operation(),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new OperationTimeoutError()), operationTimeoutMs)
-      ),
-    ]);
+    const result = await operation();
 
     stopTyping();
 
@@ -139,10 +125,7 @@ export async function executeCommand<T>(opts: CommandPipelineOptions<T>): Promis
     let userMessage: string;
 
     let errorType: string;
-    if (error instanceof OperationTimeoutError) {
-      userMessage = t.errors?.timeout || 'Sorry, the request took too long. Please try again.';
-      errorType = 'timeout';
-    } else if (isAIOverloadError(err)) {
+    if (isAIOverloadError(err)) {
       userMessage = t.errors?.aiBusy || 'The AI service is currently busy. Please try again in a few minutes.';
       errorType = 'ai_busy';
     } else {

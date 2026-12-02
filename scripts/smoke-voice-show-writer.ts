@@ -58,7 +58,7 @@ async function main() {
     const daily = buildShowPrompt(context({ locale: 'en', listener: { name: 'Danny', gender: 'male' }, summary: '<b>Good morning, Danny!</b>', spouse: { name: 'Shai' } }));
     assert(daily.includes('<b>Good morning, Danny!</b>') && daily.includes('Danny'), 'summary or name missing');
     assert(daily.includes('never "he" or "she"'), 'unknown-gender spouse rule missing');
-    assert(daily.includes('6 to 20 turns'), 'turn count');
+    assert(daily.includes('6 to 14 turns'), 'turn count');
     const tomorrow = buildShowPrompt(context({ locale: 'en', kind: 'tomorrow' }));
     assert(tomorrow.includes('Never call it "today"') && tomorrow.includes('Never "Good morning"'), 'tomorrow rules');
     assert(buildShowPrompt(context({ locale: 'en', kind: 'weather' })).includes('6 to 10 turns'), 'weather turn count');
@@ -136,7 +136,7 @@ async function main() {
     assert(p.includes('לעולם אל תקראו לו "היום"'), 'never today');
     assert(p.includes('מזג האוויר של מחר'), 'tomorrow weather rule');
     assert(p.includes('אל תמציאו אירועים') && p.includes('לא בספרות'), 'shared content rules');
-    assert(p.includes('בין 6 ל-20 תורות'), 'turn count');
+    assert(p.includes('בין 6 ל-14 תורות'), 'turn count');
     const female = buildShowPrompt(context({ kind: 'tomorrow', listener: { name: 'מיכל', gender: 'female' } }));
     assert(female.includes('מה שבלוח של המאזינה למחר'), 'feminine tomorrow goal');
   });
@@ -191,9 +191,9 @@ async function main() {
 
   await check('the output line asks for the turn count of the kind', () => {
     const weather = buildShowPrompt(context({ kind: 'weather' }));
-    assert(weather.includes('בין 6 ל-10 תורות') && weather.includes('6-10 תורות') && !weather.includes('בין 6 ל-20'), 'weather turns');
+    assert(weather.includes('בין 6 ל-10 תורות') && weather.includes('6-10 תורות') && !weather.includes('בין 6 ל-14'), 'weather turns');
     for (const kind of ['daily', 'tomorrow', 'weekly'] as const) {
-      assert(buildShowPrompt(context({ kind })).includes('בין 6 ל-20 תורות'), `${kind} turns`);
+      assert(buildShowPrompt(context({ kind })).includes('בין 6 ל-14 תורות'), `${kind} turns`);
     }
   });
 

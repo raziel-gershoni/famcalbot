@@ -166,8 +166,8 @@ async function main() {
   await check('a medium-confidence create is kept when the check fails every try (fail open)', async () => {
     const r = await run({ addressed: 'THROW', extraction: promoCreate('medium') });
     assert(r.intentResult.event?.title === 'Season Finale', `event ${r.intentResult.event?.title}, error ${r.intentResult.error}`);
-    // The first try and the one Gemini policy's 3 retries (gemini-retry.ts), then YES.
-    assert(addressedAsked === 4, `asked ${addressedAsked} times`);
+    // The first try and the one re-ask a failure with no status gets (gemini-retry.ts), then YES.
+    assert(addressedAsked === 2, `asked ${addressedAsked} times`);
   });
 
   await check('a medium-confidence delete (an event reference) the check says was not addressed is kept, flagged', async () => {

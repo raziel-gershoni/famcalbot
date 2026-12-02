@@ -84,7 +84,8 @@ AI_MAX_TOKENS=8192
 
 Every Gemini call retries through one policy, `src/services/gemini-retry.ts`: an overload
 (429, 503), a server error or no answer is tried up to 3 more times with growing random
-waits (a 2 s base); a refusal fails at once. There is no timeout of our own: a call runs to
+waits (a 2 s base); an answer that came back unusable is asked again once; a refusal fails
+at once. There is no timeout of our own: a call runs to
 Gemini's limit. Streaming completions are not retried - partial streams can't be safely
 replayed, so callers fall back to the buffered path.
 
