@@ -2497,7 +2497,9 @@ async function main() {
 
   await check('cron: handleGoogleSync reads nothing while the gate is closed, runs a pass when it is open, and closes the gate until the pass\'s next', async () => {
     seedCopy();
-    seriesRow('a', 'home');
+    // The cron runs on the real clock (not NOW), so the event is a day from now: a fixed date would pass the 30 days a
+    // one-off is copied for (ONE_OFF_LOOKBACK_MS) and the pass would rightly skip it
+    seriesRow('a', 'home', { startsAt: new Date(Date.now() + DAY) });
     itemRow('L', 'a');
     gate.__resetSyncGateForTests();
     gate.setNextSync(new Date(Date.now() + HOUR), new Date());
