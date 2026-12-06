@@ -13,6 +13,17 @@ let messagingService: IMessagingService | null = null;
 export const TELEGRAM_API_OPTIONS = { maxRetries: 0, timeoutMs: 0 } as const;
 
 /**
+ * The menu button's label as Telegram gets it. Telegram for Android lays the label out in a box 60% of the screen wide,
+ * aligned to the paragraph's start, and sizes the button to the text alone (BotCommandsMenuView in DrKLO/Telegram): a
+ * right-to-left label (Hebrew) sits at that box's right edge, outside the button, over the message field. A
+ * left-to-right mark (U+200E) first makes the paragraph left-to-right, so the label starts inside the button; the word
+ * itself still reads right to left, and the other apps show the mark as nothing.
+ */
+export function menuButtonLabel(label: string): string {
+  return /^[^\p{L}]*[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(label) ? `‎${label}` : label;
+}
+
+/**
  * Set per-user menu button with localized text. Opens the dashboard webapp
  * in the user's preferred language.
  *
@@ -26,7 +37,7 @@ export async function setUserMenuButton(userId: number, locale: string): Promise
 
   try {
     const messages = await getBotMessages(locale);
-    const text = messages.menuButton.open;
+    const text = menuButtonLabel(messages.menuButton.open);
     const url = buildUrl(`/${locale}/dashboard?user_id=${userId}`);
 
     await botInstance.setChatMenuButton({

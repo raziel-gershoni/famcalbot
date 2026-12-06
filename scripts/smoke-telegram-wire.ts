@@ -5,6 +5,7 @@
 //   - a voice note and the weather photo: files with today's names and types (voice-….opus / application/octet-stream,
 //     weather.png / image/png), plus caption and duration;
 //   - a guest answer: `result` as JSON once; a draft: a numeric chat_id;
+//   - the menu button: a Hebrew label with a left-to-right mark first (menuButtonLabel), English and Russian as written;
 //   - no library retry or timeout: a lost answer, a gateway's 502 and a 429 each reach Telegram exactly once, also through the
 //     client getBot() itself builds (the recorder stands in for the global fetch while it is built).
 // 2.x sends a plain call as application/x-www-form-urlencoded (fields as strings, objects JSON-encoded once) and a call with a
@@ -16,7 +17,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Api } from 'node-telegram-bot-api';
-import { getBot, TELEGRAM_API_OPTIONS } from '../src/services/telegram/bot';
+import { getBot, menuButtonLabel, setUserMenuButton, TELEGRAM_API_OPTIONS } from '../src/services/telegram/bot';
 import { guestAnswerArticle, TelegramAdapter } from '../src/services/messaging/telegram-adapter';
 import { MessageFormat } from '../src/services/messaging/types';
 
@@ -78,6 +79,9 @@ function build(answers: Answer[] = []) {
   const api = new Api('123:test', { ...TELEGRAM_API_OPTIONS, fetch: rec.fetchImpl as typeof fetch });
   return { ...rec, api, adapter: new TelegramAdapter(api) };
 }
+
+/** The requests of the client getBot() builds (its recorder, set by the getBot() check). */
+let botSent: Sent[] = [];
 
 async function main() {
   const scratch = mkdtempSync(join(tmpdir(), 'smoke-telegram-wire-'));
@@ -187,6 +191,7 @@ async function main() {
     // the one client (nothing earlier in this smoke calls getBot()). The URL holds the token, so no assertion prints it.
     process.env.TELEGRAM_BOT_TOKEN ||= '000000:fake';
     const rec = recorder([new TypeError('fetch failed'), new Response('<html>Bad Gateway</html>', { status: 502 })]);
+    botSent = rec.sent;
     const realFetch = globalThis.fetch;
     globalThis.fetch = rec.fetchImpl as typeof fetch;
     let bot: ReturnType<typeof getBot>;
@@ -205,6 +210,33 @@ async function main() {
     const page = await codeOf();
     assert(page === 'EFETCH' && requests() === 2, `502: ${page} after ${requests()} requests in all`);
     assert(rec.sent.every(r => r.method === 'sendMessage' && !r.signal), `methods ${show(rec.sent.map(r => r.method))}, signals ${show(rec.sent.map(r => r.signal))}`);
+  });
+
+  await check('setUserMenuButton: a Hebrew label goes with a left-to-right mark first (Telegram for Android drew it outside the button), English and Russian as written', async () => {
+    // getBot() already built the one client above, with that check's recorder as its fetch: a new recorder stands in for
+    // the global fetch only for clients built later, so the requests are read from the client's own (botSent).
+    const before = botSent.length;
+    for (const locale of ['he', 'en', 'ru']) await setUserMenuButton(555, locale);
+    const labels = botSent.slice(before)
+      .filter(r => r.method === 'setChatMenuButton')
+      .map(r => (JSON.parse(r.fields.menu_button) as { text: string }).text);
+    assert(labels.length === 3, `${labels.length} setChatMenuButton requests: ${show(botSent.slice(before).map(r => r.method))}`);
+    const [he, en, ru] = labels;
+    assert(he === '‎פתיחה', `he: ${show(he)}`);
+    assert(en === 'Open', `en: ${show(en)}`);
+    assert(ru === 'Открыть', `ru: ${show(ru)}`);
+  });
+
+  await check('menuButtonLabel: the mark only before a label whose first letter is right-to-left', () => {
+    const cases: [string, string][] = [
+      ['פתיחה', '‎פתיחה'],
+      ['1 פתיחה', '‎1 פתיחה'],
+      ['فتح', '‎فتح'],
+      ['Open', 'Open'],
+      ['Открыть', 'Открыть'],
+      ['Open פתיחה', 'Open פתיחה'],
+    ];
+    for (const [label, want] of cases) assert(menuButtonLabel(label) === want, `${show(label)} → ${show(menuButtonLabel(label))}, want ${show(want)}`);
   });
 
   await check('TELEGRAM_API_OPTIONS is { maxRetries: 0, timeoutMs: 0 }', () => {
