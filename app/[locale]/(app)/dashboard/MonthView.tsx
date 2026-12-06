@@ -255,7 +255,7 @@ function MonthRegion({
   }, [measure]);
 
   const grown = !wide && split === 'grown';
-  const heights = box && !wide ? splitHeights(box.h, monthBarPx(hebrewDates), (box.w - GRID_PAD_PX) / 7, grown, box.inset) : null;
+  const heights = box && !wide ? splitHeights(box.h, monthBarPx(hebrewDates), (box.w - GRID_PAD_PX) / 7, grown ? 'grown' : 'split', box.inset) : null;
   const scrollerPx = heights && heights.scrollerPx > 0 ? heights.scrollerPx : null;
 
   // Grown, a tap on a square selects it and collapses, so the person sees that day's list.

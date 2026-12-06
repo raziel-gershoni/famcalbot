@@ -31,7 +31,9 @@
 import {
   PICKED_DOTS,
   buildMonth,
+  buildWeek,
   canStepMonth,
+  canStepWeek,
   clampFocus,
   dayRows,
   fitRow,
@@ -39,12 +41,15 @@ import {
   focusInMode,
   focusJump,
   focusToday,
+  focusWeek,
   initialFocus,
   limitDots,
   loadingMonth,
+  loadingWeek,
   monthBarPx,
   monthModels,
   wantedFocusMonths,
+  weekModels,
   type MonthCell,
   type MonthFocus,
   type MonthModel,
@@ -53,7 +58,7 @@ import {
 import fs from 'fs';
 import path from 'path';
 import { fromZonedTime } from 'date-fns-tz';
-import { monthGrid, monthModeOf, monthWindow } from '../src/lib/calendar-view/grid';
+import { monthGrid, monthModeOf, monthOf, monthWindow, weekOf, weekRowOf } from '../src/lib/calendar-view/grid';
 import { monthTitle } from '../src/lib/calendar-view/month-title';
 import { formatMonthRange, formatMonthTitle } from '../src/lib/calendar-view/format';
 import { hebrewMonthHeader } from '../src/lib/calendar-view/hebrew-date';
@@ -721,6 +726,75 @@ async function main() {
     }
     // Today in another month flags no cell.
     assert(loadingMonth('2026-10', 0, '2026-11-02').weeks.flat().every((c) => !c.today), 'today outside the month');
+  });
+
+  await check('W1 weekOf and weekRowOf (owner 2026-12-06, the week): the 7 days from the week start holding a day, across a month\'s end; the row of a day in its month\'s grid and the month\'s rows; [] and null for a bad day or a day outside the month', () => {
+    assertJson(weekOf('2026-11-30', 0), ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'], 'Sunday start');
+    assertJson(weekOf('2026-11-30', 1), ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'], 'Monday start');
+    assertJson(weekOf('2026-11-29', 0), weekOf('2026-12-05', 0), 'the same week from either end');
+    assertJson(weekOf('2026-02-30', 0), [], 'a bad day');
+    assertJson(weekRowOf('2026-10', '2026-10-15', 0), { row: 2, weeks: 5 }, 'October, Sunday start');
+    assertJson(weekRowOf('2026-10', '2026-10-01', 0), { row: 0, weeks: 5 }, 'the 1st');
+    assertJson(weekRowOf('2026-08', '2026-08-31', 0), { row: 5, weeks: 6 }, 'a six-week month\'s last row');
+    const heshvan = monthOf('2026-11-15', 'hebrew');
+    const rows = monthGrid(heshvan, 0);
+    assertJson(weekRowOf(heshvan, '2026-11-15', 0), { row: rows.findIndex((r) => r.includes('2026-11-15')), weeks: rows.length }, `a Hebrew month (${heshvan})`);
+    assert(rows.length >= 5 && rows.findIndex((r) => r.includes('2026-11-15')) > 0, 'the fixture is a real row');
+    assert(weekRowOf('2026-10', '2026-11-01', 0) === null && weekRowOf('2026-10', 'bad', 0) === null && weekRowOf('bad', '2026-10-15', 0) === null, 'outside the month, or bad');
+  });
+
+  await check('W2 buildWeek: the week holding a day, all 7 cells real across the month\'s end (Sun 27 Sep … Sat 3 Oct), each day with the items its own month draws on it, the Sukkot trip one bar along the row titled on its first day; today flagged; no notices; loading for a month not answered; null before facts', () => {
+    const week = buildWeek(STORE_0, '2026-09-30', 'gregorian');
+    assert(week !== null, 'a model');
+    assert(week.month === '2026-09' && week.weeks.length === 1 && week.weeks[0].length === 7, `one row of 7 in the selected day\'s month: ${week.month} ${week.weeks.length}`);
+    const row = week.weeks[0];
+    assertJson(row.map((c) => c.day), weekOf('2026-09-30', 0), 'the days');
+    assert(row.every((c) => c.inMonth), 'every day real, none blank');
+    for (const c of row) {
+      const own = cellOf(modelOf(STORE_0, monthOf(c.day)), c.day);
+      const keys = (cell: MonthCell) => cell.slots.filter((s) => s.kind !== 'spacer').map((s) => s.key).sort();
+      assertJson(keys(c), keys(own), `${c.day}: the items its month draws`);
+      assert(c.status === own.status && c.count === own.count, `${c.day}: status and count`);
+    }
+    const trip = row.map((c) => c.slots.find((s) => idOf(s.key) === 'trip'));
+    const drawn = trip.map((s, i) => (s ? row[i].day : null)).filter(Boolean);
+    assert(drawn.length >= 4 && drawn[0] === '2026-09-29', `the trip along the row from the 29th: ${JSON.stringify(drawn)}`);
+    assert(trip.filter((s) => s?.showTitle).length === 1 && trip[2]?.showTitle === true && trip[2]?.continuesBefore === false && row[2].day === '2026-09-29', 'titled once, on its first day, which starts it');
+    assertJson(week.notices, [], 'no notices (no pills over the week)');
+    const today = buildWeek(STORE_0, TODAY, 'gregorian');
+    assertJson(today?.weeks[0].filter((c) => c.today).map((c) => c.day), [TODAY], 'today');
+    const dec = buildWeek(STORE_0, '2026-11-30', 'gregorian');
+    assert(dec !== null && dec.status === 'loading', `December not answered: ${dec?.status}`);
+    assertJson(dec.weeks[0].map((c) => c.status), ['answered', 'answered', 'loading', 'loading', 'loading', 'loading', 'loading'], 'November answered, December loading');
+    assert(buildWeek(emptyStore(), '2026-09-30', 'gregorian') === null && buildWeek(STORE_0, 'bad', 'gregorian') === null, 'null before facts and for a bad day');
+    const hebrew = buildWeek(STORE_0, '2026-10-15', 'hebrew');
+    assert(hebrew !== null && hebrew.month === monthOf('2026-10-15', 'hebrew') && hebrew.weeks[0].every((c) => c.inMonth), `the Hebrew month\'s key: ${hebrew?.month}`);
+  });
+
+  await check('W3 loadingWeek and weekModels: seven loading days (today only where it is), the selected day\'s month; one function per store, one model per day and calendar', () => {
+    const w = loadingWeek('2026-11-30', 0, '2026-12-01', 'gregorian');
+    assert(w.month === '2026-11' && w.status === 'loading' && w.notices.length === 0 && w.weeks.length === 1, `the shape: ${w.month} ${w.status}`);
+    assertJson(w.weeks[0].map((c) => [c.day, c.inMonth, c.status, c.today]), weekOf('2026-11-30', 0).map((d) => [d, true, 'loading', d === '2026-12-01']), 'the cells');
+    const get = weekModels(STORE_0);
+    assert(weekModels(STORE_0) === get, 'the same function for the same store');
+    const a = get('2026-09-30', 'gregorian');
+    assert(a !== null && get('2026-09-30', 'gregorian') === a, 'the same model');
+    assert(get('2026-09-30', 'hebrew') !== a, 'another calendar, another model');
+    const next = reduceStore(STORE_0, respond(answer(ITEMS, { month: '2026-12' })));
+    assert(weekModels(next) !== get && weekModels(next)('2026-11-30', 'gregorian')?.status === 'answered', 'a new store builds afresh (December answered now)');
+  });
+
+  await check('W4 canStepWeek and focusWeek: a week on moves the selected day 7 days and the focus month to its month; not past the reach (the weeks of 1 Jan 1900 and 31 Dec 2100), nor a bad day or today', () => {
+    assert(canStepWeek('2026-11-30', 1, TODAY, 'gregorian') && canStepWeek('2026-11-30', -1, TODAY, 'gregorian'), 'a middle day');
+    assert(!canStepWeek('2100-12-30', 1, TODAY, 'gregorian') && canStepWeek('2100-12-30', -1, TODAY, 'gregorian'), 'the reach\'s end');
+    assert(!canStepWeek('1900-01-03', -1, TODAY, 'gregorian') && canStepWeek('1900-01-03', 1, TODAY, 'gregorian'), 'the reach\'s start');
+    assert(!canStepWeek('bad', 1, TODAY, 'gregorian') && !canStepWeek('2026-11-30', 1, 'bad', 'gregorian'), 'a bad day or today');
+    assertJson(focusWeek(focus('2026-11', '2026-11-30'), 1, TODAY), focus('2026-12', '2026-12-07'), 'a week on, into December');
+    assertJson(focusWeek(focus('2026-10', '2026-11-03'), -1, TODAY), focus('2026-10', '2026-10-27'), 'a week back, the month follows the day');
+    const end = focus('2100-12', '2100-12-30');
+    assert(focusWeek(end, 1, TODAY) === end, 'the same object at the reach\'s end');
+    const heb = focusWeek(focus(monthOf('2026-11-30', 'hebrew'), '2026-11-30'), 1, TODAY);
+    assertJson(heb, focus(monthOf('2026-12-07', 'hebrew'), '2026-12-07'), 'in Hebrew months, the Hebrew month of the day');
   });
 
   await check('null before the first answer and for a malformed month', () => {

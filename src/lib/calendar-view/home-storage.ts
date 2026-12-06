@@ -21,8 +21,11 @@ export function homeTabKey(userId: number): string {
   return 'famcal:homeTab:v1:' + userId;
 }
 
-/** The Month's layout on the one Month screen: the upright split collapsed, or the month grown over the list. */
-export type MonthSplit = 'split' | 'grown';
+/**
+ * The Month's layout on the one Month screen: the upright split collapsed, the month grown over the
+ * list, or the selected day's week over it (owner 2026-12-06). month-layout.ts's SplitLayout.
+ */
+export type MonthSplit = 'split' | 'grown' | 'week';
 
 /** The localStorage key for the Month's split (v2; v1's 'browse' | 'picked' is mapped once). */
 export function monthSplitKey(userId: string): string {
@@ -78,13 +81,13 @@ function removeKey(area: Area, key: string): void {
 }
 
 /**
- * The Month's split on this device: the v2 value when valid; else v1's 'browse' as
+ * The Month's split on this device: the v2 value when valid ('split', 'grown' or 'week'); else v1's 'browse' as
  * 'grown' and 'picked' as 'split', written to v2 with v1 removed (mapped once); else
  * 'split'. Storage that throws gives 'split'.
  */
 export function readMonthSplit(userId: string): MonthSplit {
   const v2 = readKey('localStorage', monthSplitKey(userId));
-  if (v2 === 'split' || v2 === 'grown') return v2;
+  if (v2 === 'split' || v2 === 'grown' || v2 === 'week') return v2;
   // Release 1's key for the Month's layout (All months or the tapped day), read once more and removed.
   const v1Key = 'famcal:monthLayout:v1:' + userId;
   const v1 = readKey('localStorage', v1Key);

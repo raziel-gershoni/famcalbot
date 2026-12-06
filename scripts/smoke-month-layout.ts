@@ -96,38 +96,49 @@ const cell = (day: string, slots: MonthSlot[], inMonth = true): MonthCell => ({
 
 async function main() {
   await check('splitHeights: the collapsed, squeezed, floor, tall and grown cases, and a bad input', () => {
-    assertJson(splitHeights(560, 76, 54, false), { rowPx: 44, scrollerPx: 264, listPx: 198 }, '560');
-    assertJson(splitHeights(440, 76, 54, false), { rowPx: 37, scrollerPx: 222, listPx: 120 }, '440');
-    assertJson(splitHeights(380, 76, 54, false), { rowPx: 36, scrollerPx: 216, listPx: 66 }, '380');
-    assertJson(splitHeights(900, 76, 110, false), { rowPx: 82, scrollerPx: 492, listPx: 310 }, '900');
-    assertJson(splitHeights(560, 76, 54, true), { rowPx: 69, scrollerPx: 418, listPx: 44 }, 'grown');
-    assertJson(splitHeights(NaN, 76, 54, false), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'NaN');
-    assertJson(splitHeights(560, 76, 0, false), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'no cell width');
-    assertJson(splitHeights(-5, 76, 54, true), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'negative');
+    assertJson(splitHeights(560, 76, 54, 'split'), { rowPx: 44, scrollerPx: 264, listPx: 198 }, '560');
+    assertJson(splitHeights(440, 76, 54, 'split'), { rowPx: 37, scrollerPx: 222, listPx: 120 }, '440');
+    assertJson(splitHeights(380, 76, 54, 'split'), { rowPx: 36, scrollerPx: 216, listPx: 66 }, '380');
+    assertJson(splitHeights(900, 76, 110, 'split'), { rowPx: 82, scrollerPx: 492, listPx: 310 }, '900');
+    assertJson(splitHeights(560, 76, 54, 'grown'), { rowPx: 69, scrollerPx: 418, listPx: 44 }, 'grown');
+    assertJson(splitHeights(NaN, 76, 54, 'split'), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'NaN');
+    assertJson(splitHeights(560, 76, 0, 'split'), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'no cell width');
+    assertJson(splitHeights(-5, 76, 54, 'grown'), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'negative');
     assert(HANDLE_PX === 22 && LIST_MIN_PX === 120, 'constants');
+  });
+
+  await check('splitHeights, the week (owner 2026-12-06): one row of the collapsed split\'s height, the list all the rest (the handle aside); a bad input zeros', () => {
+    assertJson(splitHeights(560, 76, 54, 'week'), { rowPx: 44, scrollerPx: 44, listPx: 418 }, '560');
+    assertJson(splitHeights(380, 76, 54, 'week'), { rowPx: 36, scrollerPx: 36, listPx: 246 }, '380');
+    assertJson(splitHeights(900, 76, 110, 'week'), { rowPx: 82, scrollerPx: 82, listPx: 720 }, 'a tablet');
+    for (const [h, cell] of [[560, 54], [440, 54], [380, 54], [900, 110], [770, 104]]) {
+      assert(splitHeights(h, 76, cell, 'week').rowPx === splitHeights(h, 76, cell, 'split').rowPx, `${h}: the collapsed split's row`);
+    }
+    assertJson(splitHeights(NaN, 76, 54, 'week'), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'NaN');
+    assertJson(splitHeights(560, 76, 0, 'week'), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'no cell width');
   });
 
   await check('splitHeights, a tablet held upright (owner 2026-11-26): squares wide enough for names grow the rows to a large square\'s height (82), so a six-week month shows names, not dots, while the list keeps a fifth of the region (an iPad mini\'s 770 px region too); phones and the grown month are untouched', () => {
     assert(SQUARE_LARGE_MIN_PX === 82 && squareSize(82, 110).kind === 'large' && squareSize(81, 110).kind === 'medium', 'the large square starts at 82');
     // 900 px region, 110 px cells: 0.6 of it gives rows of 77 (medium: dots); they grow to 82, the list keeps 310
-    assertJson(splitHeights(900, 76, 110, false), { rowPx: 82, scrollerPx: 492, listPx: 310 }, '900');
+    assertJson(splitHeights(900, 76, 110, 'split'), { rowPx: 82, scrollerPx: 492, listPx: 310 }, '900');
     assert(squareSize(492 / 6, 110).kind === 'large' && squareSize(492 / 5, 110).kind === 'large', 'six- and five-week months draw names');
     // 800: 67 grows to 82, the list keeps 210 (over 160, a fifth)
-    assertJson(splitHeights(800, 76, 110, false), { rowPx: 82, scrollerPx: 492, listPx: 210 }, '800');
+    assertJson(splitHeights(800, 76, 110, 'split'), { rowPx: 82, scrollerPx: 492, listPx: 210 }, '800');
     // An iPad mini (744 px wide, cells 104): a 770 px region's 64 px rows grow to 82, the list keeps 180 (over 154)
-    assertJson(splitHeights(770, 76, (744 - GRID_PAD_PX) / 7, false), { rowPx: 82, scrollerPx: 492, listPx: 180 }, 'iPad mini');
+    assertJson(splitHeights(770, 76, (744 - GRID_PAD_PX) / 7, 'split'), { rowPx: 82, scrollerPx: 492, listPx: 180 }, 'iPad mini');
     // 700: the list would keep 110, under 140: the rows stay 57
-    assertJson(splitHeights(700, 76, 110, false), { rowPx: 57, scrollerPx: 342, listPx: 260 }, '700');
+    assertJson(splitHeights(700, 76, 110, 'split'), { rowPx: 57, scrollerPx: 342, listPx: 260 }, '700');
     // Squares too narrow for names (0.9 of 90 is 81): no growth; a phone's cells (54) neither
-    assertJson(splitHeights(900, 76, 90, false), { rowPx: 77, scrollerPx: 462, listPx: 340 }, 'narrow squares');
-    assertJson(splitHeights(560, 76, 54, false), { rowPx: 44, scrollerPx: 264, listPx: 198 }, 'phone');
+    assertJson(splitHeights(900, 76, 90, 'split'), { rowPx: 77, scrollerPx: 462, listPx: 340 }, 'narrow squares');
+    assertJson(splitHeights(560, 76, 54, 'split'), { rowPx: 44, scrollerPx: 264, listPx: 198 }, 'phone');
     // Rows already large stay as they were; grown is the grown month's own rule
-    assertJson(splitHeights(1100, 76, 110, false), { rowPx: 97, scrollerPx: 582, listPx: 420 }, '1100');
-    assertJson(splitHeights(900, 76, 110, true), { rowPx: 126, scrollerPx: 758, listPx: 44 }, 'grown');
+    assertJson(splitHeights(1100, 76, 110, 'split'), { rowPx: 97, scrollerPx: 582, listPx: 420 }, '1100');
+    assertJson(splitHeights(900, 76, 110, 'grown'), { rowPx: 126, scrollerPx: 758, listPx: 44 }, 'grown');
   });
 
   await check('splitHeights: a 320 x 568 phone region keeps rows of at least 36', () => {
-    const s = splitHeights(330, 76, 42, false);
+    const s = splitHeights(330, 76, 42, 'split');
     assert(s.rowPx >= 36, `rowPx ${s.rowPx}`);
   });
 
@@ -141,26 +152,26 @@ async function main() {
     assert(monthBarPx(true) === 76, `chrome ${monthBarPx(true)}`);
     const se = regionPx(590, 200, 0, 0);
     assert(se === 390, `iPhone SE region ${se}`);
-    assertJson(splitHeights(se, monthBarPx(true), cellOf(375), false), { rowPx: 36, scrollerPx: 216, listPx: 76 }, '375x667');
+    assertJson(splitHeights(se, monthBarPx(true), cellOf(375), 'split'), { rowPx: 36, scrollerPx: 216, listPx: 76 }, '375x667');
     const android = regionPx(560, 200, 0, 0);
     assert(android === 360, `Android region ${android}`);
-    assertJson(splitHeights(android, monthBarPx(true), cellOf(360), false), { rowPx: 36, scrollerPx: 216, listPx: 46 }, '360x640');
+    assertJson(splitHeights(android, monthBarPx(true), cellOf(360), 'split'), { rowPx: 36, scrollerPx: 216, listPx: 46 }, '360x640');
   });
 
   await check('a short phone held upright (owner 2026-11-26): SHORT_UPRIGHT_QUERY is up to 700 px high in portrait; on the Month tab the header drops to one line (about 56 px and the tab bar\'s 48, against about 200 for both), so the list keeps about 120 px: a 375×667 iPhone SE (viewport 590) → region 486, rows 44, list 124; a 360×640 Android phone (viewport 560) → region 456, rows 39, list 124. These pin today\'s numbers, not a target', () => {
     assert(SHORT_UPRIGHT_QUERY === '(max-height: 700px) and (orientation: portrait)', SHORT_UPRIGHT_QUERY);
     const se = regionPx(590, 56 + 48, 0, 0);
-    assertJson(splitHeights(se, monthBarPx(true), cellOf(375), false), { rowPx: 44, scrollerPx: 264, listPx: 124 }, '375x667');
+    assertJson(splitHeights(se, monthBarPx(true), cellOf(375), 'split'), { rowPx: 44, scrollerPx: 264, listPx: 124 }, '375x667');
     const android = regionPx(560, 56 + 48, 0, 0);
-    assertJson(splitHeights(android, monthBarPx(true), cellOf(360), false), { rowPx: 39, scrollerPx: 234, listPx: 124 }, '360x640');
+    assertJson(splitHeights(android, monthBarPx(true), cellOf(360), 'split'), { rowPx: 39, scrollerPx: 234, listPx: 124 }, '360x640');
   });
 
   await check('I2: grown, the list\'s peek stays PEEK_PX clear of the bottom safe area the region now runs under: a 509 px region with a 34 px home indicator → scroller 333, list 78 (44 + 34); with none 367 and 44; collapsed, the safe area is part of the list (the same heights with or without it); a bad inset counts as 0', () => {
-    assertJson(splitHeights(509, 76, cellOf(375), true, 34), { rowPx: 55, scrollerPx: 333, listPx: 78 }, 'grown, 34');
-    assertJson(splitHeights(509, 76, cellOf(375), true), { rowPx: 61, scrollerPx: 367, listPx: 44 }, 'grown, none');
-    assertJson(splitHeights(509, 76, cellOf(375), false, 34), splitHeights(509, 76, cellOf(375), false), 'collapsed');
-    assertJson(splitHeights(509, 76, cellOf(375), true, NaN), splitHeights(509, 76, cellOf(375), true), 'NaN inset');
-    assertJson(splitHeights(509, 76, cellOf(375), true, -3), splitHeights(509, 76, cellOf(375), true), 'negative inset');
+    assertJson(splitHeights(509, 76, cellOf(375), 'grown', 34), { rowPx: 55, scrollerPx: 333, listPx: 78 }, 'grown, 34');
+    assertJson(splitHeights(509, 76, cellOf(375), 'grown'), { rowPx: 61, scrollerPx: 367, listPx: 44 }, 'grown, none');
+    assertJson(splitHeights(509, 76, cellOf(375), 'split', 34), splitHeights(509, 76, cellOf(375), 'split'), 'collapsed');
+    assertJson(splitHeights(509, 76, cellOf(375), 'grown', NaN), splitHeights(509, 76, cellOf(375), 'grown'), 'NaN inset');
+    assertJson(splitHeights(509, 76, cellOf(375), 'grown', -3), splitHeights(509, 76, cellOf(375), 'grown'), 'negative inset');
   });
 
   await check('squareSize: small, medium and large by the cell, lines by the room', () => {

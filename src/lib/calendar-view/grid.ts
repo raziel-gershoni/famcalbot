@@ -101,6 +101,24 @@ export function grid(firstKey: DayKey, lastKey: DayKey, weekStart: WeekStart): D
   return rows;
 }
 
+/** The week holding `day`: its 7 days from `weekStart` (the Month's week, owner 2026-12-06); [] for a malformed day. */
+export function weekOf(day: DayKey, weekStart: WeekStart): DayKey[] {
+  return grid(day, day, weekStart)[0] ?? [];
+}
+
+/**
+ * Where `day` sits in `month`'s grid from `weekStart`: its row and the month's rows (the week's fold
+ * from and into the month); null for a day outside the month, or a malformed day or month.
+ */
+export function weekRowOf(month: MonthKey, day: DayKey, weekStart: WeekStart): { row: number; weeks: number } | null {
+  const first = monthFirstDay(month);
+  const last = monthLastDay(month);
+  if (!first || !last || dayMs(day) === null || day < first || day > last) return null;
+  const rows = monthGrid(month, weekStart);
+  const row = rows.findIndex((r) => r.includes(day));
+  return row < 0 ? null : { row, weeks: rows.length };
+}
+
 /** Which calendar a month key counts in; anything but a Hebrew key reads civil. */
 export function monthModeOf(month: MonthKey): MonthMode {
   return isHebrewMonthKey(month) ? 'hebrew' : 'gregorian';

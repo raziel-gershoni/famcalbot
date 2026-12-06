@@ -357,13 +357,15 @@ async function main() {
       writeMonthSplit('2', 'split');
       assert(show([...local]) === show([['famcal:monthLayout:v2:1', 'grown'], ['famcal:monthLayout:v2:2', 'split']]) && session.size === 1, `the splits: ${show([...local])}`);
       assert(readMonthSplit('1') === 'grown' && readMonthSplit('2') === 'split' && readMonthSplit('3') === 'split', 'per user');
+      writeMonthSplit('4', 'week');
+      assert(local.get('famcal:monthLayout:v2:4') === 'week' && readMonthSplit('4') === 'week', `the week (owner 2026-12-06) read back: ${readMonthSplit('4')}`);
       writeHomeTab(1, 'agenda');
       assert(readHomeTab(1) === 'agenda', 'back to the Agenda');
       for (const value of ['Month', 'week', '', ' month', '"month"', 'null', 'picked']) {
         session.set(homeTabKey(7), value);
         assert(readHomeTab(7) === 'agenda', `the tab ${show(value)} read as ${readHomeTab(7)}`);
       }
-      for (const value of ['Grown', 'grid', '', 'month', 'browse', '"grown"']) {
+      for (const value of ['Grown', 'grid', '', 'month', 'browse', '"grown"', 'Week', 'weeks']) {
         local.set(monthSplitKey('7'), value);
         assert(readMonthSplit('7') === 'split', `the split ${show(value)} read as ${readMonthSplit('7')}`);
       }

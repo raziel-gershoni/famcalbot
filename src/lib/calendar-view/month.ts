@@ -46,6 +46,7 @@ import {
   monthOrdinal,
   monthReach,
   monthWindow,
+  weekOf,
   type MonthKey,
 } from './grid';
 import { isHebrewMonthStart } from './hebrew-date';
@@ -403,6 +404,48 @@ export function buildMonth(store: CalendarStore, month: MonthKey): MonthModel | 
   return { month, weeks, status, notices, partner };
 }
 
+/** The days the Month reaches, 1 January 1900 … 31 December 2100 (a week at an end draws the days past it blank). */
+function reachDays(): { first: DayKey; last: DayKey } {
+  const reach = monthReach('gregorian');
+  return { first: monthFirstDay(reach.first), last: monthLastDay(reach.last) };
+}
+
+/**
+ * The week holding `day` (owner 2026-12-06, the split's week): one row from the week start, all 7
+ * days real, the neighbouring month's included, as buildRow draws a month's row (bars along it,
+ * named on their first day). `month` is the selected day's month in `mode`, so its first square
+ * names the other calendar's month as a month's first square does. Its status is the 7 days';
+ * it carries no notices (no pills over the week: the selected day's list says a failure). null
+ * before the first answer, and for a malformed day.
+ */
+export function buildWeek(store: CalendarStore, day: DayKey, mode: MonthMode): MonthModel | null {
+  const facts = store.facts;
+  if (!facts) return null;
+  const days = weekOf(day, facts.weekStart);
+  const month = monthOf(day, mode);
+  if (days.length !== 7 || !month) return null;
+  const reach = reachDays();
+  const first = days[0] < reach.first ? reach.first : days[0];
+  const last = days[6] > reach.last ? reach.last : days[6];
+  const partner = store.partner?.name ?? null;
+  const row = buildRow(store, days, month, first, last, facts.today, facts.tz, partner);
+  const statuses = row.filter((cell) => cell.inMonth).map((cell) => cell.status);
+  const status: DayStatus = statuses.every((s) => s === 'answered') ? 'answered' : statuses.includes('loading') ? 'loading' : 'failed';
+  return { month, weeks: [row], status, notices: [], partner };
+}
+
+/** A week with no model yet: its days loading (today flagged), the selected day's month in `mode`. */
+export function loadingWeek(day: DayKey, weekStart: WeekStart, today: DayKey, mode: MonthMode): MonthModel {
+  const days = weekOf(day, weekStart);
+  const month = monthOf(day, mode);
+  const reach = reachDays();
+  const row = days.map((d): MonthCell => {
+    const inMonth = d >= reach.first && d <= reach.last;
+    return { ...blankCell(d), inMonth, today: inMonth && d === today, status: inMonth ? 'loading' : 'answered', ...(inMonth ? startMarks(month, d, days[0]) : {}) };
+  });
+  return { month, weeks: row.length ? [row] : [], status: 'loading', notices: [], partner: null };
+}
+
 /**
  * `source`'s failed notice on a day it failed on: the day's failure, else the source's latest,
  * else a plain error; null for a reconnect (the Reconnect banner says it).
@@ -454,6 +497,23 @@ export function monthModels(store: CalendarStore): (month: MonthKey) => MonthMod
       return cache.get(month) ?? null;
     };
     models.set(store, get);
+  }
+  return get;
+}
+
+const weeks = new WeakMap<CalendarStore, (day: DayKey, mode: MonthMode) => MonthModel | null>();
+
+/** buildWeek for one store, memoized as monthModels is: one function per store, one model per day and calendar. */
+export function weekModels(store: CalendarStore): (day: DayKey, mode: MonthMode) => MonthModel | null {
+  let get = weeks.get(store);
+  if (!get) {
+    const cache = new Map<string, MonthModel | null>();
+    get = (day: DayKey, mode: MonthMode) => {
+      const key = `${mode}|${day}`;
+      if (!cache.has(key)) cache.set(key, buildWeek(store, day, mode));
+      return cache.get(key) ?? null;
+    };
+    weeks.set(store, get);
   }
   return get;
 }
@@ -542,6 +602,19 @@ export function canStepMonth(month: MonthKey, delta: -1 | 1, today: DayKey): boo
   const ends = windowOf(today, monthModeOf(month));
   const next = addMonths(month, delta);
   return ends !== null && next !== '' && inWindow(next, ends);
+}
+
+/** Whether a week step from `day` stays inside the reach (1 January 1900 … 31 December 2100); false for a bad day or today. */
+export function canStepWeek(day: DayKey, delta: -1 | 1, today: DayKey, mode: MonthMode): boolean {
+  if (!windowOf(today, mode) || !monthOf(day)) return false;
+  const next = addDaysToKey(day, 7 * delta);
+  const reach = reachDays();
+  return next >= reach.first && next <= reach.last;
+}
+
+/** A week step on the week (a chevron, a swipe): the selected day 7 days on and the focus month its month. The same object past the reach. */
+export function focusWeek(f: MonthFocus, delta: -1 | 1, today: DayKey): MonthFocus {
+  return canStepWeek(f.selected, delta, today, monthModeOf(f.month)) ? focusJump(f, addDaysToKey(f.selected, 7 * delta)) : f;
 }
 
 /**

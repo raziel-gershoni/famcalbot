@@ -35,6 +35,12 @@ export const SPLIT_GROW_LIST_SHARE = 0.2;
 /** How long a settle (a snap or a handle release) takes. */
 export const SETTLE_MS = 220;
 
+/**
+ * The upright split's layouts: collapsed (the month and the list), the month grown over the list, or the
+ * selected day's week (one row) over the list. home-storage.ts's MonthSplit is the same three.
+ */
+export type SplitLayout = 'split' | 'grown' | 'week';
+
 export interface SplitHeights {
   rowPx: number;
   scrollerPx: number;
@@ -54,11 +60,16 @@ const positive = (n: number) => Number.isFinite(n) && n > 0;
  * toward ROW_SHORT_MIN_PX first; squares wide enough for names (a tablet held upright, owner
  * 2026-11-26) grow to SQUARE_LARGE_MIN_PX, so a six-week month shows names too, while the list
  * keeps SPLIT_GROW_LIST_SHARE of the region. Grown: the month takes all but the handle and the list's peek,
- * PEEK_PX clear of the safe area. Anything not finite and positive gives zeros (an inset, 0).
+ * PEEK_PX clear of the safe area. Week (owner 2026-12-06): one row of the collapsed split's height, the
+ * selected day's week, and the list all the rest. Anything not finite and positive gives zeros (an inset, 0).
  */
-export function splitHeights(h: number, chrome: number, cellWidth: number, grown: boolean, endInset = 0): SplitHeights {
+export function splitHeights(h: number, chrome: number, cellWidth: number, layout: SplitLayout, endInset = 0): SplitHeights {
   if (!positive(h) || !positive(cellWidth) || !Number.isFinite(chrome)) return { ...NONE };
-  if (grown) {
+  if (layout === 'week') {
+    const { rowPx } = splitHeights(h, chrome, cellWidth, 'split', endInset);
+    return { rowPx, scrollerPx: rowPx, listPx: Math.max(0, h - chrome - rowPx - HANDLE_PX) };
+  }
+  if (layout === 'grown') {
     const inset = positive(endInset) ? endInset : 0;
     const scrollerPx = Math.max(0, h - chrome - HANDLE_PX - PEEK_PX - inset);
     return { rowPx: Math.floor(scrollerPx / SPLIT_ROWS), scrollerPx, listPx: PEEK_PX + inset };
