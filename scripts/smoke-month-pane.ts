@@ -60,6 +60,7 @@ import { DAY_PANEL_CSS, DayPanel } from '../app/[locale]/(app)/dashboard/DayPane
 import { SPLIT_HANDLE_CSS, SplitHandle, handleStep } from '../app/[locale]/(app)/dashboard/SplitHandle';
 import { MONTH_PANE_CSS, MonthPane, NARROW_BAR_PX, SCROLL_IDLE_MS, type MonthPaneHandle, type MonthPaneProps } from '../app/[locale]/(app)/dashboard/MonthPane';
 import { DRAG_AUTO_SCROLL, autoScrollable } from '../app/[locale]/(app)/dashboard/DragSurface';
+import { WEEK_PANE_CSS, WeekPane, weekSwipe, type WeekPaneProps } from '../app/[locale]/(app)/dashboard/WeekPane';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import fs from 'fs';
 import path from 'path';
@@ -74,7 +75,7 @@ import { monthTitle } from '../src/lib/calendar-view/month-title';
 import type { MonthMode } from '../src/lib/calendar-view/month-mode';
 import type { MonthSplit } from '../src/lib/calendar-view/home-storage';
 import { holidaysFor } from '../src/lib/calendar-view/holidays-client';
-import { buildMonth, dayNotices, dayRows, monthBarPx, monthModels, type MonthModel, type MonthSlot } from '../src/lib/calendar-view/month';
+import { buildMonth, dayNotices, dayRows, monthBarPx, monthModels, weekModels, type MonthModel, type MonthSlot } from '../src/lib/calendar-view/month';
 import { GRID_PAD_PX, HANDLE_PX, HANDLE_TAP_PX, HANDLE_TOUCH_PX, SETTLE_MS, SQUARE_SLOT_BIG_PX, SQUARE_SLOT_PX, SQUARE_USED_BIG_PX, SQUARE_USED_PX, squareSize, type SquareSize } from '../src/lib/calendar-view/month-layout';
 import { dayStatus, daysInWindow, emptyStore, reduceStore, type CalendarStore, type GoogleStatus, type StoreAction } from '../src/lib/calendar-view/store';
 import { compareItems, type CalendarDTO, type DayKey, type Holiday, type ItemCalendarDTO, type ItemDTO, type ItemReminderDTO, type RangeResponse, type SourceName, type WeekStart } from '../src/lib/calendar-view/types';
@@ -2151,6 +2152,211 @@ async function main() {
         }
       }
     }
+  });
+
+  // ---- The week (owner 2026-12-06): the split's third height, the selected day's week in one row ----
+
+  installPane();
+  const weekProps = (store: CalendarStore, o: Partial<WeekPaneProps> = {}): WeekPaneProps => ({
+    today: TODAY,
+    weekStart: 0,
+    hebrewDates: true,
+    monthMode: 'gregorian',
+    getWeek: (day: DayKey) => weekModels(store)(day, 'gregorian'),
+    selected: '2026-10-01',
+    rowPx: 44,
+    cellPx: 54,
+    onSelectDay: noop,
+    onStepWeek: noop,
+    onToday: noop,
+    onJump: noop,
+    onMonthInView: noop,
+    onNearMonths: noop,
+    ...o,
+  });
+  const renderWeek = (locale: Locale, props: WeekPaneProps) => markup(renderToString(inHome(locale, createElement(WeekPane, props))));
+  const weekIn = (locale: Locale, props: WeekPaneProps, ref?: RefObject<MonthPaneHandle | null>) => inIntl(locale, createElement(WeekPane, ref ? { ...props, ref } : props));
+  const weekRecorder = () => {
+    const seen = { steps: [] as number[], selected: [] as DayKey[], today: 0, inView: [] as MonthKey[], near: [] as MonthKey[][] };
+    const callbacks: Partial<WeekPaneProps> = {
+      onStepWeek: (d) => void seen.steps.push(d),
+      onSelectDay: (d) => void seen.selected.push(d),
+      onToday: () => void seen.today++,
+      onMonthInView: (m) => void seen.inView.push(m),
+      onNearMonths: (m) => void seen.near.push(m),
+    };
+    return { seen, callbacks };
+  };
+  const weekLabels = (html: string) => [...html.matchAll(/<button[^>]*class="ch-sq[^"]*"[^>]*aria-label="([^"]*)"/g)].map((m) => decode(m[1]));
+
+  await check('#60 the week: one row of the selected day\'s week, all 7 days real across the month\'s end (Sun 27 Sep … Sat 3 Oct; September not asked reads loading), the selected day pressed, no pills even over a failed day, the title the selected day\'s month with its Hebrew months, the week\'s chevrons in en, he and ru', () => {
+    const store = famcalStore();
+    for (const [locale, prev, next] of [['en', 'Previous week', 'Next week'], ['he', 'השבוע הקודם', 'השבוע הבא'], ['ru', 'Предыдущая неделя', 'Следующая неделя']] as const) {
+      const html = renderWeek(locale, weekProps(store));
+      assert(html.includes(`<section class="ch-pane is-week" dir="${locale === 'he' ? 'rtl' : 'ltr'}"`), `${locale} root: ${html.slice(0, 300)}`);
+      assert((html.match(/class="ch-week"/g) ?? []).length === 1 && /class="ch-week" style="block-size:44px"/.test(html), `${locale}: one 44 px strip`);
+      assert(html.includes('grid-template-rows:repeat(1, 1fr)'), `${locale}: one row`);
+      assert(new RegExp(`aria-label="${prev}"`).test(html) && new RegExp(`aria-label="${next}"`).test(html), `${locale}: the week chevrons`);
+      assert(html.includes('class="ch-pane-title-hebrew"'), `${locale}: the Hebrew months under the title`);
+    }
+    const html = renderWeek('en', weekProps(store));
+    const labels = weekLabels(html);
+    assert(labels.length === 7 && !html.includes('ch-sq is-blank'), `seven real days: ${labels.length}`);
+    assert(labels[0].startsWith('Sunday, 27 September') && labels[6].startsWith('Saturday, 3 October'), `the days: ${show(labels)}`);
+    assert(labels.slice(0, 4).every((l) => l.endsWith('loading')) && labels.slice(4).every((l) => !l.endsWith('loading')), `September loading, October answered: ${show(labels)}`);
+    const pressed = squaresOf(html).filter((sq) => sq.pressed === 'true').map((sq) => sq.label);
+    assert(pressed.length === 1 && pressed[0].startsWith('Thursday, 1 October'), `the selected day: ${show(pressed)}`);
+    assert(/<span class="ch-pane-title-month">October 2026<\/span>/.test(html), `the title: ${/ch-pane-title-month">[^<]*/.exec(html)?.[0]}`);
+    const busy = renderWeek('en', weekProps(store, { selected: '2026-11-04' }));
+    assert(!busy.includes('ch-sq-overlay') && /<span class="ch-pane-title-month">November 2026<\/span>/.test(busy), 'a busy November: no pill over the week');
+    assert(/class="ch-pane-weekdays"/.test(html), 'the weekday row');
+  });
+
+  await check('#61 a week a chevron or a step: next and previous call onStepWeek(1) and (-1), as the pane handle\'s step does; at the reach\'s end the chevron is disabled and a step does nothing', () => {
+    const { seen, callbacks } = weekRecorder();
+    const ref = createRef<MonthPaneHandle>();
+    const m = mount(weekIn('en', weekProps(famcalStore(), callbacks), ref));
+    try {
+      const [prev, next] = chevronsOf(m);
+      assert(prev && next && prev.getAttribute('aria-label') === 'Previous week' && next.getAttribute('aria-label') === 'Next week', 'the chevrons');
+      m.click(next);
+      m.click(prev);
+      React.act(() => ref.current?.step(1));
+      assert(show(seen.steps) === show([1, -1, 1]), `the steps: ${show(seen.steps)}`);
+    } finally {
+      m.unmount();
+    }
+    const end = weekRecorder();
+    const e = mount(weekIn('en', weekProps(famcalStore(), { ...end.callbacks, selected: '2100-12-30' }), ref));
+    try {
+      const [, next] = chevronsOf(e);
+      assert(next.getAttribute('disabled') !== null, 'next disabled at the reach\'s end');
+      React.act(() => ref.current?.step(1));
+      assert(show(end.seen.steps) === '[]', `no step past the end: ${show(end.seen.steps)}`);
+    } finally {
+      e.unmount();
+    }
+  });
+
+  await check('#62 Today shows while the selected day isn\'t today and calls onToday; a tap on a square selects its day', () => {
+    assert(!renderWeek('en', weekProps(famcalStore(), { selected: TODAY })).includes('ch-pane-today'), 'no Today on today');
+    const { seen, callbacks } = weekRecorder();
+    const m = mount(weekIn('en', weekProps(famcalStore(), callbacks)));
+    try {
+      const today = todayOf(m);
+      assert(today, 'Today shown off today');
+      m.click(today);
+      const square = elements(m.container).find((e) => e.localName === 'button' && (e.getAttribute('aria-label') ?? '').startsWith('Friday, 2 October'));
+      assert(square, 'the 2 October square');
+      m.click(square);
+      assert(seen.today === 1 && show(seen.selected) === show(['2026-10-02']), `Today and the tap: ${seen.today} ${show(seen.selected)}`);
+    } finally {
+      m.unmount();
+    }
+  });
+
+  await check('#63 the swipe: weekSwipe takes 40 px mostly sideways from a finger or a pen, the next week towards the start edge (left in LTR, right in RTL), never a mouse or a lift; on the strip a swipe steps once, its click selects nothing, a tap still selects, a long press that then slides (a lift, or its refusal) does nothing, a cancelled gesture does nothing', () => {
+    const cases: [number, number, string, boolean, boolean, number | null][] = [
+      [-60, 5, 'touch', false, false, 1],
+      [60, 5, 'touch', false, false, -1],
+      [60, 5, 'touch', true, false, 1],
+      [-60, 5, 'touch', true, false, -1],
+      [-60, 5, 'pen', false, false, 1],
+      [-39, 0, 'touch', false, false, null],
+      [-60, 45, 'touch', false, false, null],
+      [-60, 5, 'mouse', false, false, null],
+      [-60, 5, 'touch', false, true, null],
+    ];
+    for (const [dx, dy, type, rtl, lifted, want] of cases) {
+      assert(weekSwipe(dx, dy, type, rtl, lifted) === want, `${dx},${dy} ${type} rtl ${rtl} lifted ${lifted}: ${weekSwipe(dx, dy, type, rtl, lifted)}`);
+    }
+    for (const locale of ['en', 'he'] as const) {
+      const { seen, callbacks } = weekRecorder();
+      const m = mount(weekIn(locale, weekProps(famcalStore(), callbacks)));
+      try {
+        const strip = byClass(m.container, 'ch-week')[0];
+        const square = elements(m.container).find((e) => e.localName === 'button' && hasClass(e, 'ch-sq'));
+        assert(strip && square, 'the strip and a square');
+        const swipe = (x0: number, x1: number, type = 'touch') => {
+          m.fire(square, 'pointerdown', { pointerId: 1, pointerType: type, clientX: x0, clientY: 20, button: 0, isPrimary: true });
+          m.fire(square, 'pointerup', { pointerId: 1, pointerType: type, clientX: x1, clientY: 24, button: 0, isPrimary: true });
+          m.click(square);
+        };
+        const n = (list: readonly unknown[]) => list.length;
+        swipe(200, 140);
+        assert(show(seen.steps) === show([locale === 'he' ? -1 : 1]) && n(seen.selected) === 0, `${locale}: a swipe left steps once and selects nothing: ${show(seen.steps)} ${show(seen.selected)}`);
+        swipe(100, 102);
+        assert(n(seen.steps) === 1 && n(seen.selected) === 1, `${locale}: a tap selects: ${show(seen.selected)}`);
+        swipe(200, 140, 'mouse');
+        assert(n(seen.steps) === 1 && n(seen.selected) === 2, `${locale}: a mouse drag is no swipe; its click selects: ${show(seen.steps)}`);
+        // A long press (450 ms still, the drag's lift or its refusal) that then slides is the drag's, not a swipe.
+        m.fire(square, 'pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 200, clientY: 20, timeStamp: 1000 });
+        m.fire(square, 'pointermove', { pointerId: 1, pointerType: 'touch', clientX: 189, clientY: 20, timeStamp: 1500 });
+        m.fire(square, 'pointerup', { pointerId: 1, pointerType: 'touch', clientX: 120, clientY: 20, timeStamp: 1700 });
+        assert(n(seen.steps) === 1, `${locale}: a long press then a slide: ${show(seen.steps)}`);
+        // A quick swipe whose moves come at once still steps.
+        m.fire(square, 'pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 200, clientY: 20, timeStamp: 2000 });
+        m.fire(square, 'pointermove', { pointerId: 1, pointerType: 'touch', clientX: 180, clientY: 20, timeStamp: 2050 });
+        m.fire(square, 'pointerup', { pointerId: 1, pointerType: 'touch', clientX: 140, clientY: 20, timeStamp: 2120 });
+        assert(n(seen.steps) === 2, `${locale}: a quick swipe with moves: ${show(seen.steps)}`);
+        m.fire(square, 'pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 200, clientY: 20 });
+        m.fire(square, 'pointercancel', { pointerId: 1, pointerType: 'touch' });
+        m.fire(square, 'pointerup', { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 20 });
+        assert(n(seen.steps) === 2, `${locale}: a cancelled gesture: ${show(seen.steps)}`);
+      } finally {
+        m.unmount();
+      }
+    }
+    const src = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/WeekPane.tsx'), 'utf8');
+    assert(/useLiftGuard\(\)/.test(src) && /weekSwipe\([^)]*lifted/.test(src), 'the strip asks the drag layer whether a lift is on');
+  });
+
+  await check('#64 the reports: on mount the selected day\'s month in view and its neighbours near; a week into December reports December once; the same month again reports nothing', () => {
+    const { seen, callbacks } = weekRecorder();
+    const props = weekProps(famcalStore(), { ...callbacks, selected: '2026-11-25' });
+    const m = mount(weekIn('en', props));
+    try {
+      assert(show(seen.inView) === show(['2026-11']) && show(seen.near) === show([['2026-10', '2026-11', '2026-12']]), `mount: ${show(seen.inView)} ${show(seen.near)}`);
+      m.render(weekIn('en', { ...props, selected: '2026-12-02' }));
+      m.render(weekIn('en', { ...props, selected: '2026-12-03' }));
+      assert(show(seen.inView) === show(['2026-11', '2026-12']) && seen.near.length === 2 && show(seen.near[1]) === show(['2026-11', '2026-12', '2027-01']), `December once: ${show(seen.inView)} ${show(seen.near)}`);
+    } finally {
+      m.unmount();
+    }
+  });
+
+  await check('#65 the week\'s CSS: lint clean (logical properties, nothing under 11 px, no hover), touch-action: pan-y on the strip only, a slide on a new week that reduced motion turns off; the strip\'s week slides in from the side it came from (a later week from the end)', () => {
+    assert(lintCss(WEEK_PANE_CSS).length === 0, `lint: ${show(lintCss(WEEK_PANE_CSS))}`);
+    assert(declOf(ruleOf(WEEK_PANE_CSS, '.ch-week'), 'touch-action') === 'pan-y', 'pan-y on the strip');
+    assert((WEEK_PANE_CSS.match(/touch-action/g) ?? []).length === 1, 'only the strip');
+    assert(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.ch-week-days\.is-slide\s*\{[^}]*animation: none/.test(WEEK_PANE_CSS), 'no slide under reduced motion');
+    const { callbacks } = weekRecorder();
+    const props = weekProps(famcalStore(), callbacks);
+    const m = mount(weekIn('en', props));
+    try {
+      const days = () => byClass(m.container, 'ch-week-days')[0];
+      assert(days() && !hasClass(days(), 'is-slide'), 'no slide on mount');
+      m.render(weekIn('en', { ...props, selected: '2026-10-08' }));
+      assert(hasClass(days(), 'is-slide') && hasClass(days(), 'is-from-end'), `a later week from the end: ${days().className}`);
+      m.render(weekIn('en', { ...props, selected: '2026-09-24' }));
+      assert(hasClass(days(), 'is-slide') && hasClass(days(), 'is-from-start'), `an earlier week from the start: ${days().className}`);
+      m.render(weekIn('en', { ...props, selected: '2026-09-25' }));
+      assert(hasClass(days(), 'is-from-start'), `the same week keeps its slide: ${days().className}`);
+    } finally {
+      m.unmount();
+    }
+    const end = ruleOf(WEEK_PANE_CSS, '.ch-week-days.is-from-end');
+    const start = ruleOf(WEEK_PANE_CSS, '.ch-week-days.is-from-start');
+    assert(declOf(end, '--ch-week-slide') === '1' && declOf(start, '--ch-week-slide') === '-1', `the slide's sides: ${end} ${start}`);
+    assert(/\.ch-pane\[dir='rtl'\] \.ch-week-days\.is-slide \{[^}]*animation-name: ch-week-slide-rtl/.test(WEEK_PANE_CSS), 'mirrored in RTL');
+  });
+
+  await check('#66 the strip asks the holidays of every month it shows (holidayMonths): with 30 September selected (September\'s week), the week across September and October draws October\'s Shmini Atzeret in a medium square on the 3rd', () => {
+    const html = renderWeek('en', weekProps(famcalStore(), { rowPx: 70, selected: '2026-09-30' }));
+    const sq = squareOf(html, 'Saturday, 3 October');
+    assert(lineOf(sq)?.text.includes('Shmini Atzeret'), `the 3rd's holiday line: ${show(lineOf(sq))}`);
+    const grid = renderGrid('en', { ...gridProps(famcalStore(), '2026-10', MEDIUM), holidayMonths: ['2026-09', '2026-10'] });
+    assert(squareOf(grid, 'Saturday, 3 October') !== null, 'the grid takes holidayMonths');
   });
 
   await check('#54 React logged no warning', () => {

@@ -79,6 +79,8 @@ export interface MonthSquaresGridProps {
   onRetryMonth: (month: MonthKey, source: SourceName) => void;
   /** "Choose again" on a calendars-gone pill: the existing select-calendars page. */
   onChooseCalendars: () => void;
+  /** The months whose holidays the squares show (the week's two months across a month's end); default [month]. */
+  holidayMonths?: readonly MonthKey[];
 }
 
 /**
@@ -305,12 +307,12 @@ function NoticePill({ notice, month, onRetryMonth, onChooseCalendars }: { notice
 const NO_SLOTS: readonly MonthSlot[] = [];
 
 /** A month's squares and its pills. Memoized: a scroll that changes only the pane's bar leaves it alone. */
-export const MonthSquaresGrid = memo(function MonthSquaresGrid({ model, month, selected, hebrewDates, size, onSelectDay, onRetryMonth, onChooseCalendars }: MonthSquaresGridProps) {
+export const MonthSquaresGrid = memo(function MonthSquaresGrid({ model, month, selected, hebrewDates, size, onSelectDay, onRetryMonth, onChooseCalendars, holidayMonths }: MonthSquaresGridProps) {
   const t = useTranslations('calendarHome');
   const locale = useLocale();
   const genitive = hebrewDates && locale === 'ru' ? (t.raw('hebrewMonthGenitive') as string[]) : undefined;
   const shortMonths = hebrewDates ? (t.raw('hebrewMonthShort') as string[]) : undefined;
-  const holidays = useHolidays([month], locale, hebrewDates);
+  const holidays = useHolidays(holidayMonths ?? [month], locale, hebrewDates);
   const noTitle = t('row.noTitle');
   const failed = model.notices.filter((n) => n.kind === 'failed');
   const partial = model.notices.filter((n) => n.kind === 'partial');

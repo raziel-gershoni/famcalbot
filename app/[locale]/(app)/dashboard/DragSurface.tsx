@@ -27,7 +27,7 @@
 // - The container's BackButton cancels a lift through `cancelRef` (Escape is the library's own cancel).
 // - A tap that ends a drag must not open the item: the guard (suppressClick) holds for a moment after.
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -361,6 +361,20 @@ export function useNavDrop(side: 'prev' | 'next'): { props: Record<string, unkno
   const ctx = useContext(DragContext);
   const { setNodeRef: setNode } = useDroppable({ id: `nav:${side}`, disabled: !ctx.enabled || ctx.liftedKey === null });
   return ctx.enabled ? { props: { ref: setNode }, over: ctx.overNav === side } : { props: {}, over: false };
+}
+
+/**
+ * Whether a drag holds the finger now: an item is lifted, or one was just dropped (the click guard).
+ * The week's swipe asks it at the finger's release, so a lifted item carried sideways over the week
+ * never turns it. Always false outside a DragLayer.
+ */
+export function useLiftGuard(): () => boolean {
+  const ctx = useContext(DragContext);
+  const live = useRef(ctx);
+  useLayoutEffect(() => {
+    live.current = ctx;
+  });
+  return useCallback(() => live.current.liftedKey !== null || live.current.suppressClick(), []);
 }
 
 /**

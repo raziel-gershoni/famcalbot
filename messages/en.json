@@ -179,6 +179,8 @@
       "jumpSheet": "Go to a date",
       "showBigger": "Show the month bigger",
       "showSmaller": "Show the month smaller",
+      "previousWeek": "Previous week",
+      "nextWeek": "Next week",
       "hebrewMonths": "Hebrew months"
     },
     "stillOpen": {

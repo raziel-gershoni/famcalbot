@@ -506,6 +506,9 @@ const KEYS: Record<string, readonly string[]> = {
   'month.cellFromPartner': ['count', 'name'],
   'month.showBigger': [],
   'month.showSmaller': [],
+  // The week (owner 2026-12-06): the week's chevrons
+  'month.previousWeek': [],
+  'month.nextWeek': [],
   'month.cellNothing': [],
   'month.cellLoading': [],
   'month.cellFailed': [],

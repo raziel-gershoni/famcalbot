@@ -179,6 +179,8 @@
       "jumpSheet": "Перейти к дате",
       "showBigger": "Увеличить месяц",
       "showSmaller": "Уменьшить месяц",
+      "previousWeek": "Предыдущая неделя",
+      "nextWeek": "Следующая неделя",
       "hebrewMonths": "Еврейские месяцы"
     },
     "stillOpen": {

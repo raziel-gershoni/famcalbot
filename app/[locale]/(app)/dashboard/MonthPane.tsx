@@ -105,7 +105,7 @@ export interface MonthPaneProps {
 /** How long the scroller must go without a scroll event before months are added above. */
 export const SCROLL_IDLE_MS = 150;
 /** The weekday row under the bar's row, its bottom border included: monthBarPx is the two. */
-const WEEKDAYS_PX = 24;
+export const WEEKDAYS_PX = 24;
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 let motionWarned = false;
@@ -161,6 +161,79 @@ function modelFor(getMonth: MonthPaneProps['getMonth'], month: MonthKey, weekSta
   const model = getMonth(month);
   const first = monthGrid(month, weekStart)[0]?.[0];
   return model && first !== undefined && model.weeks[0]?.[0]?.day === first ? model : loadingMonth(month, weekStart, today);
+}
+
+/** One of the bar's chevrons: its label, whether it can move, and its press. */
+export interface PaneChevron {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}
+
+export interface PaneBarProps {
+  /** The month in view's name and year (monthTitle), and the other calendar's months under it (with Hebrew dates; null without). */
+  title: string;
+  subtitle: string | null;
+  prev: PaneChevron;
+  next: PaneChevron;
+  /** The Gregorian | Hebrew switch (with Hebrew dates and a switch to call), pressed while Hebrew months show; null: none. */
+  mode: { hebrew: boolean; onToggle: () => void } | null;
+  /** Today's press while it shows; null: hidden. */
+  onToday: (() => void) | null;
+  /** A tap on the title: the jump to a date. */
+  onJump: () => void;
+}
+
+/**
+ * The bar over the month and over the week (owner 2026-12-06): ‹ the title › at the start, an
+ * empty gap, the switch and Today at the end. The chevrons say what they move (a month or a week)
+ * and are drop targets while an item is lifted (useNavDrop). The title is a polite live region,
+ * so a step is announced; it opens the jump to a date.
+ */
+export function PaneBar({ title, subtitle, prev, next, mode, onToday, onJump }: PaneBarProps) {
+  const t = useTranslations('calendarHome');
+  return (
+    <div className={mode ? 'ch-pane-bar is-mode' : 'ch-pane-bar'}>
+      <NavButton side="prev" label={prev.label} disabled={prev.disabled} onClick={prev.onClick} />
+      <button type="button" className="ch-pane-title" onClick={onJump} aria-haspopup="dialog" aria-label={t('month.jumpLabel', { month: title })}>
+        <span className="ch-pane-title-text" aria-live="polite">
+          <span className="ch-pane-title-line">
+            <span className="ch-pane-title-month">{title}</span>
+            <svg className="ch-pane-title-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </span>
+          {subtitle !== null ? <span className="ch-pane-title-hebrew">{subtitle}</span> : null}
+        </span>
+      </button>
+      <NavButton side="next" label={next.label} disabled={next.disabled} onClick={next.onClick} />
+      <span className="ch-pane-gap" />
+      {mode ? (
+        <button type="button" className="ch-pane-mode" aria-pressed={mode.hebrew} aria-label={t('month.hebrewMonths')} onClick={mode.onToggle}>
+          <span className="ch-pane-mode-pill" aria-hidden="true">
+            <HebrewCalendarIcon />
+          </span>
+        </button>
+      ) : null}
+      {onToday ? (
+        <button type="button" className="ch-pane-today" onClick={onToday}>
+          <span className="ch-pane-today-pill">{t('month.today')}</span>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The weekday row under the bar, in week-start order (aria-hidden: each square's label names its day). */
+export function WeekdayRow({ weekStart }: { weekStart: WeekStart }) {
+  const locale = useLocale();
+  return (
+    <div className="ch-pane-weekdays" aria-hidden="true">
+      {weekdayOrder(weekStart).map((weekday) => (
+        <span key={weekday}>{formatWeekdayHeader(weekday, locale)}</span>
+      ))}
+    </div>
+  );
 }
 
 /** A month chevron: a button, and a drop target while an item is lifted (resting on it turns the month). */
@@ -496,39 +569,16 @@ export function MonthPane(props: MonthPaneProps) {
     <section className="ch-pane" dir={locale === 'he' ? 'rtl' : 'ltr'} style={rootStyle}>
       <style>{MONTH_SQUARES_CSS}</style>
       <style>{MONTH_PANE_CSS}</style>
-      <div className={showMode ? 'ch-pane-bar is-mode' : 'ch-pane-bar'}>
-        <NavButton side="prev" label={t('month.previous')} disabled={!canStepMonth(inView, -1, today)} onClick={prev} />
-        <button type="button" className="ch-pane-title" onClick={jump} aria-haspopup="dialog" aria-label={t('month.jumpLabel', { month: title })}>
-          <span className="ch-pane-title-text" aria-live="polite">
-            <span className="ch-pane-title-line">
-              <span className="ch-pane-title-month">{title}</span>
-              <svg className="ch-pane-title-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </span>
-            {hebrewDates ? <span className="ch-pane-title-hebrew">{subtitle}</span> : null}
-          </span>
-        </button>
-        <NavButton side="next" label={t('month.next')} disabled={!canStepMonth(inView, 1, today)} onClick={next} />
-        <span className="ch-pane-gap" />
-        {showMode ? (
-          <button type="button" className="ch-pane-mode" aria-pressed={monthMode === 'hebrew'} aria-label={t('month.hebrewMonths')} onClick={toggleMode}>
-            <span className="ch-pane-mode-pill" aria-hidden="true">
-              <HebrewCalendarIcon />
-            </span>
-          </button>
-        ) : null}
-        {showToday ? (
-          <button type="button" className="ch-pane-today" onClick={goToday}>
-            <span className="ch-pane-today-pill">{t('month.today')}</span>
-          </button>
-        ) : null}
-      </div>
-      <div className="ch-pane-weekdays" aria-hidden="true">
-        {weekdayOrder(weekStart).map((weekday) => (
-          <span key={weekday}>{formatWeekdayHeader(weekday, locale)}</span>
-        ))}
-      </div>
+      <PaneBar
+        title={title}
+        subtitle={hebrewDates ? subtitle : null}
+        prev={{ label: t('month.previous'), disabled: !canStepMonth(inView, -1, today), onClick: prev }}
+        next={{ label: t('month.next'), disabled: !canStepMonth(inView, 1, today), onClick: next }}
+        mode={showMode ? { hebrew: monthMode === 'hebrew', onToggle: toggleMode } : null}
+        onToday={showToday ? goToday : null}
+        onJump={jump}
+      />
+      <WeekdayRow weekStart={weekStart} />
       <div className="ch-pane-scroller" ref={scrollerRef} style={scrollerPx === null ? undefined : { blockSize: `${scrollerPx}px`, flex: 'none' }}>
         {months.map((month) => {
           if (!drawn.has(month)) return <div key={month} className="ch-pane-month" data-month={month} />;
