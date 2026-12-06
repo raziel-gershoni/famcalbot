@@ -60,13 +60,15 @@ const positive = (n: number) => Number.isFinite(n) && n > 0;
  * toward ROW_SHORT_MIN_PX first; squares wide enough for names (a tablet held upright, owner
  * 2026-11-26) grow to SQUARE_LARGE_MIN_PX, so a six-week month shows names too, while the list
  * keeps SPLIT_GROW_LIST_SHARE of the region. Grown: the month takes all but the handle and the list's peek,
- * PEEK_PX clear of the safe area. Week (owner 2026-12-06): one row of the collapsed split's height, the
- * selected day's week, and the list all the rest. Anything not finite and positive gives zeros (an inset, 0).
+ * PEEK_PX clear of the safe area. Week (owner 2026-12-06): one row of the collapsed split's height (at least
+ * ROW_MIN_PX), the selected day's week, and the list all the rest. Anything not finite and positive gives zeros (an inset, 0).
  */
 export function splitHeights(h: number, chrome: number, cellWidth: number, layout: SplitLayout, endInset = 0): SplitHeights {
   if (!positive(h) || !positive(cellWidth) || !Number.isFinite(chrome)) return { ...NONE };
   if (layout === 'week') {
-    const { rowPx } = splitHeights(h, chrome, cellWidth, 'split', endInset);
+    // The split's row, but never under the tap floor: a small phone's split squeezes its rows to leave the list
+    // LIST_MIN_PX, and the week leaves it all the rest anyway.
+    const rowPx = Math.max(ROW_MIN_PX, splitHeights(h, chrome, cellWidth, 'split', endInset).rowPx);
     return { rowPx, scrollerPx: rowPx, listPx: Math.max(0, h - chrome - rowPx - HANDLE_PX) };
   }
   if (layout === 'grown') {

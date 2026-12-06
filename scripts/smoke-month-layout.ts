@@ -107,12 +107,14 @@ async function main() {
     assert(HANDLE_PX === 22 && LIST_MIN_PX === 120, 'constants');
   });
 
-  await check('splitHeights, the week (owner 2026-12-06): one row of the collapsed split\'s height, the list all the rest (the handle aside); a bad input zeros', () => {
+  await check('splitHeights, the week (owner 2026-12-06): one row of the collapsed split\'s height, never under the 44 px tap (a small phone\'s split squeezes its rows for the list; the week has room), the list all the rest (the handle aside); a bad input zeros', () => {
     assertJson(splitHeights(560, 76, 54, 'week'), { rowPx: 44, scrollerPx: 44, listPx: 418 }, '560');
-    assertJson(splitHeights(380, 76, 54, 'week'), { rowPx: 36, scrollerPx: 36, listPx: 246 }, '380');
+    // A small phone's split squeezes its rows to 36 for the list; the week has room and keeps the 44 px tap
+    assertJson(splitHeights(380, 76, 54, 'week'), { rowPx: 44, scrollerPx: 44, listPx: 238 }, '380');
+    assertJson(splitHeights(440, 76, 54, 'week'), { rowPx: 44, scrollerPx: 44, listPx: 298 }, '440');
     assertJson(splitHeights(900, 76, 110, 'week'), { rowPx: 82, scrollerPx: 82, listPx: 720 }, 'a tablet');
     for (const [h, cell] of [[560, 54], [440, 54], [380, 54], [900, 110], [770, 104]]) {
-      assert(splitHeights(h, 76, cell, 'week').rowPx === splitHeights(h, 76, cell, 'split').rowPx, `${h}: the collapsed split's row`);
+      assert(splitHeights(h, 76, cell, 'week').rowPx === Math.max(44, splitHeights(h, 76, cell, 'split').rowPx), `${h}: the collapsed split's row, at least 44`);
     }
     assertJson(splitHeights(NaN, 76, 54, 'week'), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'NaN');
     assertJson(splitHeights(560, 76, 0, 'week'), { rowPx: 0, scrollerPx: 0, listPx: 0 }, 'no cell width');
