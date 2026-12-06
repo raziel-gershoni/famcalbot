@@ -57,7 +57,7 @@
 import { MONTH_SQUARES_CSS, MonthSquaresGrid, SquareChip, type MonthSquaresGridProps } from '../app/[locale]/(app)/dashboard/MonthSquares';
 import { AGENDA_CSS } from '../app/[locale]/(app)/dashboard/AgendaView';
 import { DAY_PANEL_CSS, DayPanel } from '../app/[locale]/(app)/dashboard/DayPanel';
-import { SPLIT_HANDLE_CSS, SplitHandle } from '../app/[locale]/(app)/dashboard/SplitHandle';
+import { SPLIT_HANDLE_CSS, SplitHandle, handleStep } from '../app/[locale]/(app)/dashboard/SplitHandle';
 import { MONTH_PANE_CSS, MonthPane, NARROW_BAR_PX, SCROLL_IDLE_MS, type MonthPaneHandle, type MonthPaneProps } from '../app/[locale]/(app)/dashboard/MonthPane';
 import { DRAG_AUTO_SCROLL, autoScrollable } from '../app/[locale]/(app)/dashboard/DragSurface';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
@@ -72,6 +72,7 @@ import { formatDayLong, formatDayMonth } from '../src/lib/calendar-view/format';
 import { hebrewCellLabel } from '../src/lib/calendar-view/hebrew-date';
 import { monthTitle } from '../src/lib/calendar-view/month-title';
 import type { MonthMode } from '../src/lib/calendar-view/month-mode';
+import type { MonthSplit } from '../src/lib/calendar-view/home-storage';
 import { holidaysFor } from '../src/lib/calendar-view/holidays-client';
 import { buildMonth, dayNotices, dayRows, monthBarPx, monthModels, type MonthModel, type MonthSlot } from '../src/lib/calendar-view/month';
 import { GRID_PAD_PX, HANDLE_PX, HANDLE_TAP_PX, HANDLE_TOUCH_PX, SETTLE_MS, SQUARE_SLOT_BIG_PX, SQUARE_SLOT_PX, SQUARE_USED_BIG_PX, SQUARE_USED_PX, squareSize, type SquareSize } from '../src/lib/calendar-view/month-layout';
@@ -1674,14 +1675,17 @@ async function main() {
     assert(lintCss(css + '\n' + SPLIT_HANDLE_CSS).length === 0, `lint: ${show(lintCss(css + '\n' + SPLIT_HANDLE_CSS))}`);
   });
 
-  const handleIn = (grown: boolean, onToggle: (next: 'split' | 'grown') => void) => inIntl('en', createElement(SplitHandle, { grown, onToggle }));
+  const handleIn = (split: MonthSplit | boolean, onToggle: (next: MonthSplit) => void) =>
+    inIntl('en', createElement(SplitHandle, { split: split === true ? 'grown' : split === false ? 'split' : split, onToggle }));
 
   await check('#40 the handle: a real button, aria-expanded and its label both ways (en, he, ru), touch-action none on it only, never a drag source', () => {
     for (const [locale, bigger, smaller] of [['en', 'Show the month bigger', 'Show the month smaller'], ['he', 'הגדלת החודש', 'הקטנת החודש'], ['ru', 'Увеличить месяц', 'Уменьшить месяц']] as const) {
-      const a = markup(renderToString(inHome(locale, createElement(SplitHandle, { grown: false, onToggle: noop }))));
+      const a = markup(renderToString(inHome(locale, createElement(SplitHandle, { split: 'split', onToggle: noop }))));
       assert(a.includes('<button type="button" class="ch-handle" aria-expanded="false"') && a.includes(`aria-label="${bigger}"`), `${locale} collapsed: ${a.slice(0, 250)}`);
-      const b = markup(renderToString(inHome(locale, createElement(SplitHandle, { grown: true, onToggle: noop }))));
+      const b = markup(renderToString(inHome(locale, createElement(SplitHandle, { split: 'grown', onToggle: noop }))));
       assert(b.includes('aria-expanded="true"') && b.includes(`aria-label="${smaller}"`), `${locale} grown`);
+      const c = markup(renderToString(inHome(locale, createElement(SplitHandle, { split: 'week', onToggle: noop }))));
+      assert(c.includes('aria-expanded="false"') && c.includes(`aria-label="${bigger}"`), `${locale} the week: ${c.slice(0, 250)}`);
     }
     assert(/\.ch-handle \{[^}]*touch-action: none/.test(SPLIT_HANDLE_CSS), 'touch-action none');
     assert((SPLIT_HANDLE_CSS.match(/touch-action/g) ?? []).length === 1, 'touch-action only on the handle');
@@ -1757,6 +1761,62 @@ async function main() {
       m.fire(btn, 'pointercancel', { pointerId: 1 });
       m.click(btn);
       assert(seen.length === 1, `a cancelled gesture leaves the click to the keyboard path: ${show(seen)}`);
+    });
+  });
+
+  await check('#42b the week (owner 2026-12-06): handleStep\'s steps (a tap toggles the split and the grown month, and from the week opens the split; up grown→split→week; down week→split→grown; nothing past an end); 30 px up from the split → week, from the week 30 px down or a tap → split, up → nothing; ArrowUp and ArrowDown step smaller and bigger (taken), nothing past an end (not taken)', () => {
+    const steps = (['split', 'grown', 'week'] as const).map((from) => (['tap', 'up', 'down'] as const).map((g) => `${from} ${g} ${handleStep(from, g)}`));
+    const want = ['split tap grown', 'split up week', 'split down grown', 'grown tap split', 'grown up split', 'grown down null', 'week tap split', 'week up null', 'week down split'];
+    assert(show(steps.flat()) === show(want), `handleStep: ${show(steps.flat())}`);
+    const seen: string[] = [];
+    const run = (split: MonthSplit, fn: (m: Mounted, btn: FakeElement) => void) => {
+      seen.length = 0;
+      const m = mount(handleIn(split, (next) => void seen.push(next)));
+      try {
+        const btn = elements(m.container).find((e) => e.className === 'ch-handle');
+        assert(btn, 'handle mounted');
+        fn(m, btn);
+      } finally {
+        m.unmount();
+      }
+    };
+    const gesture = (m: Mounted, btn: FakeElement, from: number, to: number) => {
+      m.fire(btn, 'pointerdown', { pointerId: 1, clientY: from, button: 0, isPrimary: true });
+      m.fire(btn, 'pointerup', { pointerId: 1, clientY: to, button: 0, isPrimary: true });
+      m.click(btn);
+    };
+    run('split', (m, btn) => {
+      gesture(m, btn, 100, 70);
+      assert(show(seen) === '["week"]', `30 px up from the split: ${show(seen)}`);
+    });
+    run('week', (m, btn) => {
+      gesture(m, btn, 100, 130);
+      assert(show(seen) === '["split"]', `30 px down from the week: ${show(seen)}`);
+    });
+    run('week', (m, btn) => {
+      gesture(m, btn, 100, 104);
+      assert(show(seen) === '["split"]', `a tap on the week: ${show(seen)}`);
+    });
+    run('week', (m, btn) => {
+      gesture(m, btn, 100, 70);
+      assert(show(seen) === '[]', `up from the week: nothing: ${show(seen)}`);
+    });
+    run('grown', (m, btn) => {
+      gesture(m, btn, 100, 130);
+      assert(show(seen) === '[]', `down from the grown month: nothing: ${show(seen)}`);
+    });
+    run('split', (m, btn) => {
+      const up = m.key(btn, 'ArrowUp');
+      assert(show(seen) === '["week"]' && up.defaultPrevented === true, `ArrowUp from the split: ${show(seen)} ${up.defaultPrevented}`);
+    });
+    run('week', (m, btn) => {
+      const down = m.key(btn, 'ArrowDown');
+      assert(show(seen) === '["split"]' && down.defaultPrevented === true, `ArrowDown from the week: ${show(seen)}`);
+    });
+    run('grown', (m, btn) => {
+      const down = m.key(btn, 'ArrowDown');
+      const other = m.key(btn, 'ArrowLeft');
+      assert(show(seen) === '[]' && down.defaultPrevented !== true && other.defaultPrevented !== true, `ArrowDown when grown, ArrowLeft: nothing taken: ${show(seen)}`);
     });
   });
 

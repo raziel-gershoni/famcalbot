@@ -303,7 +303,7 @@ function MonthRegion({
           {wide ? null : (
             <>
               <style>{SPLIT_HANDLE_CSS}</style>
-              <SplitHandle grown={grown} onToggle={onSplit} />
+              <SplitHandle split={grown ? 'grown' : 'split'} onToggle={onSplit} />
             </>
           )}
           <DayPanel

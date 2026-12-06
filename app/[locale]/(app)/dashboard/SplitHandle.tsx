@@ -1,10 +1,13 @@
 'use client';
 
 // The Month's split handle (spec 2026-11-19 §3, plan Task 5): the bar between the month and the
-// day's list on an upright window. A real button: a tap or Enter/Space toggles the split and the
-// grown month, a drag down grows the month, a drag up shrinks it. It is never a drag source (an item
-// lifted from a list is the drag library's; this is not), and only it carries touch-action: none so
-// the finger moves the bar, not the page.
+// day's list on an upright window. A real button with three heights (owner 2026-12-06): the month
+// grown over the list, the split, and the selected day's week. A drag moves one step: down grows
+// (week → split → grown), up shrinks (grown → split → week). A tap or Enter/Space toggles the split
+// and the grown month as before, and from the week opens the split. ArrowUp and ArrowDown step as a
+// drag up and down does. It is never a drag source (an item lifted from a list is the drag
+// library's; this is not), and only it carries touch-action: none so the finger moves the bar, not
+// the page.
 //
 // The bar takes 22 px (HANDLE_PX); its touch area reaches 22 px below it (HANDLE_TOUCH_PX: padding
 // plus a negative margin at its end, so the layout still gives it 22 px), 44 px in all, the home's
@@ -12,30 +15,49 @@
 // a square would resize the split, a drop there would miss); below it is the list's top.
 //
 // Pointer events with capture: on release, a move under HANDLE_TAP_PX is a tap (toggle), a longer
-// one down grows, up shrinks. A click within CLICK_AFTER_UP_MS of a pointer gesture's release is
+// one down grows a step, up shrinks one. A click within CLICK_AFTER_UP_MS of a pointer gesture's release is
 // that gesture's own (already answered), so it never toggles twice; any other click (the keyboard's,
 // an assistive technology's, also after a drag that sent no click) toggles.
 
 import { useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useTranslations } from 'next-intl';
+import type { MonthSplit } from '@/src/lib/calendar-view/home-storage';
 import { HANDLE_PX, HANDLE_TAP_PX, HANDLE_TOUCH_PX } from '@/src/lib/calendar-view/month-layout';
 
 export interface SplitHandleProps {
-  /** True while the month is grown (the list is a peek). */
-  grown: boolean;
-  onToggle: (next: 'split' | 'grown') => void;
+  /** The split's height now: grown (the list is a peek), the split, or the week. */
+  split: MonthSplit;
+  onToggle: (next: MonthSplit) => void;
+}
+
+/**
+ * Where a gesture takes the split: a tap toggles the split and the grown month (from the week, the
+ * split); up shrinks a step, down grows one. null: nothing to do (up from the week, down from grown).
+ */
+export function handleStep(split: MonthSplit, gesture: 'tap' | 'up' | 'down'): MonthSplit | null {
+  if (gesture === 'tap') return split === 'split' ? 'grown' : 'split';
+  if (gesture === 'up') return split === 'grown' ? 'split' : split === 'split' ? 'week' : null;
+  return split === 'week' ? 'split' : split === 'split' ? 'grown' : null;
 }
 
 /** A click this soon after a pointer gesture's release is that gesture's own click (a drag may send none). */
 const CLICK_AFTER_UP_MS = 1000;
 
-export function SplitHandle({ grown, onToggle }: SplitHandleProps) {
+export function SplitHandle({ split, onToggle }: SplitHandleProps) {
   const t = useTranslations('calendarHome');
   const startY = useRef<number | null>(null);
   // When a pointer gesture ended (its event's timeStamp): the click the browser sends after it is already answered.
   const upAt = useRef<number | null>(null);
+  const grown = split === 'grown';
 
-  const toggle = () => onToggle(grown ? 'split' : 'grown');
+  /** Goes where the gesture takes the split; false when there is nowhere to go. */
+  const go = (gesture: 'tap' | 'up' | 'down'): boolean => {
+    const next = handleStep(split, gesture);
+    if (next === null) return false;
+    onToggle(next);
+    return true;
+  };
+  const toggle = () => void go('tap');
 
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     upAt.current = null;
@@ -53,13 +75,9 @@ export function SplitHandle({ grown, onToggle }: SplitHandleProps) {
     if (from === null) return;
     upAt.current = event.timeStamp;
     const dy = event.clientY - from;
-    if (dy > HANDLE_TAP_PX) {
-      if (!grown) onToggle('grown');
-    } else if (dy < -HANDLE_TAP_PX) {
-      if (grown) onToggle('split');
-    } else {
-      toggle();
-    }
+    if (dy > HANDLE_TAP_PX) go('down');
+    else if (dy < -HANDLE_TAP_PX) go('up');
+    else toggle();
   };
   const onPointerCancel = () => {
     startY.current = null;
@@ -71,8 +89,11 @@ export function SplitHandle({ grown, onToggle }: SplitHandleProps) {
     if (up !== null && event.timeStamp >= up && event.timeStamp - up < CLICK_AFTER_UP_MS) return;
     toggle();
   };
-  const onKeyDown = (_event: KeyboardEvent<HTMLButtonElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     upAt.current = null;
+    // The arrows step as a drag does (the week has no other way in from a keyboard); taken only when they move it.
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    if (go(event.key === 'ArrowUp' ? 'up' : 'down')) event.preventDefault();
   };
 
   return (
