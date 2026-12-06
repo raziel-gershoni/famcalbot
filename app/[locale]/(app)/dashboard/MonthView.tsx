@@ -39,7 +39,7 @@ import { useTranslations } from 'next-intl';
 import { MIN_YEAR_BIRTH } from '@/src/lib/calendar-view/year-limits';
 import { sameItemRow, type AgendaRow } from '@/src/lib/calendar-view/agenda';
 import { monthOf, weekRowOf, type MonthKey } from '@/src/lib/calendar-view/grid';
-import type { MonthSplit } from '@/src/lib/calendar-view/home-storage';
+import type { HomeView, MonthSplit } from '@/src/lib/calendar-view/home-storage';
 import { monthBarPx, type MonthFocus, type MonthModel, type MonthNotice } from '@/src/lib/calendar-view/month';
 import { GRID_PAD_PX, SETTLE_MS, WIDE_QUERY, splitHeights, type SplitLayout } from '@/src/lib/calendar-view/month-layout';
 import type { MonthMode } from '@/src/lib/calendar-view/month-mode';
@@ -53,6 +53,7 @@ import { ItemSheet, type SheetActions } from './ItemSheet';
 import { MonthPane, nextFrame, reducedMotion, type MonthPaneHandle, type PaneFold } from './MonthPane';
 import { SPLIT_HANDLE_CSS, SplitHandle } from './SplitHandle';
 import { WeekPane } from './WeekPane';
+import { REGION_DECLS } from './region-css';
 
 /** Drag to move: the DragLayer's props but its month turn, which MonthView gives the pane (Ruling 5). */
 export type MonthDrag = Omit<DragLayerProps, 'children' | 'onNav'>;
@@ -83,7 +84,8 @@ export interface MonthViewProps {
   seek: { month: MonthKey; seq: number };
   /** The upright split: collapsed, the month grown, or the week (the device's memory). */
   split: MonthSplit;
-  onSplit: (next: MonthSplit) => void;
+  /** The handle, the peek, a square while grown: the next view (the week's step up is the Agenda). */
+  onSplit: (next: HomeView) => void;
   /** The selected day's list: dayRows(store, day), dayStatus(store, day) and dayNotices(store, day). */
   dayRows: { rows: AgendaRow[]; status: DayStatus; notices: MonthNotice[] };
   /** homeNotices(store).unavailableCalendars: chosen Google calendars that are gone. */
@@ -460,14 +462,7 @@ function MonthRegion({
  * are their own).
  */
 export const MONTH_VIEW_CSS = `
-.ch-mv {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  block-size: calc(var(--tg-viewport-stable-height, 100dvh) - var(--ch-top-h, 0px) - var(--tg-safe-area-inset-top, 0px) - var(--tg-content-safe-area-inset-top, 0px));
-  min-block-size: 0;
-  overflow: hidden;
-}
+.ch-mv {${REGION_DECLS}}
 .ch-mv-inset {
   position: absolute;
   inset-block-start: 0;

@@ -140,7 +140,7 @@ import { menuEntries } from '../app/[locale]/(app)/dashboard/MenuSheet';
 import { isChunkLoadError, isPastDay, msUntilAheadCheck, msUntilDayCheck, zoneDiffers } from '../src/lib/calendar-view/home-client';
 import { ERROR_RETRY_MS, MONTH_INFLIGHT_MAX, RANGE_TIMEOUT_MS, STALE_RETRY_MS } from '../src/lib/calendar-view/home-loader';
 import { PANEL_IDS, TAB_IDS } from '../app/[locale]/(app)/dashboard/HomeTabs';
-import { homeTabKey, monthSplitKey } from '../src/lib/calendar-view/home-storage';
+import { homeViewKey } from '../src/lib/calendar-view/home-storage';
 import { monthWindow, spanMonths, defaultSpan, type MonthKey } from '../src/lib/calendar-view/grid';
 import { monthBarPx } from '../src/lib/calendar-view/month';
 import { GRID_PAD_PX, SETTLE_MS, SHORT_UPRIGHT_QUERY, WIDE_QUERY, splitHeights } from '../src/lib/calendar-view/month-layout';
@@ -1839,13 +1839,10 @@ async function main() {
       const after = m.html();
       assert(after.includes('<h1 class="ch-head-title">Thursday, 15 October</h1><p class="ch-head-sub ch-head-line">4 Cheshvan 5787</p>'), `the header: ${textOf(after).slice(0, 120)}`);
       assertHas(textOf(after), [`Today ${ref.dayShort('en-GB', day(0))} 4 Cheshvan`, 'Still open 5 reminders', '09:30 10:30 Dentist', 'Show next week'], 'the Agenda');
-      // Plan E: the tab bar under the header, the Agenda selected and its panel shown.
-      assert(/<div class="ch-tabs" role="tablist" aria-label="Calendar view" dir="ltr">/.test(after), 'the tablist, named');
-      const tabs = byRole(m.container, 'tab').map((e) => [e.getAttribute('id'), e.getAttribute('aria-selected'), e.textContent]);
-      assert(show(tabs) === show([['ch-tab-agenda', 'true', 'Agenda'], ['ch-tab-month', 'false', 'Month']]), `the tabs: ${show(tabs)}`);
-      const panels = byRole(m.container, 'tabpanel').map((e) => [e.getAttribute('id'), e.hasAttribute('hidden')]);
-      assert(show(panels) === show([['ch-panel-agenda', false], ['ch-panel-month', true]]), `the panels: ${show(panels)}`);
-      assert(after.indexOf('class="ch-head"') < after.indexOf('role="tablist"') && after.indexOf('role="tablist"') < after.indexOf('class="ch-agenda"'), 'the header, the tab bar, then the Agenda');
+      // Owner 2026-12-06: upright, no Agenda | Month buttons; the Agenda step: the handle under the header, the Agenda in its region.
+      assertLacks(after, ['role="tablist"', 'role="tabpanel"'], 'no buttons upright');
+      assert(after.indexOf('class="ch-head"') < after.indexOf('class="ch-agenda-region"') && after.indexOf('class="ch-agenda-region"') < after.indexOf('class="ch-handle"') && after.indexOf('class="ch-handle"') < after.indexOf('class="ch-agenda"'), 'the header, the region with its handle, then the Agenda');
+      assert(closestClass(byClass(m.container, 'ch-agenda')[0] ?? null, 'ch-agenda-scroller') !== null, 'the Agenda scrolls inside the region');
       assertLacks(after, ['calendarHome.'], 'no untranslated key');
       assertLacks(textOf(after), ['Open FamCal in Telegram'], 'inside Telegram, no Telegram banner');
       assert(show(ranges()) === show(['famcal default']), `one request in all: ${show(ranges())}`);
@@ -2617,7 +2614,7 @@ async function main() {
       try {
         assertHas(m.text(), [title, event], `${locale}: the banner, and FamCal's own events under it`);
         assert(m.html().includes('data-banner="chooseCalendars"'), `${locale}: the chooseCalendars banner`);
-        assert(m.html().includes('role="tablist"'), `${locale}: the tab bar`);
+        assert(m.html().includes('class="ch-handle"'), `${locale}: the handle (the Agenda step)`);
         assert(show(ranges()) === show(['famcal default', 'google default']), `${locale}: both sources asked: ${show(ranges())}`);
         m.click(byData(m.container, 'banner', 'chooseCalendars'));
         assert(show(pushes) === show([`/${locale}/select-calendars?user_id=5550003`]), `chooseCalendars opens its page: ${show(pushes)}`);
@@ -2869,12 +2866,50 @@ async function main() {
     React.act(() => [...(mediaListeners.get(WIDE_QUERY) ?? [])].forEach((fn) => fn()));
     await settleResize();
   };
-  /** A tap on the Month tab, then what follows: the answers, the first frame's measure, their effects. */
+  /**
+   * To the Month at the split, then what follows (the answers, the first frame's measure, their effects): wide, a tap on
+   * the Month button; upright (owner 2026-12-06), the handle tapped from the Agenda (the week), then again (the split),
+   * and the unfold's end.
+   */
   const openMonth = async (m: Home) => {
-    m.click(tabButton(m, 'month'));
-    await settle();
+    if (elements(m.container).some((e) => e.getAttribute('id') === TAB_IDS.month)) {
+      m.click(tabButton(m, 'month'));
+      await settle();
+      flushFrames();
+      await settle();
+      return;
+    }
+    for (let i = 0; i < 2 && byClass(m.container, 'ch-pane-scroller').length === 0; i++) {
+      const bar = handle(m);
+      assert(bar, 'no handle to open the Month with');
+      m.click(bar);
+      await settle();
+      flushFrames();
+      await settle();
+    }
+    await React.act(async () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 30)));
     flushFrames();
     await settle();
+  };
+  /** To the Agenda: wide, its button; upright, the handle dragged up a step at a time to the Agenda step. */
+  const showAgenda = async (m: Home) => {
+    if (elements(m.container).some((e) => e.getAttribute('id') === TAB_IDS.agenda)) {
+      m.click(tabButton(m, 'agenda'));
+      await settle();
+      return;
+    }
+    for (let i = 0; i < 3 && byClass(m.container, 'ch-agenda-region').length === 0; i++) {
+      const bar = handle(m);
+      assert(bar, 'no handle to reach the Agenda with');
+      m.fire(bar, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
+      m.fire(bar, 'pointerup', { pointerId: 1, clientY: 270, button: 0, isPrimary: true });
+      m.click(bar);
+      await settle();
+      flushFrames();
+      await React.act(async () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 30)));
+      await settle();
+    }
+    assert(byClass(m.container, 'ch-agenda-region').length === 1, 'the Agenda step');
   };
   const tap = async (m: Home, el: FakeNode) => {
     m.click(el);
@@ -2906,8 +2941,8 @@ async function main() {
   const decl = (body: string, prop: string) => new RegExp(`(?:^|[\\s;])${prop}\\s*:\\s*([^;]+);`).exec(body)?.[1].trim() ?? null;
   const swipeCalls = (calls: string[]) => calls.filter((c) => /VerticalSwipes/.test(c));
   const backCalls = (calls: string[]) => calls.filter((c) => c.startsWith('BackButton'));
-  const V1_KEY = 'famcal:monthLayout:v1:5550001';
-  const storedSplit = () => fakeWindow.localStorage.getItem(monthSplitKey('5550001'));
+  /** The view this session keeps (owner 2026-12-06: the Agenda, the week, the split or the grown month). */
+  const storedSplit = () => fakeWindow.sessionStorage.getItem(homeViewKey(5550001));
 
   await check('#43 the Month\'s parts are client-safe and a chunk of their own (every /dashboard open preloads CalendarHome\'s chunk): CalendarHome loads HomeTabs, month.ts, grid.ts, home-storage.ts and hebrew-date.ts, and reaches MonthView only through one import(), never its parts; MonthView loads MonthPane, MonthSquares, DayPanel, SplitHandle and the drag surface; All months and the tapped-day screen are gone; neither graph has a server module or @hebcal/core', () => {
     const graph = (id: string) => {
@@ -2929,11 +2964,13 @@ async function main() {
       assert(home.has(want), `${path.relative(ROOT, want)} not among CalendarHome's modules`);
     }
     const views = ['MonthView.tsx', 'MonthPane.tsx', 'MonthSquares.tsx', 'DayPanel.tsx', 'SplitHandle.tsx'].map(dashboard);
-    assert(views.every((v) => !home.has(v)), `in CalendarHome's own chunk: ${show(views.filter((v) => home.has(v)).map((v) => path.relative(ROOT, v)))}`);
+    // The Agenda step (owner 2026-12-06) is every open's first screen: its region and the handle load with CalendarHome, never the Month's parts.
+    assert(home.has(dashboard('AgendaRegion.tsx')) && home.has(dashboard('SplitHandle.tsx')), 'the Agenda step and its handle in CalendarHome\'s own chunk');
+    assert(views.slice(0, 4).every((v) => !home.has(v)), `in CalendarHome's own chunk: ${show(views.slice(0, 4).filter((v) => home.has(v)).map((v) => path.relative(ROOT, v)))}`);
     assert(!fs.existsSync(dashboard('MonthBrowse.tsx')) && !fs.existsSync(dashboard('MonthPicked.tsx')), 'All months (MonthBrowse) and the tapped-day screen (MonthPicked) are gone');
     const source = fs.readFileSync(root, 'utf8');
     assert((source.match(/import\('\.\/MonthView'\)/g) ?? []).length === 1, 'one import() of ./MonthView');
-    assert(!/^import (?!type )[^;]*from '\.\/(?:Month(?:View|Pane|Squares)|DayPanel|SplitHandle)';/m.test(source), 'a static import of a Month part');
+    assert(!/^import (?!type )[^;]*from '\.\/(?:Month(?:View|Pane|Squares)|DayPanel)';/m.test(source), 'a static import of a Month part');
     nodeRequire(views[0]);
     const view = graph(views[0]);
     assert(views.slice(1).every((v) => view.has(v)), `MonthView does not load ${show(views.slice(1).filter((v) => !view.has(v)).map((v) => path.relative(ROOT, v)))}`);
@@ -2946,8 +2983,9 @@ async function main() {
     assert(forbidden.length === 0, `server modules in the home's graph: ${show(forbidden.map((p) => path.relative(ROOT, p)))}`);
   });
 
-  await check('#44 the tab bar (Rulings 1 and 2): under the header and above the banners; a tap on Month shows the Month panel (the banners moving into its day list), closes the item sheet and is kept for the session; back on the Agenda the page goes to the top; a remount in the session opens on the Month, a new session or another user on the Agenda; in Hebrew the bar runs right to left', async () => {
+  await check('#44 the tab bar, a wide screen\'s only (Rulings 1 and 2; owner 2026-12-06, decision 1A): under the header and above the banners; a tap on Month shows the Month panel (the banners moving into its day list), closes the item sheet and is kept for the session; back on the Agenda the page goes to the top; a remount in the session opens on the Month, a new session or another user on the Agenda; in Hebrew the bar runs right to left', async () => {
     resetHome();
+    media.set(WIDE_QUERY, true);
     const tg = fakeTelegramHome();
     fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
@@ -2968,18 +3006,18 @@ async function main() {
       assert(monthShown(m) && byClass(m.container, 'ch-agenda').length === 0, 'the Month in the Month panel');
       const banners = byClass(m.container, 'ch-banners');
       assert(banners.length === 1 && closestClass(banners[0], 'ch-dp-scroller') !== null, `the banners once, in the day list's scroller (spec §1): ${banners.length}`);
-      assert(fakeWindow.sessionStorage.getItem(homeTabKey(5550001)) === 'month', 'the tab is kept for the session');
+      assert(fakeWindow.sessionStorage.getItem(homeViewKey(5550001)) === 'split', 'the Month is kept for the session');
       assert(tg.backHandlers() === 0, `no BackButton on the Month: ${show(backCalls(tg.calls))}`);
       m.click(byLabel(m.container, 'Menu'));
       assert(byRole(m.container, 'dialog').length === 1, 'the menu is open');
       scrollCalls.length = 0;
-      m.click(tabButton(m, 'agenda'));
+      await showAgenda(m);
       await settle();
       assert(byRole(m.container, 'dialog').length === 0, 'the switch closed the menu');
       assert(show(scrollCalls) === show([{ top: 0, behavior: 'plain' }]), `the Agenda opens at the top: ${show(scrollCalls)}`);
       assertHas(m.text(), [`Today ${ref.dayShort('en-GB', day(0))} 4 Cheshvan`, 'Show next week'], 'the Agenda again');
       assert(byClass(m.container, 'ch-banners').length === 1 && closestClass(byClass(m.container, 'ch-banners')[0], 'ch-dp') === null, 'the Agenda keeps the banners above its panel');
-      assert(fakeWindow.sessionStorage.getItem(homeTabKey(5550001)) === 'agenda', 'the Agenda is kept');
+      assert(fakeWindow.sessionStorage.getItem(homeViewKey(5550001)) === 'agenda', 'the Agenda is kept');
       m.click(tabButton(m, 'month'));
       await settle();
     } finally {
@@ -2999,6 +3037,7 @@ async function main() {
       other.unmount();
     }
     resetHome();
+    media.set(WIDE_QUERY, true);
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const fresh = await mountHome('he', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
@@ -3010,9 +3049,65 @@ async function main() {
     }
   });
 
+  await check('#44u upright, no buttons (owner 2026-12-06): a new session opens on the Agenda step: the header, then the region with the handle, the banners and the Agenda inside its own scroller; the handle tapped shows the week, closing the item sheet, the banners moving into the day list; dragged up from the week the Agenda again, closing the menu; kept for the session (a remount opens on the view kept), another user and a new session on the Agenda; the one-line short header is the Month\'s only', async () => {
+    resetHome();
+    const tg = fakeTelegramHome();
+    fakeWindow.Telegram = { WebApp: tg.webApp };
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', { trialDaysLeft: 5, hasLocation: true }, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      const html = m.html();
+      assertLacks(html, ['role="tablist"', 'role="tabpanel"'], 'no buttons upright');
+      const order = ['class="ch-head"', 'class="ch-agenda-region"', 'class="ch-handle"', 'data-banner="trial"', 'class="ch-agenda"'].map((x) => html.indexOf(x));
+      assert(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), `the header, the region, its handle, the banners, the Agenda: ${show(order)}`);
+      const scroller = byClass(m.container, 'ch-agenda-scroller')[0];
+      assert(scroller && closestClass(byClass(m.container, 'ch-banners')[0] ?? null, 'ch-agenda-scroller') === scroller && closestClass(byClass(m.container, 'ch-agenda')[0] ?? null, 'ch-agenda-scroller') === scroller, 'the banners and the Agenda in the region\'s scroller');
+      assert(byClass(m.container, 'ch-home-top')[0]?.className === 'ch-home-top', 'the full header on the Agenda step (no is-month)');
+      assert(handle(m)?.getAttribute('aria-label') === 'Show the month bigger' && handle(m)?.getAttribute('aria-expanded') === 'false', 'the handle');
+      m.click(button(m.container, 'Dentist'));
+      assert(byRole(m.container, 'dialog').length === 1, 'the item sheet over the Agenda step');
+      await tap(m, handle(m) as FakeNode);
+      await React.act(async () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 30)));
+      assert(byRole(m.container, 'dialog').length === 0 && byClass(m.container, 'ch-week').length === 1 && byClass(m.container, 'ch-agenda-region').length === 0, 'the handle tapped: the week, the item sheet closed');
+      assert(byClass(m.container, 'ch-banners').length === 1 && closestClass(byClass(m.container, 'ch-banners')[0], 'ch-dp-scroller') !== null, 'the banners in the day list');
+      assert(storedSplit() === 'week', `kept: ${storedSplit()}`);
+      m.click(byLabel(m.container, 'Menu'));
+      assert(byRole(m.container, 'dialog').length === 1, 'the menu is open');
+      await showAgenda(m);
+      assert(byRole(m.container, 'dialog').length === 0 && storedSplit() === 'agenda', `up from the week: the Agenda, the menu closed: ${storedSplit()}`);
+      assertHas(m.text(), [`Today ${ref.dayShort('en-GB', day(0))} 4 Cheshvan`, 'Show next week'], 'the Agenda again');
+      await openMonth(m);
+      assert(monthShown(m) && storedSplit() === 'split', `down twice: the split: ${storedSplit()}`);
+    } finally {
+      m.unmount();
+      fakeWindow.Telegram = undefined;
+    }
+    const again = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      assert(monthShown(again) && byClass(again.container, 'ch-pane-scroller').length === 1, 'a remount in the same session opens on the split kept');
+    } finally {
+      again.unmount();
+    }
+    const other = await mountHome('en', GOOGLE_HOME, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      assert(byClass(other.container, 'ch-agenda-region').length === 1, 'another user on the device keeps their own view');
+    } finally {
+      other.unmount();
+    }
+    resetHome();
+    fakeWindow.localStorage.setItem('famcal:monthLayout:v2:5550001', 'grown');
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const fresh = await mountHome('he', {}, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      assert(byClass(fresh.container, 'ch-agenda-region').length === 1 && !monthShown(fresh), 'a new session opens on the Agenda, whatever the old device memory says');
+    } finally {
+      fresh.unmount();
+    }
+  });
+
   await check('#45 the Month opens on today\'s month with today selected and its list (spec §3: a new visit selects today): placeholders and swipes off before the first answer; then the pane at October at once (its index × the collapsed split\'s height, no animated scroll), today\'s square current and pressed, "Today · Thursday, 15 October" over its rows, the handle collapsed, no Today button; its windows are a month\'s own days ([2026-10-01, 2026-11-01) first), at most 2 in flight, each asked once; a month coming into view is asked at once', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     const tg = fakeTelegramHome({ version: '7.7' });
     fakeWindow.Telegram = { WebApp: tg.webApp };
     const held: { call: FetchCall; resolve: (a: FetchAnswer) => void }[] = [];
@@ -3033,7 +3128,7 @@ async function main() {
     };
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
-      assertHas(textOf(htmlOf(panel(m, 'month'))), ['Loading your calendar…'], 'before the first answer: the Month\'s placeholders');
+      assertHas(m.text(), ['Loading your calendar…'], 'before the first answer: the Month\'s placeholders');
       assert(!monthShown(m) && !/class="ch-sq/.test(m.html()), 'no squares, so no free-looking day, before the facts');
       assert(show(swipeCalls(tg.calls)) === show(['disableVerticalSwipes()']), `swipes off while the Month loads: ${show(swipeCalls(tg.calls))}`);
       await React.act(async () => first(answerFor({ query: new URLSearchParams() } as FetchCall, { items: WEEK })));
@@ -3077,7 +3172,7 @@ async function main() {
     }
   });
 
-  await check('#46 swipes (spec §1): on a 7.7 client they go off on the Month tab and stay off whatever it shows (collapsed, grown, a tap while grown, wide), on in the Agenda and after unmount, enabled on mount, isVerticalSwipesEnabled never read; a 7.0 client gets no swipe call', async () => {
+  await check('#46 swipes (spec §1; owner 2026-12-06): on a 7.7 client they go off whenever the upright region shows (the Agenda step from the mount, the split, grown, a tap while grown) and on a wide Month, on only on a wide Agenda (the page scrolls) and after unmount, enabled on mount, isVerticalSwipesEnabled never read; a 7.0 client gets no swipe call', async () => {
     for (const version of ['7.7', '7.0']) {
       resetHome();
       const tg = fakeTelegramHome({ version });
@@ -3097,7 +3192,7 @@ async function main() {
         tg.calls.length = 0;
       };
       try {
-        step(); // mount, on the Agenda
+        step(); // mount, on the Agenda step
         await openMonth(m);
         step(); // the Month, collapsed
         await toggle(m);
@@ -3109,10 +3204,14 @@ async function main() {
         await setWide(true);
         assert(region(m)?.className.split(' ').includes('is-wide'), `${version}: wide`);
         step(); // wide
+        await showAgenda(m);
+        step(); // the wide Agenda: the page scrolls
+        await openMonth(m);
+        step(); // the wide Month
         await setWide(false);
-        m.click(tabButton(m, 'agenda'));
+        await showAgenda(m);
         await settle();
-        step(); // the Agenda
+        step(); // the Agenda step
         await openMonth(m);
         step(); // the Month again
       } finally {
@@ -3122,8 +3221,8 @@ async function main() {
       step(); // unmount
       const want =
         version === '7.7'
-          ? [['enableVerticalSwipes()'], ['disableVerticalSwipes()'], [], [], [], ['enableVerticalSwipes()'], ['disableVerticalSwipes()'], ['enableVerticalSwipes()']]
-          : [[], [], [], [], [], [], [], []];
+          ? [['disableVerticalSwipes()'], [], [], [], [], ['enableVerticalSwipes()'], ['disableVerticalSwipes()'], [], [], ['enableVerticalSwipes()']]
+          : [[], [], [], [], [], [], [], [], [], []];
       assert(show(steps) === show(want), `${version}: ${show(steps)}`);
       assert(reads === 0, `${version}: isVerticalSwipesEnabled was read ${reads} times`);
     }
@@ -3244,10 +3343,9 @@ async function main() {
     }
   });
 
-  await check('#47d the week remembered: a new visit with "week" stored opens on today\'s week; wide (a phone on its side) shows the month pane beside the list whatever is stored, and back upright the week returns; leaving the Month and coming back keeps the week; Today from another week comes back to today\'s week', async () => {
+  await check('#47d the week kept for the session: a remount with "week" kept opens on today\'s week; wide (a phone on its side) shows the month pane beside the list whatever is stored, and back upright the week returns; up to the Agenda and a tap on its handle comes back to the week; Today from another week comes back to today\'s week', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
-    fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'week');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'week');
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
@@ -3263,9 +3361,9 @@ async function main() {
       assert(listDay(m)?.startsWith('Thursday, 8 October') && todayButton(m), `a week back, Today offered: ${listDay(m)}`);
       await tap(m, todayButton(m) as FakeNode);
       assert(listDay(m)?.startsWith('Today · Thursday, 15 October') && weekDay(m, TODAY).getAttribute('aria-pressed') === 'true' && todayButton(m) === null, `Today: ${listDay(m)}`);
-      await tap(m, tabButton(m, 'agenda'));
-      await openMonth(m);
-      assert(weekStrip(m) && weekDay(m, TODAY), 'back on the Month: the week');
+      await showAgenda(m);
+      await tap(m, handle(m) as FakeNode);
+      assert(weekStrip(m) && weekDay(m, TODAY), 'up to the Agenda and a tap back: the week');
     } finally {
       m.unmount();
     }
@@ -3350,42 +3448,39 @@ async function main() {
     }
   });
 
-  await check('#48 the device\'s memory (spec §3): a stored v1 "browse" opens grown once (written as v2, v1 removed), a v1 "picked" collapsed; a stored v2 wins and leaves a v1 alone; a new visit selects today with no BackButton and asks today\'s month, the one after, then the one before', async () => {
-    for (const [v1, want] of [['browse', 'grown'], ['picked', 'split']] as const) {
-      resetHome();
-      fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
-      fakeWindow.localStorage.setItem(V1_KEY, v1);
-      const tg = fakeTelegramHome();
-      fakeWindow.Telegram = { WebApp: tg.webApp };
-      answerFetch = (c) => answerFor(c, { items: WEEK });
-      const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
-      try {
-        assert(monthShown(m) && grown(m) === (want === 'grown'), `${v1}: ${grown(m) ? 'grown' : 'collapsed'}`);
-        assert(storedSplit() === want && fakeWindow.localStorage.getItem(V1_KEY) === null, `${v1}: mapped once: ${storedSplit()}, v1 ${fakeWindow.localStorage.getItem(V1_KEY)}`);
-        assert(dayButton(m, TODAY).getAttribute('aria-pressed') === 'true' && listDay(m)?.startsWith('Today · Thursday, 15 October'), `${v1}: today selected`);
-        assert(show(backCalls(tg.calls)) === show(['BackButton.hide()']), `${v1}: hidden on mount, no BackButton: ${show(backCalls(tg.calls))}`);
-        assert(show(ranges()) === show(['famcal default', monthAsk('2026-10'), monthAsk('2026-11'), monthAsk('2026-09')]), `${v1}: today's month, then its neighbours: ${show(ranges())}`);
-      } finally {
-        m.unmount();
-        fakeWindow.Telegram = undefined;
-      }
+  await check('#48 the view memory (owner 2026-12-06, decision 2B): with nothing kept a session opens on the Agenda step, whatever the old device memory (v1 or v2 in localStorage) says, and asks the Agenda\'s week, not the Month\'s windows; a view kept in the session opens there (the grown month) with today selected and no BackButton, asking today\'s month, the one after, then the one before', async () => {
+    resetHome();
+    fakeWindow.localStorage.setItem('famcal:monthLayout:v2:5550001', 'grown');
+    fakeWindow.localStorage.setItem('famcal:monthLayout:v1:5550001', 'browse');
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const a = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      assert(byClass(a.container, 'ch-agenda-region').length === 1 && !monthShown(a), 'the Agenda step');
+      assert(fakeWindow.localStorage.getItem('famcal:monthLayout:v1:5550001') === 'browse', 'the old memory is left alone, unread');
+      assert(ranges().every((r) => !r.includes('2026-11-01→2026-12-01')), `no Month window: ${show(ranges())}`);
+    } finally {
+      a.unmount();
     }
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
-    fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'grown');
-    fakeWindow.localStorage.setItem(V1_KEY, 'picked');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'grown');
+    const tg = fakeTelegramHome();
+    fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
-    const v2 = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
-      assert(grown(v2) && fakeWindow.localStorage.getItem(V1_KEY) === 'picked', 'a valid v2 wins and leaves v1 alone');
+      assert(monthShown(m) && grown(m), 'the grown month kept');
+      assert(dayButton(m, TODAY).getAttribute('aria-pressed') === 'true' && listDay(m)?.startsWith('Today · Thursday, 15 October'), 'today selected');
+      assert(show(backCalls(tg.calls)) === show(['BackButton.hide()']), `hidden on mount, no BackButton: ${show(backCalls(tg.calls))}`);
+      assert(show(ranges()) === show(['famcal default', monthAsk('2026-10'), monthAsk('2026-11'), monthAsk('2026-09')]), `today's month, then its neighbours: ${show(ranges())}`);
     } finally {
-      v2.unmount();
+      m.unmount();
+      fakeWindow.Telegram = undefined;
     }
   });
 
   await check('#49 on the Month, a return to the foreground asks its windows again, not the Agenda\'s week, two at a time; ⋯ → Refresh sends fresh=1 on each; on the Agenda the same return asks only its week', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
@@ -3416,7 +3511,7 @@ async function main() {
       assert(show(ranges()) === show(['2026-10', '2026-11', '2026-09'].map((mo) => monthAsk(mo, { fresh: true }))), `Refresh: fresh=1 on each: ${show(ranges())}`);
       fetchCalls.length = 0;
       answerFetch = (c) => answerFor(c, { items: WEEK });
-      m.click(tabButton(m, 'agenda'));
+      await showAgenda(m);
       await settle();
       fetchCalls.length = 0;
       fireDocument('visibilitychange');
@@ -3440,7 +3535,7 @@ async function main() {
 
   await check('#49b a selected day far from the month in view still loads (Ruling 2, Review Focus 3): with 10 August selected (a jump) and the pane scrolled to October, a return asks October, then August, before the months around October; the list shows August\'s day answered, and Today shows', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
@@ -3472,7 +3567,7 @@ async function main() {
 
   await check('#50 a month that fails (500) shows "Couldn\'t load this month · Retry" over dimmed squares that never look free; Retry asks that month\'s window again, and the answer clears it', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     let october: FetchAnswer = { status: 500, body: { error: 'internal_error' } };
     answerFetch = (c) => (c.query.get('from') === '2026-10-01' ? october : answerFor(c, { items: WEEK }));
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
@@ -3497,7 +3592,7 @@ async function main() {
 
   await check('#50b the selected day\'s month failed (final review M2): its list shows the failed row ("Couldn’t load this month · Retry") under the day\'s header, also with another month in view (Ruling 2); Retry asks that month\'s window again, and the answer replaces the row with the day', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     let october: FetchAnswer = { status: 500, body: { error: 'internal_error' } };
     answerFetch = (c) => (c.query.get('from') === '2026-10-01' ? october : answerFor(c, { items: WEEK }));
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
@@ -3523,7 +3618,7 @@ async function main() {
 
   await check('#51 midnight on the Month: the pane stays mounted where it is (no new opening), its squares loading and never free until the new day\'s answer; then today moves to the 16th and the windows are asked again in the new epoch; a selected Tuesday 20 October stays selected (clampFocus), its list loading, then answered, with Today offered', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     const clock = fakeClock('2026-10-15T20:59:30Z'); // 23:59:30 in Israel, Thursday 15 October
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', {}, clock);
@@ -3558,7 +3653,7 @@ async function main() {
     }
     // Tuesday 20 October selected at midnight: it stays selected, mounted, loading, then answered.
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     const late = fakeClock('2026-10-15T20:59:30Z');
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const p = await mountHome('en', {}, late);
@@ -3586,16 +3681,16 @@ async function main() {
 
   await check('#52 a Google user whose token was cleared (calendars stored; Ruling 1 no longer hides the tabs): the tab bar and the remembered Month show, only FamCal is asked (the month\'s windows too), the Reconnect banner comes from the page\'s state, and the Month behaves as for any home; the busy card still shows no tab bar', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550002), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550002), 'split');
     const tg = fakeTelegramHome({ version: '7.7' });
     fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', { ...FAMCAL_HOME, user: { id: 5550002, name: 'Avi', isAdmin: true }, googleState: 'reconnect' }, fakeClock('2026-10-15T07:00:00Z'));
     try {
-      assert(m.html().includes('role="tablist"') && m.html().includes('role="tabpanel"'), 'the tab bar and its panel');
+      assert(m.html().includes('class="ch-handle"') && monthShown(m), 'the handle and the Month');
       assert(m.html().includes('data-banner="reconnect"') && m.text().includes('Your Google connection expired'), 'the Reconnect banner, with no Google answer asking for it');
       assert(ranges().length > 0 && ranges().every((r) => r.startsWith('famcal ')), `FamCal alone is asked, the Month\'s windows too: ${show(ranges())}`);
-      assert(fakeWindow.sessionStorage.getItem(homeTabKey(5550002)) === 'month', 'the stored tab is kept');
+      assert(fakeWindow.sessionStorage.getItem(homeViewKey(5550002)) === 'split', 'the stored view is kept');
       assert(swipeCalls(tg.calls).includes('disableVerticalSwipes()'), `the Month turns swipes off as for any home: ${show(swipeCalls(tg.calls))}`);
       m.click(byData(m.container, 'banner', 'reconnect'));
       assert(show(pushes) === show(['/refresh-token?user_id=5550002']), `Reconnect opens the token page: ${show(pushes)}`);
@@ -3605,12 +3700,12 @@ async function main() {
     }
     // The busy card before any answer: no tab bar either.
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     answerFetch = () => ({ status: 429, body: {} });
     const b = await mountHome('en');
     try {
       assertHas(b.text(), ['Busy right now, try again in a minute Retry'], 'the busy card');
-      assertLacks(b.html(), ['role="tablist"', 'role="tabpanel"', 'Loading your calendar'], 'no tab bar over a card');
+      assertLacks(b.html(), ['role="tablist"', 'role="tabpanel"', 'class="ch-handle"', 'Loading your calendar'], 'no buttons and no handle over a card');
     } finally {
       b.unmount();
     }
@@ -3621,8 +3716,7 @@ async function main() {
       resetHome();
       LAYOUT.width = 1280;
       media.set(WIDE_QUERY, true);
-      fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
-      fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'grown');
+      fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'grown');
       answerFetch = (c) => answerFor(c, { items: WEEK });
       const m = await mountHome(locale, {}, fakeClock('2026-10-15T07:00:00Z'));
       try {
@@ -3652,7 +3746,7 @@ async function main() {
 
   await check('#54 above the Month only its region (.ch-mv) and its two scrollers clip (spec §1): from a square, the handle and a row of the list up to the root, no rule or style sets a transform or a filter, and overflow hidden, auto or scroll only on .ch-mv, .ch-pane-scroller and .ch-dp-scroller; the item sheet sits outside the region with nothing clipping or moving above it', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', { trialDaysLeft: 5 }, fakeClock('2026-10-15T07:00:00Z'));
     try {
@@ -3684,7 +3778,7 @@ async function main() {
           return [...byRule.map((r) => `${a.localName}.${classes.join('.')} ← ${r.last}`), ...inline.map((k) => `${a.localName}.${classes.join('.')} style.${k}`)];
         });
       const square = dayButton(m, TODAY);
-      assert(ancestorsOf(square).some((a) => a.className.includes('ch-home')) && ancestorsOf(square).some((a) => a.getAttribute('role') === 'tabpanel'), 'the square sits in the tab panel, in the home');
+      assert(ancestorsOf(square).some((a) => a.className.includes('ch-home')) && ancestorsOf(square).some((a) => a.className.split(' ').includes('ch-mv')), 'the square sits in the region, in the home');
       assert(offenders(square, MAY_CLIP).length === 0, `a square: ${show(offenders(square, MAY_CLIP))}`);
       const bar = handle(m) as FakeElement;
       assert(bar && offenders(bar, MAY_CLIP).length === 0, `the handle: ${show(bar ? offenders(bar, MAY_CLIP) : 'no handle')}`);
@@ -3703,7 +3797,7 @@ async function main() {
 
   await check('#55 a Google user\'s calendars that are gone (Ruling 4): "2 calendars aren\'t available · Choose again" once, first in the day\'s list (spec §1), whichever day is selected; Choose again opens select-calendars; the Month asks Google for its windows', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550002), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550002), 'split');
     const calendars: CalendarDTO[] = [
       { id: G_FAMILY.id as string, source: 'google', name: 'Family', color: '#7986CB', mine: true },
       { id: 'gone-1@group.calendar.google.com', source: 'google', name: 'Old', color: null, mine: true, unavailable: true },
@@ -3741,13 +3835,13 @@ async function main() {
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', { trialDaysLeft: 5 }, fakeClock('2026-10-15T07:00:00Z'));
     const top = () => {
-      const found = closestClass(byRole(m.container, 'tablist')[0] ?? null, 'ch-home-top');
-      assert(found, 'the tab bar is not in .ch-home-top');
+      const found = byClass(m.container, 'ch-home-top')[0];
+      assert(found, 'no .ch-home-top');
       return found;
     };
     try {
-      assert(byClass(top(), 'ch-head').length === 1 && byRole(top(), 'tablist').length === 1 && byClass(top(), 'ch-banners').length === 0, 'the header and the tab bar, not the banners');
-      assert(top().className === 'ch-home-top', `the Agenda: in the page: ${top().className}`);
+      assert(byClass(top(), 'ch-head').length === 1 && byRole(top(), 'tablist').length === 0 && byClass(top(), 'ch-banners').length === 0, 'the header, no buttons upright (owner 2026-12-06), not the banners');
+      assert(top().className === 'ch-home-top', `the Agenda step: the full header: ${top().className}`);
       await openMonth(m);
       assert(top().className === 'ch-home-top is-month', `the Month: in the page too, marked for the short upright header: ${top().className}`);
       const home = byClass(m.container, 'ch-home')[0];
@@ -3756,7 +3850,6 @@ async function main() {
       assert(!/is-sticky/.test(css) && !/\.ch-home-top[^{}]*\{[^}]*position:\s*sticky/.test(css), 'no sticky rule for the header');
       assert(elements(m.container).some((e) => e.localName === 'style' && e.textContent === HOME_TOP_CSS) && decl(cssRule(css, '.ch-home-top'), 'display') === 'flow-root', `the wrapper is a flow root: ${HOME_TOP_CSS}`);
       assert(decl(cssRule(css, '.ch-home-top'), 'container-type') === 'inline-size', `the wrapper is the header's container (its spacing is measured on it): ${HOME_TOP_CSS}`);
-      assert(/\.ch-tabs \{[^}]*margin-block: 0 4px;/.test(css), 'the tab bar\'s bottom margin the flow root keeps inside');
       const mv = cssRule(css, '.ch-mv');
       assert(
         decl(mv, 'block-size') === 'calc(var(--tg-viewport-stable-height, 100dvh) - var(--ch-top-h, 0px) - var(--tg-safe-area-inset-top, 0px) - var(--tg-content-safe-area-inset-top, 0px))',
@@ -3776,7 +3869,7 @@ async function main() {
       const own = (region(m) as FakeElement).childNodes.find((c): c is FakeElement => c instanceof FakeElement && c.localName === 'style')?.textContent ?? '';
       assert(own.includes('.ch-mv {') && show(lintCss(own)) === '[]', `the region's sheet: ${show(lintCss(own))}`);
       assert(/\.ch-mv \.ch-pane-scroller \{\s*transition: block-size 200ms/.test(own) && /@media \(prefers-reduced-motion: reduce\) \{\s*\.ch-mv \.ch-pane-scroller \{\s*transition: none;/.test(own), 'the split animates over 200 ms, not under reduced motion');
-      m.click(tabButton(m, 'agenda'));
+      await showAgenda(m);
       await settle();
       assert(top().className === 'ch-home-top', 'the Agenda again: in the page');
     } finally {
@@ -3800,7 +3893,7 @@ async function main() {
         assert(short.length > 0 && date.length > 0 && htmlOf(head).startsWith(`<div class="ch-head-text"><p class="ch-head-short" aria-hidden="true"><span class="ch-head-short-day">${short}</span><span class="ch-head-short-date">${date}</span></p><h1 class="ch-head-title">`), `${locale}: the short day before the heading: ${htmlOf(head).slice(0, 220)}`);
         await openMonth(m);
         assert(wrapper()?.className === 'ch-home-top is-month', `${locale}: the Month: ${wrapper()?.className}`);
-        m.click(tabButton(m, 'agenda'));
+        await showAgenda(m);
         await settle();
         assert(wrapper()?.className === 'ch-home-top', `${locale}: the Agenda again: ${wrapper()?.className}`);
       } finally {
@@ -3851,8 +3944,9 @@ async function main() {
     assert(show(lintCss(HOME_SHELL_CSS)) === '[]', `lint: ${show(lintCss(HOME_SHELL_CSS))}`);
   });
 
-  await check('#57 a tab switch and back (spec §7.1, §7.6): the Agenda leaves the BackButton hidden and turns swipes on; back on the Month the pane opens on the month that was in view and the selected day is kept, with swipes off again and no BackButton', async () => {
+  await check('#57 a tab switch and back, wide (spec §7.1, §7.6): the Agenda leaves the BackButton hidden and turns swipes on; back on the Month the pane opens on the month that was in view and the selected day is kept, with swipes off again and no BackButton', async () => {
     resetHome();
+    media.set(WIDE_QUERY, true); // the buttons are a wide screen's (owner 2026-12-06)
     const tg = fakeTelegramHome({ version: '7.7' });
     fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
@@ -3864,7 +3958,7 @@ async function main() {
       await settle();
       assert(barMonth(m) === 'January 2027' && listDay(m)?.startsWith('Tuesday, 20 October'), `January in view, the 20th selected: ${barMonth(m)}`);
       tg.calls.length = 0;
-      m.click(tabButton(m, 'agenda'));
+      await showAgenda(m);
       await settle();
       assert(backCalls(tg.calls).length === 0 && tg.backHandlers() === 0, `the Agenda: ${show(backCalls(tg.calls))}`);
       assert(show(swipeCalls(tg.calls)) === show(['enableVerticalSwipes()']), `swipes on: ${show(swipeCalls(tg.calls))}`);
@@ -3881,7 +3975,7 @@ async function main() {
 
   await check('#58 Telegram\'s activated on an 8.0 client, as visibilitychange in #49 (spec §5 lists both): on the Month a return asks its windows again, not the Agenda\'s week, two at a time, then the third; on the Agenda only its week', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     const tg = fakeTelegramHome({ version: '8.0' });
     fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
@@ -3904,7 +3998,7 @@ async function main() {
       }
       assert(show(ranges()) === show([monthAsk('2026-10'), monthAsk('2026-11'), monthAsk('2026-09')]), `then the third: ${show(ranges())}`);
       answerFetch = (c) => answerFor(c, { items: WEEK });
-      m.click(tabButton(m, 'agenda'));
+      await showAgenda(m);
       await settle();
       fetchCalls.length = 0;
       React.act(() => tg.fire('activated'));
@@ -4104,7 +4198,7 @@ async function main() {
   /** A Jewish home that chose Hebrew months, on the Month, on 27 November 2026. */
   const mountHebrew = async (props: Partial<CalendarHomeProps> = {}) => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     answerFetch = answerNov27();
     const m = await mountHome('en', { monthMode: 'hebrew', jewish: true, ...props }, fakeClock('2026-11-27T07:00:00Z'));
     flushFrames();
@@ -4165,7 +4259,7 @@ async function main() {
 
   await check('R3 switch keeps the day: with Saturday 20 February 2027 selected in Gregorian months, a tap on the switch shows Adar I 5787 (h5787-06) with 20 February still selected and its list, the span the Hebrew months around it (Adar I the 13th of 31), its days answered from February\'s and March\'s windows; back in Gregorian months, February 2027 with the day kept', async () => {
     resetHome();
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     answerFetch = (c) => (c.path === '/api/settings' ? ok200({ success: true }) : answerFor(c, { items: WEEK }));
     const m = await mountHome('en', { monthMode: 'gregorian', jewish: true }, fakeClock('2026-10-15T07:00:00Z'));
     try {
@@ -5275,7 +5369,7 @@ async function main() {
       assert(fieldValue(m, 'Start date') === TODAY && fieldValue(m, 'Start time') === '11:00', `today picked: ${fieldValue(m, 'Start date')} ${fieldValue(m, 'Start time')}`);
       tapIn(m, 'Cancel');
       await tap(m, dayButton(m, '2026-10-20'));
-      m.click(tabButton(m, 'agenda'));
+      await showAgenda(m);
       await settle();
       tapPlus(m);
       await settle();
@@ -5376,7 +5470,7 @@ async function main() {
       assert(chips.length > markers.length && markers.length > 0, `${markers.length} of ${chips.length} chips lift`);
       assert(markers.every((c) => textOf(htmlOf(c)).includes('Dentist') || textOf(htmlOf(c)).includes('Swimming')), 'only the Dentist and Swimming');
       // The Agenda has none at all.
-      m.click(tabButton(m, 'agenda'));
+      await showAgenda(m);
       await settle();
       assert(elements(m.container).every((e) => e.getAttribute('data-lift') === null && !e.className.includes('ch-liftable')), 'the Agenda has no draggable');
     } finally {
@@ -5619,11 +5713,13 @@ async function main() {
       assert(fetchCalls.filter((c) => c.path.startsWith('/api/calendar/item')).length === 0, 'nothing dropped');
       await React.act(async () => dgDnd(m).onDragCancel());
       assert(backCalls(tg.calls).at(-1) === 'BackButton.hide()', 'hidden again');
-      // A tab switch while lifted: the Month goes, and the swipe lock with it (the Agenda scrolls and swipes as ever).
+      // To the Agenda step while lifted (owner 2026-12-06): the Month goes and the lift with it; the BackButton hides, and
+      // the swipes stay locked (the Agenda step scrolls inside the region, so they are off there too).
       await dgLift(m, DENTIST, TODAY);
-      m.click(tabButton(m, 'agenda'));
+      tg.calls.length = 0;
+      await showAgenda(m);
       await settle();
-      assert(swipeCalls(tg.calls).at(-1) === 'enableVerticalSwipes()' && backCalls(tg.calls).at(-1) === 'BackButton.hide()', `after the tab switch: ${swipeCalls(tg.calls).at(-2)}, ${swipeCalls(tg.calls).at(-1)}, ${backCalls(tg.calls).at(-1)}`);
+      assert(!swipeCalls(tg.calls).includes('enableVerticalSwipes()') && backCalls(tg.calls).at(-1) === 'BackButton.hide()', `after the step to the Agenda: ${show(swipeCalls(tg.calls))}, ${backCalls(tg.calls).at(-1)}`);
     } finally {
       m.unmount();
     }
@@ -7252,8 +7348,7 @@ async function main() {
       return ok200({ days: Object.fromEntries(Object.entries(days).filter(([k]) => k >= (c.query.get('from') ?? '') && k <= (c.query.get('to') ?? ''))) });
     };
     answerFetch = (c) => answerFor(c, { items: WEEK });
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
-    fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'grown');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'grown');
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
       await settle();
@@ -7280,10 +7375,10 @@ async function main() {
     resetHome();
     serveHolidays = serveFixtures;
     answerFetch = (c) => answerFor(c, { items: WEEK, hebrewDates: false });
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
-      await tap(m, tabButton(m, 'agenda'));
+      await showAgenda(m);
       assert(holidayCalls.length === 0, `no request: ${show(asked())}`);
       assert(!/ch-day-holiday|has-chag|Shmini Atzeret/.test(markup(m.html())), 'nothing shown');
       await openMonth(m);
@@ -7299,8 +7394,6 @@ async function main() {
       serveHolidays = () => failure;
       answerFetch = (c) => answerFor(c, { items: WEEK });
       const logged = appLogs.length;
-      fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'agenda');
-      fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'grown');
       const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
       try {
         assertHas(m.text(), ['Dentist', 'Grandma visits'], `the home, ${show(failure)}`);
@@ -7311,6 +7404,7 @@ async function main() {
         // Not remembered: the Month asks October again, and this time it answers.
         serveHolidays = serveFixtures;
         await openMonth(m);
+        await toggle(m);
         assert(asked().filter((a) => a.startsWith('2026-10-01')).length === 2, `October is asked again: ${show(asked())}`);
         assert(byClass(m.container, 'ch-sq-line').some((e) => e.textContent === 'Yom HaZikaron'), 'and the holidays show');
       } finally {
@@ -7323,8 +7417,7 @@ async function main() {
     resetHome();
     serveHolidays = () => ({ status: 502, body: { error: 'deploying' } });
     answerFetch = (c) => answerFor(c, { items: WEEK });
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
-    fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'grown');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'grown');
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
       await settle();
@@ -7352,8 +7445,7 @@ async function main() {
     resetHome();
     serveHolidays = serveFixtures;
     answerFetch = (c) => answerFor(c, { items: WEEK });
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
-    fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'grown');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'grown');
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
       await settle();
@@ -7387,8 +7479,7 @@ async function main() {
       resetHome();
       serveHolidays = serveFixtures;
       answerFetch = (c) => answerFor(c, { items: WEEK });
-      fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
-      fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'grown');
+      fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'grown');
       const m = await mountHome(locale, {}, fakeClock('2026-10-15T07:00:00Z'));
       try {
         await settle();
@@ -7410,7 +7501,7 @@ async function main() {
     resetHome();
     serveHolidays = serveFixtures;
     answerFetch = (c) => answerFor(c, { items: WEEK });
-    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     try {
       await settle();
@@ -9067,6 +9158,7 @@ async function main() {
   await check('P1 a date pill opens the date sheet on the chosen day (focus on it, a grid with one tab stop); Escape and Telegram\'s Back close the sheet before the editor; swipes are off while it is open and on after; a pick closes it, sets the day and ticks', async () => {
     const tg = fakeTelegramHome({ version: '8.0' });
     resetHome();
+    media.set(WIDE_QUERY, true); // a wide Agenda: swipes on there, so the sheet's lock shows
     fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
     serveEditingWith();
@@ -9285,6 +9377,8 @@ async function main() {
   const SHEET_TG = async (locale: Locale = 'en') => {
     const tg = fakeTelegramHome({ version: '8.0' });
     resetHome();
+    // A wide Agenda: the page scrolls there, so the swipes are on and a sheet's lock shows (upright they are always off).
+    media.set(WIDE_QUERY, true);
     fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
     return { tg, mount: () => mountHome(locale, {}, fakeClock('2026-10-15T07:00:00Z')) };
@@ -9816,7 +9910,7 @@ async function main() {
       assert(show(ranges()) === show(['famcal default', 'google default']), `first load: ${show(ranges())}`);
       assert(rangeCalls().every((c) => c.query.get('user_id') === '5550003'), 'under the page\'s user_id');
       assertHas(m.text(), ['Grandma visits', 'Dinner with the Cohens'], 'both sources\' events, one list');
-      assert(m.html().includes('role="tablist"'), 'the tab bar');
+      assert(m.html().includes('class="ch-handle"'), 'the handle');
       fetchCalls.length = 0;
       m.click(button(m.container, 'Show next week'));
       await settle();
@@ -9921,7 +10015,7 @@ async function main() {
     const cleared = await editingHome('en', { editor: ok200(EDITOR_INFO) }, { googleState: 'reconnect' });
     try {
       assert(hasPlus(cleared.m), 'the "+" without a token');
-      assert(cleared.m.html().includes('role="tablist"'), 'the tab bar without a token');
+      assert(cleared.m.html().includes('class="ch-handle"'), 'the handle without a token');
     } finally {
       cleared.m.unmount();
     }

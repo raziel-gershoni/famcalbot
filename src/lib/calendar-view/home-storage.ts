@@ -1,8 +1,7 @@
-// The calendar home's memory on the device (spec §7.1 State, §7.4 Memory; Plan E Ruling 2):
-// - the tab on screen, in sessionStorage, so a new session opens on the Agenda, the landing
-//   tab (§7.3), while a reload inside a session keeps the tab;
-// - the Month's upright split (collapsed or grown), in localStorage, kept per device (v2; release
-//   1's v1 layout, browse or picked, is mapped to it once and removed);
+// The calendar home's memory on the device (spec §7.1 State; Plan E Ruling 2; owner 2026-12-06):
+// - the view on screen (the Agenda, or the Month's week, split or grown month: the upright handle's
+//   steps; on a wide screen the Agenda | Month buttons), in sessionStorage, so every open starts on
+//   the Agenda (decision 2B) while a reload inside a session keeps the view;
 // - the Connect Telegram banner's close (6c-1), in localStorage: closed on this device for this account.
 // Both keys end with the page's own user_id as it is (a Telegram id or a DB id, never
 // swapped for the other), so two accounts on one device keep their own. Every access is
@@ -13,23 +12,21 @@
 // Pure, no React and no imports; nothing touches window at import, so the server render
 // can import it (a read there gives the default).
 
-/** The two tabs of the calendar home (spec §7.1). */
+/** The calendar home's two panels: the Agenda and the Month (the wide buttons; the loader's windows). */
 export type HomeTab = 'agenda' | 'month';
 
-/** The sessionStorage key for the tab on screen. */
-export function homeTabKey(userId: number): string {
-  return 'famcal:homeTab:v1:' + userId;
-}
-
 /**
- * The Month's layout on the one Month screen: the upright split collapsed, the month grown over the
- * list, or the selected day's week over it (owner 2026-12-06). month-layout.ts's SplitLayout.
+ * The Month's layouts on the upright split: collapsed, the month grown over the list, or the selected
+ * day's week over it (owner 2026-12-06). month-layout.ts's SplitLayout.
  */
 export type MonthSplit = 'split' | 'grown' | 'week';
 
-/** The localStorage key for the Month's split (v2; v1's 'browse' | 'picked' is mapped once). */
-export function monthSplitKey(userId: string): string {
-  return 'famcal:monthLayout:v2:' + userId;
+/** The view on screen: the Agenda, or one of the Month's layouts (the upright handle's four steps). */
+export type HomeView = 'agenda' | MonthSplit;
+
+/** The sessionStorage key for the view on screen. */
+export function homeViewKey(userId: number): string {
+  return 'famcal:homeView:v1:' + userId;
 }
 
 /** The localStorage key for the Connect Telegram banner's close. */
@@ -56,51 +53,19 @@ function writeKey(area: Area, key: string, value: string): void {
     if (typeof window === 'undefined') return;
     window[area].setItem(key, value);
   } catch {
-    // Blocked or full: the tab or layout just isn't remembered.
+    // Blocked or full: the view just isn't remembered.
   }
 }
 
-/** The tab this session last showed; 'agenda' with no window, a throw or an unknown value. */
-export function readHomeTab(userId: number): HomeTab {
-  return readKey('sessionStorage', homeTabKey(userId)) === 'month' ? 'month' : 'agenda';
+/** The view this session last showed; the Agenda with no window, a throw or an unknown value. */
+export function readHomeView(userId: number): HomeView {
+  const view = readKey('sessionStorage', homeViewKey(userId));
+  return view === 'week' || view === 'split' || view === 'grown' ? view : 'agenda';
 }
 
-/** Remembers the tab on screen for this session. Never throws. */
-export function writeHomeTab(userId: number, tab: HomeTab): void {
-  writeKey('sessionStorage', homeTabKey(userId), tab);
-}
-
-/** Removes `key`; never throws. */
-function removeKey(area: Area, key: string): void {
-  try {
-    if (typeof window === 'undefined') return;
-    window[area].removeItem(key);
-  } catch (err) {
-    console.warn('[home-storage] could not remove a key:', err);
-  }
-}
-
-/**
- * The Month's split on this device: the v2 value when valid ('split', 'grown' or 'week'); else v1's 'browse' as
- * 'grown' and 'picked' as 'split', written to v2 with v1 removed (mapped once); else
- * 'split'. Storage that throws gives 'split'.
- */
-export function readMonthSplit(userId: string): MonthSplit {
-  const v2 = readKey('localStorage', monthSplitKey(userId));
-  if (v2 === 'split' || v2 === 'grown' || v2 === 'week') return v2;
-  // Release 1's key for the Month's layout (All months or the tapped day), read once more and removed.
-  const v1Key = 'famcal:monthLayout:v1:' + userId;
-  const v1 = readKey('localStorage', v1Key);
-  if (v1 !== 'browse' && v1 !== 'picked') return 'split';
-  const split: MonthSplit = v1 === 'browse' ? 'grown' : 'split';
-  writeMonthSplit(userId, split);
-  removeKey('localStorage', v1Key);
-  return split;
-}
-
-/** Remembers the Month's split on this device. Never throws. */
-export function writeMonthSplit(userId: string, split: MonthSplit): void {
-  writeKey('localStorage', monthSplitKey(userId), split);
+/** Remembers the view on screen for this session. Never throws. */
+export function writeHomeView(userId: number, view: HomeView): void {
+  writeKey('sessionStorage', homeViewKey(userId), view);
 }
 
 /** Whether this device closed the Connect Telegram banner for this account; false with no window, a throw or nothing stored. */

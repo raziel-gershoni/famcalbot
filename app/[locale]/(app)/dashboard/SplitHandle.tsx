@@ -1,11 +1,12 @@
 'use client';
 
 // The Month's split handle (spec 2026-11-19 §3, plan Task 5): the bar between the month and the
-// day's list on an upright window. A real button with three heights (owner 2026-12-06): the month
-// grown over the list, the split, and the selected day's week. A drag moves one step: down grows
-// (week → split → grown), up shrinks (grown → split → week). A tap or Enter/Space toggles the split
-// and the grown month as before, and from the week opens the split. ArrowUp and ArrowDown step as a
-// drag up and down does. It is never a drag source (an item lifted from a list is the drag
+// day's list on an upright window. A real button with four steps (owner 2026-12-06): the month
+// grown over the list, the split, the selected day's week, and the Agenda (the calendar gone, the
+// handle on top of it). A drag moves one step: down grows (Agenda → week → split → grown), up
+// shrinks (grown → split → week → Agenda). A tap or Enter/Space toggles the split and the grown
+// month as before, from the week opens the split and from the Agenda the week. ArrowUp and
+// ArrowDown step as a drag up and down does. It is never a drag source (an item lifted from a list is the drag
 // library's; this is not), and only it carries touch-action: none so the finger moves the bar, not
 // the page.
 //
@@ -21,23 +22,27 @@
 
 import { useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import type { MonthSplit } from '@/src/lib/calendar-view/home-storage';
+import type { HomeView } from '@/src/lib/calendar-view/home-storage';
 import { HANDLE_PX, HANDLE_TAP_PX, HANDLE_TOUCH_PX } from '@/src/lib/calendar-view/month-layout';
 
 export interface SplitHandleProps {
-  /** The split's height now: grown (the list is a peek), the split, or the week. */
-  split: MonthSplit;
-  onToggle: (next: MonthSplit) => void;
+  /** The step now: grown (the list is a peek), the split, the week, or the Agenda. */
+  split: HomeView;
+  onToggle: (next: HomeView) => void;
 }
 
+/** The steps from the most calendar to the least. */
+const STEPS: readonly HomeView[] = ['grown', 'split', 'week', 'agenda'];
+
 /**
- * Where a gesture takes the split: a tap toggles the split and the grown month (from the week, the
- * split); up shrinks a step, down grows one. null: nothing to do (up from the week, down from grown).
+ * Where a gesture takes the view: a tap toggles the split and the grown month (from the week, the
+ * split; from the Agenda, the week); up shrinks the calendar a step, down grows it one. null: nothing
+ * to do (up from the Agenda, down from grown).
  */
-export function handleStep(split: MonthSplit, gesture: 'tap' | 'up' | 'down'): MonthSplit | null {
-  if (gesture === 'tap') return split === 'split' ? 'grown' : 'split';
-  if (gesture === 'up') return split === 'grown' ? 'split' : split === 'split' ? 'week' : null;
-  return split === 'week' ? 'split' : split === 'split' ? 'grown' : null;
+export function handleStep(split: HomeView, gesture: 'tap' | 'up' | 'down'): HomeView | null {
+  if (gesture === 'tap') return split === 'split' ? 'grown' : split === 'agenda' ? 'week' : 'split';
+  const at = STEPS.indexOf(split) + (gesture === 'up' ? 1 : -1);
+  return STEPS[at] ?? null;
 }
 
 /** A click this soon after a pointer gesture's release is that gesture's own click (a drag may send none). */

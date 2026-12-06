@@ -10,10 +10,10 @@
 //  - its CSS: every tab at least 44 px tall, nothing under 11 px, logical properties
 //    only, no hover, the selected tab told apart by weight as well as colour, and only
 //    tokens components/app-ui/theme.ts defines;
-//  - the storage helpers (src/lib/calendar-view/home-storage.ts): the per-user keys, the
-//    tab in sessionStorage and the Month's split in localStorage (v2, release 1's v1
-//    layout mapped once), and their defaults with no window, with storage that throws (on
-//    the property, on get, on set) and for unknown values;
+//  - the view memory (src/lib/calendar-view/home-storage.ts, owner 2026-12-06): the per-user
+//    sessionStorage key of the view on screen (the Agenda, the week, the split, the grown
+//    month), so every open starts on the Agenda, and its default with no window, with storage
+//    that throws (on the property, on get, on set) and for unknown values;
 //  - the Month's colour tokens in components/app-ui/theme.ts: each in light and dark; on Telegram's
 //    theme params where one fits (resolved with every param set); the contrast floor on
 //    the fallbacks, with and without color-mix (4.5:1 for text, 3:1 for the marks that
@@ -37,10 +37,8 @@ import { byRole, fakeDocument, fakeTelegram, fakeWindow, installWindow, memorySt
 import { cascade as cascadeOf, contrast, cssBlocks, customProps, resolver as resolverOf, TEXT_PAIRS, TG_ALL, type Theme } from './lib/css-resolve';
 import { CHUNK_RELOAD_KEY, HomeErrorBoundary } from '../app/[locale]/(app)/dashboard/HomeErrorBoundary';
 import { useTelegramBackButton } from '../src/lib/telegram-ui';
-import { homeTabKey, monthSplitKey, readHomeTab, readMonthSplit, writeHomeTab, writeMonthSplit, type HomeTab } from '../src/lib/calendar-view/home-storage';
+import { homeViewKey, readHomeView, writeHomeView, type HomeTab } from '../src/lib/calendar-view/home-storage';
 
-/** Release 1's key for the Month's layout ('browse' | 'picked'), which home-storage maps to the split once. */
-const monthLayoutKey = (userId: number | string) => 'famcal:monthLayout:v1:' + userId;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
@@ -341,84 +339,42 @@ async function main() {
     assert(used.length >= 5 && used.every((n) => defined.has(n)), `tokens read but not defined: ${show(used.filter((n) => !defined.has(n)))}`);
   });
 
-  await check('#6 the storage helpers: per-user keys with the page\'s user_id as it is; the tab in sessionStorage and the Month\'s split in localStorage, never the other way round; unknown values read as the defaults', () => {
+  await check('#6 the view memory (owner 2026-12-06, decision 2B: every open starts on the Agenda): one per-user sessionStorage key with the page\'s user_id as it is, never localStorage; the Agenda, the week, the split and the grown month read back; anything else, and nothing stored, reads the Agenda', () => {
     const saved = g.window;
     try {
-      assert(homeTabKey(5550001) === 'famcal:homeTab:v1:5550001' && homeTabKey(42) === 'famcal:homeTab:v1:42', `homeTabKey ${homeTabKey(5550001)}`);
-      assert(monthSplitKey('5550001') === 'famcal:monthLayout:v2:5550001' && monthSplitKey('42') === 'famcal:monthLayout:v2:42', `monthSplitKey ${monthSplitKey('5550001')}`);
+      assert(homeViewKey(5550001) === 'famcal:homeView:v1:5550001' && homeViewKey(42) === 'famcal:homeView:v1:42', `homeViewKey ${homeViewKey(5550001)}`);
       const session = new Map<string, string>();
       const local = new Map<string, string>();
       g.window = { sessionStorage: memoryStorage(session), localStorage: memoryStorage(local) };
-      assert(readHomeTab(1) === 'agenda' && readMonthSplit('1') === 'split', 'an empty storage');
-      writeHomeTab(1, 'month');
-      assert(show([...session]) === show([['famcal:homeTab:v1:1', 'month']]) && local.size === 0, `the tab: ${show([...session])} ${show([...local])}`);
-      assert(readHomeTab(1) === 'month' && readHomeTab(2) === 'agenda', 'per user');
-      writeMonthSplit('1', 'grown');
-      writeMonthSplit('2', 'split');
-      assert(show([...local]) === show([['famcal:monthLayout:v2:1', 'grown'], ['famcal:monthLayout:v2:2', 'split']]) && session.size === 1, `the splits: ${show([...local])}`);
-      assert(readMonthSplit('1') === 'grown' && readMonthSplit('2') === 'split' && readMonthSplit('3') === 'split', 'per user');
-      writeMonthSplit('4', 'week');
-      assert(local.get('famcal:monthLayout:v2:4') === 'week' && readMonthSplit('4') === 'week', `the week (owner 2026-12-06) read back: ${readMonthSplit('4')}`);
-      writeHomeTab(1, 'agenda');
-      assert(readHomeTab(1) === 'agenda', 'back to the Agenda');
-      for (const value of ['Month', 'week', '', ' month', '"month"', 'null', 'picked']) {
-        session.set(homeTabKey(7), value);
-        assert(readHomeTab(7) === 'agenda', `the tab ${show(value)} read as ${readHomeTab(7)}`);
+      assert(readHomeView(1) === 'agenda', 'an empty storage: the Agenda');
+      for (const view of ['week', 'split', 'grown', 'agenda'] as const) {
+        writeHomeView(1, view);
+        assert(readHomeView(1) === view && session.get(homeViewKey(1)) === view && local.size === 0, `${view} read back, in sessionStorage only`);
       }
-      for (const value of ['Grown', 'grid', '', 'month', 'browse', '"grown"', 'Week', 'weeks']) {
-        local.set(monthSplitKey('7'), value);
-        assert(readMonthSplit('7') === 'split', `the split ${show(value)} read as ${readMonthSplit('7')}`);
+      writeHomeView(2, 'grown');
+      assert(readHomeView(1) === 'agenda' && readHomeView(2) === 'grown' && readHomeView(3) === 'agenda', 'per user');
+      for (const value of ['Month', 'month', '', ' week', '"split"', 'null', 'picked', 'browse']) {
+        session.set(homeViewKey(7), value);
+        assert(readHomeView(7) === 'agenda', `${show(value)} read as ${readHomeView(7)}`);
       }
       session.clear();
-      local.clear();
-      local.set(homeTabKey(8), 'month');
-      session.set(monthSplitKey('8'), 'grown');
-      assert(readHomeTab(8) === 'agenda' && readMonthSplit('8') === 'split', 'a value in the other storage counts');
+      local.set(homeViewKey(8), 'split');
+      local.set('famcal:monthLayout:v2:8', 'grown');
+      assert(readHomeView(8) === 'agenda', 'nothing in localStorage counts (the old split memory included)');
     } finally {
       g.window = saved;
     }
   });
 
-  await check('#6b the v2 split memory: its key; v2 read back; v1 mapped once (browse to grown, picked to split) with v1 removed; garbage falls back to v1 then the default', () => {
-    const saved = g.window;
-    try {
-      assert(monthSplitKey('5550001') === 'famcal:monthLayout:v2:5550001', `monthSplitKey ${monthSplitKey('5550001')}`);
-      const local = new Map<string, string>();
-      g.window = { sessionStorage: memoryStorage(), localStorage: memoryStorage(local) };
-      assert(readMonthSplit('5550001') === 'split' && local.size === 0, 'nothing stored');
-      writeMonthSplit('5550001', 'grown');
-      assert(show([...local]) === show([['famcal:monthLayout:v2:5550001', 'grown']]) && readMonthSplit('5550001') === 'grown', 'v2 read back');
-      local.clear();
-      local.set(monthLayoutKey('5550001'), 'browse');
-      assert(readMonthSplit('5550001') === 'grown', 'v1 browse');
-      assert(show([...local]) === show([['famcal:monthLayout:v2:5550001', 'grown']]), `v2 written, v1 gone: ${show([...local])}`);
-      local.clear();
-      local.set(monthLayoutKey('5550001'), 'picked');
-      assert(readMonthSplit('5550001') === 'split' && !local.has(monthLayoutKey('5550001')) && local.get(monthSplitKey('5550001')) === 'split', 'v1 picked');
-      local.clear();
-      local.set(monthSplitKey('5550001'), 'wide');
-      assert(readMonthSplit('5550001') === 'split', 'garbage and no v1');
-      local.set(monthLayoutKey('5550001'), 'browse');
-      assert(readMonthSplit('5550001') === 'grown', 'garbage v2 falls back to v1');
-      local.clear();
-      local.set(monthSplitKey('5550001'), 'grown');
-      local.set(monthLayoutKey('5550001'), 'picked');
-      assert(readMonthSplit('5550001') === 'grown' && local.has(monthLayoutKey('5550001')), 'a valid v2 wins and leaves v1 alone');
-    } finally {
-      g.window = saved;
-    }
-  });
-
-  await check('#7 the storage helpers never throw: no window (the server); a storage whose property read throws (blocked); a missing storage; getItem and setItem that throw (full) — reads give the defaults, writes do nothing', () => {
+  await check('#7 the view memory never throws: no window (the server); a storage whose property read throws (blocked); a missing storage; getItem and setItem that throw (full) — the read gives the Agenda, the write does nothing; a full storage still reads', () => {
     const saved = g.window;
     try {
       const all = () => {
-        writeHomeTab(1, 'month');
-        writeMonthSplit('1', 'grown');
-        return show([readHomeTab(1), readMonthSplit('1')]);
+        writeHomeView(1, 'split');
+        return readHomeView(1);
       };
       delete g.window;
-      assert(all() === show(['agenda', 'split']), 'no window');
+      assert(all() === 'agenda', 'no window');
       const blocked: Row = {};
       for (const area of ['sessionStorage', 'localStorage']) {
         Object.defineProperty(blocked, area, {
@@ -428,9 +384,9 @@ async function main() {
         });
       }
       g.window = blocked;
-      assert(all() === show(['agenda', 'split']), 'a blocked storage');
+      assert(all() === 'agenda', 'a blocked storage');
       g.window = { sessionStorage: null, localStorage: undefined };
-      assert(all() === show(['agenda', 'split']), 'no storage');
+      assert(all() === 'agenda', 'no storage');
       const writes: string[] = [];
       const throwing = {
         getItem: () => {
@@ -442,45 +398,13 @@ async function main() {
         },
       };
       g.window = { sessionStorage: throwing, localStorage: throwing };
-      assert(all() === show(['agenda', 'split']) && writes.length === 2, `throwing get and set: ${show(writes)}`);
-      const full = new Map<string, string>([[homeTabKey(1), 'month'], [monthSplitKey('1'), 'grown']]);
+      assert(all() === 'agenda' && writes.length === 1, `throwing get and set: ${show(writes)}`);
+      const full = new Map<string, string>([[homeViewKey(1), 'week']]);
       const readOnly = { getItem: (k: string) => full.get(k) ?? null, setItem: () => { throw new Error('QuotaExceededError'); } };
       g.window = { sessionStorage: readOnly, localStorage: readOnly };
-      writeHomeTab(1, 'agenda');
-      writeMonthSplit('1', 'split');
-      assert(readHomeTab(1) === 'month' && readMonthSplit('1') === 'grown', 'a full storage still reads');
+      writeHomeView(1, 'agenda');
+      assert(readHomeView(1) === 'week', 'a full storage still reads');
     } finally {
-      g.window = saved;
-    }
-  });
-
-  await check('#7b the split memory never throws: getItem, setItem and removeItem that throw, no window, a blocked storage all read \'split\'', () => {
-    const saved = g.window;
-    const warn = console.warn;
-    console.warn = () => {};
-    try {
-      delete g.window;
-      writeMonthSplit('1', 'grown');
-      assert(readMonthSplit('1') === 'split', 'no window');
-      const boom = () => {
-        throw new Error('boom');
-      };
-      g.window = { sessionStorage: { getItem: boom, setItem: boom, removeItem: boom }, localStorage: { getItem: boom, setItem: boom, removeItem: boom } };
-      writeMonthSplit('1', 'grown');
-      assert(readMonthSplit('1') === 'split', 'all throw');
-      const v1 = new Map<string, string>([[monthLayoutKey('1'), 'browse']]);
-      g.window = { localStorage: { getItem: (k: string) => v1.get(k) ?? null, setItem: boom, removeItem: boom } };
-      assert(readMonthSplit('1') === 'grown', 'v1 still maps when the write and removal throw');
-      const blocked: Row = {};
-      Object.defineProperty(blocked, 'localStorage', {
-        get() {
-          throw new Error('SecurityError');
-        },
-      });
-      g.window = blocked;
-      assert(readMonthSplit('1') === 'split', 'blocked');
-    } finally {
-      console.warn = warn;
       g.window = saved;
     }
   });

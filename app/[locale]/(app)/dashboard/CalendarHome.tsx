@@ -17,25 +17,28 @@
 // - the shell: the theme (AppScreen's, with D4's useTelegramTheme: Telegram's bg_color for the header and
 //   background, data-theme for the tokens), the direction, document-level scroll on the Agenda (the
 //   Month is a fixed region with two inner scrollers, MonthView) and the safe areas
-//   (components/app-ui/screen.ts, the home's own ./home-shell), the header, the tab bar, the banners, the tab on
+//   (components/app-ui/screen.ts, the home's own ./home-shell), the header, the buttons (wide), the banners, the view on
 //   screen (AgendaView, or the Month's MonthView), and the send and menu sheets;
 //   the banners include this device's notifications (6c-2): usePushDevice checks this browser on every open;
-// - the tabs (Ruling 1): the bar sits under the header and above the banners, and shows
-//   only while a panel can show (no card, no block). The tab on screen
-//   is kept in sessionStorage for the session (Ruling 2). A switch closes any sheet and
-//   the item sheet, and the Agenda opens at the top. Only the tab on screen is mounted;
-//   the other one's tabpanel is there, empty and hidden, for the tab's aria-controls.
-//   The header and the tab bar never stick (release 2, Ruling 4): the Agenda scrolls them
-//   away with the page, and on the Month the page does not scroll. Their height goes on
-//   .ch-home as --ch-top-h, which the Month's region is sized by. On the Month the banners
-//   go at the top of the day's list (spec §1), so the top-level ones show off the Month only;
+// - the view (owner 2026-12-06): the Agenda, or the Month's week, split or grown month, kept in
+//   sessionStorage for the session, so every open starts on the Agenda (decision 2B). Upright there
+//   are no buttons: the split's handle steps grown ↔ split ↔ week ↔ Agenda, the Agenda step being
+//   the Agenda in the region under the handle (AgendaRegion, loaded with this file: it is the first
+//   screen), scrolling inside it. Wide (decision 1A) the Agenda | Month buttons stay under the header
+//   and above the banners (Ruling 1: only while a panel can show, no card, no block); the wide Agenda
+//   scrolls with the page, as before. Crossing between the Agenda and the Month closes any sheet and
+//   the item sheet; a wide Agenda opens at the top. On wide screens only the view on screen is
+//   mounted; the other tabpanel is there, empty and hidden, for the tab's aria-controls.
+//   The header never sticks (release 2, Ruling 4): on a wide Agenda it scrolls away with the page,
+//   elsewhere the page does not scroll. Its height goes on .ch-home as --ch-top-h, which the
+//   region is sized by. On the Month the banners go at the top of the day's list (spec §1), on the
+//   Agenda step at the top of its scroller, so the top-level ones show on a wide Agenda only;
 // - the Month (responsive home release 2, spec §1–§4): its focus (month.ts MonthFocus) once
 //   the facts are pinned: today's month with today selected on a new visit, kept inside the
 //   reach when today moves. A tap on a square selects its day (the list follows; the item
 //   sheet of another day closes); Today selects today and seeks its month, the jump selects
 //   its day and seeks its month, each with a new seek seq; leaving the tab keeps the month
-//   that was in view for the next time. The span holds the focus month. The upright split
-//   (collapsed or grown) is this device's memory (localStorage, v2; v1 mapped once). While
+//   that was in view for the next time. The span holds the focus month. While
 //   the Month shows, the loader asks its windows (wantedFocusMonths: the month in view, the
 //   selected day's month, then the months around), at most 2 at a time; a return to
 //   the foreground and Refresh ask the Month's windows, not the Agenda's weeks; Retry
@@ -56,8 +59,9 @@
 //   left the store closes a moment after its note;
 // - Telegram's one BackButton (spec §7.6; AppScreen's onBack, set while it should show): shown while the item sheet, the Send sheet or
 //   the ⋯ menu is open (the split's collapsed and grown are no back step, spec §3). A tap closes the sheet on top,
-//   else the item sheet (Android's back gesture too). Vertical swipes are off while the Month tab
-//   shows, its loading included (spec §1), and on everywhere else. Before a reload (a chunk-load error) both are let go,
+//   else the item sheet (Android's back gesture too). Vertical swipes are off while the Month
+//   shows, its loading included (spec §1), and on the upright Agenda step (it scrolls inside the
+//   region), on only on a wide Agenda. Before a reload (a chunk-load error) both are let go,
 //   since a reload runs no cleanup and the client keeps them;
 // - a return to the foreground after the day has ended in tz (iOS suspends the midnight
 //   timer with the app) drops the store at once, rather than asking for yesterday's
@@ -105,7 +109,9 @@ import { saveMonthMode } from '@/src/lib/calendar-view/month-mode-client';
 import { deviceTimeZone, isPastDay, msUntilAheadCheck, msUntilDayCheck, zoneDiffers } from '@/src/lib/calendar-view/home-client';
 import { createHomeLoader, type HomeLoader } from '@/src/lib/calendar-view/home-loader';
 import type { CalendarHomeProps, HomeHints } from '@/src/lib/calendar-view/home-props';
-import { readConnectBannerClosed, readHomeTab, readMonthSplit, writeConnectBannerClosed, writeHomeTab, writeMonthSplit, type HomeTab, type MonthSplit } from '@/src/lib/calendar-view/home-storage';
+import { readConnectBannerClosed, readHomeView, writeConnectBannerClosed, writeHomeView, type HomeTab, type HomeView } from '@/src/lib/calendar-view/home-storage';
+import { WIDE_QUERY } from '@/src/lib/calendar-view/month-layout';
+import { useMediaQuery } from '@/src/lib/calendar-view/use-media';
 import { clampFocus, dayNotices, dayRows, focusInMode, focusJump, focusMonth, focusToday, focusWeek, initialFocus, monthModels, selectDay, wantedFocusMonths, weekModels, type MonthFocus } from '@/src/lib/calendar-view/month';
 import { dayDelta, moveBody, planMove, undoBody, undoable, type CantLift, type MovePlan } from '@/src/lib/calendar-view/drag-model';
 import { addDaysToKey, closedReminders, dayStatus, emptyStore, homeNotices, itemCopies, reduceStore, type StoreFacts } from '@/src/lib/calendar-view/store';
@@ -129,6 +135,7 @@ import { PlaceholderRows } from './DayList';
 import { HomeBanners, pushBannerOf } from './HomeBanners';
 import { HomeErrorBoundary } from './HomeErrorBoundary';
 import { HomeHeader } from './HomeHeader';
+import { AgendaRegion } from './AgendaRegion';
 import { HomeTabs, PANEL_IDS, TAB_IDS } from './HomeTabs';
 import { HOME_SHELL_CSS } from './home-shell';
 import { DragBar, type BarContent, type BarState, type UndoEntry } from './DragBar';
@@ -277,7 +284,7 @@ function saveOutcome(out: WriteOutcome): SaveOutcome {
 /** The facts the Month last drew with, and the unavailable calendars then: kept through a store drop. */
 type HeldFacts = { facts: StoreFacts; unavailable: number };
 
-/** What the loader reads about the Month: the tab on screen and where the Month is. */
+/** What the loader reads about the Month: the panel on screen (the Agenda or the Month) and where the Month is. */
 type MonthWants = { tab: HomeTab; focus: MonthFocus | null; near: readonly MonthKey[]; inView: MonthKey | null };
 
 /**
@@ -316,7 +323,7 @@ export function publishTopHeight(top: HTMLElement | null, root: RefObject<HTMLEl
  * The header and the tab bar (they never stick, Ruling 4). Its height is published on every
  * commit, in a layout effect: as an earlier sibling's, it runs before the Month's own layout
  * effects in the same commit (the region's first measure reads the height through CSS), and a
- * ResizeObserver catches what changes it outside a render (fonts, a rotation). On the Month tab it
+ * ResizeObserver catches what changes it outside a render (fonts, a rotation). On the Month it
  * carries is-month: a short phone held upright gets the one-line header there (HOME_SHELL_CSS).
  */
 function HomeTop({ homeRef, month, children }: { homeRef: RefObject<HTMLElement | null>; month: boolean; children: ReactNode }) {
@@ -342,7 +349,7 @@ function HomeTop({ homeRef, month, children }: { homeRef: RefObject<HTMLElement 
   );
 }
 
-/** The page to the top: the Agenda opens there after a tab switch. */
+/** The page to the top: a wide Agenda opens there after a switch. */
 function scrollToTop() {
   try {
     window.scrollTo(0, 0);
@@ -357,7 +364,7 @@ function HomeCard({ kind, onRetry }: { kind: Card; onRetry: () => void }) {
   return kind === 'busy' ? <StateCard title={t('state.busy')} action={retry} /> : <StateCard title={t('state.errorTitle')} body={t('state.errorBody')} action={retry} />;
 }
 
-/** The Month before the first answer (a reload on the Month tab): placeholders, never free days. */
+/** The Month before the first answer (a reload on the Month): placeholders, never free days. */
 function MonthLoading() {
   const t = useTranslations('calendarHome');
   return (
@@ -428,10 +435,14 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const [blocked, setBlocked] = useState<'noCredential' | null>(null);
   const inTelegram = useSyncExternalStore(subscribeNothing, isInTelegram, assumeTelegram);
   const deviceZone = useSyncExternalStore(subscribeNothing, deps.deviceTimeZone, noZone);
-  /** The tab this session last showed (sessionStorage; Ruling 2). */
-  const [tab, setTab] = useState<HomeTab>(() => readHomeTab(userId));
-  /** The upright split, collapsed or grown, as this device remembers it (localStorage, v2; v1 mapped once), read once. */
-  const [split, setSplit] = useState<MonthSplit>(() => readMonthSplit(String(userId)));
+  /**
+   * The view this session last showed (sessionStorage): the Agenda, or the Month's week, split or grown
+   * month (owner 2026-12-06: every open starts on the Agenda, decision 2B). Upright the handle steps
+   * through them; wide the Agenda | Month buttons switch the Agenda and the Month.
+   */
+  const [view, setView] = useState<HomeView>(() => readHomeView(userId));
+  /** Wide (WIDE_QUERY): the Month side by side with its list, and the buttons (decision 1A). */
+  const wide = useMediaQuery(WIDE_QUERY);
   /** The Connect Telegram banner's close (no chat, 6c-1), as this device remembers it for this account. */
   const [connectClosed, setConnectClosed] = useState(() => readConnectBannerClosed(userId));
   const closeConnect = () => {
@@ -467,10 +478,14 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const facts = store.facts;
   const notices = homeNotices(store);
   const card: Card | null = !facts && firstLoad ? firstLoad : null;
-  // Ruling 1: the tab bar shows only while a panel can show. Otherwise the home is D's:
-  // the Agenda (or the card), with no tab bar; the remembered tab is left as it is.
-  const tabsShown = card === null && blocked === null;
-  const activeTab: HomeTab = tabsShown ? tab : 'agenda';
+  // Ruling 1: a panel shows only with no card and no block. Otherwise the home is D's: the Agenda (or the
+  // card), with no handle and no buttons; the remembered view is left as it is. The Agenda | Month buttons
+  // are a wide screen's only (owner 2026-12-06, decision 1A); upright, the handle's fourth step is the Agenda.
+  const panelsShown = card === null && blocked === null;
+  const tabsShown = panelsShown && wide;
+  const activeTab: HomeTab = panelsShown && view !== 'agenda' ? 'month' : 'agenda';
+  /** The upright Agenda step: the Agenda in the region under the handle. */
+  const agendaStep = panelsShown && !wide && view === 'agenda';
   // The Month's calendar on screen: Hebrew months while chosen, the account is on the Jewish calendar (spec §7, as
   // page-data reads the stored choice; Hebrew dates alone also show for the Hebrew language or a zone in Israel) and
   // the latest facts (the held ones through a store drop) show Hebrew dates; otherwise Gregorian, the choice kept for
@@ -1263,21 +1278,32 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
       : undefined,
   };
 
-  // A tab switch (Ruling 2): any sheet and the item sheet close; leaving the Month keeps the
-  // month in view for the next time (the selected day stays); the Agenda opens at the top.
-  const switchTab = (next: HomeTab) => {
-    setSheet(null);
-    setSelected(null);
-    setJumping(false);
-    if (activeTab === 'month' && focus !== null && held !== null && inView !== null) setFocus(focusMonth(focus, inView));
-    if (next === 'month') {
-      setNear([]);
-      setInView(null);
+  // The view changes (the handle, the peek, a square while grown, a wide button): kept for the session.
+  // Between the Agenda and the Month (Ruling 2's tab switch): any sheet and the item sheet close; leaving
+  // the Month keeps the month in view for the next time (the selected day stays), entering it drops the
+  // pane's reports; a wide Agenda opens at the top of the page. Into or out of the week (owner 2026-12-06)
+  // the focus month is the selected day's, so the month opens on it.
+  const changeView = (next: HomeView) => {
+    if (next === view) return;
+    const fromAgenda = view === 'agenda';
+    if (fromAgenda !== (next === 'agenda')) {
+      setSheet(null);
+      setSelected(null);
+      setJumping(false);
+      if (fromAgenda) {
+        setNear([]);
+        setInView(null);
+      } else if (next === 'agenda' && view !== 'week' && focus !== null && held !== null && inView !== null) {
+        setFocus(focusMonth(focus, inView));
+      }
+      if (next === 'agenda' && wide) scrollToTop();
     }
-    setTab(next);
-    writeHomeTab(userId, next);
-    if (next === 'agenda') scrollToTop();
+    if (focus !== null && (next === 'week' || view === 'week')) changeFocus(focusJump(focus, focus.selected));
+    setView(next);
+    writeHomeView(userId, next);
   };
+  // A wide screen's buttons: the Agenda, or the Month at the split.
+  const switchTab = (next: HomeTab) => changeView(next === 'agenda' ? 'agenda' : 'split');
   // The focus changes (a square, Today, the jump): the item sheet of another day closes with it.
   const changeFocus = (next: MonthFocus) => {
     if (focus === null || next === focus) return;
@@ -1286,14 +1312,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   };
   // A tap on a square; while the week shows, the focus month follows the day (the week's month is the selected day's).
   const selectListDay = (day: DayKey) => {
-    if (focus !== null) changeFocus(split === 'week' ? focusJump(focus, day) : selectDay(focus, day));
-  };
-  // The split's handle, the peek, a square while grown: remembered on this device. Into or out of the week
-  // (owner 2026-12-06), the focus month is the selected day's, so the month opens on it.
-  const changeSplit = (next: MonthSplit) => {
-    if (focus !== null && next !== split && (next === 'week' || split === 'week')) changeFocus(focusJump(focus, focus.selected));
-    setSplit(next);
-    writeMonthSplit(String(userId), next);
+    if (focus !== null) changeFocus(view === 'week' && !wide ? focusJump(focus, day) : selectDay(focus, day));
   };
   // A week back or on (the week's chevrons, a swipe, a lifted item resting on a chevron): the selection 7 days on.
   const stepWeek = (delta: -1 | 1) => {
@@ -1356,14 +1375,14 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     else if (itemOpen) setSelected(null);
   };
   const backActive = itemOpen || dragging || jumpShown || scopeAsk !== null || (blocked !== 'noCredential' && (sheet !== null || editor !== null || deleting !== null));
-  // No swipe-down to minimize while the Month tab shows (spec §1; its loading included): there a
-  // drag down scrolls the months or the list. An open date or time sheet locks them too (editor
+  // No swipe-down to minimize while the Month shows (spec §1; its loading included) or the upright Agenda
+  // step does (owner 2026-12-06): there a drag down scrolls the months or a list inside the region. An open date or time sheet locks them too (editor
   // upgrades spec §1), and so does a lifted item (drag to move, spec §4): the finger is dragging it.
-  useTelegramVerticalSwipes(activeTab === 'month' || pickerOpen || jumpShown || dragging);
+  useTelegramVerticalSwipes(activeTab === 'month' || agendaStep || pickerOpen || jumpShown || dragging);
 
   // The Month's chunk, once the first answer is in and the tab bar shows, so the first
   // tap on Month rarely waits for it. A failed fetch is tried again by that tap.
-  const monthPossible = tabsShown && facts !== null;
+  const monthPossible = panelsShown && facts !== null;
   useEffect(() => {
     if (monthPossible) loadMonthView().catch(() => {});
   }, [monthPossible]);
@@ -1424,8 +1443,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         onStepWeek={stepWeek}
         focus={focus}
         seek={{ month: focus.month, seq: seekSeq }}
-        split={split}
-        onSplit={changeSplit}
+        split={view === 'agenda' ? 'split' : view}
+        onSplit={changeView}
         dayRows={dayList}
         unavailableCalendars={held.unavailable}
         banners={banners}
@@ -1470,22 +1489,28 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           weatherNowMs={Math.max(weatherAt, warningsAt)}
           zmanWindow={zmanWindow.window}
         />
-        {tabsShown ? <HomeTabs tab={tab} onTab={switchTab} /> : null}
+        {tabsShown ? <HomeTabs tab={activeTab} onTab={switchTab} /> : null}
       </HomeTop>
-      {activeTab === 'month' ? null : banners}
+      {activeTab === 'month' || agendaStep ? null : banners}
       {card ? (
         <HomeCard kind={card} onRetry={retryCard} />
+      ) : !panelsShown ? (
+        agendaView
+      ) : agendaStep ? (
+        <AgendaRegion onStep={changeView} top={banners}>
+          {agendaView}
+        </AgendaRegion>
       ) : tabsShown ? (
         <>
-          <div role="tabpanel" id={PANEL_IDS.agenda} aria-labelledby={TAB_IDS.agenda} hidden={tab !== 'agenda'}>
-            {tab === 'agenda' ? agendaView : null}
+          <div role="tabpanel" id={PANEL_IDS.agenda} aria-labelledby={TAB_IDS.agenda} hidden={activeTab !== 'agenda'}>
+            {activeTab === 'agenda' ? agendaView : null}
           </div>
-          <div role="tabpanel" id={PANEL_IDS.month} aria-labelledby={TAB_IDS.month} hidden={tab !== 'month'}>
-            {tab === 'month' ? <Suspense fallback={<MonthLoading />}>{monthView}</Suspense> : null}
+          <div role="tabpanel" id={PANEL_IDS.month} aria-labelledby={TAB_IDS.month} hidden={activeTab !== 'month'}>
+            {activeTab === 'month' ? <Suspense fallback={<MonthLoading />}>{monthView}</Suspense> : null}
           </div>
         </>
       ) : (
-        agendaView
+        <Suspense fallback={<MonthLoading />}>{monthView}</Suspense>
       )}
       {sheet === 'send' ? <SendSheet userId={userId} locale={locale} today={facts?.today ?? null} weekStart={facts?.weekStart ?? null} lookahead7={lookahead7} onClose={closeSheet} /> : null}
       {sheet === 'forecast' && sheetWeather ? <ForecastSheet weather={sheetWeather} locale={locale} nowMs={forecastAt} onClose={closeSheet} /> : null}

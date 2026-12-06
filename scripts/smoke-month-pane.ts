@@ -61,6 +61,8 @@ import { SPLIT_HANDLE_CSS, SplitHandle, handleStep } from '../app/[locale]/(app)
 import { MONTH_PANE_CSS, MonthPane, NARROW_BAR_PX, SCROLL_IDLE_MS, type MonthPaneHandle, type MonthPaneProps } from '../app/[locale]/(app)/dashboard/MonthPane';
 import { DRAG_AUTO_SCROLL, autoScrollable } from '../app/[locale]/(app)/dashboard/DragSurface';
 import { WEEK_PANE_CSS, WeekPane, weekSwipe, type WeekPaneProps } from '../app/[locale]/(app)/dashboard/WeekPane';
+import { AGENDA_REGION_CSS, AgendaRegion } from '../app/[locale]/(app)/dashboard/AgendaRegion';
+import { MONTH_VIEW_CSS } from '../app/[locale]/(app)/dashboard/MonthView';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import fs from 'fs';
 import path from 'path';
@@ -73,7 +75,7 @@ import { formatDayLong, formatDayMonth } from '../src/lib/calendar-view/format';
 import { hebrewCellLabel } from '../src/lib/calendar-view/hebrew-date';
 import { monthTitle } from '../src/lib/calendar-view/month-title';
 import type { MonthMode } from '../src/lib/calendar-view/month-mode';
-import type { MonthSplit } from '../src/lib/calendar-view/home-storage';
+import type { HomeView as MonthSplit } from '../src/lib/calendar-view/home-storage';
 import { holidaysFor } from '../src/lib/calendar-view/holidays-client';
 import { buildMonth, dayNotices, dayRows, monthBarPx, monthModels, weekModels, type MonthModel, type MonthSlot } from '../src/lib/calendar-view/month';
 import { GRID_PAD_PX, HANDLE_PX, HANDLE_TAP_PX, HANDLE_TOUCH_PX, SETTLE_MS, SQUARE_SLOT_BIG_PX, SQUARE_SLOT_PX, SQUARE_USED_BIG_PX, SQUARE_USED_PX, squareSize, type SquareSize } from '../src/lib/calendar-view/month-layout';
@@ -1766,8 +1768,8 @@ async function main() {
   });
 
   await check('#42b the week (owner 2026-12-06): handleStep\'s steps (a tap toggles the split and the grown month, and from the week opens the split; up grown→split→week; down week→split→grown; nothing past an end); 30 px up from the split → week, from the week 30 px down or a tap → split, up → nothing; ArrowUp and ArrowDown step smaller and bigger (taken), nothing past an end (not taken)', () => {
-    const steps = (['split', 'grown', 'week'] as const).map((from) => (['tap', 'up', 'down'] as const).map((g) => `${from} ${g} ${handleStep(from, g)}`));
-    const want = ['split tap grown', 'split up week', 'split down grown', 'grown tap split', 'grown up split', 'grown down null', 'week tap split', 'week up null', 'week down split'];
+    const steps = (['split', 'grown', 'week', 'agenda'] as const).map((from) => (['tap', 'up', 'down'] as const).map((g) => `${from} ${g} ${handleStep(from, g)}`));
+    const want = ['split tap grown', 'split up week', 'split down grown', 'grown tap split', 'grown up split', 'grown down null', 'week tap split', 'week up agenda', 'week down split', 'agenda tap week', 'agenda up null', 'agenda down week'];
     assert(show(steps.flat()) === show(want), `handleStep: ${show(steps.flat())}`);
     const seen: string[] = [];
     const run = (split: MonthSplit, fn: (m: Mounted, btn: FakeElement) => void) => {
@@ -1800,7 +1802,19 @@ async function main() {
     });
     run('week', (m, btn) => {
       gesture(m, btn, 100, 70);
-      assert(show(seen) === '[]', `up from the week: nothing: ${show(seen)}`);
+      assert(show(seen) === '["agenda"]', `up from the week: the Agenda (owner 2026-12-06): ${show(seen)}`);
+    });
+    run('agenda', (m, btn) => {
+      gesture(m, btn, 100, 70);
+      assert(show(seen) === '[]', `up from the Agenda: nothing: ${show(seen)}`);
+    });
+    run('agenda', (m, btn) => {
+      gesture(m, btn, 100, 130);
+      assert(show(seen) === '["week"]', `down from the Agenda: the week: ${show(seen)}`);
+    });
+    run('agenda', (m, btn) => {
+      gesture(m, btn, 100, 102);
+      assert(show(seen) === '["week"]', `a tap on the Agenda's handle: the week: ${show(seen)}`);
     });
     run('grown', (m, btn) => {
       gesture(m, btn, 100, 130);
@@ -2382,6 +2396,35 @@ async function main() {
     assert(/block-size 200ms/.test(declOf(fold, 'transition') ?? '') && /transform 200ms/.test(declOf(box, 'transition') ?? ''), `the transitions: ${fold} ${box}`);
     assert(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.ch-pane\.is-folding[^{]*\{[^}]*transition: none/.test(MONTH_PANE_CSS), 'none under reduced motion');
     assert(lintCss(MONTH_PANE_CSS).length === 0, `lint: ${show(lintCss(MONTH_PANE_CSS))}`);
+  });
+
+  await check('#68 the Agenda step (owner 2026-12-06): the region (the Month\'s box, the same declarations as .ch-mv), the handle on top ("Show the month bigger", not expanded), then the scroller holding the banners first and the Agenda; the scroller scrolls on its own and pads its end by the bottom safe area; a drag down or a tap on the handle asks for the week, a drag up nothing; lint clean', () => {
+    const html = markup(renderToString(inHome('en', createElement(AgendaRegion, { onStep: noop, top: createElement('div', { className: 'probe-top' }) }, createElement('div', { className: 'probe-agenda' })))));
+    assert(/<div class="ch-agenda-region"><button type="button" class="ch-handle" aria-expanded="false" aria-label="Show the month bigger">/.test(html), `the region and its handle: ${html.slice(0, 400)}`);
+    const sc = html.indexOf('<div class="ch-agenda-scroller">');
+    assert(sc > 0 && html.indexOf('probe-top') > sc && html.indexOf('probe-agenda') > html.indexOf('probe-top'), 'the scroller: the banners, then the Agenda');
+    const decls = (css: string, sel: string) => ruleOf(css, sel).replace(/\s+/g, ' ').trim();
+    assert(decls(AGENDA_REGION_CSS, '.ch-agenda-region') === decls(MONTH_VIEW_CSS, '.ch-mv'), 'the same box as the Month\'s region');
+    const scroller = ruleOf(AGENDA_REGION_CSS, '.ch-agenda-scroller');
+    assert(declOf(scroller, 'overflow-y') === 'auto' && declOf(scroller, 'overscroll-behavior') === 'contain' && /safe-area-inset-bottom/.test(declOf(scroller, 'padding-block-end') ?? ''), `the scroller: ${scroller}`);
+    assert(declOf(ruleOf(AGENDA_REGION_CSS, '.ch-agenda-region > .ch-handle'), 'z-index') === '1', 'the handle over the scroller');
+    assert(lintCss(AGENDA_REGION_CSS).length === 0, `lint: ${show(lintCss(AGENDA_REGION_CSS))}`);
+    const seen: string[] = [];
+    const m = mount(inIntl('en', createElement(AgendaRegion, { onStep: (next) => void seen.push(next) }, null)));
+    try {
+      const h = byClass(m.container, 'ch-handle')[0];
+      const gesture = (to: number) => {
+        m.fire(h, 'pointerdown', { pointerId: 1, clientY: 100, button: 0, isPrimary: true });
+        m.fire(h, 'pointerup', { pointerId: 1, clientY: to, button: 0, isPrimary: true });
+        m.click(h);
+      };
+      gesture(130);
+      gesture(70);
+      gesture(102);
+      assert(show(seen) === show(['week', 'week']), `down, up, a tap: ${show(seen)}`);
+    } finally {
+      m.unmount();
+    }
   });
 
   await check('#54 React logged no warning', () => {
