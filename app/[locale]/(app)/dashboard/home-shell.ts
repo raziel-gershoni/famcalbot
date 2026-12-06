@@ -6,14 +6,20 @@
 //
 // - Logical properties only; nothing under 11 px; every tap at least 44 px; no hover
 //   styles (touch only). The header sits in the frame's document-level scroll.
-// - The header's day keeps at least 120 px beside the buttons: the usual three (the + for who can add, Send, the menu)
-//   stay beside it from a 320 px phone (128 px are left), and with four of them (the zmanim clock for the Jewish calendar) on a
-//   360 px phone it would be left 116 px and wrap in three lines, so the buttons drop to a row of their own under the
-//   day, at the end; from 364 px the four stay beside it. That wrap is the side column's (.ch-head-side holds the buttons
-//   and, under them, the weather block, which is never wider than the buttons' row). The weather block takes the side
-//   column's width and adds nothing to it: inline-size: 0 makes its own width count as nothing when the column is sized
-//   (so the buttons alone set it, 148 px with three, 200 px with four), and min-inline-size: 100% then stretches it to
-//   the column's width. Inside, the place line cuts with an ellipsis and the days strip drops the days that do not fit
+// - The header's day keeps at least 120 px beside the buttons (narrower, a long date such as "יום רביעי, 30 בספטמבר"
+//   wraps in three lines). The gaps narrow with the header's width instead of switching at a phone's size (owner
+//   2026-12-06: wider phones get the airier header, narrower ones a tighter one): the gap between the buttons runs from 4
+//   to 8 px and the gap between the day and the buttons from 8 to 12 px, each its least plus a quarter of --ch-head-ease,
+//   which grows from 0 px at a 348 px header to 16 px at 364 px (100cqi, the header's wrapper .ch-home-top being the
+//   container). So between 348 and 364 px the gaps take exactly what the day's 120 px leave beside four buttons
+//   (16 + 16 + 4 × 44 + 120 + 8 + 3 × 4 = 348), and from 364 px they are the 8 and 12 px of before. The usual three
+//   buttons (the + for who can add, Send, the menu) stay beside the day from a 320 px phone. With four (the zmanim clock for
+//   the Jewish calendar) below 348 px two columns cannot fit, so the buttons drop to a row of their own under the day, at
+//   the end, and the container query gives the gaps back their 8 and 12 px there. That wrap is the side column's
+//   (.ch-head-side holds the buttons and, under them, the weather block, which is never wider than the buttons' row). The
+//   weather block takes the side column's width and adds nothing to it: inline-size: 0 makes its own width count as
+//   nothing when the column is sized (so the buttons alone set it, 140 to 148 px with three, 188 to 200 px with four), and
+//   min-inline-size: 100% then stretches it to the column's width. Inside, the place line cuts with an ellipsis and the days strip drops the days that do not fit
 //   (it wraps them to a second line its fixed height hides), the later days first: about three days beside four
 //   buttons, two beside three, and none beside two (no event or reminder kind, or no Jewish calendar: 96 px leave the
 //   strip under 38 px). A wrapped line always keeps its first item, so the strip starts with an empty zero-width one
@@ -44,12 +50,17 @@ export const HOME_SHELL_CSS = `
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  /* The gaps' ease (see the note at the top): 0 px where the header is 348 px wide or narrower, up to 16 px at 364 px. */
+  --ch-head-ease: clamp(0px, 100cqi - 348px, 16px);
+  column-gap: calc(8px + var(--ch-head-ease) / 4);
+  row-gap: 12px;
   padding: 16px 16px 12px;
 }
 .ch-head-text {
   flex: 1 1 120px;
-  min-width: 0;
+  /* Never narrower than its longest word (Russian's "Воскресенье," is wider than 120 px at 22 px): the buttons wrap
+     instead of the word running into them. The one-line headers below shrink it to 0, cutting with an ellipsis. */
+  min-inline-size: min-content;
 }
 .ch-head-title {
   margin: 0;
@@ -166,7 +177,15 @@ export const HOME_SHELL_CSS = `
 }
 .ch-head-buttons {
   display: flex;
-  gap: 8px;
+  gap: calc(4px + var(--ch-head-ease) / 4);
+}
+@container (inline-size < 348px) {
+  .ch-head {
+    column-gap: 12px;
+  }
+  .ch-head-buttons {
+    gap: 8px;
+  }
 }
 .ch-head-weather,
 .ch-head-weather-ghost {
@@ -608,6 +627,7 @@ button.ch-head-weather:focus-visible {
   }
   .ch-home-top.is-month .ch-head-text {
     flex: 1 1 0;
+    min-inline-size: 0;
     container-type: inline-size;
   }
   .ch-home-top.is-month .ch-head-short {
@@ -673,6 +693,7 @@ button.ch-head-weather:focus-visible {
   .ch-head-text {
     display: flex;
     flex: 1 1 0;
+    min-inline-size: 0;
     flex-wrap: wrap;
     align-items: baseline;
     column-gap: 12px;

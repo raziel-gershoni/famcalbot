@@ -284,11 +284,12 @@ type MonthWants = { tab: HomeTab; focus: MonthFocus | null; near: readonly Month
  * The header and the tab bar's wrapper (Ruling 4: it never sticks). A flow root, so the tab bar's
  * bottom margin stays inside the height published as --ch-top-h: the Month's region is the
  * viewport less that height, and a margin collapsing out of the wrapper would make the page
- * scroll by it.
+ * scroll by it. It is also the header's container: the header's gaps narrow with its width (100cqi, HOME_SHELL_CSS).
  */
 export const HOME_TOP_CSS = `
 .ch-home-top {
   display: flow-root;
+  container-type: inline-size;
 }
 `;
 

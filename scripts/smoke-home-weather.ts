@@ -752,7 +752,7 @@ async function runChecks(): Promise<void> {
     const side = rule('.ch-head-side');
     assert(/display: flex;/.test(side) && /flex: none;/.test(side) && /flex-direction: column;/.test(side) && /align-items: flex-end;/.test(side) && /gap: 10px;/.test(side) && /margin-inline-start: auto;/.test(side), side);
     const buttons = rule('.ch-head-buttons');
-    assert(!/flex: none|margin-inline-start/.test(buttons) && /display: flex;/.test(buttons) && /gap: 8px;/.test(buttons), buttons);
+    assert(!/flex: none|margin-inline-start/.test(buttons) && /display: flex;/.test(buttons) && /gap: calc\(4px \+ var\(--ch-head-ease\) \/ 4\);/.test(buttons), buttons);
     const shared = rule('.ch-head-weather,\n.ch-head-weather-ghost');
     assert(/inline-size: 0;/.test(shared) && /min-inline-size: 100%;/.test(shared) && /flex-direction: column;/.test(shared) && /font-variant-numeric: tabular-nums/.test(shared), `the block must add nothing to the side column's width: ${shared}`);
     assert(/gap: 4px;/.test(rule('.ch-head-weather')), 'gap 4 px between the place line and the row');

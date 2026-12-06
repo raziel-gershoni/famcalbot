@@ -819,7 +819,7 @@ async function runChecks(): Promise<void> {
     assert(!/(?:^|[^-])(?:left|right|top|bottom|width)\s*:|(?:margin|padding)-(?:left|right)/m.test(zmanCss) && !/:hover/.test(zmanCss), `physical properties or hover: ${zmanCss}`);
   });
 
-  await check('the header makes room for the fourth button: the day keeps 120 px beside the buttons and the buttons wrap to a row of their own, at the end, when it would be left less; so the usual three never wrap on a phone of 320 px or more (128 px stay for the day, as before the zmanim button), four buttons (the zmanim button) wrap on a 360 px phone and sit beside the day from 364 px', () => {
+  await check('the header makes room for the fourth button: the day keeps 120 px beside the buttons, and the gaps (between the buttons, and between the day and the buttons) narrow with the header\'s width so four buttons stay beside the day from 348 px (a 360 px phone included); from 364 px the gaps are 8 and 12 px as before, and below 348 px, where two columns cannot fit, the buttons wrap to a row of their own with the same 8 and 12 px; the usual three never wrap on a phone of 320 px or more (128 px stay for the day, as before the zmanim button)', () => {
     const rule = (selector: string) => {
       const m = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(HOME_SHELL_CSS);
       assert(m, `no rule ${selector}`);
@@ -828,18 +828,56 @@ async function runChecks(): Promise<void> {
     assert(/flex-wrap:\s*wrap/.test(rule('.ch-head')), '.ch-head wraps');
     const basis = /flex:\s*1 1 (\d+)px/.exec(rule('.ch-head-text'));
     assert(basis && Number(basis[1]) === 120, `.ch-head-text: ${rule('.ch-head-text')}`);
+    // A word wider than 120 px (Russian's "Воскресенье," and "Понедельник," at 22 px) keeps the day as wide as it, so the
+    // buttons wrap instead of the word running into them; the one-line headers (the Month on a short phone, a phone held
+    // sideways) shrink the day below its words, which they cut with an ellipsis.
+    assert(/min-inline-size:\s*min-content;/.test(rule('.ch-head-text')) && !/min-width/.test(rule('.ch-head-text')), `the day is never narrower than its longest word: ${rule('.ch-head-text')}`);
+    const indented = (from: number, selector: string) => {
+      const at = HOME_SHELL_CSS.indexOf(`\n  ${selector} {`, from);
+      assert(from >= 0 && at >= 0, `no indented ${selector}`);
+      return HOME_SHELL_CSS.slice(at, HOME_SHELL_CSS.indexOf('}', at));
+    };
+    const shortMonth = indented(0, '.ch-home-top.is-month .ch-head-text');
+    const sideways = indented(HOME_SHELL_CSS.indexOf('@media (max-height: 520px) and (orientation: landscape) {'), '.ch-head-text');
+    assert(/min-inline-size:\s*0;/.test(shortMonth) && /min-inline-size:\s*0;/.test(sideways), `the one-line headers' day shrinks below its words: ${shortMonth} ${sideways}`);
     // The buttons and, under them, the weather block are one column (.ch-head-side): it is what sits at the end and wraps
     assert(/margin-inline-start:\s*auto/.test(rule('.ch-head-side')) && /flex:\s*none/.test(rule('.ch-head-side')), 'the wrapped side column sits at the end');
     assert(!/margin-inline-start|flex:\s*none/.test(rule('.ch-head-buttons')), 'the buttons row no longer wraps by itself');
-    // The arithmetic the CSS makes: padding 16 + 16, the gap of 12, buttons of 44 with gaps of 8
-    const gap = Number(/gap:\s*(\d+)px/.exec(rule('.ch-head'))![1]);
-    const pad = Number(/padding:\s*\d+px (\d+)px/.exec(rule('.ch-head'))![1]);
-    const buttons = (n: number) => 44 * n + Number(/gap:\s*(\d+)px/.exec(rule('.ch-head-buttons'))![1]) * (n - 1);
-    const fits = (width: number, n: number) => Number(basis[1]) + gap + buttons(n) + 2 * pad <= width;
-    assert(fits(320, 3) && fits(320, 2) && fits(360, 3) && fits(360, 2), 'the usual three buttons stay beside the day from 320 px');
-    assert(!fits(360, 4) && !fits(363, 4) && fits(364, 4) && fits(388, 4) && fits(390, 4), 'four buttons: a 360 px phone wraps, 364 and wider do not');
-    // What the day is left beside the buttons, in px: as before the zmanim button at 320 px, and never narrower than the basis while it stays on the line
-    assert(320 - 2 * pad - gap - buttons(3) >= Number(basis[1]), 'at 320 px the day keeps its room beside three buttons');
+    // The arithmetic the CSS makes, at a header (container) width W: padding 16 + 16, buttons of 44, and the two gaps, each
+    // its least plus a quarter of the ease (0 px at 348 and narrower, up to 16 px at 364 and wider: 100cqi on .ch-home-top,
+    // the header's wrapper), so between 348 and 364 px they fill exactly what the day's 120 px leave; below 348 px a
+    // container query gives them back their full 12 and 8 px for the wrapped header.
+    const head = rule('.ch-head');
+    const ease = /--ch-head-ease:\s*clamp\(0px, 100cqi - (\d+)px, (\d+)px\);/.exec(head);
+    assert(ease, `.ch-head: no ease: ${head}`);
+    const [from, span] = [Number(ease[1]), Number(ease[2])];
+    const fluid = (css: string, prop: string) => {
+      const m = new RegExp(`(?:^|\\n|;)\\s*${prop}:\\s*calc\\((\\d+)px \\+ var\\(--ch-head-ease\\) \\/ (\\d+)\\);`).exec(css);
+      assert(m, `no fluid ${prop}: ${css}`);
+      return { least: Number(m[1]), share: Number(m[2]) };
+    };
+    const column = fluid(head, 'column-gap');
+    const between = fluid(rule('.ch-head-buttons'), 'gap');
+    assert(/row-gap:\s*12px;/.test(head) && !/(?:^|\s)gap:/.test(head), `the wrapped side column keeps 12 px above it, and no plain gap overrides the fluid one: ${head}`);
+    const narrow = new RegExp(`\\n@container \\(inline-size < ${from}px\\) \\{\\n  \\.ch-head \\{\\n    column-gap: 12px;\\n  \\}\\n  \\.ch-head-buttons \\{\\n    gap: 8px;\\n  \\}\\n\\}\\n`).test(HOME_SHELL_CSS);
+    assert(narrow, `the container query below ${from} px giving the gaps back: ${HOME_SHELL_CSS.slice(HOME_SHELL_CSS.indexOf('@container ('), HOME_SHELL_CSS.indexOf('@container (') + 160)}`);
+    const pad = Number(/padding:\s*\d+px (\d+)px/.exec(head)![1]);
+    const gaps = (w: number) => {
+      if (w < from) return { column: 12, between: 8 };
+      const e = Math.min(Math.max(w - from, 0), span);
+      return { column: column.least + e / column.share, between: between.least + e / between.share };
+    };
+    const buttons = (w: number, n: number) => 44 * n + gaps(w).between * (n - 1);
+    const dayRoom = (w: number, n: number) => w - 2 * pad - gaps(w).column - buttons(w, n);
+    const fits = (w: number, n: number) => Number(basis[1]) <= dayRoom(w, n);
+    for (const w of [320, 340, 347, 348, 352, 360, 375, 390]) assert(fits(w, 3) && fits(w, 2), `the usual three buttons stay beside the day at ${w} px`);
+    assert(!fits(320, 4) && !fits(340, 4) && !fits(347, 4), 'four buttons wrap below 348 px, where two columns cannot fit');
+    for (let w = 348; w <= 430; w++) assert(fits(w, 4), `four buttons stay beside the day at ${w} px (the day has ${dayRoom(w, 4)} px)`);
+    assert(fits(360, 4) && dayRoom(360, 4) === 120 && gaps(360).column === 11 && gaps(360).between === 7, `a 360 px phone (the Galaxy S24): two columns, gaps ${show(gaps(360))}`);
+    for (const w of [364, 375, 390, 430]) assert(show(gaps(w)) === show({ column: 12, between: 8 }), `at ${w} px the gaps are as before: ${show(gaps(w))}`);
+    for (let w = 348; w < 430; w++) assert(gaps(w + 1).column >= gaps(w).column && gaps(w + 1).between >= gaps(w).between && gaps(w).between >= 4 && gaps(w).column >= 8, `the gaps never shrink as the header widens, nor go under 4 and 8 px: ${w}`);
+    // The day's room beside the buttons: as before the zmanim button at 320 px
+    assert(dayRoom(320, 3) >= Number(basis[1]), 'at 320 px the day keeps its room beside three buttons');
   });
 
   await check('the short header (a phone held sideways): one @media (max-height: 520px) and (orientation: landscape) block, last in HOME_SHELL_CSS with indented selectors, the header never wraps, the title one line of 17 px, the text children in a row with the zone on a line of its own, the holiday, zman lines, weather place, range and days hidden, the Hebrew date line and the temperature kept, the buttons still 44 px, logical properties only', () => {

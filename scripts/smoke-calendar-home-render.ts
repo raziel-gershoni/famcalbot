@@ -3588,6 +3588,7 @@ async function main() {
       const css = pageCss(m);
       assert(!/is-sticky/.test(css) && !/\.ch-home-top[^{}]*\{[^}]*position:\s*sticky/.test(css), 'no sticky rule for the header');
       assert(elements(m.container).some((e) => e.localName === 'style' && e.textContent === HOME_TOP_CSS) && decl(cssRule(css, '.ch-home-top'), 'display') === 'flow-root', `the wrapper is a flow root: ${HOME_TOP_CSS}`);
+      assert(decl(cssRule(css, '.ch-home-top'), 'container-type') === 'inline-size', `the wrapper is the header's container (its spacing is measured on it): ${HOME_TOP_CSS}`);
       assert(/\.ch-tabs \{[^}]*margin-block: 0 4px;/.test(css), 'the tab bar\'s bottom margin the flow root keeps inside');
       const mv = cssRule(css, '.ch-mv');
       assert(
