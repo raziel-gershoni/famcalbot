@@ -88,6 +88,8 @@ export interface MonthViewProps {
   onSplit: (next: HomeView) => void;
   /** Upright, a visually hidden "Agenda" button before the handle (a screen reader's way back; a click is the handle's tap). */
   onAgenda?: () => void;
+  /** The week was opened from the Agenda step (read on mount): its pane opens from 0 (owner 2026-12-07). */
+  openFromAgenda?: boolean;
   /** The selected day's list: dayRows(store, day), dayStatus(store, day) and dayNotices(store, day). */
   dayRows: { rows: AgendaRow[]; status: DayStatus; notices: MonthNotice[] };
   /** homeNotices(store).unavailableCalendars: chosen Google calendars that are gone. */
@@ -127,10 +129,13 @@ type Box = { h: number; w: number; inset: number };
  * The fold between the split and the week (owner 2026-12-06) while it runs: into the week ('fold':
  * the month stays, clipped from the split's height to the week row's while the selected week moves
  * to the top, and the week comes after) or out of it ('unfold': the month comes clipped to the row
- * with the week at the top, and opens). `row` of `weeks` is the selected week in its month; phase 0
- * is the start, drawn first, phase 1 the end, a frame later, which the CSS animates to.
+ * with the week at the top, and opens). `row` of `weeks` is the selected week in its month. And
+ * between the week and the Agenda (owner 2026-12-07): 'close' (the week stays while its pane closes
+ * to 0, then the Agenda step comes) and 'open' (the week comes, mounted from the Agenda, with its
+ * pane at 0, and opens); `row` and `weeks` are 0 there. Phase 0 is the start, drawn first, phase 1
+ * the end, two frames later, which the CSS animates to.
  */
-type Fold = { kind: 'fold' | 'unfold'; row: number; weeks: number; phase: 0 | 1 };
+type Fold = { kind: 'fold' | 'unfold' | 'close' | 'open'; row: number; weeks: number; phase: 0 | 1 };
 
 /**
  * The fold a change of the split's layout starts: from the split into the week while the selected day
@@ -242,6 +247,7 @@ function MonthRegion({
   split,
   onSplit,
   onAgenda,
+  openFromAgenda,
   dayRows,
   unavailableCalendars,
   banners,
@@ -314,7 +320,22 @@ function MonthRegion({
     },
     [onMonthInView],
   );
-  const [fold, setFold] = useState<Fold | null>(null);
+  const [fold, setFold] = useState<Fold | null>(() =>
+    openFromAgenda === true && layout === 'week' && !reducedMotion() ? { kind: 'open', row: 0, weeks: 0, phase: 0 } : null,
+  );
+  // The latest onSplit, for the close's end (its timer outlives the render that started it).
+  const liveSplit = useRef(onSplit);
+  useLayoutEffect(() => {
+    liveSplit.current = onSplit;
+  });
+  // The handle: up from the week closes the week's pane first, then the Agenda step comes; anything else at once.
+  const step = useCallback(
+    (next: HomeView) => {
+      if (next === 'agenda' && layout === 'week' && !reducedMotion()) setFold({ kind: 'close', row: 0, weeks: 0, phase: 0 });
+      else onSplit(next);
+    },
+    [layout, onSplit],
+  );
   const [seenLayout, setSeenLayout] = useState<SplitLayout | null>(layout);
   if (seenLayout !== layout) {
     setSeenLayout(layout);
@@ -333,7 +354,10 @@ function MonthRegion({
         inner?.();
       };
     }
-    const timer = setTimeout(() => setFold((f) => (f === fold ? null : f)), SETTLE_MS);
+    const timer = setTimeout(() => {
+      setFold((f) => (f === fold ? null : f));
+      if (fold.kind === 'close') liveSplit.current('agenda');
+    }, SETTLE_MS);
     return () => clearTimeout(timer);
   }, [fold]);
 
@@ -346,7 +370,9 @@ function MonthRegion({
   const scrollerPx = monthPx !== undefined && monthPx > 0 ? monthPx : null;
   const into = fold !== null && (fold.kind === 'fold') === (fold.phase === 1);
   const paneFold: PaneFold | null =
-    fold && splitPx ? { row: fold.row, weeks: fold.weeks, clipPx: into ? weekRowPx : splitPx.scrollerPx, shift: into } : null;
+    fold && splitPx && (fold.kind === 'fold' || fold.kind === 'unfold') ? { row: fold.row, weeks: fold.weeks, clipPx: into ? weekRowPx : splitPx.scrollerPx, shift: into } : null;
+  // The week's pane between the week and the Agenda: its full height (the bar, the weekday row, the row) or 0.
+  const weekClip = fold && (fold.kind === 'close' || fold.kind === 'open') ? ((fold.kind === 'close') === (fold.phase === 0) ? monthBarPx(hebrewDates) + weekRowPx : 0) : null;
 
   // Grown, a tap on a square selects it and collapses, so the person sees that day's list.
   const selectDay = useCallback(
@@ -382,6 +408,7 @@ function MonthRegion({
               selected={focus.selected}
               rowPx={weekRowPx}
               cellPx={cellPx}
+              clipPx={weekClip}
               onSelectDay={onSelectDay}
               onStepWeek={onStepWeek}
               onToday={onToday}
@@ -422,7 +449,7 @@ function MonthRegion({
                   {t('tabs.agenda')}
                 </button>
               ) : null}
-              <SplitHandle split={layout} onToggle={onSplit} />
+              <SplitHandle split={layout} onToggle={step} />
             </>
           )}
           <DayPanel

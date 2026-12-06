@@ -3378,6 +3378,63 @@ async function main() {
     }
   });
 
+  await check('#47g the week ↔ Agenda animation (owner 2026-12-07): dragged up from the week, the week stays while its pane closes (clipped from its full height to 0, the handle and the list rising) and the Agenda step comes after SETTLE_MS; tapped from the Agenda, the week comes with its pane at 0 and opens to its full height, then the clip ends; a step down during the close lands on the split, never the Agenda; reduced motion: both at once', async () => {
+    resetHome();
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'week');
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    const pane = () => byClass(m.container, 'ch-pane')[0];
+    const cls = (el: FakeElement | undefined, c: string) => (el?.className ?? '').split(' ').includes(c);
+    const full = `${monthBarPx(true) + weekRowPx()}px`;
+    const press = (dy: number) => {
+      const h = handle(m);
+      assert(h, 'no handle');
+      m.fire(h, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
+      m.fire(h, 'pointerup', { pointerId: 1, clientY: 300 + dy, button: 0, isPrimary: true });
+      m.click(h);
+    };
+    const wait = (ms: number) => React.act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    try {
+      flushFrames();
+      await settle();
+      assert(weekStrip(m) && !cls(pane(), 'is-folding'), 'the week');
+      press(-30);
+      assert(weekStrip(m) && cls(pane(), 'is-folding') && pane().style.blockSize === full && byClass(m.container, 'ch-agenda-region').length === 0, `the close's start: ${pane()?.style.blockSize}`);
+      flushFrames();
+      assert(pane().style.blockSize === '0px' && storedSplit() === 'week', `closing: ${pane()?.style.blockSize} ${storedSplit()}`);
+      await wait(SETTLE_MS + 30);
+      await settle();
+      assert(byClass(m.container, 'ch-agenda-region').length === 1 && storedSplit() === 'agenda', `the Agenda after the close: ${storedSplit()}`);
+      press(4);
+      await settle();
+      assert(weekStrip(m) && cls(pane(), 'is-folding') && pane().style.blockSize === '0px', `the open's start: ${pane()?.style.blockSize}`);
+      flushFrames();
+      assert(pane().style.blockSize === full, `opening: ${pane()?.style.blockSize}`);
+      await wait(SETTLE_MS + 30);
+      assert(!cls(pane(), 'is-folding') && !pane().style.blockSize && storedSplit() === 'week', `opened: ${pane()?.className} ${show(pane()?.style.blockSize)}`);
+      // A step down during the close: the split, never the Agenda.
+      press(-30);
+      flushFrames();
+      press(30);
+      await settle();
+      await wait(SETTLE_MS + 30);
+      await settle();
+      assert(byClass(m.container, 'ch-agenda-region').length === 0 && storedSplit() === 'split' && monthShown(m), `back during the close: ${storedSplit()}`);
+      await dragHandle(m, -30);
+      await wait(SETTLE_MS + 30);
+      // Reduced motion: neither way animates.
+      media.set('(prefers-reduced-motion: reduce)', true);
+      press(-30);
+      await settle();
+      assert(byClass(m.container, 'ch-agenda-region').length === 1 && byClass(m.container, 'is-folding').length === 0, 'reduced motion: the Agenda at once');
+      press(4);
+      await settle();
+      assert(weekStrip(m) && byClass(m.container, 'is-folding').length === 0, 'reduced motion: the week at once');
+    } finally {
+      m.unmount();
+    }
+  });
+
   await check('#47f the week\'s row keeps the 44 px tap on a small phone (final review I1): a 440 px region squeezes the split\'s rows to 37 px for the list, the week\'s row is 44, and the fold into it ends at 44', async () => {
     resetHome();
     LAYOUT.monthH = 440;

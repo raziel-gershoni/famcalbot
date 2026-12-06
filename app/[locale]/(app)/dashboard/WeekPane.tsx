@@ -22,6 +22,8 @@
 //   item lifted, or refused) and a drag the drag layer holds (useLiftGuard) are never a swipe. A
 //   square's click within a second of a swipe is the swipe's own: it selects nothing.
 // - A new week slides in from the side it came from (150 ms, none under reduced motion).
+// - Into the Agenda and out of it (owner 2026-12-07) MonthView cuts the pane's height (clipPx) from
+//   its full height to 0 or back, so the handle and the list rise or come down with it.
 // - It reports the selected day's month as in view and that month and its neighbours as near, on
 //   mount and when the month changes, so the container fetches the week's days.
 // - Mobile Mini App rules: 44 px taps (the squares aside, as the month's), nothing under 11 px,
@@ -55,6 +57,11 @@ export interface WeekPaneProps {
   /** The row's height (splitHeights 'week') and a square's width (the region's width less GRID_PAD_PX, a seventh). */
   rowPx: number;
   cellPx: number;
+  /**
+   * The week ↔ Agenda animation (owner 2026-12-07, MonthView's): the pane cut to this height (its bar, weekday row
+   * and row, or less) while it closes into the Agenda or opens from it; null or absent otherwise.
+   */
+  clipPx?: number | null;
   /** A tap on a square (the selected one included). */
   onSelectDay: (day: DayKey) => void;
   /** A week back or on (a chevron, a swipe, a lifted item resting on a chevron): the container moves the selection 7 days. */
@@ -106,7 +113,7 @@ const noop = () => undefined;
 type Gesture = { id: number; x: number; y: number; at: number; moved: boolean; long: boolean };
 
 export function WeekPane(props: WeekPaneProps) {
-  const { today, weekStart, hebrewDates, monthMode, getWeek, selected, rowPx, cellPx, ref } = props;
+  const { today, weekStart, hebrewDates, monthMode, getWeek, selected, rowPx, cellPx, clipPx, ref } = props;
   const t = useTranslations('calendarHome');
   const locale = useLocale();
   const rtl = locale === 'he';
@@ -193,11 +200,14 @@ export function WeekPane(props: WeekPaneProps) {
 
   const { title, subtitle } = month ? monthTitle(month, locale, hebrewDates) : { title: '', subtitle: '' };
   const showMode = hebrewDates && props.onMonthMode !== undefined;
-  const rootStyle = { '--ch-pane-bar': `${monthBarPx(hebrewDates) - WEEKDAYS_PX}px` } as CSSProperties;
+  const barStyle = { '--ch-pane-bar': `${monthBarPx(hebrewDates) - WEEKDAYS_PX}px` } as CSSProperties;
+  const clipped = clipPx !== undefined && clipPx !== null;
+  // The animation to or from the Agenda: cut to clipPx, its height animated by MONTH_PANE_CSS's .is-folding.
+  const rootStyle: CSSProperties = clipped ? { ...barStyle, blockSize: `${Math.max(0, clipPx)}px`, overflow: 'hidden' } : barStyle;
   const daysClass = ['ch-week-days', slide ? 'is-slide' : '', slide ? `is-from-${slide}` : ''].filter(Boolean).join(' ');
 
   return (
-    <section className="ch-pane is-week" dir={rtl ? 'rtl' : 'ltr'} style={rootStyle}>
+    <section className={clipped ? 'ch-pane is-week is-folding' : 'ch-pane is-week'} dir={rtl ? 'rtl' : 'ltr'} style={rootStyle}>
       <style>{MONTH_SQUARES_CSS}</style>
       <style>{MONTH_PANE_CSS}</style>
       <style>{WEEK_PANE_CSS}</style>

@@ -443,6 +443,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const [view, setView] = useState<HomeView>(() => readHomeView(userId));
   /** Wide (WIDE_QUERY): the Month side by side with its list, and the buttons (decision 1A). */
   const wide = useMediaQuery(WIDE_QUERY);
+  /** The last view change was the Agenda step's to the week: the Month, mounting, opens the week's pane from 0 (owner 2026-12-07). */
+  const [weekFromAgenda, setWeekFromAgenda] = useState(false);
   /** The Connect Telegram banner's close (no chat, 6c-1), as this device remembers it for this account. */
   const [connectClosed, setConnectClosed] = useState(() => readConnectBannerClosed(userId));
   const closeConnect = () => {
@@ -1299,6 +1301,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
       if (next === 'agenda' && wide) scrollToTop();
     }
     if (focus !== null && (next === 'week' || view === 'week')) changeFocus(focusJump(focus, focus.selected));
+    setWeekFromAgenda(view === 'agenda' && next === 'week' && !wide);
     setView(next);
     writeHomeView(userId, next);
   };
@@ -1448,6 +1451,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         split={view === 'agenda' ? 'split' : view}
         onSplit={changeView}
         onAgenda={() => changeView('agenda')}
+        openFromAgenda={weekFromAgenda}
         dayRows={dayList}
         unavailableCalendars={held.unavailable}
         banners={banners}

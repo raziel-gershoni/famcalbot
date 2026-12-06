@@ -2398,6 +2398,21 @@ async function main() {
     assert(lintCss(MONTH_PANE_CSS).length === 0, `lint: ${show(lintCss(MONTH_PANE_CSS))}`);
   });
 
+  await check('#67b the week clipped (owner 2026-12-07, the week ↔ Agenda animation): with clipPx the week pane is cut to that height (overflow hidden, is-folding, so its height animates), without it neither', () => {
+    const props = weekProps(famcalStore());
+    const m = mount(weekIn('en', { ...props, clipPx: 0 }));
+    try {
+      const section = byClass(m.container, 'ch-pane')[0];
+      assert(hasClass(section, 'is-week') && hasClass(section, 'is-folding') && section.style.blockSize === '0px' && section.style.overflow === 'hidden', `clipped: ${section.className} ${section.style.blockSize}`);
+      m.render(weekIn('en', { ...props, clipPx: monthBarPx(true) + 44 }));
+      assert(section.style.blockSize === `${monthBarPx(true) + 44}px`, `opened: ${section.style.blockSize}`);
+      m.render(weekIn('en', { ...props, clipPx: null }));
+      assert(!hasClass(section, 'is-folding') && !section.style.blockSize && !section.style.overflow, `no clip: ${section.className} ${show(section.style.blockSize)}`);
+    } finally {
+      m.unmount();
+    }
+  });
+
   await check('#68 the Agenda step (owner 2026-12-06): the region (the Month\'s box, the same declarations as .ch-mv), the handle on top ("Show the month bigger", not expanded), then the scroller holding the banners first and the Agenda; the scroller scrolls on its own and pads its end by the bottom safe area; a drag down or a tap on the handle asks for the week, a drag up nothing; lint clean', () => {
     const html = markup(renderToString(inHome('en', createElement(AgendaRegion, { onStep: noop, top: createElement('div', { className: 'probe-top' }) }, createElement('div', { className: 'probe-agenda' })))));
     assert(/<div class="ch-agenda-region"><button type="button" class="ch-handle" aria-expanded="false" aria-label="Show the week">/.test(html), `the region and its handle, named for what a tap does (final review I1): ${html.slice(0, 400)}`);
