@@ -296,7 +296,7 @@ function MonthRegion({
   const grown = layout === 'grown';
   const cellPx = box ? (box.w - GRID_PAD_PX) / 7 : 0;
   const heights = box && layout ? splitHeights(box.h, monthBarPx(hebrewDates), cellPx, layout, box.inset) : null;
-  /** The collapsed split's heights: the month's while it folds into the week, and the week's row. */
+  /** The collapsed split's heights: the month's while it folds into the week. */
   const splitPx = box && layout ? splitHeights(box.h, monthBarPx(hebrewDates), cellPx, 'split', box.inset) : null;
 
   // The fold (owner 2026-12-06): started in the render that sees the layout change, so the month is never
@@ -332,7 +332,8 @@ function MonthRegion({
     return () => clearTimeout(timer);
   }, [fold]);
 
-  const weekRowPx = splitPx ? splitPx.rowPx : 0;
+  // The week's row (at least the tap floor: a small phone's split squeezes its rows, the week doesn't).
+  const weekRowPx = box && layout ? splitHeights(box.h, monthBarPx(hebrewDates), cellPx, 'week', box.inset).rowPx : 0;
   // The week shows once its row has a height (a region measured with room for it), and the fold into it has ended.
   const week = layout === 'week' && weekRowPx > 0 && fold?.kind !== 'fold';
   // The month's scroller: the layout's, or the split's while it folds into the week.

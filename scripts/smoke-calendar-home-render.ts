@@ -3271,6 +3271,31 @@ async function main() {
     }
   });
 
+  await check('#47f the week\'s row keeps the 44 px tap on a small phone (final review I1): a 440 px region squeezes the split\'s rows to 37 px for the list, the week\'s row is 44, and the fold into it ends at 44', async () => {
+    resetHome();
+    LAYOUT.monthH = 440;
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      await openMonth(m);
+      const split = splitHeights(440, monthBarPx(true), (LAYOUT.width - GRID_PAD_PX) / 7, 'split', LAYOUT.insetEnd).rowPx;
+      assert(split === 37 && weekRowPx() === 44, `the fixture: split ${split}, week ${weekRowPx()}`);
+      const h = handle(m);
+      assert(h, 'no handle');
+      m.fire(h, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
+      m.fire(h, 'pointerup', { pointerId: 1, clientY: 270, button: 0, isPrimary: true });
+      m.click(h);
+      flushFrames();
+      const pane = byClass(m.container, 'ch-pane')[0];
+      assert(pane?.style.blockSize === `${monthBarPx(true) + 44}px`, `the fold ends at 44: ${pane?.style.blockSize}`);
+      await React.act(() => new Promise<void>((resolve) => setTimeout(resolve, SETTLE_MS + 30)));
+      assert(weekStrip(m) && (weekStrip(m) as FakeElement).style.blockSize === '44px', `the week's row: ${(weekStrip(m) as FakeElement | null)?.style.blockSize}`);
+    } finally {
+      m.unmount();
+      LAYOUT.monthH = 700;
+    }
+  });
+
   await check('#47e the fold (owner 2026-12-06): dragged up, the month stays while it folds (clipped to the split\'s height, then the week row\'s with October\'s row 2 of 5 moved to the top) and the week comes after SETTLE_MS; tapped back, the month comes clipped to the row and shifted, then opens to the split\'s height, and the fold ends; reduced motion and a selected day outside the month in view skip it; a step back during a fold lands on the split', async () => {
     resetHome();
     answerFetch = (c) => answerFor(c, { items: WEEK });
