@@ -106,7 +106,7 @@ import { deviceTimeZone, isPastDay, msUntilAheadCheck, msUntilDayCheck, zoneDiff
 import { createHomeLoader, type HomeLoader } from '@/src/lib/calendar-view/home-loader';
 import type { CalendarHomeProps, HomeHints } from '@/src/lib/calendar-view/home-props';
 import { readConnectBannerClosed, readHomeTab, readMonthSplit, writeConnectBannerClosed, writeHomeTab, writeMonthSplit, type HomeTab, type MonthSplit } from '@/src/lib/calendar-view/home-storage';
-import { clampFocus, dayNotices, dayRows, focusInMode, focusJump, focusMonth, focusToday, initialFocus, monthModels, selectDay, wantedFocusMonths, type MonthFocus } from '@/src/lib/calendar-view/month';
+import { clampFocus, dayNotices, dayRows, focusInMode, focusJump, focusMonth, focusToday, focusWeek, initialFocus, monthModels, selectDay, wantedFocusMonths, weekModels, type MonthFocus } from '@/src/lib/calendar-view/month';
 import { dayDelta, moveBody, planMove, undoBody, undoable, type CantLift, type MovePlan } from '@/src/lib/calendar-view/drag-model';
 import { addDaysToKey, closedReminders, dayStatus, emptyStore, homeNotices, itemCopies, reduceStore, type StoreFacts } from '@/src/lib/calendar-view/store';
 import { postReminderAction, type ReminderActionFn, type ReminderActionName } from '@/src/lib/calendar-view/reminder-client';
@@ -647,6 +647,11 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   // The Month: the span's months, each month's model (memoized per store), and the selected day's list.
   const months = useMemo(() => spanMonths(span), [span]);
   const getMonth = useMemo(() => monthModels(store), [store]);
+  // The week (owner 2026-12-06): the week holding a day, in the Month's calendar.
+  const getWeek = useMemo(() => {
+    const get = weekModels(store);
+    return (day: DayKey) => get(day, monthMode);
+  }, [store, monthMode]);
   const monthShown = activeTab === 'month' && held !== null && focus !== null;
   const listDay = monthShown && focus !== null ? focus.selected : null;
   const dayList = useMemo(() => (listDay ? { rows: dayRows(store, listDay), status: dayStatus(store, listDay), notices: dayNotices(store, listDay) } : null), [store, listDay]);
@@ -1279,13 +1284,20 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     if (next.selected !== focus.selected) setSelected(null);
     setFocus(next);
   };
+  // A tap on a square; while the week shows, the focus month follows the day (the week's month is the selected day's).
   const selectListDay = (day: DayKey) => {
-    if (focus !== null) changeFocus(selectDay(focus, day));
+    if (focus !== null) changeFocus(split === 'week' ? focusJump(focus, day) : selectDay(focus, day));
   };
-  // The split's handle, the peek, a square while grown: remembered on this device.
+  // The split's handle, the peek, a square while grown: remembered on this device. Into or out of the week
+  // (owner 2026-12-06), the focus month is the selected day's, so the month opens on it.
   const changeSplit = (next: MonthSplit) => {
+    if (focus !== null && next !== split && (next === 'week' || split === 'week')) changeFocus(focusJump(focus, focus.selected));
     setSplit(next);
     writeMonthSplit(String(userId), next);
+  };
+  // A week back or on (the week's chevrons, a swipe, a lifted item resting on a chevron): the selection 7 days on.
+  const stepWeek = (delta: -1 | 1) => {
+    if (held !== null && focus !== null) changeFocus(focusWeek(focus, delta, held.facts.today));
   };
   // Near an end of the span: 12 more months there (grid.ts growSpan).
   const needMonths = useCallback((edge: 'before' | 'after') => setSpan((cur) => (cur ? growSpan(cur, edge) : cur)), []);
@@ -1408,6 +1420,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         dafYomi={dafYomi === true}
         months={months}
         getMonth={getMonth}
+        getWeek={getWeek}
+        onStepWeek={stepWeek}
         focus={focus}
         seek={{ month: focus.month, seq: seekSeq }}
         split={split}

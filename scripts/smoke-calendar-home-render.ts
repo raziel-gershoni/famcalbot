@@ -855,6 +855,8 @@ type Mounted = {
   render: (el: ReactElement) => void;
   click: (el: FakeNode) => void;
   key: (el: FakeNode, key: string, extra?: Row) => void;
+  /** Any event on `el` (a pointer's, with its fields in `extra`). */
+  fire: (el: FakeNode, type: string, extra?: Row) => void;
   unmount: () => void;
 };
 
@@ -896,6 +898,7 @@ function mount(el: ReactElement, rootOptions?: Row): Mounted {
     render: (next) => React.act(() => root.render(next)),
     click: (target) => dispatch(target, 'click', {}),
     key: (target, key, extra = {}) => dispatch(target, 'keydown', { key, ...extra }),
+    fire: (target, type, extra = {}) => dispatch(target, type, extra),
     unmount: () => React.act(() => root.unmount()),
   };
 }
@@ -3180,6 +3183,91 @@ async function main() {
     } finally {
       m.unmount();
       fakeWindow.Telegram = undefined;
+    }
+  });
+
+  /** The handle dragged `dy` px (negative: up), then what follows (the fold, the resize). */
+  const dragHandle = async (m: Home, dy: number) => {
+    const bar = handle(m);
+    assert(bar, 'no handle');
+    m.fire(bar, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
+    m.fire(bar, 'pointerup', { pointerId: 1, clientY: 300 + dy, button: 0, isPrimary: true });
+    await tap(m, bar);
+    await settleResize();
+  };
+  const weekStrip = (m: Home) => byClass(m.container, 'ch-week')[0] ?? null;
+  const weekDays = (m: Home) => (weekStrip(m) ? byClass(weekStrip(m) as FakeNode, 'ch-sq').filter((e) => e.localName === 'button') : []);
+  const weekDay = (m: Home, dayKey: DayKey) => {
+    const found = weekDays(m).filter((e) => (e.getAttribute('aria-label') ?? '').startsWith(formatDayLong(dayKey, 'en')));
+    assert(found.length === 1, `no week square for ${dayKey}`);
+    return found[0];
+  };
+  const weekRowPx = () => splitHeights(LAYOUT.monthH, monthBarPx(true), (LAYOUT.width - GRID_PAD_PX) / 7, 'week', LAYOUT.insetEnd).rowPx;
+
+  await check('#47c the week (owner 2026-12-06): the handle dragged up from the collapsed split folds the Month to the selected day\'s week (one row of the split\'s week height, 7 days, the list under it), kept on the device as "week", no BackButton; Next week moves the selection 7 days and the list follows, into November; a square of the row selects its day; the handle tapped opens the split on the selected day\'s month (November) with that day selected; dragged down from the split it grows as before', async () => {
+    resetHome();
+    const tg = fakeTelegramHome();
+    fakeWindow.Telegram = { WebApp: tg.webApp };
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      await openMonth(m);
+      tg.calls.length = 0;
+      await dragHandle(m, -30);
+      assert(weekStrip(m) && byClass(m.container, 'ch-pane-scroller').length === 0, 'the week, no month scroller');
+      assert(region(m)?.className === 'ch-mv is-split is-week', `the region: ${region(m)?.className}`);
+      assert((weekStrip(m) as FakeElement).style.blockSize === `${weekRowPx()}px` && weekRowPx() === 49, `the row: ${(weekStrip(m) as FakeElement).style.blockSize} (want ${weekRowPx()}px)`);
+      assert(show(weekDays(m).map((e) => (e.getAttribute('aria-label') ?? '').split(',').slice(0, 2).join(','))) === show(['Sunday, 11 October', 'Monday, 12 October', 'Tuesday, 13 October', 'Wednesday, 14 October', 'Thursday, 15 October', 'Friday, 16 October', 'Saturday, 17 October']), `the days: ${show(weekDays(m).map((e) => e.getAttribute('aria-label')))}`);
+      assert(weekDay(m, TODAY).getAttribute('aria-pressed') === 'true' && listDay(m)?.startsWith('Today · Thursday, 15 October'), 'today selected, its list under the row');
+      assert(storedSplit() === 'week' && handle(m)?.getAttribute('aria-expanded') === 'false' && handle(m)?.getAttribute('aria-label') === 'Show the month bigger', `kept: ${storedSplit()}`);
+      const next = () => byClass(m.container, 'ch-pane-chev').find((e) => e.getAttribute('aria-label') === 'Next week');
+      assert(next(), 'the Next week chevron');
+      await tap(m, next() as FakeNode);
+      assert(listDay(m)?.startsWith('Thursday, 22 October') && weekDay(m, '2026-10-22').getAttribute('aria-pressed') === 'true', `a week on: ${listDay(m)}`);
+      await tap(m, next() as FakeNode);
+      await tap(m, next() as FakeNode);
+      assert(listDay(m)?.startsWith('Thursday, 5 November') && barMonth(m) === 'November 2026', `into November: ${listDay(m)} ${barMonth(m)}`);
+      assert(ranges().includes(monthAsk('2026-11')), `November asked: ${show(ranges())}`);
+      await tap(m, weekDay(m, '2026-11-03'));
+      assert(listDay(m)?.startsWith('Tuesday, 3 November') && weekStrip(m), `a square of the row selects: ${listDay(m)}`);
+      assert(backCalls(tg.calls).length === 0, `no BackButton: ${show(backCalls(tg.calls))}`);
+      await toggle(m);
+      assert(!weekStrip(m) && paneAt(m) === '2026-11' && storedSplit() === 'split' && !grown(m), `the split on November: ${paneAt(m)} ${storedSplit()}`);
+      assert(dayButton(m, '2026-11-03').getAttribute('aria-pressed') === 'true' && listDay(m)?.startsWith('Tuesday, 3 November'), 'the 3rd still selected');
+      await dragHandle(m, 30);
+      assert(grown(m) && storedSplit() === 'grown', `down from the split grows: ${storedSplit()}`);
+      await dragHandle(m, -30);
+      assert(!grown(m) && !weekStrip(m) && storedSplit() === 'split', 'up from grown: the split, not the week');
+    } finally {
+      m.unmount();
+      fakeWindow.Telegram = undefined;
+    }
+  });
+
+  await check('#47d the week remembered: a new visit with "week" stored opens on today\'s week; wide (a phone on its side) shows the month pane beside the list whatever is stored, and back upright the week returns; leaving the Month and coming back keeps the week; Today from another week comes back to today\'s week', async () => {
+    resetHome();
+    fakeWindow.sessionStorage.setItem(homeTabKey(5550001), 'month');
+    fakeWindow.localStorage.setItem(monthSplitKey('5550001'), 'week');
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      flushFrames();
+      await settle();
+      assert(weekStrip(m) && weekDay(m, TODAY).getAttribute('aria-pressed') === 'true', 'today\'s week on a new visit');
+      await setWide(true);
+      assert(!weekStrip(m) && handle(m) === null && byClass(m.container, 'ch-pane-scroller').length === 1 && region(m)?.className === 'ch-mv is-wide', `wide: the month pane: ${region(m)?.className}`);
+      await setWide(false);
+      assert(weekStrip(m) && storedSplit() === 'week', 'upright again: the week');
+      const prev = byClass(m.container, 'ch-pane-chev').find((e) => e.getAttribute('aria-label') === 'Previous week');
+      await tap(m, prev as FakeNode);
+      assert(listDay(m)?.startsWith('Thursday, 8 October') && todayButton(m), `a week back, Today offered: ${listDay(m)}`);
+      await tap(m, todayButton(m) as FakeNode);
+      assert(listDay(m)?.startsWith('Today · Thursday, 15 October') && weekDay(m, TODAY).getAttribute('aria-pressed') === 'true' && todayButton(m) === null, `Today: ${listDay(m)}`);
+      await tap(m, tabButton(m, 'agenda'));
+      await openMonth(m);
+      assert(weekStrip(m) && weekDay(m, TODAY), 'back on the Month: the week');
+    } finally {
+      m.unmount();
     }
   });
 

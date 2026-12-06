@@ -17,7 +17,10 @@
 // - Upright: the split. The pane on top, its scroller as tall as splitHeights says for the
 //   region measured (collapsed or grown), then the handle, then the list filling the rest. The
 //   scroller's height animates over 200 ms (none under prefers-reduced-motion). Grown, a tap on
-//   a square selects it and collapses, and the list is a peek whose tap collapses.
+//   a square selects it and collapses, and the list is a peek whose tap collapses. The week
+//   (owner 2026-12-06): the week pane (WeekPane) instead of the month's, one row of the
+//   collapsed split's height over the list; its steps go to the container (onStepWeek). Wide
+//   ignores it, as it ignores grown.
 // - The region is measured before the pane mounts (a layout effect, before paint), so the pane
 //   opens on the split's real height; one ResizeObserver on the region follows it after (the
 //   window's resize where there is none).
@@ -49,6 +52,7 @@ import { DragLayer, type DragLayerProps } from './DragSurface';
 import { ItemSheet, type SheetActions } from './ItemSheet';
 import { MonthPane, type MonthPaneHandle } from './MonthPane';
 import { SPLIT_HANDLE_CSS, SplitHandle } from './SplitHandle';
+import { WeekPane } from './WeekPane';
 
 /** Drag to move: the DragLayer's props but its month turn, which MonthView gives the pane (Ruling 5). */
 export type MonthDrag = Omit<DragLayerProps, 'children' | 'onNav'>;
@@ -69,11 +73,15 @@ export interface MonthViewProps {
   months: readonly MonthKey[];
   /** monthModels(store): a month's model, or null (it then draws as loading). */
   getMonth: (month: MonthKey) => MonthModel | null;
+  /** weekModels(store) in the Month's calendar: the week holding a day, or null (the week draws it loading). */
+  getWeek: (day: DayKey) => MonthModel | null;
+  /** The week's step (a chevron, a swipe, a lifted item on a chevron): the container moves the selection 7 days. */
+  onStepWeek: (delta: -1 | 1) => void;
   /** The month the pane was last sent to, and the day the list shows. */
   focus: MonthFocus;
   /** Where the pane goes: its month on mount, and again on each new seq (Today, the jump). */
   seek: { month: MonthKey; seq: number };
-  /** The upright split: collapsed or the month grown (the device's memory). */
+  /** The upright split: collapsed, the month grown, or the week (the device's memory). */
   split: MonthSplit;
   onSplit: (next: MonthSplit) => void;
   /** The selected day's list: dayRows(store, day), dayStatus(store, day) and dayNotices(store, day). */
@@ -196,6 +204,8 @@ function MonthRegion({
   dafYomi,
   months,
   getMonth,
+  getWeek,
+  onStepWeek,
   focus,
   seek,
   split,
@@ -254,9 +264,14 @@ function MonthRegion({
     return () => window.removeEventListener('resize', measure);
   }, [measure]);
 
-  const grown = !wide && split === 'grown';
-  const heights = box && !wide ? splitHeights(box.h, monthBarPx(hebrewDates), (box.w - GRID_PAD_PX) / 7, grown ? 'grown' : 'split', box.inset) : null;
+  /** The upright split's layout; null when wide (the side-by-side layout has none). */
+  const layout = wide ? null : split;
+  const grown = layout === 'grown';
+  const cellPx = box ? (box.w - GRID_PAD_PX) / 7 : 0;
+  const heights = box && layout ? splitHeights(box.h, monthBarPx(hebrewDates), cellPx, layout, box.inset) : null;
   const scrollerPx = heights && heights.scrollerPx > 0 ? heights.scrollerPx : null;
+  // The week shows once its row has a height (a region measured with room for it).
+  const week = layout === 'week' && heights !== null && heights.rowPx > 0;
 
   // Grown, a tap on a square selects it and collapses, so the person sees that day's list.
   const selectDay = useCallback(
@@ -271,39 +286,61 @@ function MonthRegion({
   const selectedDay = focus.selected;
   const retryDay = useCallback((source: SourceName) => onRetryMonth(monthOf(selectedDay, monthMode), source), [onRetryMonth, selectedDay, monthMode]);
 
-  const className = wide ? 'ch-mv is-wide' : grown ? 'ch-mv is-split is-grown' : 'ch-mv is-split';
+  const className = wide ? 'ch-mv is-wide' : grown ? 'ch-mv is-split is-grown' : week ? 'ch-mv is-split is-week' : 'ch-mv is-split';
   return (
     <div className={className} ref={regionRef}>
       <style>{MONTH_VIEW_CSS}</style>
       <span className="ch-mv-inset" ref={insetRef} aria-hidden="true" />
       {box ? (
         <>
-          <MonthPane
-            key={monthMode}
-            ref={paneRef}
-            months={months}
-            today={today}
-            weekStart={weekStart}
-            hebrewDates={hebrewDates}
-            monthMode={monthMode}
-            onMonthMode={onMonthMode}
-            getMonth={getMonth}
-            selected={focus.selected}
-            seek={seek}
-            scrollerPx={scrollerPx}
-            onSelectDay={selectDay}
-            onMonthInView={onMonthInView}
-            onNearMonths={onNearMonths}
-            onNeedMonths={onNeedMonths}
-            onToday={onToday}
-            onJump={onJump}
-            onRetryMonth={onRetryMonth}
-            onChooseCalendars={onChooseCalendars}
-          />
-          {wide ? null : (
+          {week && heights ? (
+            <WeekPane
+              key={monthMode}
+              ref={paneRef}
+              today={today}
+              weekStart={weekStart}
+              hebrewDates={hebrewDates}
+              monthMode={monthMode}
+              onMonthMode={onMonthMode}
+              getWeek={getWeek}
+              selected={focus.selected}
+              rowPx={heights.rowPx}
+              cellPx={cellPx}
+              onSelectDay={onSelectDay}
+              onStepWeek={onStepWeek}
+              onToday={onToday}
+              onJump={onJump}
+              onMonthInView={onMonthInView}
+              onNearMonths={onNearMonths}
+            />
+          ) : (
+            <MonthPane
+              key={monthMode}
+              ref={paneRef}
+              months={months}
+              today={today}
+              weekStart={weekStart}
+              hebrewDates={hebrewDates}
+              monthMode={monthMode}
+              onMonthMode={onMonthMode}
+              getMonth={getMonth}
+              selected={focus.selected}
+              seek={seek}
+              scrollerPx={scrollerPx}
+              onSelectDay={selectDay}
+              onMonthInView={onMonthInView}
+              onNearMonths={onNearMonths}
+              onNeedMonths={onNeedMonths}
+              onToday={onToday}
+              onJump={onJump}
+              onRetryMonth={onRetryMonth}
+              onChooseCalendars={onChooseCalendars}
+            />
+          )}
+          {layout === null ? null : (
             <>
               <style>{SPLIT_HANDLE_CSS}</style>
-              <SplitHandle split={grown ? 'grown' : 'split'} onToggle={onSplit} />
+              <SplitHandle split={layout} onToggle={onSplit} />
             </>
           )}
           <DayPanel
