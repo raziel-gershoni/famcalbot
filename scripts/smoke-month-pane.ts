@@ -2359,6 +2359,31 @@ async function main() {
     assert(squareOf(grid, 'Saturday, 3 October') !== null, 'the grid takes holidayMonths');
   });
 
+  await check('#67 the fold (owner 2026-12-06): with fold the pane is clipped to its bar and clipPx (overflow hidden, is-folding) and, while shift, the month in view moves up by row / weeks of its height, so the selected week reaches the top; both animate (200 ms), none under reduced motion; without fold neither', () => {
+    resetPane();
+    const ref = createRef<MonthPaneHandle>();
+    const props = paneProps(famcalStore());
+    const m = mount(paneIn('en', { ...props, scrollerPx: 294, fold: { row: 2, weeks: 5, clipPx: 49, shift: true } }, ref));
+    try {
+      flushFrames();
+      const section = byClass(m.container, 'ch-pane')[0];
+      assert(hasClass(section, 'is-folding') && section.style.blockSize === `${monthBarPx(true) + 49}px` && section.style.overflow === 'hidden', `clipped: ${section.className} ${section.style.blockSize} ${section.style.overflow}`);
+      assert(monthEl(m, '2026-10').style.transform === 'translateY(-40%)', `October up by 2/5: ${monthEl(m, '2026-10').style.transform}`);
+      assert(!monthEl(m, '2026-11').style.transform, 'only the month in view moves');
+      m.render(paneIn('en', { ...props, scrollerPx: 294, fold: { row: 2, weeks: 5, clipPx: 294, shift: false } }, ref));
+      assert(section.style.blockSize === `${monthBarPx(true) + 294}px` && monthEl(m, '2026-10').style.transform === 'none', `unshifted: ${section.style.blockSize} ${monthEl(m, '2026-10').style.transform}`);
+      m.render(paneIn('en', { ...props, scrollerPx: 294, fold: null }, ref));
+      assert(!hasClass(section, 'is-folding') && !section.style.blockSize && !section.style.overflow && !monthEl(m, '2026-10').style.transform, `no fold: ${section.className} ${show(section.style.blockSize)}`);
+    } finally {
+      m.unmount();
+    }
+    const fold = ruleOf(MONTH_PANE_CSS, '.ch-pane.is-folding');
+    const box = ruleOf(MONTH_PANE_CSS, '.ch-pane.is-folding .ch-pane-month');
+    assert(/block-size 200ms/.test(declOf(fold, 'transition') ?? '') && /transform 200ms/.test(declOf(box, 'transition') ?? ''), `the transitions: ${fold} ${box}`);
+    assert(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.ch-pane\.is-folding[^{]*\{[^}]*transition: none/.test(MONTH_PANE_CSS), 'none under reduced motion');
+    assert(lintCss(MONTH_PANE_CSS).length === 0, `lint: ${show(lintCss(MONTH_PANE_CSS))}`);
+  });
+
   await check('#54 React logged no warning', () => {
     assert(reactWarnings.length === 0, show(reactWarnings));
   });

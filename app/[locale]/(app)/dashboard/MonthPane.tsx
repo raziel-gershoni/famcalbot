@@ -59,9 +59,22 @@ import { useNavDrop } from './DragSurface';
 import { MONTH_SQUARES_CSS, MonthSquaresGrid } from './MonthSquares';
 import { HebrewCalendarIcon } from './calendar-icons';
 
-/** The pane's imperative side: a month back or forward (the chevrons, and a lifted item resting on one). */
+/** The pane's imperative side: a month back or forward (the chevrons, and a lifted item resting on one); the week's is a week. */
 export interface MonthPaneHandle {
   step(delta: -1 | 1): void;
+}
+
+/**
+ * The fold between the month and the week (owner 2026-12-06), MonthView's: the pane clipped to its
+ * bar and `clipPx` of its scroller, and, while `shift`, the month in view moved up by `row` of its
+ * `weeks` rows, so the selected week reaches the top. MonthView sets the start, then the end a
+ * frame later; the CSS animates between them.
+ */
+export interface PaneFold {
+  row: number;
+  weeks: number;
+  clipPx: number;
+  shift: boolean;
 }
 
 export interface MonthPaneProps {
@@ -98,6 +111,8 @@ export interface MonthPaneProps {
   onRetryMonth: (month: MonthKey, source: SourceName) => void;
   /** "Choose again" on a calendars-gone pill: the existing select-calendars page. */
   onChooseCalendars: () => void;
+  /** The fold to or from the week while it runs; null or absent otherwise. */
+  fold?: PaneFold | null;
   /** React 19's ref prop: step. */
   ref?: Ref<MonthPaneHandle>;
 }
@@ -111,7 +126,7 @@ const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 let motionWarned = false;
 
 /** Whether the person asked for less motion; false where there is no matchMedia (logged once if it throws). */
-function reducedMotion(): boolean {
+export function reducedMotion(): boolean {
   try {
     return typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION_QUERY).matches === true;
   } catch (err) {
@@ -124,7 +139,7 @@ function reducedMotion(): boolean {
 }
 
 /** Runs `run` on the next frame (a timer where there is no requestAnimationFrame); returns its cancel. */
-function nextFrame(run: () => void): () => void {
+export function nextFrame(run: () => void): () => void {
   if (typeof window.requestAnimationFrame === 'function') {
     const id = window.requestAnimationFrame(run);
     return () => window.cancelAnimationFrame(id);
@@ -265,7 +280,7 @@ type Size = { width: number; height: number };
 const realSize = (size: Size | null): size is Size => size !== null && size.width > 0 && size.height > 0;
 
 export function MonthPane(props: MonthPaneProps) {
-  const { months, today, weekStart, hebrewDates, monthMode, getMonth, selected, seek, scrollerPx, ref } = props;
+  const { months, today, weekStart, hebrewDates, monthMode, getMonth, selected, seek, scrollerPx, fold, ref } = props;
   const t = useTranslations('calendarHome');
   const locale = useLocale();
 
@@ -564,9 +579,12 @@ export function MonthPane(props: MonthPaneProps) {
   const showToday = selected !== today || inView !== monthOf(today, monthMode);
   const showMode = hebrewDates && props.onMonthMode !== undefined;
   const rootStyle = { '--ch-pane-bar': `${monthBarPx(hebrewDates) - WEEKDAYS_PX}px` } as CSSProperties;
+  // The fold: the pane clipped to its bar and the fold's height, the month in view shifted up to the selected week.
+  const paneStyle: CSSProperties = fold ? { ...rootStyle, blockSize: `${monthBarPx(hebrewDates) + fold.clipPx}px`, overflow: 'hidden' } : rootStyle;
+  const foldStyle: CSSProperties | undefined = fold ? { transform: fold.shift && fold.weeks > 0 ? `translateY(${(-100 * fold.row) / fold.weeks}%)` : 'none' } : undefined;
 
   return (
-    <section className="ch-pane" dir={locale === 'he' ? 'rtl' : 'ltr'} style={rootStyle}>
+    <section className={fold ? 'ch-pane is-folding' : 'ch-pane'} dir={locale === 'he' ? 'rtl' : 'ltr'} style={paneStyle}>
       <style>{MONTH_SQUARES_CSS}</style>
       <style>{MONTH_PANE_CSS}</style>
       <PaneBar
@@ -584,7 +602,7 @@ export function MonthPane(props: MonthPaneProps) {
           if (!drawn.has(month)) return <div key={month} className="ch-pane-month" data-month={month} />;
           const model = modelFor(getMonth, month, weekStart, today);
           return (
-            <div key={month} className="ch-pane-month" data-month={month}>
+            <div key={month} className="ch-pane-month" data-month={month} style={month === inView ? foldStyle : undefined}>
               <MonthSquaresGrid
                 model={model}
                 month={month}
@@ -836,5 +854,17 @@ export const MONTH_PANE_CSS = `
 .ch-pane-month {
   block-size: 100%;
   scroll-snap-align: start;
+}
+.ch-pane.is-folding {
+  transition: block-size 200ms ease-out;
+}
+.ch-pane.is-folding .ch-pane-month {
+  transition: transform 200ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ch-pane.is-folding,
+  .ch-pane.is-folding .ch-pane-month {
+    transition: none;
+  }
 }
 `;

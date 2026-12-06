@@ -38,10 +38,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useTranslations } from 'next-intl';
 import { MIN_YEAR_BIRTH } from '@/src/lib/calendar-view/year-limits';
 import { sameItemRow, type AgendaRow } from '@/src/lib/calendar-view/agenda';
-import { monthOf, type MonthKey } from '@/src/lib/calendar-view/grid';
+import { monthOf, weekRowOf, type MonthKey } from '@/src/lib/calendar-view/grid';
 import type { MonthSplit } from '@/src/lib/calendar-view/home-storage';
 import { monthBarPx, type MonthFocus, type MonthModel, type MonthNotice } from '@/src/lib/calendar-view/month';
-import { GRID_PAD_PX, WIDE_QUERY, splitHeights } from '@/src/lib/calendar-view/month-layout';
+import { GRID_PAD_PX, SETTLE_MS, WIDE_QUERY, splitHeights, type SplitLayout } from '@/src/lib/calendar-view/month-layout';
 import type { MonthMode } from '@/src/lib/calendar-view/month-mode';
 import type { DayStatus } from '@/src/lib/calendar-view/store';
 import type { DayKey, SourceName, WeekStart } from '@/src/lib/calendar-view/types';
@@ -50,7 +50,7 @@ import { DatePickerSheet } from './DatePickerSheet';
 import { DayPanel } from './DayPanel';
 import { DragLayer, type DragLayerProps } from './DragSurface';
 import { ItemSheet, type SheetActions } from './ItemSheet';
-import { MonthPane, type MonthPaneHandle } from './MonthPane';
+import { MonthPane, nextFrame, reducedMotion, type MonthPaneHandle, type PaneFold } from './MonthPane';
 import { SPLIT_HANDLE_CSS, SplitHandle } from './SplitHandle';
 import { WeekPane } from './WeekPane';
 
@@ -118,6 +118,33 @@ export interface MonthViewProps {
 
 /** The region's size and its bottom safe area (the probe's height). */
 type Box = { h: number; w: number; inset: number };
+
+/**
+ * The fold between the split and the week (owner 2026-12-06) while it runs: into the week ('fold':
+ * the month stays, clipped from the split's height to the week row's while the selected week moves
+ * to the top, and the week comes after) or out of it ('unfold': the month comes clipped to the row
+ * with the week at the top, and opens). `row` of `weeks` is the selected week in its month; phase 0
+ * is the start, drawn first, phase 1 the end, a frame later, which the CSS animates to.
+ */
+type Fold = { kind: 'fold' | 'unfold'; row: number; weeks: number; phase: 0 | 1 };
+
+/**
+ * The fold a change of the split's layout starts: from the split into the week while the selected day
+ * lies in the month in view (`paneMonth`), out of the week into the split; none under reduced motion,
+ * wide, or for any other change. A step back during a fold drops it (the month is still there).
+ */
+function foldFor(was: SplitLayout | null, now: SplitLayout | null, running: Fold | null, paneMonth: MonthKey | null, selected: DayKey, monthMode: MonthViewProps['monthMode'], weekStart: MonthViewProps['weekStart']): Fold | null {
+  if (reducedMotion()) return null;
+  if (was === 'split' && now === 'week') {
+    const at = paneMonth ? weekRowOf(paneMonth, selected, weekStart) : null;
+    return at ? { kind: 'fold', ...at, phase: 0 } : null;
+  }
+  if (was === 'week' && now === 'split' && running?.kind !== 'fold') {
+    const at = weekRowOf(monthOf(selected, monthMode), selected, weekStart);
+    return at ? { kind: 'unfold', ...at, phase: 0 } : null;
+  }
+  return null;
+}
 
 /** The open sheet's item as the selected day's latest rows have it (a refetch may have changed it), else as it was tapped. */
 function latestRow(rows: readonly AgendaRow[], selected: AgendaRow): AgendaRow {
@@ -269,9 +296,51 @@ function MonthRegion({
   const grown = layout === 'grown';
   const cellPx = box ? (box.w - GRID_PAD_PX) / 7 : 0;
   const heights = box && layout ? splitHeights(box.h, monthBarPx(hebrewDates), cellPx, layout, box.inset) : null;
-  const scrollerPx = heights && heights.scrollerPx > 0 ? heights.scrollerPx : null;
-  // The week shows once its row has a height (a region measured with room for it).
-  const week = layout === 'week' && heights !== null && heights.rowPx > 0;
+  /** The collapsed split's heights: the month's while it folds into the week, and the week's row. */
+  const splitPx = box && layout ? splitHeights(box.h, monthBarPx(hebrewDates), cellPx, 'split', box.inset) : null;
+
+  // The fold (owner 2026-12-06): started in the render that sees the layout change, so the month is never
+  // unmounted and mounted again in between; the month in view is the pane's own report.
+  const [paneMonth, setPaneMonth] = useState<MonthKey | null>(null);
+  const reportInView = useCallback(
+    (month: MonthKey) => {
+      setPaneMonth(month);
+      onMonthInView(month);
+    },
+    [onMonthInView],
+  );
+  const [fold, setFold] = useState<Fold | null>(null);
+  const [seenLayout, setSeenLayout] = useState<SplitLayout | null>(layout);
+  if (seenLayout !== layout) {
+    setSeenLayout(layout);
+    setFold(foldFor(seenLayout, layout, fold, paneMonth, focus.selected, monthMode, weekStart));
+  }
+  // Phase 0 is drawn first; two frames later (so the start has been styled) the end, then SETTLE_MS to the end of it.
+  useEffect(() => {
+    if (!fold) return;
+    if (fold.phase === 0) {
+      let inner: (() => void) | null = null;
+      const outer = nextFrame(() => {
+        inner = nextFrame(() => setFold((f) => (f === fold ? { ...fold, phase: 1 } : f)));
+      });
+      return () => {
+        outer();
+        inner?.();
+      };
+    }
+    const timer = setTimeout(() => setFold((f) => (f === fold ? null : f)), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [fold]);
+
+  const weekRowPx = splitPx ? splitPx.rowPx : 0;
+  // The week shows once its row has a height (a region measured with room for it), and the fold into it has ended.
+  const week = layout === 'week' && weekRowPx > 0 && fold?.kind !== 'fold';
+  // The month's scroller: the layout's, or the split's while it folds into the week.
+  const monthPx = layout === 'week' ? splitPx?.scrollerPx : heights?.scrollerPx;
+  const scrollerPx = monthPx !== undefined && monthPx > 0 ? monthPx : null;
+  const into = fold !== null && (fold.kind === 'fold') === (fold.phase === 1);
+  const paneFold: PaneFold | null =
+    fold && splitPx ? { row: fold.row, weeks: fold.weeks, clipPx: into ? weekRowPx : splitPx.scrollerPx, shift: into } : null;
 
   // Grown, a tap on a square selects it and collapses, so the person sees that day's list.
   const selectDay = useCallback(
@@ -293,7 +362,7 @@ function MonthRegion({
       <span className="ch-mv-inset" ref={insetRef} aria-hidden="true" />
       {box ? (
         <>
-          {week && heights ? (
+          {week ? (
             <WeekPane
               key={monthMode}
               ref={paneRef}
@@ -304,13 +373,13 @@ function MonthRegion({
               onMonthMode={onMonthMode}
               getWeek={getWeek}
               selected={focus.selected}
-              rowPx={heights.rowPx}
+              rowPx={weekRowPx}
               cellPx={cellPx}
               onSelectDay={onSelectDay}
               onStepWeek={onStepWeek}
               onToday={onToday}
               onJump={onJump}
-              onMonthInView={onMonthInView}
+              onMonthInView={reportInView}
               onNearMonths={onNearMonths}
             />
           ) : (
@@ -327,8 +396,9 @@ function MonthRegion({
               selected={focus.selected}
               seek={seek}
               scrollerPx={scrollerPx}
+              fold={paneFold}
               onSelectDay={selectDay}
-              onMonthInView={onMonthInView}
+              onMonthInView={reportInView}
               onNearMonths={onNearMonths}
               onNeedMonths={onNeedMonths}
               onToday={onToday}

@@ -3271,6 +3271,60 @@ async function main() {
     }
   });
 
+  await check('#47e the fold (owner 2026-12-06): dragged up, the month stays while it folds (clipped to the split\'s height, then the week row\'s with October\'s row 2 of 5 moved to the top) and the week comes after SETTLE_MS; tapped back, the month comes clipped to the row and shifted, then opens to the split\'s height, and the fold ends; reduced motion and a selected day outside the month in view skip it; a step back during a fold lands on the split', async () => {
+    resetHome();
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    const pane = () => byClass(m.container, 'ch-pane')[0];
+    const hasCls = (el: FakeElement | undefined, cls: string) => (el?.className ?? '').split(' ').includes(cls);
+    const octBox = () => byData(m.container, 'month', '2026-10');
+    const bar = monthBarPx(true);
+    const press = (dy: number) => {
+      const h = handle(m);
+      assert(h, 'no handle');
+      m.fire(h, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
+      m.fire(h, 'pointerup', { pointerId: 1, clientY: 300 + dy, button: 0, isPrimary: true });
+      m.click(h);
+    };
+    const wait = (ms: number) => React.act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    try {
+      await openMonth(m);
+      press(-30);
+      assert(!weekStrip(m) && hasCls(pane(), 'is-folding') && pane().style.blockSize === `${bar + splitPx(false)}px` && octBox().style.transform === 'none', `the fold's start: ${pane().className} ${pane().style.blockSize} ${octBox().style.transform}`);
+      flushFrames();
+      assert(pane().style.blockSize === `${bar + weekRowPx()}px` && octBox().style.transform === 'translateY(-40%)', `folding: ${pane().style.blockSize} ${octBox().style.transform}`);
+      assert(scroller(m).style.blockSize === `${splitPx(false)}px`, `the scroller keeps the split's height while it folds: ${scroller(m).style.blockSize}`);
+      await wait(SETTLE_MS + 30);
+      assert(weekStrip(m) && !hasCls(pane(), 'is-folding') && hasCls(pane(), 'is-week'), 'the week after the fold');
+      press(4);
+      assert(!weekStrip(m) && hasCls(pane(), 'is-folding') && pane().style.blockSize === `${bar + weekRowPx()}px` && octBox().style.transform === 'translateY(-40%)', `the unfold's start: ${pane().style.blockSize} ${octBox().style.transform}`);
+      flushFrames();
+      assert(pane().style.blockSize === `${bar + splitPx(false)}px` && octBox().style.transform === 'none', `unfolding: ${pane().style.blockSize}`);
+      await wait(SETTLE_MS + 30);
+      assert(!hasCls(pane(), 'is-folding') && !pane().style.blockSize && paneAt(m) === '2026-10', `unfolded: ${pane().className} ${show(pane().style.blockSize)} ${paneAt(m)}`);
+      // A step back during the fold: the split, the fold dropped, no week.
+      press(-30);
+      flushFrames();
+      press(4);
+      await wait(SETTLE_MS + 30);
+      assert(!weekStrip(m) && !hasCls(pane(), 'is-folding') && storedSplit() === 'split' && paneAt(m) === '2026-10', `back during the fold: ${storedSplit()} ${pane().className}`);
+      // The selected day not in the month in view: the week at once.
+      scrollPaneTo(m, '2026-12');
+      press(-30);
+      assert(weekStrip(m) && !byClass(m.container, 'is-folding').length, 'no fold from another month');
+      press(4);
+      await wait(SETTLE_MS + 30);
+      // Reduced motion: neither way animates.
+      media.set('(prefers-reduced-motion: reduce)', true);
+      press(-30);
+      assert(weekStrip(m) && !byClass(m.container, 'is-folding').length, 'reduced motion: the week at once');
+      press(4);
+      assert(!weekStrip(m) && !byClass(m.container, 'is-folding').length && byClass(m.container, 'ch-pane-scroller').length === 1, 'reduced motion: the month at once');
+    } finally {
+      m.unmount();
+    }
+  });
+
   await check('#48 the device\'s memory (spec §3): a stored v1 "browse" opens grown once (written as v2, v1 removed), a v1 "picked" collapsed; a stored v2 wins and leaves a v1 alone; a new visit selects today with no BackButton and asks today\'s month, the one after, then the one before', async () => {
     for (const [v1, want] of [['browse', 'grown'], ['picked', 'split']] as const) {
       resetHome();
