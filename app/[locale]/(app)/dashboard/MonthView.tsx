@@ -1,8 +1,8 @@
 'use client';
 
-// The Month tab (responsive home release 2, spec §1–§4; Rulings 1–10): one screen, the month
+// The Month (responsive home release 2, spec §1–§4; Rulings 1–10): one screen, the month
 // and the selected day's list together. Presentational: CalendarHome owns the store, the
-// fetches, the focus (the month sought and the selected day), the split's memory, and
+// fetches, the focus (the month sought and the selected day), the view (kept for the session), and
 // Telegram's BackButton and swipes. This file lays the parts out and measures the room.
 //
 // - The region (.ch-mv) is the rest of the viewport under the header and the tab bar
@@ -82,10 +82,12 @@ export interface MonthViewProps {
   focus: MonthFocus;
   /** Where the pane goes: its month on mount, and again on each new seq (Today, the jump). */
   seek: { month: MonthKey; seq: number };
-  /** The upright split: collapsed, the month grown, or the week (the device's memory). */
+  /** The upright split: collapsed, the month grown, or the week (the session's view). */
   split: MonthSplit;
   /** The handle, the peek, a square while grown: the next view (the week's step up is the Agenda). */
   onSplit: (next: HomeView) => void;
+  /** Upright, a visually hidden "Agenda" button before the handle (a screen reader's way back; a click is the handle's tap). */
+  onAgenda?: () => void;
   /** The selected day's list: dayRows(store, day), dayStatus(store, day) and dayNotices(store, day). */
   dayRows: { rows: AgendaRow[]; status: DayStatus; notices: MonthNotice[] };
   /** homeNotices(store).unavailableCalendars: chosen Google calendars that are gone. */
@@ -239,6 +241,7 @@ function MonthRegion({
   seek,
   split,
   onSplit,
+  onAgenda,
   dayRows,
   unavailableCalendars,
   banners,
@@ -359,6 +362,7 @@ function MonthRegion({
   const retryDay = useCallback((source: SourceName) => onRetryMonth(monthOf(selectedDay, monthMode), source), [onRetryMonth, selectedDay, monthMode]);
 
   const className = wide ? 'ch-mv is-wide' : grown ? 'ch-mv is-split is-grown' : week ? 'ch-mv is-split is-week' : 'ch-mv is-split';
+  const t = useTranslations('calendarHome');
   return (
     <div className={className} ref={regionRef}>
       <style>{MONTH_VIEW_CSS}</style>
@@ -413,6 +417,11 @@ function MonthRegion({
           {layout === null ? null : (
             <>
               <style>{SPLIT_HANDLE_CSS}</style>
+              {onAgenda ? (
+                <button type="button" className="ch-visually-hidden" onClick={onAgenda}>
+                  {t('tabs.agenda')}
+                </button>
+              ) : null}
               <SplitHandle split={layout} onToggle={onSplit} />
             </>
           )}

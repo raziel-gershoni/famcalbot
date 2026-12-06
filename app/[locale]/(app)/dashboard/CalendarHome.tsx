@@ -1304,6 +1304,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   };
   // A wide screen's buttons: the Agenda, or the Month at the split.
   const switchTab = (next: HomeTab) => changeView(next === 'agenda' ? 'agenda' : 'split');
+  /** A panel's box: a tabpanel labelled by its button while the buttons show, a plain box otherwise. */
+  const panelAttrs = (id: HomeTab) => (tabsShown ? { role: 'tabpanel', id: PANEL_IDS[id], 'aria-labelledby': TAB_IDS[id] } : {});
   // The focus changes (a square, Today, the jump): the item sheet of another day closes with it.
   const changeFocus = (next: MonthFocus) => {
     if (focus === null || next === focus) return;
@@ -1445,6 +1447,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         seek={{ month: focus.month, seq: seekSeq }}
         split={view === 'agenda' ? 'split' : view}
         onSplit={changeView}
+        onAgenda={() => changeView('agenda')}
         dayRows={dayList}
         unavailableCalendars={held.unavailable}
         banners={banners}
@@ -1500,17 +1503,17 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         <AgendaRegion onStep={changeView} top={banners}>
           {agendaView}
         </AgendaRegion>
-      ) : tabsShown ? (
+      ) : (
+        // The same two boxes wide and upright, so turning the phone never mounts the Month again (it keeps the month
+        // in view); they are the buttons' tabpanels only while the buttons show.
         <>
-          <div role="tabpanel" id={PANEL_IDS.agenda} aria-labelledby={TAB_IDS.agenda} hidden={activeTab !== 'agenda'}>
+          <div {...panelAttrs('agenda')} hidden={activeTab !== 'agenda'}>
             {activeTab === 'agenda' ? agendaView : null}
           </div>
-          <div role="tabpanel" id={PANEL_IDS.month} aria-labelledby={TAB_IDS.month} hidden={activeTab !== 'month'}>
+          <div {...panelAttrs('month')} hidden={activeTab !== 'month'}>
             {activeTab === 'month' ? <Suspense fallback={<MonthLoading />}>{monthView}</Suspense> : null}
           </div>
         </>
-      ) : (
-        <Suspense fallback={<MonthLoading />}>{monthView}</Suspense>
       )}
       {sheet === 'send' ? <SendSheet userId={userId} locale={locale} today={facts?.today ?? null} weekStart={facts?.weekStart ?? null} lookahead7={lookahead7} onClose={closeSheet} /> : null}
       {sheet === 'forecast' && sheetWeather ? <ForecastSheet weather={sheetWeather} locale={locale} nowMs={forecastAt} onClose={closeSheet} /> : null}

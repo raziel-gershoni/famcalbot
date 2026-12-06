@@ -2400,14 +2400,21 @@ async function main() {
 
   await check('#68 the Agenda step (owner 2026-12-06): the region (the Month\'s box, the same declarations as .ch-mv), the handle on top ("Show the month bigger", not expanded), then the scroller holding the banners first and the Agenda; the scroller scrolls on its own and pads its end by the bottom safe area; a drag down or a tap on the handle asks for the week, a drag up nothing; lint clean', () => {
     const html = markup(renderToString(inHome('en', createElement(AgendaRegion, { onStep: noop, top: createElement('div', { className: 'probe-top' }) }, createElement('div', { className: 'probe-agenda' })))));
-    assert(/<div class="ch-agenda-region"><button type="button" class="ch-handle" aria-expanded="false" aria-label="Show the month bigger">/.test(html), `the region and its handle: ${html.slice(0, 400)}`);
+    assert(/<div class="ch-agenda-region"><button type="button" class="ch-handle" aria-expanded="false" aria-label="Show the week">/.test(html), `the region and its handle, named for what a tap does (final review I1): ${html.slice(0, 400)}`);
+    for (const [locale, label] of [['he', 'הצגת השבוע'], ['ru', 'Показать неделю']] as const) {
+      const h = markup(renderToString(inHome(locale, createElement(AgendaRegion, { onStep: noop }))));
+      assert(h.includes(`aria-label="${label}"`), `${locale}: ${/aria-label="[^"]*"/.exec(h)?.[0]}`);
+    }
     const sc = html.indexOf('<div class="ch-agenda-scroller">');
     assert(sc > 0 && html.indexOf('probe-top') > sc && html.indexOf('probe-agenda') > html.indexOf('probe-top'), 'the scroller: the banners, then the Agenda');
     const decls = (css: string, sel: string) => ruleOf(css, sel).replace(/\s+/g, ' ').trim();
     assert(decls(AGENDA_REGION_CSS, '.ch-agenda-region') === decls(MONTH_VIEW_CSS, '.ch-mv'), 'the same box as the Month\'s region');
     const scroller = ruleOf(AGENDA_REGION_CSS, '.ch-agenda-scroller');
     assert(declOf(scroller, 'overflow-y') === 'auto' && declOf(scroller, 'overscroll-behavior') === 'contain' && /safe-area-inset-bottom/.test(declOf(scroller, 'padding-block-end') ?? ''), `the scroller: ${scroller}`);
-    assert(declOf(ruleOf(AGENDA_REGION_CSS, '.ch-agenda-region > .ch-handle'), 'z-index') === '1', 'the handle over the scroller');
+    // Over the scroller and its sticky day bands (z-index 2), so its 44 px touch area stays whole once the Agenda scrolls (final review M2).
+    assert(declOf(ruleOf(AGENDA_REGION_CSS, '.ch-agenda-region > .ch-handle'), 'z-index') === '3', 'the handle over the day bands');
+    // The day bands stick to the scroller's top, not below Telegram's safe areas (those are the page's; final review M1).
+    assert(declOf(ruleOf(AGENDA_REGION_CSS, '.ch-agenda-scroller .ch-day-head'), 'top') === '0', 'the bands stick at the scroller\'s top');
     assert(lintCss(AGENDA_REGION_CSS).length === 0, `lint: ${show(lintCss(AGENDA_REGION_CSS))}`);
     const seen: string[] = [];
     const m = mount(inIntl('en', createElement(AgendaRegion, { onStep: (next) => void seen.push(next) }, null)));

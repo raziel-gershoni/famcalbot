@@ -3063,7 +3063,7 @@ async function main() {
       const scroller = byClass(m.container, 'ch-agenda-scroller')[0];
       assert(scroller && closestClass(byClass(m.container, 'ch-banners')[0] ?? null, 'ch-agenda-scroller') === scroller && closestClass(byClass(m.container, 'ch-agenda')[0] ?? null, 'ch-agenda-scroller') === scroller, 'the banners and the Agenda in the region\'s scroller');
       assert(byClass(m.container, 'ch-home-top')[0]?.className === 'ch-home-top', 'the full header on the Agenda step (no is-month)');
-      assert(handle(m)?.getAttribute('aria-label') === 'Show the month bigger' && handle(m)?.getAttribute('aria-expanded') === 'false', 'the handle');
+      assert(handle(m)?.getAttribute('aria-label') === 'Show the week' && handle(m)?.getAttribute('aria-expanded') === 'false', `the handle, named for what a tap does: ${handle(m)?.getAttribute('aria-label')}`);
       m.click(button(m.container, 'Dentist'));
       assert(byRole(m.container, 'dialog').length === 1, 'the item sheet over the Agenda step');
       await tap(m, handle(m) as FakeNode);
@@ -3078,6 +3078,15 @@ async function main() {
       assertHas(m.text(), [`Today ${ref.dayShort('en-GB', day(0))} 4 Cheshvan`, 'Show next week'], 'the Agenda again');
       await openMonth(m);
       assert(monthShown(m) && storedSplit() === 'split', `down twice: the split: ${storedSplit()}`);
+      // A screen reader's way back (final review I1): a visually hidden "Agenda" button before the handle on every Month step.
+      const back = byClass(region(m) as FakeNode, 'ch-visually-hidden').filter((e) => e.localName === 'button');
+      assert(back.length === 1 && back[0].textContent === 'Agenda' && back[0].getAttribute('type') === 'button', `the hidden Agenda button: ${back.length}`);
+      const kids = (region(m) as FakeElement).childNodes.filter((c): c is FakeElement => c instanceof FakeElement && c.localName !== 'style');
+      assert(kids.indexOf(back[0]) >= 0 && kids.indexOf(back[0]) === kids.indexOf(handle(m) as FakeElement) - 1, 'right before the handle');
+      await tap(m, back[0]);
+      assert(byClass(m.container, 'ch-agenda-region').length === 1 && storedSplit() === 'agenda', `its press: the Agenda step: ${storedSplit()}`);
+      await openMonth(m);
+      assert(storedSplit() === 'split', 'the split again, for the remount below');
     } finally {
       m.unmount();
       fakeWindow.Telegram = undefined;
@@ -3741,6 +3750,28 @@ async function main() {
       } finally {
         m.unmount();
       }
+    }
+  });
+
+  await check('#53b turning the phone keeps the Month where it is (final review I2): scrolled to December with today selected, the Month turned wide and back upright stays on December (it is never mounted again), and wide shows no hidden Agenda button', async () => {
+    resetHome();
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      flushFrames();
+      await settle();
+      scrollPaneTo(m, '2026-12');
+      await settle();
+      const pane = byClass(m.container, 'ch-pane')[0];
+      assert(paneAt(m) === '2026-12', `December in view: ${paneAt(m)}`);
+      await setWide(true);
+      assert(region(m)?.className === 'ch-mv is-wide' && paneAt(m) === '2026-12' && byClass(m.container, 'ch-pane')[0] === pane, `wide: December, the same pane: ${paneAt(m)}`);
+      assert(byClass(region(m) as FakeNode, 'ch-visually-hidden').filter((e) => e.localName === 'button').length === 0, 'wide: the buttons, no hidden one');
+      await setWide(false);
+      assert(paneAt(m) === '2026-12' && byClass(m.container, 'ch-pane')[0] === pane, `upright again: December, the same pane: ${paneAt(m)}`);
+    } finally {
+      m.unmount();
     }
   });
 

@@ -1,9 +1,10 @@
 'use client';
 
 // The calendar home's tab bar (spec §7.1, §7.7; Plan E Rulings 1 and 2; the approved
-// Main.dc.html): Agenda and Month as one segmented control under the header.
-// Presentational: the container (CalendarHome) holds the tab, remembers it
-// (home-storage's readHomeTab / writeHomeTab) and decides when the bar shows (Ruling 1).
+// Main.dc.html): Agenda and Month as one segmented control under the header, on a wide
+// screen only (owner 2026-12-06, decision 1A: upright, the split's handle steps to the
+// Agenda). Presentational: the container (CalendarHome) holds the view, remembers it for
+// the session (home-storage's readHomeView / writeHomeView) and decides when the bar shows.
 //
 // - A tablist named by tabs.label, then two tabs. Each tab has its id (TAB_IDS),
 //   aria-selected, and aria-controls naming its panel (PANEL_IDS). The container gives

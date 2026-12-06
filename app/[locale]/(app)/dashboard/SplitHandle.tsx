@@ -6,7 +6,8 @@
 // handle on top of it). A drag moves one step: down grows (Agenda → week → split → grown), up
 // shrinks (grown → split → week → Agenda). A tap or Enter/Space toggles the split and the grown
 // month as before, from the week opens the split and from the Agenda the week. ArrowUp and
-// ArrowDown step as a drag up and down does. It is never a drag source (an item lifted from a list is the drag
+// ArrowDown step as a drag up and down does. Its name says what a tap does: "Show the month
+// bigger" / "smaller", and on the Agenda "Show the week". It is never a drag source (an item lifted from a list is the drag
 // library's; this is not), and only it carries touch-action: none so the finger moves the bar, not
 // the page.
 //
@@ -106,7 +107,7 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
       type="button"
       className="ch-handle"
       aria-expanded={grown}
-      aria-label={grown ? t('month.showSmaller') : t('month.showBigger')}
+      aria-label={grown ? t('month.showSmaller') : split === 'agenda' ? t('month.showWeek') : t('month.showBigger')}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}

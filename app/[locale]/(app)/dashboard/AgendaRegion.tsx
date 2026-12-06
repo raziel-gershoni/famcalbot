@@ -8,7 +8,9 @@
 // open (decision 2B), so it never waits for the Month to load.
 //
 // - The region is the Month's box (region-css.ts), clipping; the handle's 44 px touch area reaches
-//   over the scroller's top (z-index 1), as over the day list's.
+//   over the scroller's top, above its sticky day bands (z-index 3 over their 2; under the sheets'
+//   50), so it stays whole once the Agenda scrolls. The bands stick to the scroller's top (the
+//   Agenda's own rule keeps them under Telegram's safe areas, which are the page's).
 // - The scroller keeps its scroll to itself and pads its end by the bottom safe area (the home
 //   indicator), as the day list does. `top` (the home's banners) comes first in it, as above the
 //   Agenda tab.
@@ -47,7 +49,7 @@ export const AGENDA_REGION_CSS = `
 .ch-agenda-region {${REGION_DECLS}}
 .ch-agenda-region > .ch-handle {
   flex: none;
-  z-index: 1;
+  z-index: 3;
 }
 .ch-agenda-scroller {
   flex: 1 1 0;
@@ -56,5 +58,8 @@ export const AGENDA_REGION_CSS = `
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-block-end: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+}
+.ch-agenda-scroller .ch-day-head {
+  top: 0;
 }
 `;
