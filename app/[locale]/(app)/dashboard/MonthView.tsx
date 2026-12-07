@@ -41,13 +41,13 @@
 //   DragLayer (DragSurface), so the list's rows and the large squares' chips lift and drop on
 //   any square; resting on a chevron scrolls the pane a month (Ruling 5). The Agenda has none.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslations } from 'next-intl';
 import { MIN_YEAR_BIRTH } from '@/src/lib/calendar-view/year-limits';
 import { sameItemRow, type AgendaRow } from '@/src/lib/calendar-view/agenda';
-import { monthOf, weekRowOf, type MonthKey } from '@/src/lib/calendar-view/grid';
+import { monthFirstDay, monthOf, weekRowOf, type MonthKey } from '@/src/lib/calendar-view/grid';
 import type { HomeView, MonthSplit } from '@/src/lib/calendar-view/home-storage';
-import { monthBarPx, type MonthFocus, type MonthModel, type MonthNotice } from '@/src/lib/calendar-view/month';
+import { monthBarPx, withWeekRow, type MonthFocus, type MonthModel, type MonthNotice } from '@/src/lib/calendar-view/month';
 import { GRID_PAD_PX, SETTLE_MS, WIDE_QUERY, splitHeights, type SplitLayout } from '@/src/lib/calendar-view/month-layout';
 import type { MonthMode } from '@/src/lib/calendar-view/month-mode';
 import type { DayStatus } from '@/src/lib/calendar-view/store';
@@ -93,7 +93,7 @@ export interface MonthViewProps {
   /** The upright split: collapsed, the month grown, or the week (the session's view). */
   split: MonthSplit;
   /** The handle, the peek, a square while grown: the next view (the week's step up is the Agenda). */
-  onSplit: (next: HomeView) => void;
+  onSplit: (next: HomeView, opts?: { select?: DayKey }) => void;
   /** Upright, a visually hidden "Agenda" button before the handle (a screen reader's way back; a click is the handle's tap). */
   onAgenda?: () => void;
   /** The week was opened from the Agenda step (read on mount): its pane opens from 0 (owner 2026-12-07). */
@@ -391,6 +391,26 @@ function MonthRegion({
   // The week's pane between the week and the Agenda: its full height (the bar, the weekday row, the row) or 0.
   const weekClip = fold && (fold.kind === 'close' || fold.kind === 'open') ? ((fold.kind === 'close') === (fold.phase === 0) ? monthBarPx(hebrewDates) + weekRowPx : 0) : null;
 
+  // The day a drag folds the month into the week around (owner 2026-12-07, "dragging can show one date range, releasing
+  // jumps to another"): the selected day when it is in the month in view; else today when it is; else that month's first
+  // day. The drag shows that day's week, and a release on the week or the Agenda selects it, so what the finger saw is
+  // what it gets.
+  const anchorMonth = paneMonth ?? monthOf(focus.selected, monthMode);
+  const anchorDay =
+    monthOf(focus.selected, monthMode) === anchorMonth ? focus.selected : monthOf(today, monthMode) === anchorMonth ? today : monthFirstDay(anchorMonth) || focus.selected;
+  // While the month folds into the week or a finger drags between them, the selected week's row draws all 7 days, as the
+  // week row does (a month's row leaves another month's days blank), so no day comes or goes at the hand-over.
+  const fillRow = livePane === 'month' || fold?.kind === 'fold' || fold?.kind === 'unfold';
+  const paneGetMonth = useMemo(() => {
+    if (!fillRow) return getMonth;
+    const week = getWeek(anchorDay);
+    const month = monthOf(anchorDay, monthMode);
+    return (key: MonthKey) => {
+      const model = getMonth(key);
+      return model && week && key === month ? withWeekRow(model, week, anchorDay) : model;
+    };
+  }, [fillRow, getMonth, getWeek, anchorDay, monthMode]);
+
   // The handle that follows the finger (owner 2026-12-07; live-split.ts): this region is the controller's target while
   // upright. A frame writes the region directly (data-live and two CSS variables, and the selected week's month shifted
   // inline), never rendering but when the pane under the finger changes; a release clears that and starts the transition
@@ -401,9 +421,9 @@ function MonthRegion({
     box && layout !== null && splitPx && weekRowPx > 0
       ? { week: bar + weekRowPx, split: bar + splitPx.scrollerPx, grown: bar + splitHeights(box.h, bar, cellPx, 'grown', box.inset).scrollerPx }
       : null;
-  const current = useRef({ geometry, bar, layout, fold, livePane, paneMonth, selected: focus.selected, monthMode, weekStart, onSplit });
+  const current = useRef({ geometry, bar, layout, fold, livePane, anchorDay, selected: focus.selected, monthMode, weekStart, onSplit });
   useLayoutEffect(() => {
-    current.current = { geometry, bar, layout, fold, livePane, paneMonth, selected: focus.selected, monthMode, weekStart, onSplit };
+    current.current = { geometry, bar, layout, fold, livePane, anchorDay, selected: focus.selected, monthMode, weekStart, onSplit };
   });
   /** The month box shifted inline during a drag, to clear on release. */
   const shifted = useRef<HTMLElement | null>(null);
@@ -417,11 +437,11 @@ function MonthRegion({
     shifted.current = null;
   }, []);
   const [target] = useState<LiveTarget>(() => {
-    /** The selected week's place in the month in view (or the selected day's month): its row and the month's rows. */
+    /** The anchor day's week in its month (the month in view): its row and the month's rows. */
     const anchor = () => {
       const c = current.current;
-      const month = c.paneMonth ?? monthOf(c.selected, c.monthMode);
-      const at = weekRowOf(month, c.selected, c.weekStart);
+      const month = monthOf(c.anchorDay, c.monthMode);
+      const at = weekRowOf(month, c.anchorDay, c.weekStart);
       return at ? { month, ...at } : null;
     };
     return {
@@ -471,9 +491,11 @@ function MonthRegion({
         }
         // Into the Agenda the week's pane closes first (the close's end then gives the Agenda the region).
         const layoutNext: HomeView = fold?.kind === 'close' ? 'week' : next;
+        // Onto the week or the Agenda the anchor day becomes the selected one (the week the finger saw).
+        const select = (next === 'week' || next === 'agenda') && c.anchorDay !== c.selected ? c.anchorDay : undefined;
         if (layoutNext !== c.layout) {
           setSettled({ fold });
-          c.onSplit(layoutNext);
+          c.onSplit(layoutNext, select ? { select } : undefined);
         } else {
           setFold(fold);
         }
@@ -524,7 +546,7 @@ function MonthRegion({
               monthMode={monthMode}
               onMonthMode={onMonthMode}
               getWeek={getWeek}
-              selected={focus.selected}
+              selected={livePane === 'week' ? anchorDay : focus.selected}
               rowPx={weekRowPx}
               cellPx={cellPx}
               clipPx={weekClip}
@@ -545,9 +567,9 @@ function MonthRegion({
               hebrewDates={hebrewDates}
               monthMode={monthMode}
               onMonthMode={onMonthMode}
-              getMonth={getMonth}
+              getMonth={paneGetMonth}
               selected={focus.selected}
-              seek={livePane === 'month' ? { month: monthOf(focus.selected, monthMode), seq: seek.seq } : seek}
+              seek={livePane === 'month' ? { month: monthOf(anchorDay, monthMode), seq: seek.seq } : seek}
               scrollerPx={scrollerPx}
               fold={paneFold}
               onSelectDay={selectDay}

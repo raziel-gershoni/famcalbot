@@ -3576,8 +3576,10 @@ async function main() {
       m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
       await moveTo(40);
       assert(weekStrip(m), 'up into the week (110 px): the week\'s pane');
+      const firstDay = (byClass(weekStrip(m) as FakeNode, 'ch-sq').find((e) => e.localName === 'button')?.getAttribute('aria-label') ?? '').split(',').slice(0, 2).join(',');
+      assert(firstDay === 'Sunday, 29 November', `the week of December's first day, the month the drag began on (owner 2026-12-07): ${firstDay}`);
       await moveTo(300);
-      assert(!weekStrip(m) && paneAt(m) === '2026-10', `back down: the month on October: ${paneAt(m)}`);
+      assert(!weekStrip(m) && paneAt(m) === '2026-12', `back down: the month on December, where the drag began: ${paneAt(m)}`);
       await release(300);
       await wait(SETTLE_MS + 30);
       assert(storedSplit() === 'split', `released at the split: ${storedSplit()}`);
@@ -3587,6 +3589,41 @@ async function main() {
       assert(pane() === '220px', `reduced motion: the area still follows: ${pane()}`);
       await release(150);
       assert(weekStrip(m) && byClass(m.container, 'is-folding').length === 0 && storedSplit() === 'week', 'reduced motion: the week at once');
+    } finally {
+      m.unmount();
+    }
+  });
+
+  await check('#47l owner 2026-12-07 ("dragging can show one date range, releasing jumps to another"): a selected day in a week across two months (1 October: 27 September … 3 October): its month row draws the other month\'s days blank at rest, but while a finger drags between the week and the month the row draws all 7 days, as the week row does, and the release folds into the same 7', async () => {
+    resetHome();
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    const at = (y: number) => ({ pointerId: 1, clientY: y, button: 0, isPrimary: true });
+    const win = (type: string, y: number) => React.act(() => windowListeners.filter((l) => l.type === type).forEach((l) => (l.fn as (event: Row) => void)(at(y))));
+    const wait = (ms: number) => React.act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const rowOf = () => byClass(byData(m.container, 'month', '2026-10'), 'ch-sq').slice(0, 7);
+    const blanks = () => rowOf().filter((e) => hasCls(e, 'is-blank')).length;
+    try {
+      flushFrames();
+      await settle();
+      await tap(m, dayButton(m, '2026-10-01'));
+      assert(listDay(m)?.startsWith('Thursday, 1 October') && blanks() === 4, `at rest: 1 October selected, September's four days blank: ${blanks()}`);
+      m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
+      win('pointermove', 150);
+      flushFrames();
+      await settle();
+      flushFrames();
+      assert(blanks() === 0 && (region(m) as FakeElement).hasAttribute('data-live'), `while dragging: all 7 days: ${blanks()} blank`);
+      const labels = rowOf().map((e) => (e.getAttribute('aria-label') ?? '').split(',').slice(0, 2).join(','));
+      assert(labels[0] === 'Sunday, 27 September' && labels[6] === 'Saturday, 3 October', `the week: ${show(labels)}`);
+      await wait(120);
+      win('pointerup', 150);
+      await settle();
+      assert(blanks() === 0 && hasCls(byClass(m.container, 'ch-pane')[0], 'is-folding'), `folding: still all 7: ${blanks()}`);
+      await wait(SETTLE_MS + 30);
+      const strip = (byClass(weekStrip(m) as FakeNode, 'ch-sq').filter((e) => e.localName === 'button')).map((e) => (e.getAttribute('aria-label') ?? '').split(',').slice(0, 2).join(','));
+      assert(show(strip.slice(0, 1).concat(strip.slice(6))) === show(['Sunday, 27 September', 'Saturday, 3 October']), `the week row, the same 7: ${show(strip)}`);
     } finally {
       m.unmount();
     }
@@ -3702,10 +3739,13 @@ async function main() {
       press(4);
       await wait(SETTLE_MS + 30);
       assert(!weekStrip(m) && !hasCls(pane(), 'is-folding') && storedSplit() === 'split' && paneAt(m) === '2026-10', `back during the fold: ${storedSplit()} ${pane().className}`);
-      // The selected day not in the month in view: the week at once.
+      // The selected day not in the month in view (owner 2026-12-07): the month in view folds into its first week (today is
+      // not in it), and that day is selected, so the week is the one the month showed.
       scrollPaneTo(m, '2026-12');
       press(-30);
-      assert(weekStrip(m) && !byClass(m.container, 'is-folding').length, 'no fold from another month');
+      assert(hasCls(pane(), 'is-folding') && byData(m.container, 'month', '2026-12').style.transform === 'translateY(0%)', `December folds to its first row: ${byData(m.container, 'month', '2026-12').style.transform}`);
+      await wait(SETTLE_MS + 30);
+      assert(weekStrip(m) && listDay(m)?.startsWith('Tuesday, 1 December'), `December's first week, its 1st selected: ${listDay(m)}`);
       press(4);
       await wait(SETTLE_MS + 30);
       // Reduced motion: neither way animates.

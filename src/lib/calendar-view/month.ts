@@ -434,6 +434,19 @@ export function buildWeek(store: CalendarStore, day: DayKey, mode: MonthMode): M
   return { month, weeks: [row], status, notices: [], partner };
 }
 
+/**
+ * The month with its row holding `day` drawn as that day's week (owner 2026-12-07): all 7 days real, as the
+ * week row draws them, so while the month folds into the week (or the handle drags between them) the
+ * selected week shows the same days the week will. The month itself when `day` is in none of its rows or
+ * `week` is another week.
+ */
+export function withWeekRow(model: MonthModel, week: MonthModel, day: DayKey): MonthModel {
+  const row = week.weeks[0];
+  const at = model.weeks.findIndex((cells) => cells.some((c) => c.day === day && c.inMonth));
+  if (!row || at < 0 || row[0]?.day !== model.weeks[at][0]?.day) return model;
+  return { ...model, weeks: model.weeks.map((cells, i) => (i === at ? row : cells)) };
+}
+
 /** A week with no model yet: its days loading (today flagged), the selected day's month in `mode`. */
 export function loadingWeek(day: DayKey, weekStart: WeekStart, today: DayKey, mode: MonthMode): MonthModel {
   const days = weekOf(day, weekStart);

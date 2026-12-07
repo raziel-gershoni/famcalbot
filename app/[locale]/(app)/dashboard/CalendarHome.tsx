@@ -1306,9 +1306,12 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   // the Month keeps the month in view for the next time (the selected day stays), entering it drops the
   // pane's reports; a wide Agenda opens at the top of the page. Into or out of the week (owner 2026-12-06)
   // the focus month is the selected day's, so the month opens on it.
-  const changeView = (next: HomeView, opts: { live?: boolean } = {}) => {
+  const changeView = (next: HomeView, opts: { live?: boolean; select?: DayKey } = {}) => {
     if (next === view) return;
     const fromAgenda = view === 'agenda';
+    // The focus after the change, worked out once: a live release's day selected (owner 2026-12-07, the week the finger
+    // saw), the month in view kept on leaving the Month, the selected day's month into or out of the week.
+    let nextFocus = focus !== null && opts.select ? focusJump(focus, opts.select) : focus;
     if (fromAgenda !== (next === 'agenda')) {
       setSheet(null);
       setSelected(null);
@@ -1316,12 +1319,13 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
       if (fromAgenda) {
         setNear([]);
         setInView(null);
-      } else if (next === 'agenda' && view !== 'week' && focus !== null && held !== null && inView !== null) {
-        setFocus(focusMonth(focus, inView));
+      } else if (next === 'agenda' && view !== 'week' && !opts.select && nextFocus !== null && held !== null && inView !== null) {
+        nextFocus = focusMonth(nextFocus, inView);
       }
       if (next === 'agenda' && wide) scrollToTop();
     }
-    if (focus !== null && (next === 'week' || view === 'week')) changeFocus(focusJump(focus, focus.selected));
+    if (nextFocus !== null && (next === 'week' || view === 'week')) nextFocus = focusJump(nextFocus, nextFocus.selected);
+    if (nextFocus !== null && nextFocus !== focus) changeFocus(nextFocus);
     // A live drag out of the Agenda (enterWeek) follows the finger instead of the open animation.
     setWeekFromAgenda(view === 'agenda' && next === 'week' && !wide && opts.live !== true);
     setView(next);

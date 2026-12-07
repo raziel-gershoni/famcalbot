@@ -50,6 +50,7 @@ import {
   monthModels,
   wantedFocusMonths,
   weekModels,
+  withWeekRow,
   type MonthCell,
   type MonthFocus,
   type MonthModel,
@@ -795,6 +796,19 @@ async function main() {
     assert(focusWeek(end, 1, TODAY) === end, 'the same object at the reach\'s end');
     const heb = focusWeek(focus(monthOf('2026-11-30', 'hebrew'), '2026-11-30'), 1, TODAY);
     assertJson(heb, focus(monthOf('2026-12-07', 'hebrew'), '2026-12-07'), 'in Hebrew months, the Hebrew month of the day');
+  });
+
+  await check('W5 withWeekRow (owner 2026-12-07, "dragging can show one date range, releasing jumps to another"): the month\'s row holding a day becomes that day\'s week (all 7 days real, as the week row draws them), the other rows and the model\'s month, status and notices as they were; a day not in the month, or a week of other days, gives the month back', () => {
+    const oct = modelOf(STORE_0, '2026-10');
+    const week = buildWeek(STORE_0, '2026-10-01', 'gregorian');
+    assert(week !== null, 'the week');
+    const filled = withWeekRow(oct, week, '2026-10-01');
+    assert(filled !== oct && filled.month === oct.month && filled.status === oct.status && filled.notices === oct.notices && filled.weeks.length === oct.weeks.length, 'a new model, the same month');
+    assert(filled.weeks[0] === week.weeks[0] && filled.weeks[0].every((c) => c.inMonth), `row 0 is the week, all real: ${filled.weeks[0].map((c) => c.inMonth).join(',')}`);
+    assert(oct.weeks[0].some((c) => !c.inMonth), 'the month\'s own row 0 had blanks');
+    assert(filled.weeks.slice(1).every((r, i) => r === oct.weeks[i + 1]), 'the other rows untouched');
+    assert(withWeekRow(oct, week, '2026-11-15') === oct, 'a day not in the month: the month');
+    assert(withWeekRow(oct, buildWeek(STORE_0, '2026-10-20', 'gregorian') as MonthModel, '2026-10-01') === oct, 'a week of other days: the month');
   });
 
   await check('null before the first answer and for a malformed month', () => {
