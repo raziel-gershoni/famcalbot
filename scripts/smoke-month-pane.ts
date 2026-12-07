@@ -58,6 +58,7 @@ import { MONTH_SQUARES_CSS, MonthSquaresGrid, SquareChip, type MonthSquaresGridP
 import { AGENDA_CSS } from '../app/[locale]/(app)/dashboard/AgendaView';
 import { DAY_PANEL_CSS, DayPanel } from '../app/[locale]/(app)/dashboard/DayPanel';
 import { SPLIT_HANDLE_CSS, SplitHandle, handleStep } from '../app/[locale]/(app)/dashboard/SplitHandle';
+import { LiveSplitContext, type LiveSplit } from '../app/[locale]/(app)/dashboard/live-split';
 import { MONTH_PANE_CSS, MonthPane, NARROW_BAR_PX, SCROLL_IDLE_MS, type MonthPaneHandle, type MonthPaneProps } from '../app/[locale]/(app)/dashboard/MonthPane';
 import { DRAG_AUTO_SCROLL, autoScrollable } from '../app/[locale]/(app)/dashboard/DragSurface';
 import { WEEK_PANE_CSS, WeekPane, weekSwipe, type WeekPaneProps } from '../app/[locale]/(app)/dashboard/WeekPane';
@@ -1833,6 +1834,44 @@ async function main() {
       const other = m.key(btn, 'ArrowLeft');
       assert(show(seen) === '[]' && down.defaultPrevented !== true && other.defaultPrevented !== true, `ArrowDown when grown, ArrowLeft: nothing taken: ${show(seen)}`);
     });
+  });
+
+  await check('#42c the handle with the home\'s live controller (owner 2026-12-07): a pointerdown asks begin(event, its step); taken, the release is the controller\'s (onToggle never called by the handle) and the click after it does nothing; not taken, the handle steps as before; a click while the controller suppresses clicks does nothing; a keyboard click still toggles', () => {
+    const begun: string[] = [];
+    let take = true;
+    let suppressed = false;
+    const live: LiveSplit = {
+      begin: (event, from) => {
+        begun.push(`${from}@${event.clientY}`);
+        return take;
+      },
+      register: noop,
+      clickSuppressed: () => suppressed,
+      dispose: noop,
+    };
+    const seen: string[] = [];
+    const mountLive = (split: MonthSplit) => mount(inIntl('en', createElement(LiveSplitContext.Provider, { value: live }, createElement(SplitHandle, { split, onToggle: (next: MonthSplit) => void seen.push(next) }))));
+    const m = mountLive('split');
+    try {
+      const btn = byClass(m.container, 'ch-handle')[0];
+      m.fire(btn, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
+      m.fire(btn, 'pointerup', { pointerId: 1, clientY: 200, button: 0, isPrimary: true });
+      m.click(btn);
+      assert(show(begun) === show(['split@300']) && show(seen) === '[]', `taken: ${show(begun)} ${show(seen)}`);
+      take = false;
+      m.fire(btn, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
+      m.fire(btn, 'pointerup', { pointerId: 1, clientY: 270, button: 0, isPrimary: true });
+      m.click(btn);
+      assert(show(seen) === show(['week']), `not taken: the handle steps: ${show(seen)}`);
+      suppressed = true;
+      m.click(btn);
+      assert(show(seen) === show(['week']), `a suppressed click: nothing: ${show(seen)}`);
+      suppressed = false;
+      m.click(btn);
+      assert(show(seen) === show(['week', 'grown']), `a keyboard click toggles: ${show(seen)}`);
+    } finally {
+      m.unmount();
+    }
   });
 
   await check('#43 the title is a polite live region (a chevron or a step is announced), and the chevrons are drawn flipped in RTL (.ch-flip); ported from the tapped-day screen\'s #2–#3', () => {

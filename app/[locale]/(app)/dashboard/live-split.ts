@@ -1,0 +1,225 @@
+'use client';
+
+// The handle that follows the finger (owner 2026-12-07, "start with A": the handle only; pulling the
+// list itself is not built). On an upright window the split's handle steps the home through four
+// heights of the calendar area over it: the Agenda (none), the week, the month and the grown month.
+// While a finger drags it, the area follows the finger continuously through them; on release it
+// settles on the nearest step, or, after a flick, on the next one in the flick's direction, and the
+// target (MonthView) animates there from where the finger left it.
+//
+// - One controller per home (CalendarHome makes it, LiveSplitContext carries it, every SplitHandle
+//   starts it), because a gesture outlives the handle it began on: from the Agenda step a drag down
+//   gives the region to the Month (enterWeek) mid-gesture, so the controller listens on the window,
+//   not on the handle's pointer capture.
+// - It takes a gesture only when a target (the Month's region) is registered, or from the Agenda
+//   (whose region has none: the Month registers once it mounts, and gets the current height at once).
+// - Under HANDLE_TAP_PX of movement the gesture is a tap (host.tap on release, the handle's tap rule);
+//   past it the area follows: the start step's height plus the move, clamped to 0 … the grown height,
+//   written once per animation frame (the target writes the region directly, no React render).
+// - The release's velocity is the move over its last VELOCITY_MS; a cancel (a system gesture) goes
+//   back to the start step. After any gesture the handle's click is suppressed for CLICK_AFTER_MS,
+//   so a click the browser sends to the handle that replaced the first one never steps again.
+// - Pure but for the window and the frame scheduler the host passes; no React here but the context.
+
+import { createContext, useContext } from 'react';
+import type { HomeView } from '@/src/lib/calendar-view/home-storage';
+import { HANDLE_TAP_PX } from '@/src/lib/calendar-view/month-layout';
+
+/** The calendar area's height over the handle at each step but the Agenda (0), in CSS px. */
+export interface LiveGeometry {
+  week: number;
+  split: number;
+  grown: number;
+}
+
+/** A flick: this fast or faster at the release goes to the next step in its direction. */
+export const FLICK_PX_PER_MS = 0.5;
+/** The release's velocity is the move over this last stretch. */
+const VELOCITY_MS = 100;
+/** A click this soon after a gesture is the gesture's own. */
+const CLICK_AFTER_MS = 1000;
+
+const ORDER: readonly HomeView[] = ['agenda', 'week', 'split', 'grown'];
+
+/** A step's height over the handle. */
+export function stepHeight(view: HomeView, geo: LiveGeometry): number {
+  return view === 'agenda' ? 0 : geo[view];
+}
+
+/**
+ * Where a release at height `h` moving at `velocity` (px/ms, down positive) settles: the nearest step;
+ * with a flick, the first step strictly beyond `h` in its direction, the last one when there is none.
+ */
+export function liveTarget(h: number, velocity: number, geo: LiveGeometry): HomeView {
+  const steps = ORDER.map((view) => ({ view, at: stepHeight(view, geo) }));
+  if (Number.isFinite(velocity) && Math.abs(velocity) >= FLICK_PX_PER_MS) {
+    const beyond = velocity > 0 ? steps.find((s) => s.at > h) : [...steps].reverse().find((s) => s.at < h);
+    return (beyond ?? (velocity > 0 ? steps[steps.length - 1] : steps[0])).view;
+  }
+  return steps.reduce((best, s) => (Math.abs(s.at - h) < Math.abs(best.at - h) ? s : best)).view;
+}
+
+/** What the controller drives: the Month's region (MonthView), while it is mounted upright. */
+export interface LiveTarget {
+  /** The steps' heights; null before the region is measured. */
+  geometry(): LiveGeometry | null;
+  /** The area at height `h` (one call per animation frame while a finger drags). */
+  frame(h: number): void;
+  /** The finger left at `h`: animate to `next` and make it the view (`from` is where the gesture began). */
+  settle(next: HomeView, h: number, from: HomeView): void;
+}
+
+/** A pointer event as the controller reads it. */
+export interface LivePointer {
+  pointerId: number;
+  clientY: number;
+}
+
+export interface LiveHost {
+  /** Where the gesture's moves and release are heard (the window). */
+  win: {
+    addEventListener(type: string, fn: (event: LivePointer) => void): void;
+    removeEventListener(type: string, fn: (event: LivePointer) => void): void;
+  };
+  /** Runs `run` on the next animation frame; returns its cancel. */
+  frame(run: () => void): () => void;
+  /** A clock in ms (performance.now). */
+  now(): number;
+  /** From the Agenda, the first move down: the view becomes the week, without its open animation. */
+  enterWeek(): void;
+  /** A release that never moved past the tap: the handle's tap rule from `from`. */
+  tap(from: HomeView): void;
+}
+
+export interface LiveSplit {
+  /** A handle's pointerdown: true when the controller takes the gesture (the handle then leaves its release to it). */
+  begin(event: LivePointer, from: HomeView): boolean;
+  /** The Month's region registers on mount (and null on unmount). */
+  register(target: LiveTarget | null): void;
+  /** True for CLICK_AFTER_MS after a gesture: the handle's click then does nothing. */
+  clickSuppressed(): boolean;
+  /** The home unmounts: the listeners and the pending frame go. */
+  dispose(): void;
+}
+
+type Gesture = {
+  id: number;
+  startY: number;
+  startH: number;
+  from: HomeView;
+  h: number;
+  maxMove: number;
+  live: boolean;
+  samples: { t: number; y: number }[];
+};
+
+export function createLiveSplit(host: LiveHost): LiveSplit {
+  let target: LiveTarget | null = null;
+  let g: Gesture | null = null;
+  let cancelFrame: (() => void) | null = null;
+  let suppressUntil = -Infinity;
+
+  const draw = () => {
+    if (cancelFrame) return;
+    cancelFrame = host.frame(() => {
+      cancelFrame = null;
+      if (g?.live && target) target.frame(g.h);
+    });
+  };
+
+  const stop = () => {
+    host.win.removeEventListener('pointermove', onMove);
+    host.win.removeEventListener('pointerup', onUp);
+    host.win.removeEventListener('pointercancel', onCancel);
+    cancelFrame?.();
+    cancelFrame = null;
+  };
+
+  const velocity = (gesture: Gesture): number => {
+    const last = gesture.samples[gesture.samples.length - 1];
+    const first = gesture.samples.find((s) => last.t - s.t <= VELOCITY_MS) ?? last;
+    const dt = last.t - first.t;
+    return dt > 0 ? (last.y - first.y) / dt : 0;
+  };
+
+  function onMove(event: LivePointer) {
+    const gesture = g;
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const dy = event.clientY - gesture.startY;
+    gesture.maxMove = Math.max(gesture.maxMove, Math.abs(dy));
+    const t = host.now();
+    gesture.samples.push({ t, y: event.clientY });
+    while (gesture.samples.length > 1 && t - gesture.samples[0].t > VELOCITY_MS) gesture.samples.shift();
+    if (!gesture.live) {
+      if (Math.abs(dy) < HANDLE_TAP_PX) return;
+      if (gesture.from === 'agenda') {
+        // Nothing above the Agenda: only a move down goes live, and it gives the region to the Month.
+        if (dy <= 0) return;
+        gesture.live = true;
+        host.enterWeek();
+      } else {
+        gesture.live = true;
+      }
+    }
+    const geo = target?.geometry() ?? null;
+    gesture.h = Math.max(0, Math.min(geo ? geo.grown : Infinity, gesture.startH + dy));
+    draw();
+  }
+
+  function onUp(event: LivePointer) {
+    const gesture = g;
+    if (!gesture || event.pointerId !== gesture.id) return;
+    stop();
+    g = null;
+    suppressUntil = host.now() + CLICK_AFTER_MS;
+    if (!gesture.live) {
+      if (gesture.maxMove < HANDLE_TAP_PX) host.tap(gesture.from);
+      return;
+    }
+    const geo = target?.geometry() ?? null;
+    if (!target || !geo) return;
+    target.frame(gesture.h);
+    target.settle(liveTarget(gesture.h, velocity(gesture), geo), gesture.h, gesture.from);
+  }
+
+  function onCancel(event: LivePointer) {
+    const gesture = g;
+    if (!gesture || event.pointerId !== gesture.id) return;
+    stop();
+    g = null;
+    suppressUntil = host.now() + CLICK_AFTER_MS;
+    if (gesture.live && target) target.settle(gesture.from, gesture.h, gesture.from);
+  }
+
+  return {
+    begin(event, from) {
+      if (g) return false;
+      const geo = target?.geometry() ?? null;
+      if (!geo && from !== 'agenda') return false;
+      const startH = geo ? stepHeight(from, geo) : 0;
+      g = { id: event.pointerId, startY: event.clientY, startH, from, h: startH, maxMove: 0, live: false, samples: [{ t: host.now(), y: event.clientY }] };
+      host.win.addEventListener('pointermove', onMove);
+      host.win.addEventListener('pointerup', onUp);
+      host.win.addEventListener('pointercancel', onCancel);
+      return true;
+    },
+    register(next) {
+      target = next;
+      if (next && g?.live) next.frame(g.h);
+    },
+    clickSuppressed() {
+      return host.now() < suppressUntil;
+    },
+    dispose() {
+      stop();
+      g = null;
+    },
+  };
+}
+
+/** The home's controller, for the handles under it; null outside a home (a handle then steps on release only). */
+export const LiveSplitContext = createContext<LiveSplit | null>(null);
+
+export function useLiveSplit(): LiveSplit | null {
+  return useContext(LiveSplitContext);
+}

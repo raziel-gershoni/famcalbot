@@ -17,7 +17,9 @@
 // a square would resize the split, a drop there would miss); below it is the list's top.
 //
 // Pointer events with capture: on release, a move under HANDLE_TAP_PX is a tap (toggle), a longer
-// one down grows a step, up shrinks one. A click within CLICK_AFTER_UP_MS of a pointer gesture's release is
+// one down grows a step, up shrinks one. Inside a home the live controller (live-split.ts, owner
+// 2026-12-07) takes the gesture at pointerdown: the area then follows the finger and the controller
+// settles the release (its tap included), and the handle only keeps its click guard. A click within CLICK_AFTER_UP_MS of a pointer gesture's release is
 // that gesture's own (already answered), so it never toggles twice; any other click (the keyboard's,
 // an assistive technology's, also after a drag that sent no click) toggles.
 
@@ -25,6 +27,7 @@ import { useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from '
 import { useTranslations } from 'next-intl';
 import type { HomeView } from '@/src/lib/calendar-view/home-storage';
 import { HANDLE_PX, HANDLE_TAP_PX, HANDLE_TOUCH_PX } from '@/src/lib/calendar-view/month-layout';
+import { useLiveSplit } from './live-split';
 
 export interface SplitHandleProps {
   /** The step now: grown (the list is a peek), the split, the week, or the Agenda. */
@@ -55,6 +58,9 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
   // When a pointer gesture ended (its event's timeStamp): the click the browser sends after it is already answered.
   const upAt = useRef<number | null>(null);
   const grown = split === 'grown';
+  // The home's live controller (owner 2026-12-07): a drag the area follows; when it takes a gesture, the release is its.
+  const live = useLiveSplit();
+  const owned = useRef(false);
 
   /** Goes where the gesture takes the split; false when there is nowhere to go. */
   const go = (gesture: 'tap' | 'up' | 'down'): boolean => {
@@ -68,6 +74,7 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     upAt.current = null;
     startY.current = event.clientY;
+    owned.current = live?.begin({ pointerId: event.pointerId, clientY: event.clientY }, split) === true;
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch (err) {
@@ -80,6 +87,10 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
     startY.current = null;
     if (from === null) return;
     upAt.current = event.timeStamp;
+    if (owned.current) {
+      owned.current = false;
+      return;
+    }
     const dy = event.clientY - from;
     if (dy > HANDLE_TAP_PX) go('down');
     else if (dy < -HANDLE_TAP_PX) go('up');
@@ -88,11 +99,14 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
   const onPointerCancel = () => {
     startY.current = null;
     upAt.current = null;
+    owned.current = false;
   };
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
     const up = upAt.current;
     upAt.current = null;
     if (up !== null && event.timeStamp >= up && event.timeStamp - up < CLICK_AFTER_UP_MS) return;
+    // A click the browser sends after a live gesture that began on another handle (the Agenda's) is that gesture's.
+    if (live?.clickSuppressed() === true) return;
     toggle();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
