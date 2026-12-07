@@ -3467,9 +3467,9 @@ async function main() {
       await settle();
       flushFrames();
     };
+    // A pause, then the finger lifts: no move while it rests (browsers send none), so the release itself says it stopped.
     const release = async (y: number) => {
       await wait(120);
-      win('pointermove', y);
       win('pointerup', y);
       await settle();
     };
@@ -3533,9 +3533,9 @@ async function main() {
       await settle();
       flushFrames();
     };
+    // A pause, then the finger lifts: no move while it rests (browsers send none), so the release itself says it stopped.
     const release = async (y: number) => {
       await wait(120);
-      win('pointermove', y);
       win('pointerup', y);
       await settle();
     };
@@ -3543,6 +3543,8 @@ async function main() {
     try {
       assert(byClass(m.container, 'ch-agenda-region').length === 1, 'the Agenda step');
       m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
+      win('pointermove', 330);
+      assert(weekStrip(m) && byClass(m.container, 'ch-loading').length === 0, 'the week at once under the finger, never the loading placeholder (final review)');
       await moveTo(330);
       assert(byClass(m.container, 'ch-agenda-region').length === 0 && weekStrip(m) && (region(m) as FakeElement).hasAttribute('data-live') && pane() === '30px', `the week at the finger: ${pane()}`);
       await moveTo(500);
@@ -3559,6 +3561,18 @@ async function main() {
       scrollPaneTo(m, '2026-12');
       await settle();
       assert(paneAt(m) === '2026-12', 'December in view');
+      // The focus month to December (final review: else the remount opens on October whatever the drag does): out to the
+      // Agenda by the hidden button (the month in view kept), back in on a wide screen's Month button, upright again.
+      const hidden = byClass(region(m) as FakeNode, 'ch-visually-hidden').filter((e) => e.localName === 'button')[0];
+      await tap(m, hidden);
+      await setWide(true);
+      m.click(tabButton(m, 'month'));
+      await settle();
+      flushFrames();
+      await setWide(false);
+      flushFrames();
+      await settle();
+      assert(paneAt(m) === '2026-12' && storedSplit() === 'split', `the split on December, the focus month December: ${paneAt(m)} ${storedSplit()}`);
       m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
       await moveTo(40);
       assert(weekStrip(m), 'up into the week (110 px): the week\'s pane');
@@ -3573,6 +3587,55 @@ async function main() {
       assert(pane() === '220px', `reduced motion: the area still follows: ${pane()}`);
       await release(150);
       assert(weekStrip(m) && byClass(m.container, 'is-folding').length === 0 && storedSplit() === 'week', 'reduced motion: the week at once');
+    } finally {
+      m.unmount();
+    }
+  });
+
+  await check('#47k final review: once the Month\'s chunk is in, its lazy factory answers synchronously (a thenable), so the first Month render after the Agenda (a drag down) never suspends behind the loading placeholder', async () => {
+    const home = nodeRequire(path.join(ROOT, 'app/[locale]/(app)/dashboard/CalendarHome.tsx')) as { loadMonthView: () => Promise<unknown>; monthViewFactory: () => PromiseLike<{ default: unknown }> };
+    await home.loadMonthView();
+    let got: { default: unknown } | null = null;
+    home.monthViewFactory().then((m) => {
+      got = m;
+    });
+    assert(got !== null && typeof (got as { default: unknown }).default === 'function', `answered at once: ${show(got)}`);
+  });
+
+  await check('#47j final review: from the week dragged a little past the month\'s height and let go after a pause, the month stays as tall as the finger left it and shrinks to the split (no fold down to a week row and back); turned wide mid-drag, the live state goes with the handle and the wide month shows whole; the release after it changes nothing', async () => {
+    resetHome();
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'week');
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    const at = (y: number) => ({ pointerId: 1, clientY: y, button: 0, isPrimary: true });
+    const win = (type: string, y: number) => React.act(() => windowListeners.filter((l) => l.type === type).forEach((l) => (l.fn as (event: Row) => void)(at(y))));
+    const wait = (ms: number) => React.act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const moveTo = async (y: number) => {
+      win('pointermove', y);
+      flushFrames();
+      await settle();
+      flushFrames();
+    };
+    try {
+      flushFrames();
+      await settle();
+      assert(weekStrip(m), 'the week');
+      m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
+      await moveTo(580);
+      assert((region(m) as FakeElement).style['--ch-live-pane'] === '405px', `405: ${(region(m) as FakeElement).style['--ch-live-pane']}`);
+      await wait(120);
+      win('pointerup', 580);
+      await settle();
+      flushFrames();
+      assert(storedSplit() === 'split' && !weekStrip(m) && byClass(m.container, 'is-folding').length === 0, `the split with no fold: ${storedSplit()} ${byClass(m.container, 'is-folding').length}`);
+      m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
+      await moveTo(150);
+      assert((region(m) as FakeElement).hasAttribute('data-live'), 'live');
+      await setWide(true);
+      assert(region(m)?.className === 'ch-mv is-wide' && !(region(m) as FakeElement).hasAttribute('data-live') && (region(m) as FakeElement).style['--ch-live-pane'] === undefined && !weekStrip(m), `wide: no live state, the month: ${region(m)?.className}`);
+      win('pointerup', 150);
+      await settle();
+      assert(region(m)?.className === 'ch-mv is-wide' && storedSplit() === 'split', `the release changed nothing: ${storedSplit()}`);
     } finally {
       m.unmount();
     }

@@ -77,10 +77,27 @@ function world() {
     tap: (from: HomeView) => void seen.taps.push(from),
   });
   const fire = (type: string, y: number, id = 1) => listeners.filter((l) => l.type === type).forEach((l) => l.fn({ pointerId: id, clientY: y }));
+  /** The handle a gesture began on: its own listeners (WebKit sends a touch's events there even once it is detached). */
+  const elListeners: { type: string; fn: (e: LivePointer) => void }[] = [];
+  const el = {
+    addEventListener: (type: string, fn: (e: LivePointer) => void) => void elListeners.push({ type, fn }),
+    removeEventListener: (type: string, fn: (e: LivePointer) => void) => {
+      const i = elListeners.findIndex((l) => l.type === type && l.fn === fn);
+      if (i >= 0) elListeners.splice(i, 1);
+    },
+  };
+  /** One event object heard where `where` says: the handle, the window, or both (the handle first, as a bubble). */
+  const send = (type: string, event: LivePointer, where: 'el' | 'win' | 'both') => {
+    if (where !== 'win') elListeners.filter((l) => l.type === type).forEach((l) => l.fn(event));
+    if (where !== 'el') listeners.filter((l) => l.type === type).forEach((l) => l.fn(event));
+  };
   return {
     live,
     seen,
     listeners,
+    el,
+    elListeners,
+    send,
     flush: () => frames.splice(0).forEach((run) => run()),
     pending: () => frames.length,
     tick: (ms: number) => {
@@ -228,6 +245,54 @@ async function main() {
     w.tick(300);
     w.up(470);
     assert(show(w.seen.settles) === show(['agenda→week at 170']), `${show(w.seen.settles)}`);
+  });
+
+  await check('final review: a release after holding the finger still is no flick (the release counts as a sample: browsers send no move while a finger rests); a quick release still is', () => {
+    const w = world();
+    w.attach();
+    w.live.begin({ pointerId: 1, clientY: 300 }, 'week');
+    w.tick(16);
+    w.move(320);
+    w.tick(16);
+    w.move(345);
+    w.tick(16);
+    w.move(370);
+    w.tick(800);
+    w.up(370);
+    assert(show(w.seen.settles) === show(['week→week at 190']), `held still, then lifted at 190: the nearest: ${show(w.seen.settles)}`);
+  });
+
+  await check('final review: the moves and the release are heard on the handle the gesture began on (a detached handle\'s too), and an event heard on the handle and then on the window counts once', () => {
+    const w = world();
+    w.attach();
+    w.live.begin({ pointerId: 1, clientY: 300 }, 'split', w.el);
+    assert(size(w.elListeners) === 3, `three listeners on the handle: ${size(w.elListeners)}`);
+    w.send('pointermove', { pointerId: 1, clientY: 250 }, 'el');
+    w.flush();
+    assert(show(w.seen.frames) === show([290]), `a move heard on the handle only: ${show(w.seen.frames)}`);
+    const both = { pointerId: 1, clientY: 200 };
+    w.send('pointermove', both, 'both');
+    w.flush();
+    assert(show(w.seen.frames) === show([290, 240]), `heard twice, drawn once: ${show(w.seen.frames)}`);
+    w.tick(300);
+    const up = { pointerId: 1, clientY: 200 };
+    w.send('pointerup', up, 'both');
+    assert(size(w.seen.settles) === 1 && size(w.elListeners) === 0 && size(w.listeners) === 0, `released once, every listener gone: ${show(w.seen.settles)}`);
+  });
+
+  await check('final review: a gesture whose release was lost (nothing heard for a second) ends at the next pointerdown, back where it began; within the second a second finger is refused and busy() says so; a mouse moving with no button held releases', () => {
+    const w = world();
+    w.attach();
+    w.live.begin({ pointerId: 1, clientY: 300 }, 'split');
+    w.move(250);
+    assert(w.live.busy() && w.live.begin({ pointerId: 2, clientY: 300 }, 'split') === false, 'busy: a second finger refused');
+    w.tick(1500);
+    assert(!w.live.busy() && show(w.seen.settles) === show(['split→split at 290']), `stale: ended, back on the split: ${show(w.seen.settles)}`);
+    assert(w.live.begin({ pointerId: 3, clientY: 300 }, 'split') === true, 'a new gesture taken');
+    w.listeners.filter((l) => l.type === 'pointermove').forEach((l) => l.fn({ pointerId: 3, clientY: 250, pointerType: 'mouse', buttons: 1 }));
+    w.tick(300);
+    w.listeners.filter((l) => l.type === 'pointermove').forEach((l) => l.fn({ pointerId: 3, clientY: 250, pointerType: 'mouse', buttons: 0 }));
+    assert(!w.live.busy() && size(w.listeners) === 0 && w.seen.settles.at(-1) === 'split→split at 290', `the buttonless move released: ${show(w.seen.settles)}`);
   });
 
   await check('clicks are suppressed for a second after a gesture from the Agenda (its handle gives way to the Month\'s; a tap\'s too), not after any other; dispose drops the listeners and the frame', () => {

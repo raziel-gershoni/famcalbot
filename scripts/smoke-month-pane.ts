@@ -1836,15 +1836,17 @@ async function main() {
     });
   });
 
-  await check('#42c the handle with the home\'s live controller (owner 2026-12-07): a pointerdown asks begin(event, its step); taken, the release is the controller\'s (onToggle never called by the handle) and the click after it does nothing; not taken, the handle steps as before; a click while the controller suppresses clicks does nothing; a keyboard click still toggles', () => {
+  await check('#42c the handle with the home\'s live controller (owner 2026-12-07): a pointerdown asks begin(event, its step); taken, the release is the controller\'s (onToggle never called by the handle) and the click after it does nothing; not taken, the handle steps as before; a click while the controller suppresses clicks does nothing; a keyboard click still toggles; a second finger, or any pointer while the controller is busy, does nothing', () => {
     const begun: string[] = [];
     let take = true;
     let suppressed = false;
+    let busyNow = false;
     const live: LiveSplit = {
       begin: (event, from) => {
         begun.push(`${from}@${event.clientY}`);
         return take;
       },
+      busy: () => busyNow,
       register: noop,
       clickSuppressed: () => suppressed,
       bind: noop,
@@ -1870,6 +1872,20 @@ async function main() {
       suppressed = false;
       m.click(btn);
       assert(show(seen) === show(['week', 'grown']), `a keyboard click toggles: ${show(seen)}`);
+      // A second finger (final review): while this handle's gesture runs, or while the controller is busy with another's.
+      take = false;
+      seen.length = 0;
+      begun.length = 0;
+      m.fire(btn, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
+      m.fire(btn, 'pointerdown', { pointerId: 2, clientY: 300, button: 0, isPrimary: true });
+      m.fire(btn, 'pointerup', { pointerId: 2, clientY: 300, button: 0, isPrimary: true });
+      assert(show(seen) === '[]' && show(begun) === show(['split@300']), `the second finger's tap does nothing: ${show(seen)} ${show(begun)}`);
+      m.fire(btn, 'pointerup', { pointerId: 1, clientY: 270, button: 0, isPrimary: true });
+      assert(show(seen) === show(['week']), `the first finger's release steps: ${show(seen)}`);
+      busyNow = true;
+      m.fire(btn, 'pointerdown', { pointerId: 3, clientY: 300, button: 0, isPrimary: true });
+      m.fire(btn, 'pointerup', { pointerId: 3, clientY: 270, button: 0, isPrimary: true });
+      assert(show(seen) === show(['week']) && show(begun) === show(['split@300']), `the controller busy: ignored: ${show(seen)}`);
     } finally {
       m.unmount();
     }

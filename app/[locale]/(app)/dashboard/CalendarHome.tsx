@@ -136,6 +136,7 @@ import { HomeBanners, pushBannerOf } from './HomeBanners';
 import { HomeErrorBoundary } from './HomeErrorBoundary';
 import { HomeHeader } from './HomeHeader';
 import { AgendaRegion } from './AgendaRegion';
+import type { MonthView as MonthViewComponent } from './MonthView';
 import { LiveSplitContext, createLiveSplit, type LiveSplit } from './live-split';
 import { handleStep } from './SplitHandle';
 import { HomeTabs, PANEL_IDS, TAB_IDS } from './HomeTabs';
@@ -158,8 +159,26 @@ import { ForecastSheet } from './ForecastSheet';
  * the drag library come only when the home asks for them. A chunk that fails to load
  * reloads the page once (HomeErrorBoundary).
  */
-const loadMonthView = () => import('./MonthView');
-const MonthView = lazy(() => loadMonthView().then((m) => ({ default: m.MonthView })));
+let monthViewModule: { MonthView: typeof MonthViewComponent } | null = null;
+export const loadMonthView = () =>
+  import('./MonthView').then((m) => {
+    monthViewModule = m;
+    return m;
+  });
+// Once the chunk is in (the home preloads it after the first answer), the first Month render reads it at once instead of
+// suspending for a tick behind its placeholder: a drag down from the Agenda step shows the week under the finger
+// (owner 2026-12-07). The thenable then answers synchronously, which React.lazy reads before it would suspend.
+type MonthViewModule = { default: typeof MonthViewComponent };
+/** React.lazy's factory for the Month: a thenable that answers at once when the chunk is in, else the chunk's load. */
+export function monthViewFactory(): Promise<MonthViewModule> {
+  const loaded = monthViewModule;
+  if (loaded) {
+    const component = loaded.MonthView;
+    return { then: (resolve: (m: MonthViewModule) => void) => resolve({ default: component }) } as unknown as Promise<MonthViewModule>;
+  }
+  return loadMonthView().then((m) => ({ default: m.MonthView }));
+}
+const MonthView = lazy(monthViewFactory);
 
 /**
  * The no-credential card's links. The server's env isn't in the browser, so these are
@@ -1348,8 +1367,9 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   useLayoutEffect(() => {
     live?.bind({
       enterWeek: () => changeView('week', { live: true }),
-      tap: (from) => {
-        const next = handleStep(from, 'tap');
+      // The tap rule from the view on screen now (a press held through the week's close lands on the Agenda's rule).
+      tap: () => {
+        const next = handleStep(view, 'tap');
         if (next) changeView(next);
       },
     });

@@ -27,7 +27,7 @@ import { useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from '
 import { useTranslations } from 'next-intl';
 import type { HomeView } from '@/src/lib/calendar-view/home-storage';
 import { HANDLE_PX, HANDLE_TAP_PX, HANDLE_TOUCH_PX } from '@/src/lib/calendar-view/month-layout';
-import { useLiveSplit } from './live-split';
+import { useLiveSplit, type LiveEvents } from './live-split';
 
 export interface SplitHandleProps {
   /** The step now: grown (the list is a peek), the split, the week, or the Agenda. */
@@ -61,6 +61,8 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
   // The home's live controller (owner 2026-12-07): a drag the area follows; when it takes a gesture, the release is its.
   const live = useLiveSplit();
   const owned = useRef(false);
+  /** The pointer the handle's gesture is with; another one (a second finger) is ignored until it ends. */
+  const activeId = useRef<number | null>(null);
 
   /** Goes where the gesture takes the split; false when there is nowhere to go. */
   const go = (gesture: 'tap' | 'up' | 'down'): boolean => {
@@ -72,9 +74,12 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
   const toggle = () => void go('tap');
 
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    // A second finger while a gesture runs (this handle's, or the controller's from another handle) does nothing.
+    if ((activeId.current !== null && activeId.current !== event.pointerId) || live?.busy() === true) return;
+    activeId.current = event.pointerId;
     upAt.current = null;
     startY.current = event.clientY;
-    owned.current = live?.begin({ pointerId: event.pointerId, clientY: event.clientY }, split) === true;
+    owned.current = live?.begin({ pointerId: event.pointerId, clientY: event.clientY, pointerType: event.pointerType, buttons: event.buttons }, split, event.currentTarget as unknown as LiveEvents) === true;
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch (err) {
@@ -83,6 +88,8 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
     }
   };
   const onPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerId !== activeId.current) return;
+    activeId.current = null;
     const from = startY.current;
     startY.current = null;
     if (from === null) return;
@@ -96,7 +103,9 @@ export function SplitHandle({ split, onToggle }: SplitHandleProps) {
     else if (dy < -HANDLE_TAP_PX) go('up');
     else toggle();
   };
-  const onPointerCancel = () => {
+  const onPointerCancel = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerId !== activeId.current) return;
+    activeId.current = null;
     startY.current = null;
     upAt.current = null;
     owned.current = false;

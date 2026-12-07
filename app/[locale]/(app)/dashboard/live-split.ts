@@ -16,8 +16,12 @@
 // - Under HANDLE_TAP_PX of movement the gesture is a tap (host.tap on release, the handle's tap rule);
 //   past it the area follows: the start step's height plus the move, clamped to 0 … the grown height,
 //   written once per animation frame (the target writes the region directly, no React render).
-// - The release's velocity is the move over its last VELOCITY_MS; a cancel (a system gesture) goes
-//   back to the start step. After a gesture that began on the Agenda step's handle (which gives way to
+// - The release's velocity is the move over the VELOCITY_MS before the release itself (a finger held
+//   still before lifting is no flick); a cancel (a system gesture) goes back to the start step.
+// - The moves and the release are heard on the handle the gesture began on as well as on the window
+//   (WebKit sends a touch's events to the element it began on, even once it has left the page); an
+//   event heard on both counts once. A gesture that heard nothing for STALE_MS lost its release: the
+//   next pointerdown ends it (back to its start), and a mouse moving with no button held releases it. After a gesture that began on the Agenda step's handle (which gives way to
 //   the Month's, a tap included) clicks are suppressed for CLICK_AFTER_MS, so a click the browser sends
 //   to the handle that replaced it never steps again; any other handle's own click guard covers its click.
 // - Pure but for the window and the frame scheduler the host passes; no React here but the context.
@@ -39,6 +43,8 @@ export const FLICK_PX_PER_MS = 0.5;
 const VELOCITY_MS = 100;
 /** A click this soon after a gesture is the gesture's own. */
 const CLICK_AFTER_MS = 1000;
+/** A gesture that heard nothing for this long is over (its release was lost): a new pointerdown replaces it. */
+const STALE_MS = 1000;
 
 const ORDER: readonly HomeView[] = ['agenda', 'week', 'split', 'grown'];
 
@@ -74,14 +80,20 @@ export interface LiveTarget {
 export interface LivePointer {
   pointerId: number;
   clientY: number;
+  pointerType?: string;
+  /** The buttons held: 0 on a mouse's move means its release was lost. */
+  buttons?: number;
+}
+
+/** Something pointer events reach: the window, or the handle the gesture began on. */
+export interface LiveEvents {
+  addEventListener(type: string, fn: (event: LivePointer) => void): void;
+  removeEventListener(type: string, fn: (event: LivePointer) => void): void;
 }
 
 export interface LiveHost {
   /** Where the gesture's moves and release are heard (the window). */
-  win: {
-    addEventListener(type: string, fn: (event: LivePointer) => void): void;
-    removeEventListener(type: string, fn: (event: LivePointer) => void): void;
-  };
+  win: LiveEvents;
   /** Runs `run` on the next animation frame; returns its cancel. */
   frame(run: () => void): () => void;
   /** A clock in ms (performance.now). */
@@ -96,8 +108,14 @@ export interface LiveHost {
 export type LiveSteps = Required<Pick<LiveHost, 'enterWeek' | 'tap'>>;
 
 export interface LiveSplit {
-  /** A handle's pointerdown: true when the controller takes the gesture (the handle then leaves its release to it). */
-  begin(event: LivePointer, from: HomeView): boolean;
+  /**
+   * A handle's pointerdown: true when the controller takes the gesture (the handle then leaves its release to it).
+   * `el` is the handle: its moves and release are heard there too, so a gesture goes on when that handle leaves the page
+   * (WebKit sends a touch's events to the element it began on, even detached).
+   */
+  begin(event: LivePointer, from: HomeView, el?: LiveEvents | null): boolean;
+  /** A gesture is running (a second finger on a handle is then ignored). */
+  busy(): boolean;
   /** The Month's region registers on mount (and null on unmount). */
   register(target: LiveTarget | null): void;
   /** True for CLICK_AFTER_MS after a gesture from the Agenda step: a handle's click then does nothing. */
@@ -117,6 +135,9 @@ type Gesture = {
   maxMove: number;
   live: boolean;
   samples: { t: number; y: number }[];
+  /** The handle the gesture began on (heard as well as the window), and when the gesture last heard anything. */
+  el: LiveEvents | null;
+  lastAt: number;
 };
 
 export function createLiveSplit(host: LiveHost): LiveSplit {
@@ -125,6 +146,8 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
   let cancelFrame: (() => void) | null = null;
   let suppressUntil = -Infinity;
   let steps: Partial<LiveSteps> = { enterWeek: host.enterWeek, tap: host.tap };
+  /** The last event handled: the same event heard on the handle and then on the window counts once. */
+  let lastEvent: LivePointer | null = null;
 
   const draw = () => {
     if (cancelFrame) return;
@@ -134,24 +157,47 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
     });
   };
 
+  const listen = (on: LiveEvents | null, add: boolean) => {
+    if (!on) return;
+    const method = add ? on.addEventListener.bind(on) : on.removeEventListener.bind(on);
+    method('pointermove', onMove);
+    method('pointerup', onUp);
+    method('pointercancel', onCancel);
+  };
+
   const stop = () => {
-    host.win.removeEventListener('pointermove', onMove);
-    host.win.removeEventListener('pointerup', onUp);
-    host.win.removeEventListener('pointercancel', onCancel);
+    listen(host.win, false);
+    listen(g?.el ?? null, false);
     cancelFrame?.();
     cancelFrame = null;
   };
 
-  const velocity = (gesture: Gesture): number => {
-    const last = gesture.samples[gesture.samples.length - 1];
-    const first = gesture.samples.find((s) => last.t - s.t <= VELOCITY_MS) ?? last;
-    const dt = last.t - first.t;
-    return dt > 0 ? (last.y - first.y) / dt : 0;
+  /** Whether `event` is this gesture's and not already handled (heard on the handle, then on the window). */
+  const mine = (gesture: Gesture | null, event: LivePointer): gesture is Gesture => {
+    if (!gesture || event.pointerId !== gesture.id || event === lastEvent) return false;
+    lastEvent = event;
+    gesture.lastAt = host.now();
+    return true;
+  };
+
+  /** The move over the last VELOCITY_MS up to now (the release counts: a finger held still before lifting is no flick). */
+  const velocity = (gesture: Gesture, y: number): number => {
+    const t = host.now();
+    gesture.samples.push({ t, y });
+    const first = gesture.samples.find((s) => t - s.t <= VELOCITY_MS) ?? { t, y };
+    const dt = t - first.t;
+    return dt > 0 ? (y - first.y) / dt : 0;
   };
 
   function onMove(event: LivePointer) {
     const gesture = g;
-    if (!gesture || event.pointerId !== gesture.id) return;
+    if (!mine(gesture, event)) return;
+    // A mouse moving with no button held: its release never reached us.
+    if (event.pointerType === 'mouse' && event.buttons === 0) {
+      lastEvent = null;
+      onUp(event);
+      return;
+    }
     const dy = event.clientY - gesture.startY;
     gesture.maxMove = Math.max(gesture.maxMove, Math.abs(dy));
     const t = host.now();
@@ -175,7 +221,7 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
 
   function onUp(event: LivePointer) {
     const gesture = g;
-    if (!gesture || event.pointerId !== gesture.id) return;
+    if (!mine(gesture, event)) return;
     stop();
     g = null;
     if (gesture.from === 'agenda') suppressUntil = host.now() + CLICK_AFTER_MS;
@@ -186,29 +232,44 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
     const geo = target?.geometry() ?? null;
     if (!target || !geo) return;
     target.frame(gesture.h);
-    target.settle(liveTarget(gesture.h, velocity(gesture), geo), gesture.h, gesture.from);
+    target.settle(liveTarget(gesture.h, velocity(gesture, event.clientY), geo), gesture.h, gesture.from);
   }
 
   function onCancel(event: LivePointer) {
     const gesture = g;
-    if (!gesture || event.pointerId !== gesture.id) return;
+    if (!mine(gesture, event)) return;
     stop();
     g = null;
     if (gesture.from === 'agenda') suppressUntil = host.now() + CLICK_AFTER_MS;
     if (gesture.live && target) target.settle(gesture.from, gesture.h, gesture.from);
   }
 
+  /** A gesture that heard nothing for STALE_MS: its release was lost; it goes back to where it began. */
+  const endStale = () => {
+    const gesture = g;
+    if (!gesture || host.now() - gesture.lastAt <= STALE_MS) return;
+    stop();
+    g = null;
+    if (gesture.live && target) target.settle(gesture.from, gesture.h, gesture.from);
+  };
+
   return {
-    begin(event, from) {
+    begin(event, from, el = null) {
+      endStale();
       if (g) return false;
       const geo = target?.geometry() ?? null;
       if (!geo && from !== 'agenda') return false;
       const startH = geo ? stepHeight(from, geo) : 0;
-      g = { id: event.pointerId, startY: event.clientY, startH, from, h: startH, maxMove: 0, live: false, samples: [{ t: host.now(), y: event.clientY }] };
-      host.win.addEventListener('pointermove', onMove);
-      host.win.addEventListener('pointerup', onUp);
-      host.win.addEventListener('pointercancel', onCancel);
+      const now = host.now();
+      g = { id: event.pointerId, startY: event.clientY, startH, from, h: startH, maxMove: 0, live: false, samples: [{ t: now, y: event.clientY }], el, lastAt: now };
+      lastEvent = null;
+      listen(host.win, true);
+      listen(el, true);
       return true;
+    },
+    busy() {
+      endStale();
+      return g !== null;
     },
     register(next) {
       target = next;
