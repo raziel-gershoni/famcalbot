@@ -62,6 +62,8 @@ import { HebrewCalendarIcon } from './calendar-icons';
 /** The pane's imperative side: a month back or forward (the chevrons, and a lifted item resting on one); the week's is a week. */
 export interface MonthPaneHandle {
   step(delta: -1 | 1): void;
+  /** A month's box in the scroller (the live handle shifts the selected week's month; owner 2026-12-07); null when absent. */
+  monthBox?(month: MonthKey): HTMLElement | null;
 }
 
 /**
@@ -431,7 +433,14 @@ export function MonthPane(props: MonthPaneProps) {
     },
     [scrollToIndex, restartIdle],
   );
-  useImperativeHandle(ref, () => ({ step }), [step]);
+  const monthBox = useCallback((month: MonthKey): HTMLElement | null => {
+    const children = scrollerRef.current?.childNodes ?? [];
+    for (const child of Array.from(children)) {
+      if ((child as HTMLElement).getAttribute?.('data-month') === month) return child as HTMLElement;
+    }
+    return null;
+  }, []);
+  useImperativeHandle(ref, () => ({ step, monthBox }), [step, monthBox]);
 
   /** The squares' size from now on. */
   const applySize = useCallback((size: Size) => {

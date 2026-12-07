@@ -136,6 +136,8 @@ import { HomeBanners, pushBannerOf } from './HomeBanners';
 import { HomeErrorBoundary } from './HomeErrorBoundary';
 import { HomeHeader } from './HomeHeader';
 import { AgendaRegion } from './AgendaRegion';
+import { LiveSplitContext, createLiveSplit, type LiveSplit } from './live-split';
+import { handleStep } from './SplitHandle';
 import { HomeTabs, PANEL_IDS, TAB_IDS } from './HomeTabs';
 import { HOME_SHELL_CSS } from './home-shell';
 import { DragBar, type BarContent, type BarState, type UndoEntry } from './DragBar';
@@ -1285,7 +1287,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   // the Month keeps the month in view for the next time (the selected day stays), entering it drops the
   // pane's reports; a wide Agenda opens at the top of the page. Into or out of the week (owner 2026-12-06)
   // the focus month is the selected day's, so the month opens on it.
-  const changeView = (next: HomeView) => {
+  const changeView = (next: HomeView, opts: { live?: boolean } = {}) => {
     if (next === view) return;
     const fromAgenda = view === 'agenda';
     if (fromAgenda !== (next === 'agenda')) {
@@ -1301,12 +1303,14 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
       if (next === 'agenda' && wide) scrollToTop();
     }
     if (focus !== null && (next === 'week' || view === 'week')) changeFocus(focusJump(focus, focus.selected));
-    setWeekFromAgenda(view === 'agenda' && next === 'week' && !wide);
+    // A live drag out of the Agenda (enterWeek) follows the finger instead of the open animation.
+    setWeekFromAgenda(view === 'agenda' && next === 'week' && !wide && opts.live !== true);
     setView(next);
     writeHomeView(userId, next);
   };
   // A wide screen's buttons: the Agenda, or the Month at the split.
   const switchTab = (next: HomeTab) => changeView(next === 'agenda' ? 'agenda' : 'split');
+
   /** A panel's box: a tabpanel labelled by its button while the buttons show, a plain box otherwise. */
   const panelAttrs = (id: HomeTab) => (tabsShown ? { role: 'tabpanel', id: PANEL_IDS[id], 'aria-labelledby': TAB_IDS[id] } : {});
   // The focus changes (a square, Today, the jump): the item sheet of another day closes with it.
@@ -1323,6 +1327,34 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const stepWeek = (delta: -1 | 1) => {
     if (held !== null && focus !== null) changeFocus(focusWeek(focus, delta, held.facts.today));
   };
+  // The handle that follows the finger (owner 2026-12-07): one controller for the home, on the window, so a drag that
+  // begins on the Agenda step's handle goes on in the Month's region; the home's steps are bound after every render.
+  const [live] = useState<LiveSplit | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : createLiveSplit({
+          win: window,
+          frame: (run) => {
+            if (typeof window.requestAnimationFrame === 'function') {
+              const id = window.requestAnimationFrame(run);
+              return () => window.cancelAnimationFrame(id);
+            }
+            const id = setTimeout(run, 16);
+            return () => clearTimeout(id);
+          },
+          now: () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()),
+        }),
+  );
+  useLayoutEffect(() => {
+    live?.bind({
+      enterWeek: () => changeView('week', { live: true }),
+      tap: (from) => {
+        const next = handleStep(from, 'tap');
+        if (next) changeView(next);
+      },
+    });
+  });
+  useEffect(() => () => live?.dispose(), [live]);
   // Near an end of the span: 12 more months there (grid.ts growSpan).
   const needMonths = useCallback((edge: 'before' | 'after') => setSpan((cur) => (cur ? growSpan(cur, edge) : cur)), []);
   // Today: today selected, and the pane sent to its month (the span follows it there).
@@ -1475,6 +1507,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
 
   return (
     <AppScreen className="ch-home" rootRef={homeRef} onBack={backActive ? back : null}>
+      <LiveSplitContext.Provider value={live}>
       <style>{HOME_SHELL_CSS}</style>
       <style>{HOME_TOP_CSS}</style>
       <HomeTop homeRef={homeRef} month={activeTab === 'month'}>
@@ -1607,6 +1640,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           onClose={() => !deleteBusy && setDeleting(null)}
         />
       ) : null}
+      </LiveSplitContext.Provider>
     </AppScreen>
   );
 }

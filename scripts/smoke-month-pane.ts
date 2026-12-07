@@ -1847,6 +1847,7 @@ async function main() {
       },
       register: noop,
       clickSuppressed: () => suppressed,
+      bind: noop,
       dispose: noop,
     };
     const seen: string[] = [];

@@ -17,8 +17,9 @@
 //   past it the area follows: the start step's height plus the move, clamped to 0 … the grown height,
 //   written once per animation frame (the target writes the region directly, no React render).
 // - The release's velocity is the move over its last VELOCITY_MS; a cancel (a system gesture) goes
-//   back to the start step. After any gesture the handle's click is suppressed for CLICK_AFTER_MS,
-//   so a click the browser sends to the handle that replaced the first one never steps again.
+//   back to the start step. After a gesture that began on the Agenda step's handle (which gives way to
+//   the Month's, a tap included) clicks are suppressed for CLICK_AFTER_MS, so a click the browser sends
+//   to the handle that replaced it never steps again; any other handle's own click guard covers its click.
 // - Pure but for the window and the frame scheduler the host passes; no React here but the context.
 
 import { createContext, useContext } from 'react';
@@ -86,18 +87,23 @@ export interface LiveHost {
   /** A clock in ms (performance.now). */
   now(): number;
   /** From the Agenda, the first move down: the view becomes the week, without its open animation. */
-  enterWeek(): void;
+  enterWeek?(): void;
   /** A release that never moved past the tap: the handle's tap rule from `from`. */
-  tap(from: HomeView): void;
+  tap?(from: HomeView): void;
 }
+
+/** The home's own steps, bound after every render (they change with its state). */
+export type LiveSteps = Required<Pick<LiveHost, 'enterWeek' | 'tap'>>;
 
 export interface LiveSplit {
   /** A handle's pointerdown: true when the controller takes the gesture (the handle then leaves its release to it). */
   begin(event: LivePointer, from: HomeView): boolean;
   /** The Month's region registers on mount (and null on unmount). */
   register(target: LiveTarget | null): void;
-  /** True for CLICK_AFTER_MS after a gesture: the handle's click then does nothing. */
+  /** True for CLICK_AFTER_MS after a gesture from the Agenda step: a handle's click then does nothing. */
   clickSuppressed(): boolean;
+  /** The home's latest enterWeek and tap (CalendarHome binds them after each render). */
+  bind(steps: LiveSteps): void;
   /** The home unmounts: the listeners and the pending frame go. */
   dispose(): void;
 }
@@ -118,6 +124,7 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
   let g: Gesture | null = null;
   let cancelFrame: (() => void) | null = null;
   let suppressUntil = -Infinity;
+  let steps: Partial<LiveSteps> = { enterWeek: host.enterWeek, tap: host.tap };
 
   const draw = () => {
     if (cancelFrame) return;
@@ -156,7 +163,7 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
         // Nothing above the Agenda: only a move down goes live, and it gives the region to the Month.
         if (dy <= 0) return;
         gesture.live = true;
-        host.enterWeek();
+        steps.enterWeek?.();
       } else {
         gesture.live = true;
       }
@@ -171,9 +178,9 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
     if (!gesture || event.pointerId !== gesture.id) return;
     stop();
     g = null;
-    suppressUntil = host.now() + CLICK_AFTER_MS;
+    if (gesture.from === 'agenda') suppressUntil = host.now() + CLICK_AFTER_MS;
     if (!gesture.live) {
-      if (gesture.maxMove < HANDLE_TAP_PX) host.tap(gesture.from);
+      if (gesture.maxMove < HANDLE_TAP_PX) steps.tap?.(gesture.from);
       return;
     }
     const geo = target?.geometry() ?? null;
@@ -187,7 +194,7 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
     if (!gesture || event.pointerId !== gesture.id) return;
     stop();
     g = null;
-    suppressUntil = host.now() + CLICK_AFTER_MS;
+    if (gesture.from === 'agenda') suppressUntil = host.now() + CLICK_AFTER_MS;
     if (gesture.live && target) target.settle(gesture.from, gesture.h, gesture.from);
   }
 
@@ -209,6 +216,9 @@ export function createLiveSplit(host: LiveHost): LiveSplit {
     },
     clickSuppressed() {
       return host.now() < suppressUntil;
+    },
+    bind(next) {
+      steps = next;
     },
     dispose() {
       stop();

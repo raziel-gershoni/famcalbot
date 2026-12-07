@@ -1185,6 +1185,23 @@ function answerSource(
 }
 
 /** Mounts the home (the default export, or the container on a fake clock) and lets its first effects run. */
+/**
+ * A finger dragging `el` (a split handle) by `dy` (owner 2026-12-07: the live controller listens on the window): its
+ * pointerdown, the window's moves (half way, then all the way) and release, then its own pointerup. Fired at once, the
+ * moves read as a flick, so a drag of a few dozen px goes one step, as the handle's release rule did.
+ */
+function fingerDrag(m: { fire: (el: FakeNode, type: string, extra?: Row) => void }, el: FakeNode, dy: number) {
+  const at = (y: number) => ({ pointerId: 1, clientY: y, button: 0, isPrimary: true });
+  const win = (type: string, y: number) => React.act(() => windowListeners.filter((l) => l.type === type).forEach((l) => (l.fn as (event: Row) => void)(at(y))));
+  m.fire(el, 'pointerdown', at(300));
+  if (dy !== 0) {
+    win('pointermove', 300 + dy / 2);
+    win('pointermove', 300 + dy);
+  }
+  win('pointerup', 300 + dy);
+  m.fire(el, 'pointerup', at(300 + dy));
+}
+
 async function mountHome(locale: Locale, props: Partial<CalendarHomeProps> = {}, clock?: ReturnType<typeof fakeClock>) {
   const all: CalendarHomeProps = { ...FAMCAL_HOME, ...props, locale };
   const el = clock ? createElement(CalendarHomeContainer, { ...all, deps: clock.deps }) : createElement(CalendarHome, all);
@@ -2901,8 +2918,7 @@ async function main() {
     for (let i = 0; i < 3 && byClass(m.container, 'ch-agenda-region').length === 0; i++) {
       const bar = handle(m);
       assert(bar, 'no handle to reach the Agenda with');
-      m.fire(bar, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
-      m.fire(bar, 'pointerup', { pointerId: 1, clientY: 270, button: 0, isPrimary: true });
+      fingerDrag(m, bar, -30);
       m.click(bar);
       await settle();
       flushFrames();
@@ -3298,8 +3314,7 @@ async function main() {
   const dragHandle = async (m: Home, dy: number) => {
     const bar = handle(m);
     assert(bar, 'no handle');
-    m.fire(bar, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
-    m.fire(bar, 'pointerup', { pointerId: 1, clientY: 300 + dy, button: 0, isPrimary: true });
+    fingerDrag(m, bar, dy);
     await tap(m, bar);
     await settleResize();
   };
@@ -3311,6 +3326,8 @@ async function main() {
     return found[0];
   };
   const weekRowPx = () => splitHeights(LAYOUT.monthH, monthBarPx(true), (LAYOUT.width - GRID_PAD_PX) / 7, 'week', LAYOUT.insetEnd).rowPx;
+  /** Whether an element carries a class (undefined: none). */
+  const hasCls = (el: FakeElement | undefined, cls: string) => (el?.className ?? '').split(' ').includes(cls);
 
   await check('#47c the week (owner 2026-12-06): the handle dragged up from the collapsed split folds the Month to the selected day\'s week (one row of the split\'s week height, 7 days, the list under it), kept on the device as "week", no BackButton; Next week moves the selection 7 days and the list follows, into November; a square of the row selects its day; the handle tapped opens the split on the selected day\'s month (November) with that day selected; dragged down from the split it grows as before', async () => {
     resetHome();
@@ -3378,7 +3395,7 @@ async function main() {
     }
   });
 
-  await check('#47g the week ↔ Agenda animation (owner 2026-12-07): dragged up from the week, the week stays while its pane closes (clipped from its full height to 0, the handle and the list rising) and the Agenda step comes after SETTLE_MS; tapped from the Agenda, the week comes with its pane at 0 and opens to its full height, then the clip ends; a step down during the close lands on the split, never the Agenda; reduced motion: both at once', async () => {
+  await check('#47g the week ↔ Agenda animation (owner 2026-12-07): dragged up from the week, the week stays while its pane closes (from where the finger left it to 0, the handle and the list rising) and the Agenda step comes after SETTLE_MS; tapped from the Agenda, the week comes with its pane at 0 and opens to its full height, then the clip ends; a step down during the close lands on the split, never the Agenda; reduced motion: both at once', async () => {
     resetHome();
     fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'week');
     answerFetch = (c) => answerFor(c, { items: WEEK });
@@ -3389,8 +3406,7 @@ async function main() {
     const press = (dy: number) => {
       const h = handle(m);
       assert(h, 'no handle');
-      m.fire(h, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
-      m.fire(h, 'pointerup', { pointerId: 1, clientY: 300 + dy, button: 0, isPrimary: true });
+      fingerDrag(m, h, dy);
       m.click(h);
     };
     const wait = (ms: number) => React.act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -3399,7 +3415,8 @@ async function main() {
       await settle();
       assert(weekStrip(m) && !cls(pane(), 'is-folding'), 'the week');
       press(-30);
-      assert(weekStrip(m) && cls(pane(), 'is-folding') && pane().style.blockSize === full && byClass(m.container, 'ch-agenda-region').length === 0, `the close's start: ${pane()?.style.blockSize}`);
+      // Dragged (owner 2026-12-07, the live handle): the close runs from where the finger left the week, so it is at its end at once.
+      assert(weekStrip(m) && cls(pane(), 'is-folding') && pane().style.blockSize === '0px' && byClass(m.container, 'ch-agenda-region').length === 0, `the close from the release: ${pane()?.style.blockSize}`);
       flushFrames();
       assert(pane().style.blockSize === '0px' && storedSplit() === 'week', `closing: ${pane()?.style.blockSize} ${storedSplit()}`);
       await wait(SETTLE_MS + 30);
@@ -3435,6 +3452,132 @@ async function main() {
     }
   });
 
+  await check('#47h the live handle (owner 2026-12-07, "start with A"): a finger on the handle moves the calendar area with it: data-live and the area\'s height on the region, the split\'s scroller up to the split and the area less the bar beyond, October (the selected day\'s month) shifted by what is left of the way to the week; below the week\'s height the week\'s pane; a release after a pause settles on the nearest step (grown; the split from above it, no fold); a cancel goes back with the unfold from where it was; a tap through the controller steps once (the click after it swallowed)', async () => {
+    resetHome();
+    fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    const at = (y: number) => ({ pointerId: 1, clientY: y, button: 0, isPrimary: true });
+    const win = (type: string, y: number) => React.act(() => windowListeners.filter((l) => l.type === type).forEach((l) => (l.fn as (event: Row) => void)(at(y))));
+    const wait = (ms: number) => React.act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const down = () => m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
+    const moveTo = async (y: number) => {
+      win('pointermove', y);
+      flushFrames();
+      await settle();
+      flushFrames();
+    };
+    const release = async (y: number) => {
+      await wait(120);
+      win('pointermove', y);
+      win('pointerup', y);
+      await settle();
+    };
+    const vars = () => {
+      const r = region(m) as FakeElement;
+      return { live: r.hasAttribute('data-live'), pane: r.style['--ch-live-pane'], scroller: r.style['--ch-live-scroller'] };
+    };
+    const octBox = () => byData(m.container, 'month', '2026-10');
+    const bar = monthBarPx(true);
+    const SPLIT = bar + splitPx(false);
+    const WEEK_H = bar + weekRowPx();
+    const GROWN = bar + splitPx(true);
+    try {
+      flushFrames();
+      await settle();
+      assert(SPLIT === 370 && WEEK_H === 125 && GROWN === 634, `the fixture: ${SPLIT} ${WEEK_H} ${GROWN}`);
+      down();
+      await moveTo(150);
+      assert(show(vars()) === show({ live: true, pane: '220px', scroller: '294px' }), `220: ${show(vars())}`);
+      assert(/^translateY\(-24\.4\d*%\)$/.test(octBox().style.transform), `October shifted 61% of 2/5: ${octBox().style.transform}`);
+      await moveTo(0);
+      assert(weekStrip(m) && vars().pane === '70px', `below the week: the week's pane at 70: ${show(vars())}`);
+      await moveTo(450);
+      assert(!weekStrip(m) && show(vars()) === show({ live: true, pane: '520px', scroller: '444px' }) && !octBox().style.transform, `beyond the split: ${show(vars())} ${octBox().style.transform}`);
+      await release(450);
+      assert(!vars().live && vars().pane === undefined && storedSplit() === 'grown' && grown(m) && byClass(m.container, 'is-folding').length === 0, `the nearest is grown: ${storedSplit()} ${show(vars())}`);
+      down();
+      await moveTo(100);
+      await release(100);
+      assert(storedSplit() === 'split' && !grown(m) && byClass(m.container, 'is-folding').length === 0, `434: the split, no fold: ${storedSplit()}`);
+      down();
+      await moveTo(200);
+      assert(vars().pane === '270px', `270: ${show(vars())}`);
+      win('pointercancel', 200);
+      await settle();
+      assert(!vars().live && hasCls(byClass(m.container, 'ch-pane')[0], 'is-folding') && byClass(m.container, 'ch-pane')[0].style.blockSize === `${SPLIT}px` && octBox().style.transform === 'none', `a cancel unfolds back: ${byClass(m.container, 'ch-pane')[0].style.blockSize}`);
+      await wait(SETTLE_MS + 30);
+      assert(storedSplit() === 'split' && byClass(m.container, 'is-folding').length === 0, 'back on the split');
+      // A tap through the controller: one step; the click the browser sends after it is the handle's own.
+      down();
+      win('pointerup', 300);
+      m.fire(handle(m) as FakeNode, 'pointerup', at(300));
+      m.click(handle(m) as FakeNode);
+      await settle();
+      assert(storedSplit() === 'grown', `a tap: grown, once: ${storedSplit()}`);
+    } finally {
+      m.unmount();
+    }
+  });
+
+  await check('#47i the live handle across the regions (owner 2026-12-07): from the Agenda step a drag down gives the region to the week at once, the area at the finger (30 px), on into the month\'s interval; a release nearer the week folds into it; dragged up from a split scrolled to December into the week and back down, the month comes back on October (the selected day\'s); under reduced motion the area still follows and the release lands at once', async () => {
+    resetHome();
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
+    const at = (y: number) => ({ pointerId: 1, clientY: y, button: 0, isPrimary: true });
+    const win = (type: string, y: number) => React.act(() => windowListeners.filter((l) => l.type === type).forEach((l) => (l.fn as (event: Row) => void)(at(y))));
+    const wait = (ms: number) => React.act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const moveTo = async (y: number) => {
+      win('pointermove', y);
+      flushFrames();
+      await settle();
+      flushFrames();
+    };
+    const release = async (y: number) => {
+      await wait(120);
+      win('pointermove', y);
+      win('pointerup', y);
+      await settle();
+    };
+    const pane = () => (region(m) as FakeElement | null)?.style['--ch-live-pane'];
+    try {
+      assert(byClass(m.container, 'ch-agenda-region').length === 1, 'the Agenda step');
+      m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
+      await moveTo(330);
+      assert(byClass(m.container, 'ch-agenda-region').length === 0 && weekStrip(m) && (region(m) as FakeElement).hasAttribute('data-live') && pane() === '30px', `the week at the finger: ${pane()}`);
+      await moveTo(500);
+      assert(!weekStrip(m) && pane() === '200px', `on into the month: ${pane()}`);
+      await release(500);
+      assert(hasCls(byClass(m.container, 'ch-pane')[0], 'is-folding') && storedSplit() === 'week', `nearer the week: the fold: ${storedSplit()}`);
+      await wait(SETTLE_MS + 30);
+      assert(weekStrip(m) && byClass(m.container, 'is-folding').length === 0, 'the week');
+      // A finger's tap (a click without a pointer would be suppressed for a second after a gesture from the Agenda).
+      fingerDrag(m, handle(m) as FakeNode, 0);
+      await settle();
+      flushFrames();
+      await wait(SETTLE_MS + 30);
+      scrollPaneTo(m, '2026-12');
+      await settle();
+      assert(paneAt(m) === '2026-12', 'December in view');
+      m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
+      await moveTo(40);
+      assert(weekStrip(m), 'up into the week (110 px): the week\'s pane');
+      await moveTo(300);
+      assert(!weekStrip(m) && paneAt(m) === '2026-10', `back down: the month on October: ${paneAt(m)}`);
+      await release(300);
+      await wait(SETTLE_MS + 30);
+      assert(storedSplit() === 'split', `released at the split: ${storedSplit()}`);
+      media.set('(prefers-reduced-motion: reduce)', true);
+      m.fire(handle(m) as FakeNode, 'pointerdown', at(300));
+      await moveTo(150);
+      assert(pane() === '220px', `reduced motion: the area still follows: ${pane()}`);
+      await release(150);
+      assert(weekStrip(m) && byClass(m.container, 'is-folding').length === 0 && storedSplit() === 'week', 'reduced motion: the week at once');
+    } finally {
+      m.unmount();
+    }
+  });
+
   await check('#47f the week\'s row keeps the 44 px tap on a small phone (final review I1): a 440 px region squeezes the split\'s rows to 37 px for the list, the week\'s row is 44, and the fold into it ends at 44', async () => {
     resetHome();
     LAYOUT.monthH = 440;
@@ -3446,8 +3589,7 @@ async function main() {
       assert(split === 37 && weekRowPx() === 44, `the fixture: split ${split}, week ${weekRowPx()}`);
       const h = handle(m);
       assert(h, 'no handle');
-      m.fire(h, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
-      m.fire(h, 'pointerup', { pointerId: 1, clientY: 270, button: 0, isPrimary: true });
+      fingerDrag(m, h, -30);
       m.click(h);
       flushFrames();
       const pane = byClass(m.container, 'ch-pane')[0];
@@ -3460,26 +3602,26 @@ async function main() {
     }
   });
 
-  await check('#47e the fold (owner 2026-12-06): dragged up, the month stays while it folds (clipped to the split\'s height, then the week row\'s with October\'s row 2 of 5 moved to the top) and the week comes after SETTLE_MS; tapped back, the month comes clipped to the row and shifted, then opens to the split\'s height, and the fold ends; reduced motion and a selected day outside the month in view skip it; a step back during a fold lands on the split', async () => {
+  await check('#47e the fold (owner 2026-12-06): dragged up, the month stays while it folds (from where the finger left it to the week row\'s height with October\'s row 2 of 5 moved to the top) and the week comes after SETTLE_MS; tapped back, the month comes clipped to the row and shifted, then opens to the split\'s height, and the fold ends; reduced motion and a selected day outside the month in view skip it; a step back during a fold lands on the split', async () => {
     resetHome();
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     const pane = () => byClass(m.container, 'ch-pane')[0];
-    const hasCls = (el: FakeElement | undefined, cls: string) => (el?.className ?? '').split(' ').includes(cls);
     const octBox = () => byData(m.container, 'month', '2026-10');
     const bar = monthBarPx(true);
     const press = (dy: number) => {
       const h = handle(m);
       assert(h, 'no handle');
-      m.fire(h, 'pointerdown', { pointerId: 1, clientY: 300, button: 0, isPrimary: true });
-      m.fire(h, 'pointerup', { pointerId: 1, clientY: 300 + dy, button: 0, isPrimary: true });
+      fingerDrag(m, h, dy);
       m.click(h);
     };
     const wait = (ms: number) => React.act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     try {
       await openMonth(m);
+      // Dragged (owner 2026-12-07, the live handle): the fold runs from where the finger left the area, so it is at its end at once.
       press(-30);
-      assert(!weekStrip(m) && hasCls(pane(), 'is-folding') && pane().style.blockSize === `${bar + splitPx(false)}px` && octBox().style.transform === 'none', `the fold's start: ${pane().className} ${pane().style.blockSize} ${octBox().style.transform}`);
+      assert(!weekStrip(m) && hasCls(pane(), 'is-folding') && pane().style.blockSize === `${bar + weekRowPx()}px` && octBox().style.transform === 'translateY(-40%)', `folding from the release: ${pane().className} ${pane().style.blockSize} ${octBox().style.transform}`);
+      assert(!region(m)?.hasAttribute('data-live'), 'the live state cleared');
       flushFrames();
       assert(pane().style.blockSize === `${bar + weekRowPx()}px` && octBox().style.transform === 'translateY(-40%)', `folding: ${pane().style.blockSize} ${octBox().style.transform}`);
       assert(scroller(m).style.blockSize === `${splitPx(false)}px`, `the scroller keeps the split's height while it folds: ${scroller(m).style.blockSize}`);

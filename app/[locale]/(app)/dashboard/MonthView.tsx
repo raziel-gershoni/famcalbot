@@ -21,6 +21,13 @@
 //   (owner 2026-12-06): the week pane (WeekPane) instead of the month's, one row of the
 //   collapsed split's height over the list; its steps go to the container (onStepWeek). Wide
 //   ignores it, as it ignores grown.
+// - The live handle (owner 2026-12-07; live-split.ts): upright, the region is the home's live
+//   controller's target. While a finger drags the handle the region carries data-live and the
+//   area's height (--ch-live-pane, the pane clipped by clip-path) and the month scroller's
+//   (--ch-live-scroller), the selected week's month shifted inline between the week and the split,
+//   and the pane under the finger (the week's below the week's height); on release that is cleared
+//   in the same task as the state that starts the transition from there (a fold, the week's close or
+//   open at their end phase, or the scroller's own), so nothing jumps.
 // - The region is measured before the pane mounts (a layout effect, before paint), so the pane
 //   opens on the split's real height; one ResizeObserver on the region follows it after (the
 //   window's resize where there is none).
@@ -53,6 +60,7 @@ import { ItemSheet, type SheetActions } from './ItemSheet';
 import { MonthPane, nextFrame, reducedMotion, type MonthPaneHandle, type PaneFold } from './MonthPane';
 import { SPLIT_HANDLE_CSS, SplitHandle } from './SplitHandle';
 import { WeekPane } from './WeekPane';
+import { useLiveSplit, type LiveGeometry, type LiveTarget } from './live-split';
 import { REGION_DECLS } from './region-css';
 
 /** Drag to move: the DragLayer's props but its month turn, which MonthView gives the pane (Ruling 5). */
@@ -336,11 +344,16 @@ function MonthRegion({
     },
     [layout, onSplit],
   );
+  /** The fold a live release asked for with its layout change (it starts at its end, from where the finger left the area). */
+  const [settleFold, setSettleFold] = useState<Fold | null>(null);
   const [seenLayout, setSeenLayout] = useState<SplitLayout | null>(layout);
   if (seenLayout !== layout) {
     setSeenLayout(layout);
-    setFold(foldFor(seenLayout, layout, fold, paneMonth, focus.selected, monthMode, weekStart));
+    setFold(settleFold ?? foldFor(seenLayout, layout, fold, paneMonth, focus.selected, monthMode, weekStart));
+    if (settleFold) setSettleFold(null);
   }
+  /** While a finger drags the handle: the pane under it (the week's below the week's height, else the month's). */
+  const [livePane, setLivePane] = useState<'week' | 'month' | null>(null);
   // Phase 0 is drawn first; two frames later (so the start has been styled) the end, then SETTLE_MS to the end of it.
   useEffect(() => {
     if (!fold) return;
@@ -363,8 +376,9 @@ function MonthRegion({
 
   // The week's row (at least the tap floor: a small phone's split squeezes its rows, the week doesn't).
   const weekRowPx = box && layout ? splitHeights(box.h, monthBarPx(hebrewDates), cellPx, 'week', box.inset).rowPx : 0;
-  // The week shows once its row has a height (a region measured with room for it), and the fold into it has ended.
-  const week = layout === 'week' && weekRowPx > 0 && fold?.kind !== 'fold';
+  // The week shows once its row has a height (a region measured with room for it), and the fold into it has ended;
+  // while a finger drags, the pane under it.
+  const week = livePane !== null ? livePane === 'week' : layout === 'week' && weekRowPx > 0 && fold?.kind !== 'fold';
   // The month's scroller: the layout's, or the split's while it folds into the week.
   const monthPx = layout === 'week' ? splitPx?.scrollerPx : heights?.scrollerPx;
   const scrollerPx = monthPx !== undefined && monthPx > 0 ? monthPx : null;
@@ -373,6 +387,101 @@ function MonthRegion({
     fold && splitPx && (fold.kind === 'fold' || fold.kind === 'unfold') ? { row: fold.row, weeks: fold.weeks, clipPx: into ? weekRowPx : splitPx.scrollerPx, shift: into } : null;
   // The week's pane between the week and the Agenda: its full height (the bar, the weekday row, the row) or 0.
   const weekClip = fold && (fold.kind === 'close' || fold.kind === 'open') ? ((fold.kind === 'close') === (fold.phase === 0) ? monthBarPx(hebrewDates) + weekRowPx : 0) : null;
+
+  // The handle that follows the finger (owner 2026-12-07; live-split.ts): this region is the controller's target while
+  // upright. A frame writes the region directly (data-live and two CSS variables, and the selected week's month shifted
+  // inline), never rendering but when the pane under the finger changes; a release clears that and starts the transition
+  // from there: the fold or the week's close and open at their end phase, or beyond the split the scroller's own.
+  const live = useLiveSplit();
+  const bar = monthBarPx(hebrewDates);
+  const geometry: LiveGeometry | null =
+    box && layout !== null && splitPx && weekRowPx > 0
+      ? { week: bar + weekRowPx, split: bar + splitPx.scrollerPx, grown: bar + splitHeights(box.h, bar, cellPx, 'grown', box.inset).scrollerPx }
+      : null;
+  const current = useRef({ geometry, bar, layout, fold, livePane, paneMonth, selected: focus.selected, monthMode, weekStart, onSplit });
+  useLayoutEffect(() => {
+    current.current = { geometry, bar, layout, fold, livePane, paneMonth, selected: focus.selected, monthMode, weekStart, onSplit };
+  });
+  /** The month box shifted inline during a drag, to clear on release. */
+  const shifted = useRef<HTMLElement | null>(null);
+  const [target] = useState<LiveTarget>(() => {
+    /** The selected week's place in the month in view (or the selected day's month): its row and the month's rows. */
+    const anchor = () => {
+      const c = current.current;
+      const month = c.paneMonth ?? monthOf(c.selected, c.monthMode);
+      const at = weekRowOf(month, c.selected, c.weekStart);
+      return at ? { month, ...at } : null;
+    };
+    const clearLive = () => {
+      const region = regionRef.current;
+      region?.removeAttribute('data-live');
+      region?.style.removeProperty('--ch-live-pane');
+      region?.style.removeProperty('--ch-live-scroller');
+      if (shifted.current) shifted.current.style.transform = '';
+      shifted.current = null;
+    };
+    return {
+      geometry: () => current.current.geometry,
+      frame(h) {
+        const c = current.current;
+        const geo = c.geometry;
+        const region = regionRef.current;
+        if (!geo || !region) return;
+        if (c.fold) setFold(null);
+        const pane = h < geo.week ? 'week' : 'month';
+        if (c.livePane !== pane) {
+          current.current = { ...c, livePane: pane };
+          setLivePane(pane);
+        }
+        region.setAttribute('data-live', '');
+        region.style.setProperty('--ch-live-pane', `${h}px`);
+        region.style.setProperty('--ch-live-scroller', `${(h <= geo.split ? geo.split : h) - c.bar}px`);
+        // Between the week and the split the selected week's month moves up by what is left of the way to the week.
+        const at = pane === 'month' && h < geo.split ? anchor() : null;
+        const box = at ? (paneRef.current?.monthBox?.(at.month) ?? null) : null;
+        if (shifted.current && shifted.current !== box) shifted.current.style.transform = '';
+        shifted.current = box;
+        if (box && at) {
+          const p = Math.max(0, Math.min(1, (h - geo.week) / (geo.split - geo.week)));
+          box.style.transform = `translateY(${(-(1 - p) * at.row * 100) / at.weeks}%)`;
+        }
+      },
+      settle(next, h) {
+        const c = current.current;
+        const geo = c.geometry;
+        clearLive();
+        current.current = { ...c, livePane: null };
+        setLivePane(null);
+        if (!geo) return;
+        const fromWeekPane = h < geo.week;
+        let fold: Fold | null = null;
+        if (!reducedMotion()) {
+          if (fromWeekPane) {
+            if (next === 'agenda') fold = { kind: 'close', row: 0, weeks: 0, phase: 1 };
+            else if (next === 'week') fold = { kind: 'open', row: 0, weeks: 0, phase: 1 };
+          } else {
+            const at = anchor();
+            if (at && next === 'week') fold = { kind: 'fold', row: at.row, weeks: at.weeks, phase: 1 };
+            else if (at && next === 'split' && h < geo.split) fold = { kind: 'unfold', row: at.row, weeks: at.weeks, phase: 1 };
+          }
+        }
+        // Into the Agenda the week's pane closes first (the close's end then gives the Agenda the region).
+        const layoutNext: HomeView = fold?.kind === 'close' ? 'week' : next;
+        if (layoutNext !== c.layout) {
+          setSettleFold(fold);
+          c.onSplit(layoutNext);
+        } else {
+          setFold(fold);
+        }
+      },
+    };
+  });
+  const upright = layout !== null;
+  useLayoutEffect(() => {
+    if (!live || !upright || !box) return;
+    live.register(target);
+    return () => live.register(null);
+  }, [live, upright, box, target]);
 
   // Grown, a tap on a square selects it and collapses, so the person sees that day's list.
   const selectDay = useCallback(
@@ -428,7 +537,7 @@ function MonthRegion({
               onMonthMode={onMonthMode}
               getMonth={getMonth}
               selected={focus.selected}
-              seek={seek}
+              seek={livePane === 'month' ? { month: monthOf(focus.selected, monthMode), seq: seek.seq } : seek}
               scrollerPx={scrollerPx}
               fold={paneFold}
               onSelectDay={selectDay}
@@ -521,6 +630,15 @@ export const MONTH_VIEW_CSS = `
 }
 .ch-mv .ch-pane-scroller {
   transition: block-size 200ms ease-out;
+}
+.ch-mv[data-live] > .ch-pane {
+  block-size: var(--ch-live-pane) !important;
+  clip-path: inset(0);
+  transition: none !important;
+}
+.ch-mv[data-live] .ch-pane-scroller {
+  block-size: var(--ch-live-scroller) !important;
+  transition: none;
 }
 .ch-mv.is-wide {
   display: grid;

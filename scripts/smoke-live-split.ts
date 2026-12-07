@@ -230,23 +230,28 @@ async function main() {
     assert(show(w.seen.settles) === show(['agenda→week at 170']), `${show(w.seen.settles)}`);
   });
 
-  await check('clicks are suppressed for a second after a gesture (a tap\'s too); dispose drops the listeners and the frame', () => {
+  await check('clicks are suppressed for a second after a gesture from the Agenda (its handle gives way to the Month\'s; a tap\'s too), not after any other; dispose drops the listeners and the frame', () => {
     const w = world();
     w.attach();
     assert(!w.live.clickSuppressed(), 'none before');
     w.live.begin({ pointerId: 1, clientY: 300 }, 'week');
+    w.move(250);
+    w.up(250);
+    assert(!w.live.clickSuppressed(), 'not after a gesture from the week');
+    w.live.begin({ pointerId: 1, clientY: 300 }, 'agenda');
     w.up(300);
-    assert(w.live.clickSuppressed(), 'right after');
+    assert(w.live.clickSuppressed(), 'right after a tap from the Agenda');
     w.tick(999);
     assert(w.live.clickSuppressed(), 'within a second');
     w.tick(2);
     assert(!w.live.clickSuppressed(), 'after a second');
     w.live.begin({ pointerId: 1, clientY: 300 }, 'week');
     w.move(200);
+    const frames = size(w.seen.frames);
     w.live.dispose();
     assert(size(w.listeners) === 0 && w.pending() === 0, 'disposed');
     w.flush();
-    assert(show(w.seen.frames) === '[]', 'no frame after dispose');
+    assert(size(w.seen.frames) === frames, 'no frame after dispose');
   });
 
   let failed = 0;
