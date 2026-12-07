@@ -3477,7 +3477,9 @@ async function main() {
       const r = region(m) as FakeElement;
       return { live: r.hasAttribute('data-live'), pane: r.style['--ch-live-pane'], scroller: r.style['--ch-live-scroller'] };
     };
-    const octBox = () => byData(m.container, 'month', '2026-10');
+    // October's squares move (its shift layer), never its box: the scroller snaps to the box (Chrome re-snaps to a moved one).
+    const octMonth = () => byData(m.container, 'month', '2026-10');
+    const octBox = () => byClass(octMonth(), 'ch-pane-shift')[0];
     const bar = monthBarPx(true);
     const SPLIT = bar + splitPx(false);
     const WEEK_H = bar + weekRowPx();
@@ -3490,6 +3492,7 @@ async function main() {
       await moveTo(150);
       assert(show(vars()) === show({ live: true, pane: '220px', scroller: '294px' }), `220: ${show(vars())}`);
       assert(/^translateY\(-24\.4\d*%\)$/.test(octBox().style.transform), `October shifted 61% of 2/5: ${octBox().style.transform}`);
+      assert(!octMonth().style.transform, `October's box (the snap area) stays: ${octMonth().style.transform}`);
       await moveTo(0);
       assert(weekStrip(m) && vars().pane === '70px', `below the week: the week's pane at 70: ${show(vars())}`);
       await moveTo(450);
@@ -3707,7 +3710,9 @@ async function main() {
     answerFetch = (c) => answerFor(c, { items: WEEK });
     const m = await mountHome('en', {}, fakeClock('2026-10-15T07:00:00Z'));
     const pane = () => byClass(m.container, 'ch-pane')[0];
-    const octBox = () => byData(m.container, 'month', '2026-10');
+    // October's squares move (its shift layer), never its box: the scroller snaps to the box (Chrome re-snaps to a moved one).
+    const octMonth = () => byData(m.container, 'month', '2026-10');
+    const octBox = () => byClass(octMonth(), 'ch-pane-shift')[0];
     const bar = monthBarPx(true);
     const press = (dy: number) => {
       const h = handle(m);
@@ -3724,6 +3729,7 @@ async function main() {
       assert(!region(m)?.hasAttribute('data-live'), 'the live state cleared');
       flushFrames();
       assert(pane().style.blockSize === `${bar + weekRowPx()}px` && octBox().style.transform === 'translateY(-40%)', `folding: ${pane().style.blockSize} ${octBox().style.transform}`);
+      assert(!octMonth().style.transform, `October's box (the snap area) stays while it folds: ${octMonth().style.transform}`);
       assert(scroller(m).style.blockSize === `${splitPx(false)}px`, `the scroller keeps the split's height while it folds: ${scroller(m).style.blockSize}`);
       await wait(SETTLE_MS + 30);
       assert(weekStrip(m) && !hasCls(pane(), 'is-folding') && hasCls(pane(), 'is-week'), 'the week after the fold');
@@ -3743,7 +3749,9 @@ async function main() {
       // not in it), and that day is selected, so the week is the one the month showed.
       scrollPaneTo(m, '2026-12');
       press(-30);
-      assert(hasCls(pane(), 'is-folding') && byData(m.container, 'month', '2026-12').style.transform === 'translateY(0%)', `December folds to its first row: ${byData(m.container, 'month', '2026-12').style.transform}`);
+      const decShift = () => byClass(byData(m.container, 'month', '2026-12'), 'ch-pane-shift')[0];
+      assert(hasCls(pane(), 'is-folding') && decShift().style.transform === 'translateY(0%)', `December folds to its first row: ${decShift().style.transform}`);
+      assert(!byData(m.container, 'month', '2026-12').style.transform, 'December\'s box stays');
       await wait(SETTLE_MS + 30);
       assert(weekStrip(m) && listDay(m)?.startsWith('Tuesday, 1 December'), `December's first week, its 1st selected: ${listDay(m)}`);
       press(4);

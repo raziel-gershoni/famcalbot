@@ -62,15 +62,19 @@ import { HebrewCalendarIcon } from './calendar-icons';
 /** The pane's imperative side: a month back or forward (the chevrons, and a lifted item resting on one); the week's is a week. */
 export interface MonthPaneHandle {
   step(delta: -1 | 1): void;
-  /** A month's box in the scroller (the live handle shifts the selected week's month; owner 2026-12-07); null when absent. */
-  monthBox?(month: MonthKey): HTMLElement | null;
+  /**
+   * A month's shift layer, its squares inside its box (the live handle moves the selected week's month by it; owner
+   * 2026-12-07); null when the month draws no squares. Never the box itself: the scroller snaps to the box, and Chrome
+   * re-snaps to a snap box that moves, which undoes the move.
+   */
+  monthShift?(month: MonthKey): HTMLElement | null;
 }
 
 /**
  * The fold between the month and the week (owner 2026-12-06), MonthView's: the pane clipped to its
- * bar and `clipPx` of its scroller, and, while `shift`, the month in view moved up by `row` of its
- * `weeks` rows, so the selected week reaches the top. MonthView sets the start, then the end a
- * frame later; the CSS animates between them.
+ * bar and `clipPx` of its scroller, and, while `shift`, the month in view's squares (its shift layer,
+ * never its box: see monthShift) moved up by `row` of its `weeks` rows, so the selected week reaches
+ * the top. MonthView sets the start, then the end a frame later; the CSS animates between them.
  */
 export interface PaneFold {
   row: number;
@@ -433,14 +437,16 @@ export function MonthPane(props: MonthPaneProps) {
     },
     [scrollToIndex, restartIdle],
   );
-  const monthBox = useCallback((month: MonthKey): HTMLElement | null => {
+  const monthShift = useCallback((month: MonthKey): HTMLElement | null => {
     const children = scrollerRef.current?.childNodes ?? [];
     for (const child of Array.from(children)) {
-      if ((child as HTMLElement).getAttribute?.('data-month') === month) return child as HTMLElement;
+      if ((child as HTMLElement).getAttribute?.('data-month') !== month) continue;
+      const layer = (child as HTMLElement).firstChild as HTMLElement | null;
+      return layer?.getAttribute?.('class') === 'ch-pane-shift' ? layer : null;
     }
     return null;
   }, []);
-  useImperativeHandle(ref, () => ({ step, monthBox }), [step, monthBox]);
+  useImperativeHandle(ref, () => ({ step, monthShift }), [step, monthShift]);
 
   /** The squares' size from now on. */
   const applySize = useCallback((size: Size) => {
@@ -588,7 +594,8 @@ export function MonthPane(props: MonthPaneProps) {
   const showToday = selected !== today || inView !== monthOf(today, monthMode);
   const showMode = hebrewDates && props.onMonthMode !== undefined;
   const rootStyle = { '--ch-pane-bar': `${monthBarPx(hebrewDates) - WEEKDAYS_PX}px` } as CSSProperties;
-  // The fold: the pane clipped to its bar and the fold's height, the month in view shifted up to the selected week.
+  // The fold: the pane clipped to its bar and the fold's height, the month in view's squares shifted up to the selected
+  // week (its shift layer, never its box, which the scroller snaps to).
   const paneStyle: CSSProperties = fold ? { ...rootStyle, blockSize: `${monthBarPx(hebrewDates) + fold.clipPx}px`, overflow: 'hidden' } : rootStyle;
   const foldStyle: CSSProperties | undefined = fold ? { transform: fold.shift && fold.weeks > 0 ? `translateY(${(-100 * fold.row) / fold.weeks}%)` : 'none' } : undefined;
 
@@ -611,18 +618,20 @@ export function MonthPane(props: MonthPaneProps) {
           if (!drawn.has(month)) return <div key={month} className="ch-pane-month" data-month={month} />;
           const model = modelFor(getMonth, month, weekStart, today);
           return (
-            <div key={month} className="ch-pane-month" data-month={month} style={month === inView ? foldStyle : undefined}>
-              <MonthSquaresGrid
-                model={model}
-                month={month}
-                today={today}
-                selected={selected}
-                hebrewDates={hebrewDates}
-                size={sizes[model.weeks.length] ?? squareSize(height / model.weeks.length, (width - GRID_PAD_PX) / 7)}
-                onSelectDay={selectDay}
-                onRetryMonth={retryMonth}
-                onChooseCalendars={chooseCalendars}
-              />
+            <div key={month} className="ch-pane-month" data-month={month}>
+              <div className="ch-pane-shift" style={month === inView ? foldStyle : undefined}>
+                <MonthSquaresGrid
+                  model={model}
+                  month={month}
+                  today={today}
+                  selected={selected}
+                  hebrewDates={hebrewDates}
+                  size={sizes[model.weeks.length] ?? squareSize(height / model.weeks.length, (width - GRID_PAD_PX) / 7)}
+                  onSelectDay={selectDay}
+                  onRetryMonth={retryMonth}
+                  onChooseCalendars={chooseCalendars}
+                />
+              </div>
             </div>
           );
         })}
@@ -636,7 +645,9 @@ export function MonthPane(props: MonthPaneProps) {
  * (D's, and E4's --ch-pill-* and --ch-disabled). The pane is a column: the bar's row
  * (--ch-pane-bar, which the pane sets from monthBarPx: 48 px, 52 with the Hebrew line) and the
  * 24 px weekday row add up to monthBarPx, then the scroller fills what is left (flex: 1), or is
- * the split's height (set inline). The scroller snaps on whole months, each 100% of it, keeps
+ * the split's height (set inline). The scroller snaps on whole months, each 100% of it (a month's
+ * box; the fold and the live handle move its shift layer inside, never the box, since Chrome
+ * re-snaps to a snap box that moves and so undoes the move), keeps
  * its scroll to itself (overscroll-behavior: contain), leaves months added above to the pane
  * (overflow-anchor: none) and draws no scrollbar (a desktop's classic one would narrow the
  * squares under the full-width weekday row). The squares' grid and the weekday row both pad
@@ -864,15 +875,18 @@ export const MONTH_PANE_CSS = `
   block-size: 100%;
   scroll-snap-align: start;
 }
+.ch-pane-shift {
+  block-size: 100%;
+}
 .ch-pane.is-folding {
   transition: block-size 200ms ease-out;
 }
-.ch-pane.is-folding .ch-pane-month {
+.ch-pane.is-folding .ch-pane-shift {
   transition: transform 200ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
   .ch-pane.is-folding,
-  .ch-pane.is-folding .ch-pane-month {
+  .ch-pane.is-folding .ch-pane-shift {
     transition: none;
   }
 }

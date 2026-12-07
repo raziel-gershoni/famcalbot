@@ -523,6 +523,12 @@ function monthEl(m: Mounted, month: MonthKey): FakeElement {
   assert(found, `no month box for ${month}`);
   return found;
 }
+/** A month's shift layer: what the fold moves inside the month's box (the box itself is the scroller's snap area and never moves). */
+function shiftEl(m: Mounted, month: MonthKey): FakeElement {
+  const found = byClass(monthEl(m, month), 'ch-pane-shift');
+  assert(found.length === 1, `one shift layer in ${month}: ${found.length}`);
+  return found[0];
+}
 /** The months that draw their squares (the rest are empty boxes). */
 const drawnMonths = (m: Mounted) =>
   byClass(m.container, 'ch-pane-month')
@@ -1035,7 +1041,7 @@ async function main() {
     const html = markup(raw);
     const boxes = [...html.matchAll(/<div class="ch-pane-month" data-month="(\d{4}-\d{2})">/g)].map((m) => m[1]);
     assert(show(boxes) === show(monthSpan(TODAY)), `one box per month, oldest first: ${boxes.length}`);
-    const drawn = [...html.matchAll(/<div class="ch-pane-month" data-month="(\d{4}-\d{2})"><div class="ch-sq-body"/g)].map((m) => m[1]);
+    const drawn = [...html.matchAll(/<div class="ch-pane-month" data-month="(\d{4}-\d{2})"><div class="ch-pane-shift"><div class="ch-sq-body"/g)].map((m) => m[1]);
     assert(show(drawn) === show(['2026-09', '2026-10', '2026-11']), `drawn: ${show(drawn)}`);
     assert(html.includes('<div class="ch-pane-month" data-month="2026-08"></div>') && html.includes('<div class="ch-pane-month" data-month="2026-12"></div>'), 'the rest are empty boxes');
     assert(html.includes('<div class="ch-pane-scroller">'), 'no scrollerPx: the scroller fills (no inline size)');
@@ -1111,6 +1117,7 @@ async function main() {
     for (const [prop, value] of Object.entries(want)) assert(declOf(scroller, prop) === value, `the scroller's ${prop}: ${declOf(scroller, prop)}`);
     const month = ruleOf(css, '.ch-pane-month');
     assert(declOf(month, 'block-size') === '100%' && declOf(month, 'scroll-snap-align') === 'start', `a month: ${month}`);
+    assert(declOf(ruleOf(css, '.ch-pane-shift'), 'block-size') === '100%', 'the shift layer fills its month');
     const pane = ruleOf(css, '.ch-pane');
     assert(declOf(pane, 'display') === 'flex' && declOf(pane, 'flex-direction') === 'column' && declOf(pane, 'min-block-size') === '0', `the pane is a column: ${pane}`);
     assert(declOf(ruleOf(css, '.ch-pane-bar'), 'block-size') === 'var(--ch-pane-bar)', 'the bar row is --ch-pane-bar');
@@ -2429,7 +2436,7 @@ async function main() {
     assert(squareOf(grid, 'Saturday, 3 October') !== null, 'the grid takes holidayMonths');
   });
 
-  await check('#67 the fold (owner 2026-12-06): with fold the pane is clipped to its bar and clipPx (overflow hidden, is-folding) and, while shift, the month in view moves up by row / weeks of its height, so the selected week reaches the top; both animate (200 ms), none under reduced motion; without fold neither', () => {
+  await check('#67 the fold (owner 2026-12-06): with fold the pane is clipped to its bar and clipPx (overflow hidden, is-folding) and, while shift, the month in view\'s squares (its shift layer) move up by row / weeks of its height, so the selected week reaches the top, the month\'s box never (the scroller snaps to it: Chrome re-snaps to a moved snap box and undoes the move, owner 2026-12-07); both animate (200 ms), none under reduced motion; without fold neither', () => {
     resetPane();
     const ref = createRef<MonthPaneHandle>();
     const props = paneProps(famcalStore());
@@ -2438,17 +2445,23 @@ async function main() {
       flushFrames();
       const section = byClass(m.container, 'ch-pane')[0];
       assert(hasClass(section, 'is-folding') && section.style.blockSize === `${monthBarPx(true) + 49}px` && section.style.overflow === 'hidden', `clipped: ${section.className} ${section.style.blockSize} ${section.style.overflow}`);
-      assert(monthEl(m, '2026-10').style.transform === 'translateY(-40%)', `October up by 2/5: ${monthEl(m, '2026-10').style.transform}`);
-      assert(!monthEl(m, '2026-11').style.transform, 'only the month in view moves');
+      assert(shiftEl(m, '2026-10').style.transform === 'translateY(-40%)', `October's squares up by 2/5: ${shiftEl(m, '2026-10').style.transform}`);
+      assert(!monthEl(m, '2026-10').style.transform, `October's box (the snap area) stays: ${monthEl(m, '2026-10').style.transform}`);
+      assert(!shiftEl(m, '2026-11').style.transform && !monthEl(m, '2026-11').style.transform, 'only the month in view moves');
       m.render(paneIn('en', { ...props, scrollerPx: 294, fold: { row: 2, weeks: 5, clipPx: 294, shift: false } }, ref));
-      assert(section.style.blockSize === `${monthBarPx(true) + 294}px` && monthEl(m, '2026-10').style.transform === 'none', `unshifted: ${section.style.blockSize} ${monthEl(m, '2026-10').style.transform}`);
+      assert(section.style.blockSize === `${monthBarPx(true) + 294}px` && shiftEl(m, '2026-10').style.transform === 'none', `unshifted: ${section.style.blockSize} ${shiftEl(m, '2026-10').style.transform}`);
+      assert(!monthEl(m, '2026-10').style.transform, 'the box still stays');
       m.render(paneIn('en', { ...props, scrollerPx: 294, fold: null }, ref));
-      assert(!hasClass(section, 'is-folding') && !section.style.blockSize && !section.style.overflow && !monthEl(m, '2026-10').style.transform, `no fold: ${section.className} ${show(section.style.blockSize)}`);
+      assert(!hasClass(section, 'is-folding') && !section.style.blockSize && !section.style.overflow && !shiftEl(m, '2026-10').style.transform, `no fold: ${section.className} ${show(section.style.blockSize)}`);
+      // The handle's monthShift is the same layer (the live handle moves it), and null for a month that draws no squares.
+      assert((ref.current?.monthShift?.('2026-10') as unknown) === shiftEl(m, '2026-10'), 'monthShift: October\'s shift layer');
+      assert(ref.current?.monthShift?.('2026-12') === null, 'monthShift: null for an empty box');
     } finally {
       m.unmount();
     }
     const fold = ruleOf(MONTH_PANE_CSS, '.ch-pane.is-folding');
-    const box = ruleOf(MONTH_PANE_CSS, '.ch-pane.is-folding .ch-pane-month');
+    const box = ruleOf(MONTH_PANE_CSS, '.ch-pane.is-folding .ch-pane-shift');
+    assert(!/\.ch-pane-month \{[^}]*(transform|transition)/.test(MONTH_PANE_CSS), 'no rule moves or animates the month box');
     assert(/block-size 200ms/.test(declOf(fold, 'transition') ?? '') && /transform 200ms/.test(declOf(box, 'transition') ?? ''), `the transitions: ${fold} ${box}`);
     assert(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.ch-pane\.is-folding[^{]*\{[^}]*transition: none/.test(MONTH_PANE_CSS), 'none under reduced motion');
     assert(lintCss(MONTH_PANE_CSS).length === 0, `lint: ${show(lintCss(MONTH_PANE_CSS))}`);

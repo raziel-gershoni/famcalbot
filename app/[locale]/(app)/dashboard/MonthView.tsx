@@ -24,7 +24,8 @@
 // - The live handle (owner 2026-12-07; live-split.ts): upright, the region is the home's live
 //   controller's target. While a finger drags the handle the region carries data-live and the
 //   area's height (--ch-live-pane, the pane clipped by clip-path) and the month scroller's
-//   (--ch-live-scroller), the selected week's month shifted inline between the week and the split,
+//   (--ch-live-scroller), the selected week's month's squares shifted inline between the week and
+//   the split (its shift layer, never its box: the scroller snaps to the box and would follow it),
 //   and the pane under the finger (the week's below the week's height); on release that is cleared
 //   in the same task as the state that starts the transition from there (a fold, the week's close or
 //   open at their end phase, or the scroller's own), so nothing jumps.
@@ -425,9 +426,9 @@ function MonthRegion({
   useLayoutEffect(() => {
     current.current = { geometry, bar, layout, fold, livePane, anchorDay, selected: focus.selected, monthMode, weekStart, onSplit };
   });
-  /** The month box shifted inline during a drag, to clear on release. */
+  /** The month's shift layer moved inline during a drag, to clear on release. */
   const shifted = useRef<HTMLElement | null>(null);
-  /** The live state off the region: its attribute, its variables and the shifted month's transform. */
+  /** The live state off the region: its attribute, its variables and the shifted month's transform (its shift layer's). */
   const clearLive = useCallback(() => {
     const region = regionRef.current;
     region?.removeAttribute('data-live');
@@ -462,7 +463,8 @@ function MonthRegion({
         region.style.setProperty('--ch-live-scroller', `${(h <= geo.split ? geo.split : h) - c.bar}px`);
         // Between the week and the split the selected week's month moves up by what is left of the way to the week.
         const at = pane === 'month' && h < geo.split ? anchor() : null;
-        const box = at ? (paneRef.current?.monthBox?.(at.month) ?? null) : null;
+        // The month's shift layer, never its box: the scroller snaps to the box and would follow it (owner 2026-12-07).
+        const box = at ? (paneRef.current?.monthShift?.(at.month) ?? null) : null;
         if (shifted.current && shifted.current !== box) shifted.current.style.transform = '';
         shifted.current = box;
         if (box && at) {
