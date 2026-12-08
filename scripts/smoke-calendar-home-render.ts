@@ -6789,6 +6789,17 @@ async function main() {
     } finally {
       a.m.unmount();
     }
+    // A Google calendar of the partner's (mine false): Google tells the partner itself, so no line.
+    const g = await editingHome('en', { editor: ok200(editorWith({ alertsOn: true, partner: { name: 'Noa', canRemind: true, alertsOn: false }, calendars: [...EDITOR_INFO.calendars, { id: 'noa@gmail.com', name: 'Noa (Google)', color: '#039BE5', main: false, mine: false, ownerName: 'Noa' }] })) });
+    try {
+      tapPlus(g.m);
+      await settle();
+      await typeInto(selects(g.m)[1], 'noa@gmail.com');
+      assertHas(topText(g.m), ['Noa (Google)'], 'the Google calendar picked');
+      assert(!topText(g.m).includes(hint), 'shown on a Google calendar');
+    } finally {
+      g.m.unmount();
+    }
     const b = await editingHome('en', { editor: withAlerts(true) });
     try {
       tapPlus(b.m);

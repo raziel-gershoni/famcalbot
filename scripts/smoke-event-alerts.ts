@@ -191,7 +191,7 @@ check('copy: the Alert row\'s words in en, he and ru read by the lead (minutes, 
   }
   same(keys[1], keys[0], 'he keys');
   same(keys[2], keys[0], 'ru keys');
-  same(keys[0], ['atStart', 'atStartInline', 'before', 'default', 'fromGoogle', 'label', 'none'], 'keys');
+  same(keys[0], ['atStart', 'atStartInline', 'before', 'default', 'fromGoogle', 'label', 'none', 'partnerOff'], 'keys');
   const en = JSON.parse(read('messages/en.json')).calendarHome.editor.alert as Record<string, string>;
   assert(new IntlMessageFormat(en.default, 'en').format({ lead: '15 min before' }) === 'Default (15 min before)', 'default');
   assert(new IntlMessageFormat(en.default, 'en').format({ lead: en.atStartInline }) === 'Default (at start)', 'default at start');

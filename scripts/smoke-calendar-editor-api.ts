@@ -3182,6 +3182,13 @@ async function main() {
     noa().telegramId = null;
     assert((await partnerOn()) === false, 'no chat and no device');
     noa().telegramId = BigInt(5002);
+    assert((await partnerOn()) === true, 'back on with Telegram');
+    noa().unreachableSince = new Date('2026-12-01T00:00:00Z');
+    assert((await partnerOn()) === false, 'a chat that refuses the bot (the pass leaves them out)');
+    noa().unreachableSince = null;
+    noa().suspendedAt = new Date('2026-12-01T00:00:00Z');
+    assert((await partnerOn()) === false, 'suspended');
+    noa().suspendedAt = null;
     redisStore.clear();
     tables.adminSettings[0].remindersEnabled = false;
     assert((await partnerOn()) === false, 'the admin switch off');

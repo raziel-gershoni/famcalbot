@@ -355,9 +355,10 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
     edit && !crossPicked && typeof form.alert === 'number'
       ? t('editor.alert.fromGoogle', { lead: leadWords(form.alert, true) })
       : t('editor.alert.default', { lead: leadWords(defaultLead, true) });
-  // An alert on an event on the partner's calendar that can't reach them (their Settings → Event alerts, or no way to reach
-  // them): the row says only the user gets it (partner calendar notes spec, decision 1).
-  const onPartnersCalendar = calendars.find((c) => c.id === form.calendarId)?.mine === false;
+  // An alert on an event on the partner's FamCal calendar that can't reach them (their Settings → Event alerts, or no way
+  // to reach them): the row says only the user gets it (partner calendar notes spec, decision 1). Not on a Google
+  // calendar: Google tells the partner itself.
+  const onPartnersCalendar = isNativeCalendar(form.calendarId) && calendars.find((c) => c.id === form.calendarId)?.mine === false;
   const alertHint = onPartnersCalendar && partner?.alertsOn === false && form.alert !== 'none' ? t('editor.alert.partnerOff', { name: partner.name }) : undefined;
   const alertRow = !showAlertRow ? null : alertReadOnly ? (
     <FormRow label={t('editor.alert.label')} hint={alertHint}>

@@ -9,7 +9,7 @@
 import type { NativeEvent } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
 import { getBotMessages } from '../../lib/bot-messages';
-import { resolveUserTimezone } from '../../lib/timezone';
+import { resolveUserTimezoneById } from '../../lib/timezone';
 import { markUnreachableAfterSendFailure } from '../../lib/user-reachability';
 import { appPageUrl } from '../../lib/web-session';
 import { isolateAuto } from '../../lib/bidi-isolate';
@@ -49,16 +49,26 @@ export async function partnerNoteWords(
   const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? '');
   const whenOf = (item: NoteItem) => {
     const when = noteWhen(item.source, locale, zone, weekStart);
-    return item.andAfter ? fill(t.andAfter, { when }) : when;
+    return item.tail ? fill(t[item.tail], { when }) : when;
   };
   const line = (change: PartnerChange, title: string) => fill(t[change.verb], { item: `${title}, ${whenOf(change.item)}` });
-  const name = isolateAuto(writerName);
+  const header = fill(t.header, { name: isolateAuto(escapeHtml(writerName)) });
+  const htmlLines = changes.map((c) => line(c, `<b>${isolateAuto(escapeHtml(c.item.source.title))}</b>`));
+  // Telegram takes 4096 characters: the lines that fit, then "and N more" (the notification's body keeps the same ones).
+  let kept = htmlLines.length;
+  const moreLine = (n: number) => fill(t.more, { count: String(n) });
+  const length = (n: number) => [header, ...htmlLines.slice(0, n), ...(n < htmlLines.length ? [moreLine(htmlLines.length - n)] : [])].join('\n').length;
+  while (kept > 1 && length(kept) > NOTE_MAX_CHARS) kept--;
+  const more = kept < changes.length ? [moreLine(changes.length - kept)] : [];
   return {
-    html: [fill(t.header, { name: isolateAuto(escapeHtml(writerName)) }), ...changes.map((c) => line(c, `<b>${isolateAuto(escapeHtml(c.item.source.title))}</b>`))].join('\n'),
-    title: fill(t.pushTitle, { name }),
-    body: changes.map((c) => line(c, isolateAuto(c.item.source.title))).join('\n'),
+    html: [header, ...htmlLines.slice(0, kept), ...more].join('\n'),
+    title: fill(t.pushTitle, { name: isolateAuto(writerName) }),
+    body: [...changes.slice(0, kept).map((c) => line(c, isolateAuto(c.item.source.title))), ...more].join('\n'),
   };
 }
+
+/** Telegram's limit on a message, with room to spare. */
+const NOTE_MAX_CHARS = 4000;
 
 /** Tell the partner what the writer changed in their calendar (one note for every change of one write or one batch). */
 export async function sendPartnerNote(writerId: number, partnerId: number, changes: PartnerChange[]): Promise<void> {
@@ -91,7 +101,7 @@ export async function sendPartnerNote(writerId: number, partnerId: number, chang
     return;
   }
   const language = normalizeLocale(partner.language);
-  const zone = await resolveUserTimezone({ id: partner.id, location: partner.location ?? '' });
+  const zone = await resolveUserTimezoneById(partner.id, partner.location);
   const words = await partnerNoteWords(changes, writer.name || writer.englishName, language, zone, weekStartOfUser(partner, zone));
 
   if (byPush) {

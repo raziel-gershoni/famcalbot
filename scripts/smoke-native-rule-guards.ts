@@ -326,7 +326,7 @@ function installStubs() {
   const telegram = { getBot: () => fakeBot };
   stub('src/services/telegram/index.ts', telegram);
   stub('src/services/telegram/bot.ts', telegram);
-  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => IL });
+  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => IL, resolveUserTimezoneById: async () => IL });
   stub('src/lib/user-moderation.ts', { isIdentifierBlocked: async () => false });
   stub('src/lib/user-reachability.ts', { markUserUnreachable: async () => undefined });
   stub('src/services/analytics-service.ts', { trackActivityAsync: () => undefined, trackActivity: async () => undefined });

@@ -1509,7 +1509,9 @@
       "added": "Added: {item}",
       "retimed": "New time: {item}",
       "removed": "Removed: {item}",
-      "andAfter": "{when}, and the ones after"
+      "andAfter": "{when}, and the ones after",
+      "noRepeat": "{when}, no longer repeats",
+      "more": "and {count} more"
     },
     "eventCopy": {
       "cardButton": "Copy to my calendar",

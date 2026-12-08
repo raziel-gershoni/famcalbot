@@ -108,8 +108,12 @@ export async function alertsOnFor(user: Pick<UserConfig, 'id' | 'telegramId' | '
   }
 }
 
-/** Whether an alert on an event reaches the partner (alertsOnFor, read for them): the Alert row says so on their calendar. */
+/**
+ * Whether an alert on an event reaches the partner: alertsOnFor read for them, and not suspended or refusing the bot
+ * (the alerts pass leaves those out, alertChannelOf). The Alert row says so on their calendar.
+ */
 async function partnerAlertsOn(partner: PartnerSummary): Promise<boolean> {
+  if (partner.suspendedAt || partner.unreachableSince) return false;
   return alertsOnFor({
     id: partner.id,
     telegramId: partner.telegramId === null ? null : Number(partner.telegramId),

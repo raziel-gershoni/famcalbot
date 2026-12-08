@@ -128,6 +128,7 @@ stub('src/lib/error-capture.ts', {
 // The zone is the caller's (the clock is built with it); the lookups must never run, so each answers "nothing".
 stub('src/lib/timezone.ts', {
   resolveUserTimezone: async () => 'Asia/Jerusalem',
+  resolveUserTimezoneById: async () => 'Asia/Jerusalem',
   resolveLocation: async () => null,
   LOOKUP_TIMEOUT_MS: 3000,
   TIMEZONE_CACHE_TTL: 86_400,

@@ -126,6 +126,14 @@ let currentUser: UserConfig = dana;
 let zones: Record<number, string> = {};
 /** How many more zone reads fail (a DB or lookup error), as resolveUserTimezone can throw. */
 let zoneFailures = 0;
+/** A zone lookup, as resolveUserTimezone and resolveUserTimezoneById give it: the next zoneFailures ones fail. */
+async function zoneOf(id: number): Promise<string> {
+  if (zoneFailures > 0) {
+    zoneFailures--;
+    throw new Error('zone read failed');
+  }
+  return zones[id] ?? IL;
+}
 
 // ---- Fakes ----
 
@@ -251,13 +259,8 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
   },
   [`${SRC}/lib/error-capture.ts`]: { captureError: () => {}, captureWarning: () => {}, captureInfo: () => {} },
   [`${SRC}/lib/timezone.ts`]: {
-    resolveUserTimezone: async (u: { id: number }) => {
-      if (zoneFailures > 0) {
-        zoneFailures--;
-        throw new Error('zone read failed');
-      }
-      return zones[u.id] ?? IL;
-    },
+    resolveUserTimezone: async (u: { id: number }) => zoneOf(u.id),
+    resolveUserTimezoneById: async (id: number) => zoneOf(id),
     resolveLocation: async () => null,
     LOOKUP_TIMEOUT_MS: 3000,
     TIMEZONE_CACHE_TTL: 86_400,

@@ -152,7 +152,7 @@ async function main() {
   stub('utils/prisma.ts', { prisma: fakePrisma });
   stub('utils/redis.ts', { redis: {} });
   stub('services/native-calendar/event-store.ts', fakeStore);
-  stub('lib/timezone.ts', { resolveUserTimezone: async () => IL });
+  stub('lib/timezone.ts', { resolveUserTimezone: async () => IL, resolveUserTimezoneById: async () => IL });
   stub('services/ai-provider.ts', {
     generateAICompletion: async (prompt: string) => {
       prompts.push(prompt);

@@ -513,6 +513,7 @@ async function main() {
       timezoneTokens.push(u.googleRefreshToken);
       return TIMEZONES[u.id] ?? IL;
     },
+    resolveUserTimezoneById: async (id: number) => TIMEZONES[id] ?? IL,
   });
   // The person's zman clock is a stand-in (its own smokes hold the calculator): 08:27 on the 19th, nothing else.
   stub('src/services/zmanim/reminder-clock.ts', {

@@ -1509,7 +1509,9 @@
       "added": "נוסף: {item}",
       "retimed": "זמן חדש: {item}",
       "removed": "הוסר: {item}",
-      "andAfter": "{when}, ומה שאחריו"
+      "andAfter": "{when}, ומה שאחריו",
+      "noRepeat": "{when}, בלי חזרה",
+      "more": "ועוד {count}"
     },
     "eventCopy": {
       "cardButton": "העתקה ליומן שלי",

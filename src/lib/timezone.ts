@@ -82,7 +82,17 @@ export async function resolveTimezoneForLocation(location: string): Promise<stri
   return (await resolveLocation(location))?.timezone ?? null;
 }
 
-export type TimezoneUser = { id: number; location?: string; googleRefreshToken?: string; telegramId?: number | null };
+export type TimezoneUser = {
+  id: number;
+  location?: string;
+  googleRefreshToken?: string;
+  telegramId?: number | null;
+  /**
+   * For a row read without the token (resolveUserTimezoneById): the token, read only when the cache has no zone, so the
+   * Google step is never skipped (a lookup without it caches the default for a day over the zone Google gives).
+   */
+  loadGoogleToken?: () => Promise<string>;
+};
 
 /**
  * The lookups in flight, one per user, location and whether a Google token is there:
@@ -115,7 +125,7 @@ const JOIN_MS = 1500;
  * when it settles, unless a newer lookup has taken its place.
  */
 export async function resolveUserTimezone(user: TimezoneUser): Promise<string> {
-  const key = `${user.id}|${user.location ?? ''}|${user.googleRefreshToken ? 'g' : ''}`;
+  const key = `${user.id}|${user.location ?? ''}|${user.googleRefreshToken ? 'g' : user.loadGoogleToken ? 'l' : ''}`;
   const now = performance.now();
   const running = inflight.get(key);
   if (running && now - running.startedAt < JOIN_MS) return running.lookup;
@@ -124,6 +134,23 @@ export async function resolveUserTimezone(user: TimezoneUser): Promise<string> {
   });
   inflight.set(key, { lookup, startedAt: now });
   return lookup;
+}
+
+/**
+ * A user's zone when their row was read without the Google token (a partner's, a reminder's recipient): resolveUserTimezone
+ * with the stored token read, and opened, only on a cache miss. A lookup given no token skips the Google step and caches
+ * the default for a day over the zone Google would give.
+ */
+export function resolveUserTimezoneById(id: number, location: string | null | undefined): Promise<string> {
+  return resolveUserTimezone({
+    id,
+    location: location ?? '',
+    loadGoogleToken: async () => {
+      const [{ prisma }, { readStoredToken }] = await Promise.all([import('../utils/prisma'), import('../utils/encryption')]);
+      const row = await prisma.user.findUnique({ where: { id }, select: { googleRefreshToken: true } });
+      return row?.googleRefreshToken ? readStoredToken(row.googleRefreshToken, { userId: id, column: 'googleRefreshToken' }) : '';
+    },
+  });
 }
 
 /**
@@ -204,10 +231,21 @@ async function lookUpUserTimezone(user: TimezoneUser): Promise<string> {
   // 3. Try Google Calendar settings. One call: getUserCalendarTimezone catches every Google
   // failure itself (it logs it and answers null), and its requests carry the one Google retry
   // policy (google-retry.ts), so a retry loop here never had an error to retry.
-  if (user.googleRefreshToken) {
+  let token = user.googleRefreshToken;
+  if (!token && user.loadGoogleToken) {
+    try {
+      token = await user.loadGoogleToken();
+    } catch (error) {
+      // The token could not be read: the default answers this once, uncached, so it never stands a day over Google's zone.
+      console.warn(`[timezone] user ${user.id}: reading the Google token failed; the default zone, uncached`, error);
+      captureError(error, 'timezone-resolution', { user_id: user.id, service: 'timezone', step: 'google-token' }, 'warning');
+      return TIMEZONE;
+    }
+  }
+  if (token) {
     let gcalTz: string | null = null;
     try {
-      gcalTz = await getUserCalendarTimezone(user.googleRefreshToken);
+      gcalTz = await getUserCalendarTimezone(token);
     } catch (error) {
       // Not expected (it answers null instead); logged all the same, and step 4 decides.
       console.warn(`[timezone] user ${user.id}: the Google Calendar zone lookup threw`, error);
@@ -229,11 +267,11 @@ async function lookUpUserTimezone(user: TimezoneUser): Promise<string> {
   // Distinguish "a configured source failed" (worth a warning — e.g. a revoked
   // Google token or a geocoding outage) from "no source configured at all"
   // (expected for location-less WhatsApp users — log at info, not as an error).
-  const attemptedSource = !!user.location || !!user.googleRefreshToken;
+  const attemptedSource = !!user.location || !!token;
   const ctx = {
     user_id: user.id,
     service: 'timezone',
-    hasToken: !!user.googleRefreshToken,
+    hasToken: !!token,
     hasLocation: !!user.location,
   };
   if (attemptedSource) {

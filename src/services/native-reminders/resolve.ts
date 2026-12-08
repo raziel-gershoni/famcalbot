@@ -17,7 +17,7 @@ import type { CalendarEvent, UserConfig } from '../../types';
 import { addDaysToDate, localDate, nextDate, startOfLocalDay } from '../../utils/day-events';
 import { wallTimeToInstant } from '../../utils/wall-time';
 import { isAllDayEvent, isReminderEvent } from '../../utils/event-formatter';
-import { resolveUserTimezone } from '../../lib/timezone';
+import { resolveUserTimezoneById } from '../../lib/timezone';
 import { sameZmanSpec, type ZmanOpinion, type ZmanSpecValue } from '../../lib/calendar-view/zman-spec';
 import { communityOfUser, readZmanFromModel, zmanKeyOpinion, zmanNameOfKey, type ModelZman, type ZmanRefusal } from '../zmanim/spec';
 import { zmanimSet, type ZmanKey } from '../zmanim/sets';
@@ -202,7 +202,7 @@ const RECIPIENT_SELECT = {
  * found as the reminder pass finds it, so the card's time is the one the pass pings at.
  */
 async function timingOf(person: ReminderCreator, creatorZone: string | null): Promise<ZmanTiming> {
-  const zone = creatorZone ?? (await resolveUserTimezone({ id: person.id, location: person.location ?? '' }));
+  const zone = creatorZone ?? (await resolveUserTimezoneById(person.id, person.location));
   return { person, zone, clock: await zmanClockFor(person, zone) };
 }
 

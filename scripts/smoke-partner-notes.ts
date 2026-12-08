@@ -207,7 +207,7 @@ stub('src/lib/error-capture.ts', {
   captureWarning: () => undefined,
   captureInfo: () => undefined,
 });
-stub('src/lib/timezone.ts', { resolveUserTimezone: async () => IL });
+stub('src/lib/timezone.ts', { resolveUserTimezone: async () => IL, resolveUserTimezoneById: async () => IL });
 const bot = {
   sendMessage: async (params: Row) => {
     if (params.chat_id === failChatId) throw Object.assign(new Error('Internal Server Error'), { code: 'ETELEGRAM', errorCode: 500, description: 'Internal Server Error' });
@@ -437,6 +437,22 @@ async function main() {
     assert(tail.startsWith('Removed: <b>Swim</b>, ') && tail.endsWith('16:00–17:00, and the ones after') && tail.includes('18'), `following ${JSON.stringify(tail)}`);
   });
 
+  await check('review fixes: an occurrence already gone (a second delete, a retried webhook) sends nothing; a stop of a repeat says it no longer repeats', async () => {
+    reset();
+    seedEvent('s1', { calendarId: 'dana', title: 'Swim', startsAt: at('2026-12-04 16:00'), endsAt: at('2026-12-04 17:00'), rrule: 'FREQ=WEEKLY' });
+    await deleteNativeEvent({ seriesCuid: 's1', instanceStartsAt: at('2026-12-18 16:00'), scope: 'single', actingUserId: RAZIEL });
+    await partnerNotesSettled();
+    assert(sent.length === 1, `the first delete: ${sent.length}`);
+    await deleteNativeEvent({ seriesCuid: 's1', instanceStartsAt: at('2026-12-18 16:00'), scope: 'single', actingUserId: RAZIEL });
+    await partnerNotesSettled();
+    assert(sent.length === 1, `the second delete of the same occurrence sent ${JSON.stringify(sent.slice(1).map((m) => m.text))}`);
+    sent.length = 0;
+    await updateNativeEvent({ seriesCuid: 's1', instanceStartsAt: at('2026-12-25 16:00'), scope: 'following', actingUserId: RAZIEL, rrule: null, startsAt: at('2026-12-25 16:00'), endsAt: at('2026-12-25 17:00') });
+    await partnerNotesSettled();
+    const line = plain(onlyMessageTo(1002).text).split('\n')[1];
+    assert(line.startsWith('New time: <b>Swim</b>, ') && line.endsWith('16:00–17:00, no longer repeats') && line.includes('25'), `stop ${JSON.stringify(line)}`);
+  });
+
   // ---- Several at once ----
 
   await check('a batch (Add all): one note listing every change, sent when the batch ends', async () => {
@@ -454,7 +470,7 @@ async function main() {
     assert(logLines.includes('[partner-note] user 2: 2 change(s) from user 1 sent by telegram'), JSON.stringify(logLines));
   });
 
-  await check('the bot\'s writes of several events in one action (Add all, WhatsApp\'s bulk auto-create) run inside one batch', async () => {
+  await check('the bot\'s writes of several events in one action (Add all, WhatsApp\'s bulk auto-create), and a move from Google, run inside one batch', async () => {
     const fs = await import('fs');
     for (const file of ['src/services/voice/bulk-confirmations.ts', 'src/services/webhook-handlers.ts']) {
       const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
@@ -466,6 +482,31 @@ async function main() {
       const body = source.slice(start, end);
       assert(end !== -1 && /for \(let i = 0; i < \w+(\.\w+)*\.length; i\+\+\)/.test(body) && body.includes('provider.createEvent('), `${file}: the loop's creates are not inside the batch`);
     }
+    // A move from Google onto FamCal: its copy and, when the Google delete fails, the copy's take-back are one batch
+    const move = fs.readFileSync(path.join(ROOT, 'src/services/calendar-move/move.ts'), 'utf8');
+    assert(move.includes('await withPartnerNoteBatch(() => googleToFamcal('), 'the move from Google is not one batch');
+  });
+
+  await check('a batch where an item is added and then taken back (a move whose second half failed) sends nothing for it', async () => {
+    reset();
+    await withPartnerNoteBatch(async () => {
+      const made = await createNativeSeries({ calendarCuid: 'dana', creatorUserId: RAZIEL, title: 'Dentist', description: null, location: null, startsAt: dentist.startsAt, endsAt: dentist.endsAt, allDay: false, timeZone: IL, rrule: null, exdates: [], overrides: [] });
+      await deleteNativeEvent({ seriesCuid: made.id, scope: 'all', actingUserId: RAZIEL });
+    });
+    await partnerNotesSettled();
+    assert(sent.length === 0, `sent ${JSON.stringify(sent.map((m) => m.text))}`);
+  });
+
+  await check('a long batch stays within Telegram\'s 4096 characters: the lines that fit, then "and N more"', async () => {
+    reset();
+    await withPartnerNoteBatch(async () => {
+      for (let i = 0; i < 60; i++) await createNativeEvent({ calendarCuid: 'dana', creatorUserId: RAZIEL, ...dentist, title: `Item ${i} ${'x'.repeat(80)}` });
+    });
+    await partnerNotesSettled();
+    const text = onlyMessageTo(1002).text as string;
+    const lines = plain(text).split('\n');
+    const more = /^and (\d+) more$/.exec(lines[lines.length - 1]);
+    assert(text.length <= 4096 && more && lines.length - 2 + Number(more[1]) === 60, `length ${text.length}, last ${JSON.stringify(lines[lines.length - 1])}, lines ${lines.length}`);
   });
 
   // ---- Who hears it, and how ----

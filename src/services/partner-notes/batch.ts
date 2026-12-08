@@ -14,12 +14,16 @@ import { captureError } from '../../lib/error-capture';
 export type ChangeVerb = 'added' | 'retimed' | 'removed';
 
 /**
- * What a note line names: the item as the line words it (a series, a one-off, or one occurrence shaped as a one-off),
- * and whether the line goes on to "and the ones after" (a series removed from an occurrence on).
+ * What a note line names: the item as the line words it (a series, a one-off, or one occurrence shaped as a one-off);
+ * the series it is of, and whether the line is about all of it (`whole`: a one-off or a whole series, not one occurrence
+ * or a part); and what its when goes on to say: "and the ones after" (a series removed from an occurrence on), "no
+ * longer repeats" (a repeat stopped).
  */
 export interface NoteItem {
   source: NativeEvent;
-  andAfter: boolean;
+  seriesId: string;
+  whole: boolean;
+  tail?: 'andAfter' | 'noRepeat';
 }
 
 export interface PartnerChange {
@@ -58,6 +62,15 @@ export function recordPartnerChange(writerId: number, partnerId: number, change:
   }
   const key = `${writerId}>${partnerId}`;
   const entry = batch.get(key);
+  // An item added and then taken back whole in the same batch (a move whose second half failed) was never there.
+  if (entry && change.verb === 'removed' && change.item.whole) {
+    const added = entry.changes.findIndex((c) => c.verb === 'added' && c.item.whole && c.item.seriesId === change.item.seriesId);
+    if (added !== -1) {
+      entry.changes.splice(added, 1);
+      if (entry.changes.length === 0) batch.delete(key);
+      return;
+    }
+  }
   if (entry) entry.changes.push(change);
   else batch.set(key, { writerId, partnerId, changes: [change] });
 }

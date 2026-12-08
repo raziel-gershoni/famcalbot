@@ -52,6 +52,7 @@ import {
 } from '../native-calendar/event-store';
 import { MOVED_FROM, fromGoogleEvent, googleCrossRefusal, googleSlotOf, isInstanceAt, toGoogleEvent, type CrossRefusal } from './mapper';
 import { calendarIdForLog } from '../../lib/log-safe';
+import { withPartnerNoteBatch } from '../partner-notes/batch';
 
 type GClient = calendar_v3.Calendar;
 type Scope = UpdateCommand['scope'];
@@ -120,7 +121,8 @@ export async function moveAcrossKinds(user: UserConfig, cmd: UpdateCommand, user
   try {
     return key.source === 'famcal'
       ? await famcalToGoogle(user, key, cmd.scope, to, run)
-      : await googleToFamcal(user, key, cmd.scope, to, userTz, run);
+      : // One note for the partner, and none when the copy is taken back (the Google delete failed): partner calendar notes spec
+        await withPartnerNoteBatch(() => googleToFamcal(user, key, cmd.scope, to, userTz, run));
   } finally {
     // As every Google write does (writeThenStamp): the home's next read is not a stale one.
     if (run.touchedGoogle) await stampGoogleCache(user.id);

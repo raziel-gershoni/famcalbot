@@ -378,7 +378,7 @@ function installBatchStubs() {
   stub('src/services/telegram/commands.ts', { sendSetupNudgeIfNeeded: async () => false });
   stubAnalytics();
   stub('src/services/subscription-service.ts', { checkFeatureAccess: async () => ({ allowed: true }), incrementUsage: async () => undefined });
-  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => 'Asia/Jerusalem' });
+  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => 'Asia/Jerusalem', resolveUserTimezoneById: async () => 'Asia/Jerusalem' });
 }
 
 // ---- Fixtures ----

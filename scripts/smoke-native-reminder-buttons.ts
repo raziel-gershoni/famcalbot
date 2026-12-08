@@ -366,7 +366,7 @@ async function main() {
   stub('services/telegram/bot.ts', telegram);
   stub('services/telegram/index.ts', telegram);
   stub('services/user-service.ts', { getUserByTelegramId: fakeGetUserByTelegramId });
-  stub('lib/timezone.ts', { resolveUserTimezone: async (u: { id: number }) => TIMEZONES[u.id] });
+  stub('lib/timezone.ts', { resolveUserTimezone: async (u: { id: number }) => TIMEZONES[u.id], resolveUserTimezoneById: async (id: number) => TIMEZONES[id] });
   stub('lib/error-capture.ts', {
     captureError: (err: unknown, context: string) => { captured.push(`${context}: ${err instanceof Error ? err.message : String(err)}`); },
     captureWarning: () => {},

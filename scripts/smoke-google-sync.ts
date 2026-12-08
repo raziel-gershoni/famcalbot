@@ -486,6 +486,9 @@ function installStubs() {
     trackActivityAsync: () => undefined,
   });
   stub('src/services/reminder-cache.ts', { getEarlyAdoptionMode: async () => earlyAdoption });
+  // The partner's note (scripts/smoke-partner-notes.ts) is not this smoke's: a partner's write here sends none, so its
+  // reads never run beside a later write's transaction.
+  stub('src/services/partner-notes/send.ts', { sendPartnerNote: async () => undefined });
   globalThis.fetch = (async (input: unknown) => {
     throw new Error(`network blocked in smoke: ${String(input)}`);
   }) as typeof fetch;

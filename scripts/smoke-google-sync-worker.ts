@@ -664,7 +664,7 @@ function installStubs() {
   const wa = { sendMessage: async (chatId: unknown, text: unknown, options: Row) => { sent.push({ via: 'whatsapp', chatId, text, options }); return 1; } };
   stub('src/services/telegram/index.ts', { getMessagingService: () => tg, getBot: () => tg });
   stub('src/services/messaging/factory.ts', { getMessagingService: () => tg, getWhatsAppService: () => wa, getTelegramService: () => tg });
-  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => 'Asia/Jerusalem' });
+  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => 'Asia/Jerusalem', resolveUserTimezoneById: async () => 'Asia/Jerusalem' });
   stub('src/services/subscription-service.ts', {
     peekFeatureAccess: async (userId: number, feature: string) => {
       assert(feature === 'google_sync', `plan check for ${feature}`);

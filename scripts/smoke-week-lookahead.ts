@@ -375,7 +375,7 @@ async function main() {
     listVisibleCalendars: async (userId: number) => [{ id: 'fam1', ownerUserId: userId, name: 'Family', color: '#000' }],
     encodeCalendarId: (cuid: string) => `native:${cuid}`,
   });
-  stub('lib/timezone.ts', { resolveUserTimezone: async (u: { id: number }) => TIMEZONES[u.id] });
+  stub('lib/timezone.ts', { resolveUserTimezone: async (u: { id: number }) => TIMEZONES[u.id], resolveUserTimezoneById: async (id: number) => TIMEZONES[id] });
   stub('services/ai-provider.ts', {
     generateAICompletion: async (prompt: string) => {
       prompts.push(prompt);

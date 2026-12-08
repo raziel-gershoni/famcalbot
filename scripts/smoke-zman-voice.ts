@@ -221,6 +221,7 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
   [`${SRC}/lib/error-capture.ts`]: { captureError: () => {}, captureWarning: () => {}, captureInfo: () => {} },
   [`${SRC}/lib/timezone.ts`]: {
     resolveUserTimezone: async (u: { id: number }) => zones[u.id] ?? IL,
+    resolveUserTimezoneById: async (id: number) => zones[id] ?? IL,
     resolveLocation: async () => null,
     LOOKUP_TIMEOUT_MS: 3000,
     TIMEZONE_CACHE_TTL: 86_400,

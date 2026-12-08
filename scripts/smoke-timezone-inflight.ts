@@ -105,6 +105,11 @@ const fakeGeocoding = {
 const googleZoneCalls: string[] = [];
 let googleZone: () => Promise<string | null> = async () => null;
 
+/** The stored Google tokens by user id, the token reads made, and whether the next read fails. */
+const storedTokens = new Map<number, string | null>();
+const tokenReads: number[] = [];
+let failTokenRead = false;
+
 /** Every console line written while the checks ran. */
 const consoleLines: string[] = [];
 /** What error capture was asked to send (a Sentry event's message, context and extra). */
@@ -131,6 +136,19 @@ function installStubs() {
     captures.push({ level: severity ?? level, message, context, extra });
   };
   stub('src/lib/error-capture.ts', { captureError: record('error'), captureWarning: record('warning'), captureInfo: record('info') });
+  // The user rows resolveUserTimezoneById reads its token from (only on a cache miss); the token is stored plain here
+  stub('src/utils/prisma.ts', {
+    prisma: {
+      user: {
+        findUnique: async ({ where }: { where: { id: number } }) => {
+          tokenReads.push(where.id);
+          if (failTokenRead) throw new Error('the database did not answer');
+          const token = storedTokens.get(where.id);
+          return token === undefined ? null : { googleRefreshToken: token };
+        },
+      },
+    },
+  });
   for (const level of ['log', 'info', 'warn', 'error'] as const) {
     console[level] = (...args: unknown[]) => void consoleLines.push(args.map(String).join(' '));
   }
@@ -394,6 +412,30 @@ async function main() {
     const step = captures.filter((c) => (c.extra as Row | undefined)?.step === 'google');
     assert(step.length === 1 && step[0].context === 'timezone-resolution' && (step[0].extra as Row).user_id === 43 && String(step[0].message).includes('the step failed'), `captures ${show(captures.map((c) => [c.level, c.context, c.extra]))}`);
     assert(consoleLines.some((l) => l.includes('[timezone] user 43')), 'no console line for the failed step');
+  });
+
+  await check('resolveUserTimezoneById (a row read without the token: a partner\'s, a reminder\'s recipient): a cached zone reads no token; on a miss the stored token is read and Google\'s zone used and cached, not the default; a failed token read answers the default uncached and is logged', async () => {
+    const { resolveUserTimezoneById } = nodeRequire(TIMEZONE_TS) as { resolveUserTimezoneById: (id: number, location: string | null | undefined) => Promise<string> };
+    seed();
+    storedTokens.clear();
+    tokenReads.length = 0;
+    redisStore.set('tz:user:61', 'Europe/London');
+    assert(await resolveUserTimezoneById(61, null) === 'Europe/London' && tokenReads.length === 0, `cached: ${show(tokenReads)}`);
+    seed();
+    storedTokens.set(62, 'tok-62');
+    googleZone = async () => 'Europe/Paris';
+    const zone = await resolveUserTimezoneById(62, '');
+    assert(zone === 'Europe/Paris' && show(googleZoneCalls) === show(['tok-62']) && redisStore.get('tz:user:62') === 'Europe/Paris', `miss: ${show(zone)}, Google ${show(googleZoneCalls)}, cached ${show(redisStore.get('tz:user:62'))}`);
+    seed();
+    captures.length = 0;
+    failTokenRead = true;
+    try {
+      const fallback = await resolveUserTimezoneById(63, undefined);
+      assert(typeof fallback === 'string' && redisStore.get('tz:user:63') === undefined, `failed read: ${show(fallback)}, cached ${show(redisStore.get('tz:user:63'))}`);
+      assert(captures.some((c) => (c.extra as Row | undefined)?.step === 'google-token' && (c.extra as Row).user_id === 63), `captures ${show(captures.map((c) => c.extra))}`);
+    } finally {
+      failTokenRead = false;
+    }
   });
 
   await check('a Google zone whose cache write fails is still the answer: returned, the failed write logged (warning, user id), the default never cached over it; the next lookup asks Google again and caches it', async () => {

@@ -2,7 +2,8 @@
 // for the event store's four writes only: the one place every FamCal write goes through, so no writer skips it. What
 // the write is about is read before it (the series, the occurrence, the calendars' owners, the pairing); the change is
 // recorded after it succeeds (batch.ts). Nothing here fails a write: an error is logged and reported, and the write
-// goes on without a note. A write that touches no calendar of the writer's partner costs one read of its calendar.
+// goes on without a note. A write that touches no calendar of the writer's partner costs a read of its calendar (and,
+// for an update or a delete, of its series first).
 
 import type { NativeEvent } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
@@ -36,14 +37,16 @@ async function ownerOf(calendarCuid: string): Promise<number | null> {
 }
 
 /** An occurrence as a note line words it: the series' row with the occurrence's own title and times, and no repeat. */
-function occurrenceItem(series: NativeEvent, occ: { title: string; startsAt: Date; endsAt: Date; allDay: boolean }, andAfter = false): NoteItem {
+function occurrenceItem(series: NativeEvent, occ: { title: string; startsAt: Date; endsAt: Date; allDay: boolean }, tail?: NoteItem['tail']): NoteItem {
   return {
     source: { ...series, title: occ.title, startsAt: occ.startsAt, endsAt: occ.endsAt, allDay: occ.allDay, rrule: null, hebrewRule: null, hebrewAnchor: null, exdates: [] },
-    andAfter,
+    seriesId: series.id,
+    whole: false,
+    ...(tail ? { tail } : {}),
   };
 }
 
-const seriesItem = (series: NativeEvent): NoteItem => ({ source: series, andAfter: false });
+const seriesItem = (series: NativeEvent, tail?: NoteItem['tail']): NoteItem => ({ source: series, seriesId: series.id, whole: true, ...(tail ? { tail } : {}) });
 
 async function seriesNow(seriesCuid: string): Promise<NativeEvent | null> {
   return prisma.nativeEvent.findUnique({ where: { id: seriesCuid } });
@@ -92,10 +95,14 @@ export async function beforeUpdate(given: UpdateNativeEventInput): Promise<After
     else if (to !== partnerId) verb = 'removed';
     else if (await retimes(series, given, occ)) verb = 'retimed';
     else return null;
+    // An occurrence that is already gone (a second press, a retried webhook, an old key): nothing of the partner's changes.
+    if (verb !== 'added' && slot && !occ && given.scope !== 'all') return null;
+    // A repeat stopped: the opened occurrence stays, alone, and the line says it no longer repeats.
+    const stop = given.rrule === null && !!series.rrule;
 
     if (verb === 'removed') {
       // Moved away: a series from an occurrence on names that occurrence, ", and the ones after"; else the item as it was.
-      const item = given.scope === 'following' && occ ? occurrenceItem(series, occ, true) : seriesItem(series);
+      const item = given.scope === 'following' && occ ? occurrenceItem(series, occ, 'andAfter') : seriesItem(series);
       return async () => recordPartnerChange(writerId, partnerId, { verb, item });
     }
     return async (result) => {
@@ -109,7 +116,7 @@ export async function beforeUpdate(given: UpdateNativeEventInput): Promise<After
           return;
         }
         const now = await seriesNow(result.key.seriesId);
-        if (now) recordPartnerChange(writerId, partnerId, { verb, item: seriesItem(now) });
+        if (now) recordPartnerChange(writerId, partnerId, { verb, item: seriesItem(now, stop ? 'noRepeat' : undefined) });
       } catch (error) {
         failed('update, after', writerId, error);
       }
@@ -154,7 +161,9 @@ export async function beforeDelete(input: DeleteNativeEventInput): Promise<After
     if ((await partnerOf(writerId)) !== owner) return null;
     const slot = series.rrule && input.instanceStartsAt && input.scope !== 'all' ? input.instanceStartsAt : null;
     const occ = slot ? await occurrenceOf(series, slot) : undefined;
-    const item = occ ? occurrenceItem(series, occ, input.scope === 'following') : seriesItem(series);
+    // An occurrence that is already gone (a second press, a retried webhook, an old key): nothing of the partner's goes.
+    if (slot && !occ) return null;
+    const item = occ ? occurrenceItem(series, occ, input.scope === 'following' ? 'andAfter' : undefined) : seriesItem(series);
     return async () => recordPartnerChange(writerId, owner, { verb: 'removed', item });
   } catch (error) {
     failed('delete', writerId, error);

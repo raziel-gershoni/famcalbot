@@ -390,7 +390,7 @@ const stubs: Record<string, object> = {
     captureWarning: () => {},
     captureInfo: () => {},
   },
-  [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async (user: { id: number }) => timezones[user.id] ?? IL },
+  [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async (user: { id: number }) => timezones[user.id] ?? IL, resolveUserTimezoneById: async (id: number) => timezones[id] ?? IL },
   [`${SRC}/lib/user-moderation.ts`]: {
     isIdentifierBlocked: async ({ telegramId }: { telegramId?: bigint | null }) => blockedTelegramIds.has(String(telegramId)),
   },

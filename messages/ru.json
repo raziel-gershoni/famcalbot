@@ -1509,7 +1509,9 @@
       "added": "Добавлено: {item}",
       "retimed": "Новое время: {item}",
       "removed": "Удалено: {item}",
-      "andAfter": "{when} и все следующие"
+      "andAfter": "{when} и все следующие",
+      "noRepeat": "{when}, больше не повторяется",
+      "more": "и ещё {count}"
     },
     "eventCopy": {
       "cardButton": "Скопировать в свой календарь",

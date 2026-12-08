@@ -199,7 +199,7 @@ function installStubs() {
     },
   });
   stub('src/lib/rate-limit.ts', { calendarRateLimiter: {} });
-  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => 'Asia/Jerusalem' });
+  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => 'Asia/Jerusalem', resolveUserTimezoneById: async () => 'Asia/Jerusalem' });
   const bot = {
     savePreparedInlineMessage: async (params: Row) => {
       preparedCalls.push(params);

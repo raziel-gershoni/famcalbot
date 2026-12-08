@@ -491,7 +491,7 @@ function installStubs() {
     captureWarning: () => undefined,
     captureInfo: () => undefined,
   });
-  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => IL, resolveTimezoneForLocation: async () => null });
+  stub('src/lib/timezone.ts', { resolveUserTimezone: async () => IL, resolveUserTimezoneById: async () => IL, resolveTimezoneForLocation: async () => null });
   const telegram = { getBot: () => recorder(), getMessagingService: () => recorder(), setUserMenuButton: async () => undefined };
   stub('src/services/telegram/index.ts', telegram);
   stub('src/services/telegram/bot.ts', telegram);

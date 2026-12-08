@@ -14,7 +14,7 @@ import { describeDeliveryError } from '../../lib/delivery-errors';
 import { telegramErrorInfo } from '../../lib/telegram-errors';
 import { markUnreachableAfterSendFailure } from '../../lib/user-reachability';
 import { isIdentifierBlocked } from '../../lib/user-moderation';
-import { resolveUserTimezone } from '../../lib/timezone';
+import { resolveUserTimezoneById } from '../../lib/timezone';
 import { isPaused } from '../zmanim/pause';
 import { zmanClockFor } from '../zmanim/reminder-clock';
 import { warnOnceADay } from '../zmanim/once';
@@ -551,7 +551,7 @@ export async function runNativeReminderPass(now: Date = new Date()): Promise<Nat
   });
   const timezoneOf = perPass(async (userId: number) => {
     const user = await users(userId);
-    return resolveUserTimezone({ id: userId, location: user?.location ?? '' });
+    return resolveUserTimezoneById(userId, user?.location);
   });
   const isBlocked = perPass((telegramId: bigint) => isIdentifierBlocked({ telegramId }));
   /** The block list is keyed by the chat: an account with no Telegram has nothing there (a ban suspends it, which isPingable reads). */

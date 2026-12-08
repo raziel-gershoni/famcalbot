@@ -57,6 +57,20 @@ My calls:
 - **Privacy:** no log line, Sentry field or cache entry holds a title, a name or the note's text: the log line is
   `[partner-note] user <partner id>: <n> change(s) from user <writer id> sent by telegram|push` or why not.
 
+## Amended after the review (2026-12-08)
+
+- The partner's `alertsOn` also counts a suspended account or a chat that refuses the bot as alerts off (the pass's
+  admission, `alertChannelOf`, leaves them out). The hint shows on the partner's FamCal calendars only: on a Google
+  calendar Google tells the partner itself.
+- An edit or delete of an occurrence that is already gone (a second press, a retried webhook, an old key) sends nothing.
+- A repeat stopped from an occurrence: "New time: {title}, {when}, no longer repeats".
+- A move from Google onto the partner's FamCal calendar is one batch: when its Google delete fails and the copy is taken
+  back, the partner is told nothing.
+- A note longer than Telegram allows lists the lines that fit, then "and N more".
+- The partner's zone, a reminder's recipient's and the reminder pass's are looked up with their stored Google token
+  (`resolveUserTimezoneById`, read only on a cache miss): a lookup without it skipped the Google step and cached the
+  default zone for a day.
+
 ## Non-goals
 
 A note for Google calendars; a setting to turn notes off; a note for a reminder made for the partner on the writer's
