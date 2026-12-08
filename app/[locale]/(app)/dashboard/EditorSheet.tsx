@@ -101,7 +101,7 @@ export interface EditorSheetProps {
   /** The kinds that apply (new), the writable calendars (new, and the names of an edit's move targets) and the partner. */
   kinds?: { event: boolean; reminder: boolean };
   calendars?: EditorCalendar[];
-  partner?: { name: string; canRemind: boolean } | null;
+  partner?: { name: string; canRemind: boolean; alertsOn?: boolean } | null;
   /** The home shows Hebrew dates: with a FamCal calendar, the Repeat row offers the Hebrew choice (hebrew-repeats spec §4). */
   hebrewDates?: boolean;
   /** The user's reminder time (HH:mm), which a date-only reminder pings at; 09:00 until the editor info arrives. */
@@ -355,8 +355,12 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
     edit && !crossPicked && typeof form.alert === 'number'
       ? t('editor.alert.fromGoogle', { lead: leadWords(form.alert, true) })
       : t('editor.alert.default', { lead: leadWords(defaultLead, true) });
+  // An alert on an event on the partner's calendar that can't reach them (their Settings → Event alerts, or no way to reach
+  // them): the row says only the user gets it (partner calendar notes spec, decision 1).
+  const onPartnersCalendar = calendars.find((c) => c.id === form.calendarId)?.mine === false;
+  const alertHint = onPartnersCalendar && partner?.alertsOn === false && form.alert !== 'none' ? t('editor.alert.partnerOff', { name: partner.name }) : undefined;
   const alertRow = !showAlertRow ? null : alertReadOnly ? (
-    <FormRow label={t('editor.alert.label')}>
+    <FormRow label={t('editor.alert.label')} hint={alertHint}>
       <span className="ch-form-value">
         <span className="ch-form-value-text" dir="auto">
           {readOnlyAlertText}
@@ -366,6 +370,7 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
   ) : (
     <ValueRow
       label={t('editor.alert.label')}
+      hint={alertHint}
       value={String(form.alert)}
       options={alertOptions}
       onChange={(v) => change({ ...form, alert: v === 'default' || v === 'none' ? v : Number(v) })}

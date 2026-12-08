@@ -1252,43 +1252,47 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
       const failures: string[] = [];
       const successTitles: string[] = [];
 
-      for (let i = 0; i < validBulkWa.length; i++) {
-        const ev = validBulkWa[i].event!;
-        // Each to its own calendar's provider; an unplaced one to the default (spec §3)
-        const calId = await createCalendarFor(user, ev);
-        const provider = providerForCalendar(calId);
-        const result = await provider.createEvent(user, calId, {
-          title: ev.title,
-          startTime: ev.startTime,
-          endTime: ev.endTime,
-          location: ev.location,
-          description: ev.description,
-          allDay: ev.allDay,
-          ...repeatInput(await recurrenceFields(user, provider.name, ev)),
-          ...reminderCreateFields(ev),
-        });
-        if (result.success && result.eventId) {
-          successCount++;
-          successTitles.push(ev.title);
-          if (ev.kind === 'reminder') {
-            trackActivityAsync(user.id, 'native_reminder_created', { platform: 'whatsapp', auto: true, bulk: true, ...zmanAnalytics(ev) });
-          }
-          await pushRecentEvent(user.id, {
-            provider: provider.name,
-            calendarId: calId,
-            eventId: result.eventId,
+      // One note to the partner for every event of the batch put on their calendar (partner calendar notes spec)
+      const { withPartnerNoteBatch } = await import('./partner-notes/batch');
+      await withPartnerNoteBatch(async () => {
+        for (let i = 0; i < validBulkWa.length; i++) {
+          const ev = validBulkWa[i].event!;
+          // Each to its own calendar's provider; an unplaced one to the default (spec §3)
+          const calId = await createCalendarFor(user, ev);
+          const provider = providerForCalendar(calId);
+          const result = await provider.createEvent(user, calId, {
             title: ev.title,
-            startsAt: ev.startTime.toISOString(),
-            endsAt: ev.endTime.toISOString(),
-            action: 'create',
+            startTime: ev.startTime,
+            endTime: ev.endTime,
+            location: ev.location,
+            description: ev.description,
+            allDay: ev.allDay,
+            ...repeatInput(await recurrenceFields(user, provider.name, ev)),
+            ...reminderCreateFields(ev),
           });
-          incrementUsage(user.id, 'voiceEvents').catch((e) =>
-            captureError(e, 'usage-increment', { user_id: user.id }, 'warning')
-          );
-        } else {
-          failures.push(`#${i + 1}: ${ev.title} — ${writeFailureReason(result, t, 'create', { userId: user.id, calendarId: calId })}`);
+          if (result.success && result.eventId) {
+            successCount++;
+            successTitles.push(ev.title);
+            if (ev.kind === 'reminder') {
+              trackActivityAsync(user.id, 'native_reminder_created', { platform: 'whatsapp', auto: true, bulk: true, ...zmanAnalytics(ev) });
+            }
+            await pushRecentEvent(user.id, {
+              provider: provider.name,
+              calendarId: calId,
+              eventId: result.eventId,
+              title: ev.title,
+              startsAt: ev.startTime.toISOString(),
+              endsAt: ev.endTime.toISOString(),
+              action: 'create',
+            });
+            incrementUsage(user.id, 'voiceEvents').catch((e) =>
+              captureError(e, 'usage-increment', { user_id: user.id }, 'warning')
+            );
+          } else {
+            failures.push(`#${i + 1}: ${ev.title} — ${writeFailureReason(result, t, 'create', { userId: user.id, calendarId: calId })}`);
+          }
         }
-      }
+      });
 
       trackActivityAsync(user.id, 'voice_event_created', {
         platform: 'whatsapp',

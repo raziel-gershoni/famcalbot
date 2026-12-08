@@ -946,9 +946,10 @@ async function main() {
     assertSame([(await move(NOA, 'famcal|one', NOA_CAL, 'single')).status, eventsOf(NOA_CAL).size], ['ok', 1], 'it applied: done');
     reset();
     one();
-    dbFailures.push({ table: 'nativeEvent', method: 'update', when: deleting, left: 1 });
-    const reads = { n: 0 };
-    dbFailures.push({ table: 'nativeEvent', method: 'findUnique', when: () => ++reads.n >= 3, left: 1 });
+    // The first read after the failed delete (the re-read) fails, however many reads came before it
+    let deleteTried = false;
+    dbFailures.push({ table: 'nativeEvent', method: 'update', when: (a: Row) => deleting(a) && (deleteTried = true), left: 1 });
+    dbFailures.push({ table: 'nativeEvent', method: 'findUnique', when: () => deleteTried, left: 1 });
     const r3 = await move(NOA, 'famcal|one', NOA_CAL, 'single');
     assertSame([r3, eventsOf(NOA_CAL).size, eventRow('one')!.isDeleted], [{ status: 'ok', key: gkey(NOA_CAL, 'new1'), leftIn: 'Noa FamCal' }, 1, false], 'unreadable: both kept');
     assert(captured.some((c) => c.extra?.copy_id === 'new1' && c.extra?.series_id === 'one'), `both ids sent: ${show(captured.map((c) => c.extra))}`);

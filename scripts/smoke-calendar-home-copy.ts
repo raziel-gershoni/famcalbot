@@ -337,6 +337,7 @@ const KEYS: Record<string, readonly string[]> = {
   'editor.alert.atStartInline': [],
   'editor.alert.before': ['unit', 'count'],
   'editor.alert.fromGoogle': ['lead'],
+  'editor.alert.partnerOff': ['name'],
   'editor.dayMoveAlone': [],
   'editor.moveAlone': [],
   'editor.move.alertsFollow': [],

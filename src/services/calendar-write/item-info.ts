@@ -28,7 +28,7 @@ import {
   type NativeAccess,
 } from '../native-calendar/event-store';
 import { classifyRule, endOfRule, fixesDays, isHebrewRule, specOfRule, type HebrewColumns, type VirtualInstance } from '../native-calendar/recurrence';
-import { loadViewerContext, recipientIdsForViewer, type ViewerContext } from '../native-reminders/ownership';
+import { loadViewerContext, recipientIdsForViewer, type PartnerSummary, type ViewerContext } from '../native-reminders/ownership';
 import { getReminderSupport } from '../native-reminders/support';
 import { reachableForReminders } from '../web-push/reach';
 import { reminderTimeOf } from '../../lib/reminder-time';
@@ -108,6 +108,18 @@ export async function alertsOnFor(user: Pick<UserConfig, 'id' | 'telegramId' | '
   }
 }
 
+/** Whether an alert on an event reaches the partner (alertsOnFor, read for them): the Alert row says so on their calendar. */
+async function partnerAlertsOn(partner: PartnerSummary): Promise<boolean> {
+  return alertsOnFor({
+    id: partner.id,
+    telegramId: partner.telegramId === null ? null : Number(partner.telegramId),
+    remindersEnabled: partner.remindersEnabled === true,
+    whatsappPhone: partner.whatsappPhone ?? null,
+    whatsappBsuid: partner.whatsappBsuid ?? null,
+    pushDeviceCount: partner.pushDeviceCount ?? 0,
+  });
+}
+
 /**
  * GET /api/calendar/editor: what the user can add, to which calendars, and for whom. Per
  * calendar (3b spec §3.3, and "Google as a connection" §4): the union of a FamCal part
@@ -137,7 +149,7 @@ export async function editorInfo(user: UserConfig, tz: string): Promise<EditorIn
   // The colours as drawn: a FamCal calendar too close to another is shifted on screen only.
   const drawn = await displayColourMap(user);
   const calendars = listed.map((c) => ({ ...displayColourFor(c, drawn), main: c.id === mainId }));
-  const partner = ctx?.partner ? { name: ctx.partner.name, canRemind: partnerCanRemind(ctx) } : null;
+  const partner = ctx?.partner ? { name: ctx.partner.name, canRemind: partnerCanRemind(ctx), alertsOn: await partnerAlertsOn(ctx.partner) } : null;
   return {
     kinds: { event: calendars.length > 0, reminder: reminders.supported },
     calendars,

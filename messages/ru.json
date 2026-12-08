@@ -428,7 +428,8 @@
         "atStart": "В момент начала",
         "atStartInline": "в момент начала",
         "before": "{unit, select, day {{count, plural, one {за # день} few {за # дня} many {за # дней} other {за # дня}}} hour {{count, plural, one {за # час} few {за # часа} many {за # часов} other {за # часа}}} other {{count, plural, one {за # минуту} few {за # минуты} many {за # минут} other {за # минуты}}}}",
-        "fromGoogle": "Из Google Календаря: {lead}"
+        "fromGoogle": "Из Google Календаря: {lead}",
+        "partnerOff": "{name} не получает уведомления о событиях, поэтому это уведомление придёт только вам."
       },
       "calendar": "Календарь",
       "dayMoveAlone": "Сначала сохраните изменение дня отдельно.",
@@ -1502,6 +1503,14 @@
       "tomorrow": "На завтра нет запланированных событий. Наслаждайтесь свободным днём!"
     },
     "weatherCredit": "Погода: MET Norway · Пыль: Copernicus (Open-Meteo.com)",
+    "partnerChanges": {
+      "header": "Изменения в вашем календаре от {name}:",
+      "pushTitle": "Изменения в вашем календаре от {name}",
+      "added": "Добавлено: {item}",
+      "retimed": "Новое время: {item}",
+      "removed": "Удалено: {item}",
+      "andAfter": "{when} и все следующие"
+    },
     "eventCopy": {
       "cardButton": "Скопировать в свой календарь",
       "cardHint": "Чтобы скопировать: нажмите кнопку ниже, а затем «Старт» в чате FamCal.",

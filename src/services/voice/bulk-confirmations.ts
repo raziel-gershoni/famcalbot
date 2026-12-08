@@ -29,6 +29,7 @@ import type { ParsedEvent, VoiceIntentResult } from '../event-parser';
 import type { UserConfig } from '../../types';
 import type { IMessagingService } from '../messaging/types';
 import { MessageFormat } from '../messaging/types';
+import { withPartnerNoteBatch } from '../partner-notes/batch';
 
 const BATCH_TTL_SECONDS = 10 * 60;
 
@@ -274,51 +275,54 @@ export async function handleBulkConfirmAll(pendingId: string): Promise<{
   let failed = 0;
   const errors: string[] = [];
 
-  for (let i = 0; i < pending.intents.length; i++) {
-    const intent = pending.intents[i];
-    if (intent.intent !== 'create' || !intent.event) {
-      failed++;
-      errors.push(`#${i + 1}: ${t.voice.unknownError}`);
-      continue;
-    }
-    const ev = intent.event;
-    // Each to its own calendar's provider; an unplaced one to the default (spec §3)
-    const calId = await createCalendarFor(pending.user, ev);
-    const provider = providerForCalendar(calId);
-    const result = await provider.createEvent(pending.user, calId, {
-      title: ev.title,
-      startTime: ev.startTime,
-      endTime: ev.endTime,
-      location: ev.location,
-      description: ev.description,
-      allDay: ev.allDay,
-      ...repeatInput(await recurrenceFields(pending.user, provider.name, ev)),
-      ...reminderCreateFields(ev),
-    });
-    if (result.success && result.eventId) {
-      success++;
-      if (ev.kind === 'reminder') {
-        trackActivityAsync(pending.user.id, 'native_reminder_created', { bulk: true, for_partner: ev.forUserId != null, ...(ev.forBoth ? { for_both: true } : {}), all_day: ev.allDay, ...zmanAnalytics(ev) });
+  // One note to the partner for every event of the batch put on their calendar (partner calendar notes spec)
+  await withPartnerNoteBatch(async () => {
+    for (let i = 0; i < pending.intents.length; i++) {
+      const intent = pending.intents[i];
+      if (intent.intent !== 'create' || !intent.event) {
+        failed++;
+        errors.push(`#${i + 1}: ${t.voice.unknownError}`);
+        continue;
       }
-      // "Cancel that" reaches the batch's last reminder, as after a card (spec §11.3)
-      if (ev.kind === 'reminder' && pending.user.telegramId != null) {
-        trackCreatedEvent(pending.user.telegramId, result.eventId, calId, ev)
-          .catch(err => captureError(err, 'voice-track-event', { user_id: pending.user.id }, 'warning'));
-      }
-      await pushRecentEvent(pending.user.id, {
-        provider: provider.name,
-        calendarId: calId,
-        eventId: result.eventId,
+      const ev = intent.event;
+      // Each to its own calendar's provider; an unplaced one to the default (spec §3)
+      const calId = await createCalendarFor(pending.user, ev);
+      const provider = providerForCalendar(calId);
+      const result = await provider.createEvent(pending.user, calId, {
         title: ev.title,
-        startsAt: ev.startTime.toISOString(),
-        endsAt: ev.endTime.toISOString(),
-        action: 'create',
+        startTime: ev.startTime,
+        endTime: ev.endTime,
+        location: ev.location,
+        description: ev.description,
+        allDay: ev.allDay,
+        ...repeatInput(await recurrenceFields(pending.user, provider.name, ev)),
+        ...reminderCreateFields(ev),
       });
-    } else {
-      failed++;
-      errors.push(`#${i + 1}: ${escapeHtml(ev.title)} — ${writeFailureReason(result, t, 'create', { userId: pending.user.id, calendarId: calId })}`);
+      if (result.success && result.eventId) {
+        success++;
+        if (ev.kind === 'reminder') {
+          trackActivityAsync(pending.user.id, 'native_reminder_created', { bulk: true, for_partner: ev.forUserId != null, ...(ev.forBoth ? { for_both: true } : {}), all_day: ev.allDay, ...zmanAnalytics(ev) });
+        }
+        // "Cancel that" reaches the batch's last reminder, as after a card (spec §11.3)
+        if (ev.kind === 'reminder' && pending.user.telegramId != null) {
+          trackCreatedEvent(pending.user.telegramId, result.eventId, calId, ev)
+            .catch(err => captureError(err, 'voice-track-event', { user_id: pending.user.id }, 'warning'));
+        }
+        await pushRecentEvent(pending.user.id, {
+          provider: provider.name,
+          calendarId: calId,
+          eventId: result.eventId,
+          title: ev.title,
+          startsAt: ev.startTime.toISOString(),
+          endsAt: ev.endTime.toISOString(),
+          action: 'create',
+        });
+      } else {
+        failed++;
+        errors.push(`#${i + 1}: ${escapeHtml(ev.title)} — ${writeFailureReason(result, t, 'create', { userId: pending.user.id, calendarId: calId })}`);
+      }
     }
-  }
+  });
 
   return { user: pending.user, successCount: success, failureCount: failed, failureMessages: errors };
 }

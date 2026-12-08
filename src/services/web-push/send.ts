@@ -33,7 +33,7 @@ import { vapidKeys, vapidSubject } from './config';
 import { deleteGoneDevice, devicesForSend, type StoredDevice } from './devices';
 import { buildPushPayload, topicFor, type PushMessage } from './payload';
 
-export type PushKind = 'reminder' | 'alert' | 'briefing' | 'partner-accepted' | 'partner-done' | 'reconnect' | 'plan-ended' | 'test';
+export type PushKind = 'reminder' | 'alert' | 'briefing' | 'partner-accepted' | 'partner-done' | 'partner-change' | 'reconnect' | 'plan-ended' | 'test';
 
 /** How long each kind may wait at the push service for a device that is off, in seconds (spec §3.6). */
 export const PUSH_LIFETIME_S: Record<PushKind, number> = {
@@ -42,6 +42,7 @@ export const PUSH_LIFETIME_S: Record<PushKind, number> = {
   briefing: 10_800,
   'partner-accepted': 86_400,
   'partner-done': 86_400,
+  'partner-change': 86_400,
   reconnect: 86_400,
   'plan-ended': 86_400,
   test: 600,
@@ -54,6 +55,7 @@ export const PUSH_URGENCY: Record<PushKind, 'high' | 'normal' | 'low'> = {
   briefing: 'normal',
   'partner-accepted': 'normal',
   'partner-done': 'low',
+  'partner-change': 'normal',
   reconnect: 'normal',
   'plan-ended': 'normal',
   test: 'normal',

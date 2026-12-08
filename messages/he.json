@@ -428,7 +428,8 @@
         "atStart": "בתחילת האירוע",
         "atStartInline": "בתחילת האירוע",
         "before": "{unit, select, day {{count, plural, one {יום לפני} two {יומיים לפני} other {# ימים לפני}}} hour {{count, plural, one {שעה לפני} two {שעתיים לפני} other {# שעות לפני}}} other {{count, plural, one {דקה אחת לפני} two {שתי דקות לפני} other {# דקות לפני}}}}",
-        "fromGoogle": "לפי יומן Google: {lead}"
+        "fromGoogle": "לפי יומן Google: {lead}",
+        "partnerOff": "התראות לפני אירועים לא מגיעות אל {name}, לכן ההתראה הזו תגיע רק אליך."
       },
       "calendar": "יומן",
       "dayMoveAlone": "כדאי לשמור קודם את שינוי היום בנפרד.",
@@ -1502,6 +1503,14 @@
       "tomorrow": "אין לכם אירועים מתוכננים למחר. תיהנו מיום פנוי!"
     },
     "weatherCredit": "מזג האוויר: MET Norway · אבק: Copernicus (Open-Meteo.com)",
+    "partnerChanges": {
+      "header": "שינויים ביומן שלך ע״י {name}:",
+      "pushTitle": "שינויים ביומן שלך ע״י {name}",
+      "added": "נוסף: {item}",
+      "retimed": "זמן חדש: {item}",
+      "removed": "הוסר: {item}",
+      "andAfter": "{when}, ומה שאחריו"
+    },
     "eventCopy": {
       "cardButton": "העתקה ליומן שלי",
       "cardHint": "כדי להעתיק: לחצו על הכפתור שלמטה, ואז על START או „הפעל” בצ׳אט של FamCal.",

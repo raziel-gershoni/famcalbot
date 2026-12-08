@@ -20,6 +20,7 @@ import { alertChoiceOf, alertColumns, type AlertChoice } from '../../lib/calenda
 import { addDaysToDate, localDate, startOfLocalDay } from '../../utils/day-events';
 import { invalidateDueGate } from '../native-reminders/due-gate';
 import { openEventAlertsGate } from '../event-alerts-gate';
+import { beforeDelete, beforeUpdate, noteCreated, type AfterWrite } from '../partner-notes/capture';
 import { readZmanSpec, sameZmanSpec, type ZmanSpecValue } from '../../lib/calendar-view/zman-spec';
 import { asZmanSpec } from '../zmanim/spec';
 import { markSyncDirty, markedTransaction, type SyncSeries } from '../google-sync/marks';
@@ -542,8 +543,19 @@ async function opensEventAlerts<T>(write: Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * A write with the partner's note around it (docs/superpowers/specs/2026-12-08-partner-calendar-notes-design.md): what
+ * the write does to the partner's calendar is read before it, and recorded once it succeeded. Neither step throws.
+ */
+async function withPartnerNote<R>(before: Promise<AfterWrite<R> | null>, write: () => Promise<R>): Promise<R> {
+  const after = await before;
+  const result = await write();
+  if (after) await after(result);
+  return result;
+}
+
 export async function createNativeEvent(input: CreateNativeEventInput): Promise<NativeEvent> {
-  return opensEventAlerts(writeNewNativeEvent(input));
+  return opensEventAlerts(withPartnerNote(Promise.resolve((event: NativeEvent) => noteCreated(input.creatorUserId, event)), () => writeNewNativeEvent(input)));
 }
 
 async function writeNewNativeEvent(input: CreateNativeEventInput): Promise<NativeEvent> {
@@ -667,7 +679,7 @@ export interface CreateNativeSeriesInput {
  * none). Exceptions need a rule.
  */
 export async function createNativeSeries(input: CreateNativeSeriesInput): Promise<NativeEvent> {
-  return opensEventAlerts(writeNewNativeSeries(input));
+  return opensEventAlerts(withPartnerNote(Promise.resolve((event: NativeEvent) => noteCreated(input.creatorUserId, event)), () => writeNewNativeSeries(input)));
 }
 
 async function writeNewNativeSeries(input: CreateNativeSeriesInput): Promise<NativeEvent> {
@@ -1110,7 +1122,7 @@ async function moveInstances(
 }
 
 /** The edit without the series-level fields that equal what the series already has. */
-function changesOnly(series: NativeEvent, input: UpdateNativeEventInput): UpdateNativeEventInput {
+export function changesOnly(series: NativeEvent, input: UpdateNativeEventInput): UpdateNativeEventInput {
   const out = { ...input };
   // The rule is the pair (hebrew-repeats spec §2): a kind alone keeps the rule string, a rule
   // alone is Gregorian (no kind), and the same rule switched between Gregorian and Hebrew is a change.
@@ -1347,7 +1359,7 @@ async function stopRepeating(series: NativeEvent, input: UpdateNativeEventInput,
  * and, for a reminder whose time changed, the live pings to strip the buttons from.
  */
 export async function updateNativeEvent(given: UpdateNativeEventInput): Promise<UpdateNativeEventResult> {
-  return opensEventAlerts(writeNativeEventUpdate(given));
+  return opensEventAlerts(withPartnerNote(beforeUpdate(given), () => writeNativeEventUpdate(given)));
 }
 
 async function writeNativeEventUpdate(given: UpdateNativeEventInput): Promise<UpdateNativeEventResult> {
@@ -2028,7 +2040,7 @@ export async function getNativeSeriesRrule(seriesCuid: string): Promise<string |
 }
 
 export async function deleteNativeEvent(input: DeleteNativeEventInput): Promise<void> {
-  return opensEventAlerts(writeNativeEventDelete(input));
+  return opensEventAlerts(withPartnerNote(beforeDelete(input), () => writeNativeEventDelete(input)));
 }
 
 async function writeNativeEventDelete(input: DeleteNativeEventInput): Promise<void> {

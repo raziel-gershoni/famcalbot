@@ -79,8 +79,12 @@ export interface EditorInfoResponse {
   kinds: { event: boolean; reminder: boolean };
   /** The writable calendars, the user's first. Empty when kinds.event is false. */
   calendars: EditorCalendar[];
-  /** The active partner, or null. canRemind: they can be pinged, so a reminder can be for them. */
-  partner: { name: string; canRemind: boolean } | null;
+  /**
+   * The active partner, or null. canRemind: they can be pinged, so a reminder can be for them. alertsOn: an event's
+   * alert reaches them (alertsOn's four conditions, read for them); false makes the Alert row of an event on their
+   * calendar say only the user gets it. Absent from an older server.
+   */
+  partner: { name: string; canRemind: boolean; alertsOn?: boolean } | null;
   /** The user's timezone, the one the wall times are in. */
   tz: string;
   /** The user's reminder time (HH:mm): when a reminder with no time of day pings. */

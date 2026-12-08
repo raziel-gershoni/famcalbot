@@ -200,8 +200,8 @@ async function main() {
 
   await check('W2 the lifetime: reminder 1 h, alert 24 h, briefing 3 h, the notices and the trial-ended notice 24 h, the test 10 min; an alert stops at its event start; a scheduled kind (reminder, alert, briefing, reconnect, plan-ended) stops at the next pause window, asked over its own lifetime; the partner notices and the test never ask; never above a day, never below a second', async () => {
     reset();
-    assert(show(send.PUSH_LIFETIME_S) === show({ reminder: 3600, alert: 86400, briefing: 10800, 'partner-accepted': 86400, 'partner-done': 86400, reconnect: 86400, 'plan-ended': 86400, test: 600 }), `lifetimes ${show(send.PUSH_LIFETIME_S)}`);
-    assert(show(send.PUSH_URGENCY) === show({ reminder: 'high', alert: 'high', briefing: 'normal', 'partner-accepted': 'normal', 'partner-done': 'low', reconnect: 'normal', 'plan-ended': 'normal', test: 'normal' }), `urgency ${show(send.PUSH_URGENCY)}`);
+    assert(show(send.PUSH_LIFETIME_S) === show({ reminder: 3600, alert: 86400, briefing: 10800, 'partner-accepted': 86400, 'partner-done': 86400, 'partner-change': 86400, reconnect: 86400, 'plan-ended': 86400, test: 600 }), `lifetimes ${show(send.PUSH_LIFETIME_S)}`);
+    assert(show(send.PUSH_URGENCY) === show({ reminder: 'high', alert: 'high', briefing: 'normal', 'partner-accepted': 'normal', 'partner-done': 'low', 'partner-change': 'normal', reconnect: 'normal', 'plan-ended': 'normal', test: 'normal' }), `urgency ${show(send.PUSH_URGENCY)}`);
     assert(show(send.PAUSED_KINDS) === show(['reminder', 'alert', 'briefing', 'reconnect', 'plan-ended']), `paused kinds ${show(send.PAUSED_KINDS)}`);
     for (const [kind, want] of Object.entries(send.PUSH_LIFETIME_S as Record<string, number>)) {
       const ttl = await send.pushTtlSeconds(USER, kind, T0); // once: each call asks the pause once
@@ -214,7 +214,7 @@ async function main() {
     pauseAnswer = new Date(T0.getTime() + 20 * 60_000);
     assert(await send.pushTtlSeconds(USER, 'reminder', T0) === 1200 && await send.pushTtlSeconds(USER, 'briefing', T0) === 1200, 'stops at the window');
     pauseAsks.length = 0;
-    assert(await send.pushTtlSeconds(USER, 'partner-done', T0) === 86400 && await send.pushTtlSeconds(USER, 'partner-accepted', T0) === 86400 && await send.pushTtlSeconds(USER, 'test', T0) === 600, 'the notices are not paused');
+    assert(await send.pushTtlSeconds(USER, 'partner-done', T0) === 86400 && await send.pushTtlSeconds(USER, 'partner-accepted', T0) === 86400 && await send.pushTtlSeconds(USER, 'partner-change', T0) === 86400 && await send.pushTtlSeconds(USER, 'test', T0) === 600, 'the notices are not paused');
     assert(pauseAsks.length === 0, `the notices asked the pause: ${show(pauseAsks)}`);
     assert(send.MAX_PUSH_TTL_S === 86400 && Object.values(send.PUSH_LIFETIME_S as Record<string, number>).every((s) => s <= 86400), 'a lifetime over a day');
   });

@@ -542,7 +542,7 @@ async function main() {
       ['native:cal-tal', true, true], ['native:cal-tal-family', false, true], ['native:cal-noa-edit', false, false],
     ], 'calendars: the viewer and private ones are left out');
     assertSame(r.body.calendars[2], { id: 'native:cal-noa-edit', name: 'Noa shared', color: '#039BE5', main: false, mine: false, ownerName: 'Noa' }, 'the partner\'s calendar');
-    assertSame(r.body.partner, { name: 'Noa', canRemind: true }, 'partner');
+    assertSame(r.body.partner, { name: 'Noa', canRemind: true, alertsOn: false }, 'partner');
     assert(r.body.tz === IL, `tz ${r.body.tz}`);
     assert(eventsAll().length === 0 && tables.nativeCalendar.length === 7, 'the editor info wrote');
   });
@@ -552,7 +552,7 @@ async function main() {
     const solo = await editorOf({ tg: TG.solo });
     assertSame([solo.body.kinds, solo.body.partner, solo.body.calendars.length], [{ event: true, reminder: true }, null, 1], 'a solo user');
     tables.user.find((u) => u.id === NOA)!.telegramId = null;
-    assertSame((await editorOf()).body.partner, { name: 'Noa', canRemind: false }, 'partner without Telegram');
+    assertSame((await editorOf()).body.partner, { name: 'Noa', canRemind: false, alertsOn: false }, 'partner without Telegram');
     noReminderPlan.add(TAL);
     assertSame((await editorOf()).body.kinds, { event: true, reminder: false }, 'plan without reminders');
     const lone = await editorOf({ userId: 14, header: false }).catch(() => null);
@@ -3167,13 +3167,33 @@ async function main() {
     assert((await alertsOnFor({ id: TAL, telegramId: 5, remindersEnabled: true })) === true, 'with one');
   });
 
+  await check('alerts, editor info: the partner\'s alertsOn is the same four conditions read for them (partner calendar notes spec, decision 1)', async () => {
+    seed();
+    const noa = () => tables.user.find((u) => u.id === NOA)!;
+    const partnerOn = async () => (await editorOf()).body.partner.alertsOn;
+    enableAlerts();
+    assert((await partnerOn()) === false, 'their own switch off (the default)');
+    noa().remindersEnabled = true;
+    redisStore.clear();
+    assert((await partnerOn()) === true, 'their switch on, the admin switch on, a plan with reminders, Telegram');
+    noReminderPlan.add(NOA);
+    assert((await partnerOn()) === false, 'their plan without reminders');
+    noReminderPlan.delete(NOA);
+    noa().telegramId = null;
+    assert((await partnerOn()) === false, 'no chat and no device');
+    noa().telegramId = BigInt(5002);
+    redisStore.clear();
+    tables.adminSettings[0].remindersEnabled = false;
+    assert((await partnerOn()) === false, 'the admin switch off');
+  });
+
   await check('6c-2 a partner with no chat whose browser notifications are on can be reminded: the editor offers them, a reminder for them and for both is made, an edit makes one theirs; with no device, or notifications off, they cannot; alertsOn reads the same rule', async () => {
     const noChatNoa = () => { tables.user.find((u) => u.id === NOA)!.telegramId = null; };
     const noaDevice = () => { tables.pushDevice = [{ id: 'pd-noa', userId: NOA, endpoint: 'https://fcm.googleapis.com/fcm/send/smoke-noa', p256dh: 'B'.repeat(87), auth: 'A'.repeat(22), createdAt: OLD }]; };
     seed();
     noChatNoa();
     noaDevice();
-    assertSame((await editorOf()).body.partner, { name: 'Noa', canRemind: true }, 'a partner with a device');
+    assertSame((await editorOf()).body.partner, { name: 'Noa', canRemind: true, alertsOn: false }, 'a partner with a device');
     const forNoa = await post(reminderBody({ forWho: 'partner', title: 'Pick up the cake' }));
     assert(forNoa.status === 200 && lastEvent().forUserId === NOA, `for Noa: ${forNoa.status} ${forNoa.text}`);
     const both = await post(reminderBody({ forWho: 'both', title: 'Book the flights' }));
@@ -3192,7 +3212,7 @@ async function main() {
       const keep = await post(reminderBody({ title: 'Mine' }));
       turnOff();
       try {
-        assertSame((await editorOf()).body.partner, { name: 'Noa', canRemind: false }, `${label}: the editor`);
+        assertSame((await editorOf()).body.partner, { name: 'Noa', canRemind: false, alertsOn: false }, `${label}: the editor`);
         const refused = await post(reminderBody({ forWho: 'partner' }));
         assertSame([refused.status, refused.body], [400, { error: 'invalid', field: 'forWho' }], `${label}: create`);
         const edit2 = await patch({ key: keep.body.key, scope: 'all', changes: { forWho: 'both' } });

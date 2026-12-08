@@ -6772,6 +6772,45 @@ async function main() {
     }
   });
 
+  await check('#81c the Alert row on the partner\'s calendar when their alerts can\'t reach them: a line says only the user gets it (not on the user\'s own calendar, not for None, not when theirs are on); in en, he and ru', async () => {
+    const hint = "Noa doesn't get event alerts, so this one reaches only you.";
+    const withAlerts = (alertsOn: boolean) => ok200(editorWith({ alertsOn: true, partner: { name: 'Noa', canRemind: true, alertsOn } }));
+    const a = await editingHome('en', { editor: withAlerts(false) });
+    try {
+      tapPlus(a.m);
+      await settle();
+      assert(!topText(a.m).includes(hint), 'shown on the user\'s own calendar');
+      await typeInto(selects(a.m)[1], 'native:cal_noa_91b2');
+      assertHas(topText(a.m), [hint], 'on Noa\'s calendar');
+      await typeInto(selects(a.m)[0], 'none');
+      assert(!topText(a.m).includes(hint), 'shown for None');
+      await typeInto(selects(a.m)[0], '30');
+      assertHas(topText(a.m), [hint], 'back with a lead');
+    } finally {
+      a.m.unmount();
+    }
+    const b = await editingHome('en', { editor: withAlerts(true) });
+    try {
+      tapPlus(b.m);
+      await settle();
+      await typeInto(selects(b.m)[1], 'native:cal_noa_91b2');
+      assert(!topText(b.m).includes(hint), 'shown when Noa\'s alerts are on');
+    } finally {
+      b.m.unmount();
+    }
+    for (const [lang, words] of [['he', 'התראות לפני אירועים לא מגיעות אל Noa'], ['ru', 'Noa не\u00a0получает уведомления о\u00a0событиях']] as const) {
+      const c = await editingHome(lang, { editor: withAlerts(false) });
+      try {
+        tapPlus(c.m, messages[lang].calendarHome.header.add);
+        await settle();
+        await typeInto(selects(c.m)[1], 'native:cal_noa_91b2');
+        assertHas(topText(c.m), [words], `${lang}: the line`);
+      } finally {
+        c.m.unmount();
+      }
+    }
+  });
+
   await check('#81b the Alert row on an edit: the stored alert prefilled (an off-list lead as its own option), only a change is sent, a series asks for its scope, a Google item shows its own alert read-only, and the server\'s refusal shows under the row', async () => {
     const withAlerts = ok200(editorWith({ alertsOn: true }));
     const options = (sel: Fake) => elements(sel).filter((e) => e.localName === 'option').map((e) => [propsOf(e).value, e.textContent]);

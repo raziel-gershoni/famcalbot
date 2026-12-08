@@ -38,6 +38,8 @@ export interface PartnerSummary {
   elevationM?: number | null;
   zmanimCommunity?: string | null;
   pauseOnShabbat?: boolean | null;
+  /** Their Settings → Event alerts switch (the editor's Alert row says when an alert on their calendar won't reach them). */
+  remindersEnabled?: boolean;
 }
 
 /** Whoever is reading reminders, and their ACTIVE partner (null when unpaired). */
@@ -63,7 +65,7 @@ export async function getActivePartnerSummary(userId: number, pairingId: string 
     where: { id: partnerId },
     select: {
       id: true, name: true, englishName: true, gender: true, telegramId: true, language: true, reminderTime: true,
-      location: true, latitude: true, longitude: true, elevationM: true, zmanimCommunity: true, pauseOnShabbat: true,
+      location: true, latitude: true, longitude: true, elevationM: true, zmanimCommunity: true, pauseOnShabbat: true, remindersEnabled: true,
       // Whether reminders reach them (reachableForReminders): the chats, and their devices counted in this read
       whatsappPhone: true, whatsappBsuid: true, ...PUSH_DEVICE_COUNT,
     },

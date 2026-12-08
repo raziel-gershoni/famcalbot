@@ -293,6 +293,7 @@ const NOT_PAUSED: Record<string, string> = {
   'src/services/webhook-handlers.ts': 'the answer to what the person sent the bot',
   'src/services/whatsapp-onboarding.ts': 'the answer to what the person sent the bot on WhatsApp',
   'src/services/native-reminders/actions.ts': 'the quiet note to the partner after a person marks a reminder done (their own action, sent without a sound)',
+  'src/services/partner-notes/send.ts': 'the note to the partner that the writer added, moved or removed something in their calendar (the writer\'s own action, partner calendar notes spec)',
   'src/services/native-reminders/typed-route.ts': 'the answer to a reminder the person typed',
   'src/services/native-reminders/ping.ts': 'the ping text and the edits of a ping that is already on screen; the one send, sendPing, is called by the paused pass',
   'src/services/web-signin/email-send.ts': 'the sign-in code email, mailed only when the person asks for a code (on famcal.bot or in Settings), and the notice email (sendNoticeEmail), the answer to a way the person just added, joined or connected',

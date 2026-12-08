@@ -68,11 +68,15 @@ function repeatText(t: WordsT, source: NativeEvent, locale: Locale, zone: string
   return withEndText(t, locale, own, endOfInfo(info));
 }
 
-/** When the event happens, for the card: a one-off's date and time (or "all day"), a series' repeat and its usual time. */
-export function copyWhen(source: NativeEvent, locale: Locale, zone: string, weekStart: WeekStart): string {
+/**
+ * When the event happens, for the card: a one-off's date and time (or "all day"), a series' repeat and its usual time.
+ * `allDayWords: false` leaves "all day" off a series' repeat (the partner's note words a date-only reminder so).
+ */
+export function copyWhen(source: NativeEvent, locale: Locale, zone: string, weekStart: WeekStart, opts: { allDayWords?: boolean } = {}): string {
   const t = wordsFor(locale);
   const itemTz = itemZone(source);
   if (source.rrule) {
+    if (source.allDay && opts.allDayWords === false) return repeatText(t, source, locale, zone, weekStart);
     const usual = source.allDay ? allDayWords(locale) : timeRange(source.startsAt, source.endsAt, zone, locale);
     return `${repeatText(t, source, locale, zone, weekStart)}, ${usual}`;
   }

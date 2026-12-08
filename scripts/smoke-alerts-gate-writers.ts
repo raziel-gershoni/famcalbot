@@ -184,7 +184,8 @@ async function runAudit(): Promise<void> {
   await check('each of the event store\'s four writes opens the gate when its write is done, also when it threw (opensEventAlerts, try/finally)', () => {
     const store = text.get('src/services/native-calendar/event-store.ts')!;
     for (const name of STORE_WRITES) {
-      const body = new RegExp(`export async function ${name}\\([^)]*\\): Promise<[^>]+>+ \\{\\n  return opensEventAlerts\\(\\w+\\([^)]*\\)\\);\\n\\}`);
+      // The write itself, or the write with the partner's note around it (withPartnerNote, partner calendar notes spec)
+      const body = new RegExp(`export async function ${name}\\([^)]*\\): Promise<[^>]+>+ \\{\\n  return opensEventAlerts\\((\\w+\\([^)]*\\)|withPartnerNote\\(.+, \\(\\) => \\w+\\(\\w+\\)\\))\\);\\n\\}`);
       assert(body.test(store), `${name} does not go through opensEventAlerts`);
     }
     assert(/async function opensEventAlerts<T>\(write: Promise<T>\): Promise<T> \{\n  try \{\n    return await write;\n  \} finally \{\n    openEventAlertsGate\(\);\n  \}\n\}/.test(store), 'opensEventAlerts does not open the gate in a finally');

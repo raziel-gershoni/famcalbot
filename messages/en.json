@@ -428,7 +428,8 @@
         "atStart": "At start",
         "atStartInline": "at start",
         "before": "{unit, select, day {{count, plural, one {# day before} other {# days before}}} hour {{count, plural, one {# hour before} other {# hours before}}} other {{count} min before}}",
-        "fromGoogle": "From Google Calendar: {lead}"
+        "fromGoogle": "From Google Calendar: {lead}",
+        "partnerOff": "{name} doesn't get event alerts, so this one reaches only you."
       },
       "calendar": "Calendar",
       "dayMoveAlone": "Save the day change on its own first.",
@@ -1502,6 +1503,14 @@
       "tomorrow": "No events planned for tomorrow. Enjoy your free time!"
     },
     "weatherCredit": "Weather: MET Norway · Dust: Copernicus (Open-Meteo.com)",
+    "partnerChanges": {
+      "header": "{name} changed your calendar:",
+      "pushTitle": "{name} changed your calendar",
+      "added": "Added: {item}",
+      "retimed": "New time: {item}",
+      "removed": "Removed: {item}",
+      "andAfter": "{when}, and the ones after"
+    },
     "eventCopy": {
       "cardButton": "Copy to my calendar",
       "cardHint": "To copy it: tap the button below, then Start in the FamCal chat.",
