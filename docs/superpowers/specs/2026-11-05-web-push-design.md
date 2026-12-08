@@ -117,6 +117,7 @@ Every notification is in the account's language, with no emoji. A tap opens the 
 - **`app/manifest.ts`:**
   - `name` FamCal, `start_url` `/dashboard`, `display: standalone`;
   - the icons (192, 512 and a maskable one, from `icon.png`) and theme colours from the app's tokens;
+    *amended 2026-12-08 (owner's new logo):* `icon.png` is now the family drawing without its ring, centred on white, and the browser tab's icon is `app/favicon.ico`, a size ladder of the simpler marks in `docs/brand` (A at 16 px, C at 32, D at 48), never the drawing;
   - the apple-touch-icon in the page heads.
 
 ### 3.4 The sender

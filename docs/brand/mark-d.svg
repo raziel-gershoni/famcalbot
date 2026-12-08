@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Mark D: the three arms, each with a head in its own colour, around the purple calendar. FamCal's favicon at 48 px. The favicon frames are this drawing clipped to a circle (app/favicon.ico). -->
+  <defs><clipPath id="round"><circle cx="50" cy="50" r="50"/></clipPath></defs>
+  <g clip-path="url(#round)">
+    <rect width="100" height="100" fill="#FFFFFF"/>
+    <g transform="translate(0 2.5)">
+      <path d="M23.27 42.38A30 30 0 0 1 76.73 42.38" fill="none" stroke="#5B8DEF" stroke-width="10" stroke-linecap="round"/>
+      <path d="M20.46 61.21A30 30 0 0 0 43.25 85.23" fill="none" stroke="#FF6B6B" stroke-width="10" stroke-linecap="round"/>
+      <path d="M79.54 61.21A30 30 0 0 1 56.75 85.23" fill="none" stroke="#FFC53D" stroke-width="10" stroke-linecap="round"/>
+      <rect x="34.5" y="41" width="31" height="29" rx="7" fill="#6344E0"/>
+      <rect x="40" y="36.5" width="4.5" height="9" rx="2.25" fill="#3A1456" stroke="#FFFFFF" stroke-width="1.5"/>
+      <rect x="55.5" y="36.5" width="4.5" height="9" rx="2.25" fill="#3A1456" stroke="#FFFFFF" stroke-width="1.5"/>
+      <path d="M43 56l5.5 5.5 11-11" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="50" cy="16" r="10" fill="#5B8DEF" stroke="#3A1456" stroke-width="3.5"/>
+      <circle cx="20.46" cy="61.21" r="9" fill="#FF6B6B" stroke="#3A1456" stroke-width="3.5"/>
+      <circle cx="79.54" cy="61.21" r="9" fill="#FFC53D" stroke="#3A1456" stroke-width="3.5"/>
+    </g>
+  </g>
+</svg>

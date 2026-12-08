@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Mark C: the drawing's three arms as one broken ring around the purple calendar. FamCal's favicon at 32 px. The favicon frames are this drawing clipped to a circle (app/favicon.ico). -->
+  <defs><clipPath id="round"><circle cx="50" cy="50" r="50"/></clipPath></defs>
+  <g clip-path="url(#round)">
+    <rect width="100" height="100" fill="#FFFFFF"/>
+    <path d="M21.42 33.5A33 33 0 0 1 78.58 33.5" fill="none" stroke="#5B8DEF" stroke-width="11" stroke-linecap="round"/>
+    <path d="M83 50A33 33 0 0 1 58.54 81.88" fill="none" stroke="#FFC53D" stroke-width="11" stroke-linecap="round"/>
+    <path d="M41.46 81.88A33 33 0 0 1 17 50" fill="none" stroke="#FF6B6B" stroke-width="11" stroke-linecap="round"/>
+    <rect x="31" y="34" width="38" height="34" rx="8" fill="#6344E0"/>
+    <rect x="38.5" y="28" width="6" height="12" rx="3" fill="#3A1456" stroke="#FFFFFF" stroke-width="2"/>
+    <rect x="55.5" y="28" width="6" height="12" rx="3" fill="#3A1456" stroke="#FFFFFF" stroke-width="2"/>
+    <path d="M41 52l6.5 6.5L60 46" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

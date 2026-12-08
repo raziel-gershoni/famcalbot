@@ -15,9 +15,11 @@
 //   - the manifest: FamCal, start_url /dashboard, standalone, the app's own light colour, a 192, a 512 and a maskable icon that
 //     are really those PNG sizes, and the Home Screen icon is 180 square; the proxy leaves /sw.js, the manifest and the icons
 //     alone; /sw.js is served with no-cache and no-store, and only /sw.js is;
-//   - the head links: the manifest and the Home Screen icon are file conventions of app/, so all three root layouts link them,
-//     and no layout sets metadata.manifest or metadata.icons over them; the (app) layout's viewport gives the dark device its
-//     own bar colour from the app's tokens.
+//   - the favicon is the size ladder (owner 2026-12-08): app/favicon.ico holds mark A at 16 px, C at 32 and D at 48 (their
+//     sources are docs/brand/mark-*.svg), and app/ has no other icon file, which Next would link as the tab icon;
+//   - the head links: the manifest, the Home Screen icon and the favicon are file conventions of app/, so all three root
+//     layouts link them, and no layout sets metadata.manifest or metadata.icons over them; the (app) layout's viewport gives
+//     the dark device its own bar colour from the app's tokens.
 //
 // Nothing is faked but the worker's scope: the real public/sw.js, app/manifest.ts, proxy.ts's matcher and next.config.js run. No
 // network, no DB.
@@ -147,6 +149,20 @@ function pngSize(file: string): { width: number; height: number } {
   const buf = fs.readFileSync(file);
   assert(buf.subarray(1, 4).toString('latin1') === 'PNG', `${file} is not a PNG`);
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+// ---- An ICO's frames, from its directory: each frame's declared size and its PNG's own size ----
+
+function icoFrames(file: string): { declared: number; width: number; height: number }[] {
+  const buf = fs.readFileSync(file);
+  assert(buf.readUInt16LE(0) === 0 && buf.readUInt16LE(2) === 1, `${file} is not an ICO`);
+  return Array.from({ length: buf.readUInt16LE(4) }, (_, i) => {
+    const entry = 6 + 16 * i;
+    const declared = buf.readUInt8(entry) || 256;
+    const png = buf.subarray(buf.readUInt32LE(entry + 12), buf.readUInt32LE(entry + 12) + buf.readUInt32LE(entry + 8));
+    assert(png.subarray(1, 4).toString('latin1') === 'PNG', `${file} frame ${i} is not a PNG`);
+    return { declared, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+  });
 }
 
 async function main() {
@@ -319,7 +335,7 @@ async function main() {
   await check('the proxy leaves /sw.js, the manifest and the icons alone (a path with a dot), and still routes the pages; /sw.js is served no-cache and no-store, and only /sw.js has that rule', async () => {
     const { config } = await import(path.join(ROOT, 'proxy.ts'));
     const matcher = new RegExp(`^${config.matcher[0]}$`);
-    for (const skipped of ['/sw.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-icon.png']) assert(!matcher.test(skipped), `the proxy takes ${skipped}`);
+    for (const skipped of ['/sw.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-icon.png', '/favicon.ico']) assert(!matcher.test(skipped), `the proxy takes ${skipped}`);
     for (const routed of ['/dashboard', '/he/settings', '/']) assert(matcher.test(routed), `the proxy lost ${routed}`);
     const next = nodeRequire(path.join(ROOT, 'next.config.js'));
     const rules: Row[] = await next.headers();
@@ -328,8 +344,17 @@ async function main() {
     assert(/\bno-cache\b/.test(cacheControl) && /\bno-store\b/.test(cacheControl), `Cache-Control: ${cacheControl}`);
   });
 
-  await check('the head: the manifest and the Home Screen icon sit at the top of app/ (so all three root layouts link them), no layout sets metadata.manifest or icons over them, and the (app) layout gives a dark device its own bar colour from the app\'s tokens', () => {
-    for (const file of ['app/manifest.ts', 'app/apple-icon.png', 'app/icon.png']) assert(fs.existsSync(path.join(ROOT, file)), `${file} is missing`);
+  await check('the favicon is the size ladder (owner 2026-12-08): app/favicon.ico holds mark A at 16 px, C at 32 and D at 48, from their sources in docs/brand, and app/ has no other icon file, so the browser never shrinks the full drawing into a tab', () => {
+    const frames = icoFrames(path.join(ROOT, 'app/favicon.ico'));
+    assert(show(frames.map(f => f.declared)) === show([16, 32, 48]), `favicon frames: ${show(frames)}`);
+    for (const f of frames) assert(f.width === f.declared && f.height === f.declared, `a ${f.declared} frame is ${f.width}x${f.height}`);
+    for (const mark of ['a', 'c', 'd']) assert(fs.existsSync(path.join(ROOT, `docs/brand/mark-${mark}.svg`)), `docs/brand/mark-${mark}.svg is missing`);
+    const others = fs.readdirSync(path.join(ROOT, 'app')).filter(name => /^icon\d*\.(png|jpe?g|svg|ico|tsx?|jsx?)$/.test(name));
+    assert(others.length === 0, `app/ has ${show(others)}: Next would link it as the tab icon`);
+  });
+
+  await check('the head: the manifest, the Home Screen icon and the favicon sit at the top of app/ (so all three root layouts link them), no layout sets metadata.manifest or icons over them, and the (app) layout gives a dark device its own bar colour from the app\'s tokens', () => {
+    for (const file of ['app/manifest.ts', 'app/apple-icon.png', 'app/favicon.ico']) assert(fs.existsSync(path.join(ROOT, file)), `${file} is missing`);
     for (const layout of ['app/[locale]/(app)/layout.tsx', 'app/[locale]/(site)/layout.tsx', 'app/(connect)/layout.tsx']) {
       const text = fs.readFileSync(path.join(ROOT, layout), 'utf8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
       assert(!/\bmanifest\s*:|\bicons\s*:|apple-touch-icon|rel="manifest"/.test(text), `${layout} sets its own manifest or icons`);
