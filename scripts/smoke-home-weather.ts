@@ -20,7 +20,8 @@
 //   c. HomeHeader in Hebrew (and the other languages): the role="img" block with its label (the place and each day), the
 //      place line, 22° and 15°–24° inside <bdi dir="ltr">, the days strip in order, the ghost while it loads, nothing for
 //      null or absent, the four buttons unchanged; the CSS (the block adds nothing to the side column's width, the strip
-//      drops the days that do not fit);
+//      drops the days that do not fit); the icon beside the temperature is the weather now (nowLook) and today's is small
+//      beside the low–high; the narrow header's corner (four buttons under 348 px) and its CSS;
 //   d. fetchHomeWeather and isHomeWeather: an answer of another shape (a bad day, step or warning, a fraction, ten days, no
 //      days), a 502 and a network error read as `failed` and never throw;
 //   e. the weekday of a forecast column (formatForecastWeekday), the same under three process zones.
@@ -624,7 +625,7 @@ async function runChecks(): Promise<void> {
     const block = html.slice(start, html.indexOf('</header>'));
     const label = /aria-label="([^"]*)"/.exec(block)?.[1];
     const want = [
-      'מזג האוויר היום, חריש: מעונן חלקית. עכשיו 22°, בין 15° ל־24°.',
+      'מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. מעונן חלקית, עכשיו 22°.',
       'מחר: גשם קל, עד 19°.',
       'מחרתיים: מעונן חלקית, עד 23°.',
       'שישי: שמיים בהירים, עד 25°.',
@@ -632,7 +633,7 @@ async function runChecks(): Promise<void> {
     assert(label === want, `label ${label}`);
     assert(/<span class="ch-head-weather-place" aria-hidden="true"><svg[^>]*width="14"[^>]*height="14"[^>]*>[\s\S]*?<\/svg><bdi>חריש<\/bdi><\/span>/.test(block), `place line: ${block.slice(0, 700)}`);
     assert(/<span class="ch-head-weather-now"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><bdi dir="ltr">22°<\/bdi><\/span>/.test(block), `today: ${block}`);
-    assert(/<span class="ch-head-weather-range"><bdi dir="ltr">15°–24°<\/bdi><\/span>/.test(block), `range: ${block}`);
+    assert(/<span class="ch-head-weather-range"><svg[^>]*width="14"[^>]*height="14"[^>]*>[\s\S]*?<\/svg><bdi dir="ltr">15°–24°<\/bdi><\/span>/.test(block), `range: ${block}`);
     assert(/<span class="ch-head-weather-row" aria-hidden="true">/.test(block), 'the row is aria-hidden');
     const names = [...block.matchAll(/<span class="ch-head-weather-day-name">([^<]*)<\/span>/g)].map((m) => m[1]);
     const highs = [...block.matchAll(/<bdi dir="ltr" class="ch-head-weather-day-high">([^<]*)<\/bdi>/g)].map((m) => m[1]);
@@ -652,7 +653,7 @@ async function runChecks(): Promise<void> {
     assert(!noPlace.includes('ch-head-weather-place') && noPlace.includes('ch-head-weather-day-name'), 'blank place');
     const noDays = header('he', { weather: { ...WEATHER, days: [TODAY] } });
     assert(noDays.includes('<span class="ch-head-weather-days"></span>') && !noDays.includes('ch-head-weather-day"'), 'no days');
-    assert(/aria-label="[^"]*24°\.?"/.test(noDays), 'the label has only the first part');
+    assert(/aria-label="[^"]*עכשיו 22°\."/.test(noDays), 'the label has only the first part');
   });
 
   await check('c. the other languages: English and Russian labels with their words, the icon names map to icons (an unknown name is a cloud), a negative reads inside the ltr bdi', () => {
@@ -661,8 +662,8 @@ async function runChecks(): Promise<void> {
       const html = header(locale, { weather: { ...WEATHER, place: 'Harish', now: -3, days } });
       const label = /role="img" aria-label="([^"]*)"/.exec(html)?.[1];
       const want = locale === 'en'
-        ? `Weather today, Harish: ${bot('en').snowSlight}. Now -3°, from -7° to 1°. Tomorrow: ${bot('en').snowSlight}, up to -2°.`
-        : `Погода сегодня, Harish: ${bot('ru').snowSlight}. Сейчас -3°, от -7° до 1°. Завтра: ${bot('ru').snowSlight}, до -2°.`;
+        ? `Weather today, Harish: ${bot('en').snowSlight}, from -7° to 1°. ${bot('en').snowSlight}, now -3°. Tomorrow: ${bot('en').snowSlight}, up to -2°.`
+        : `Погода сегодня, Harish: ${bot('ru').snowSlight}, от -7° до 1°. ${bot('ru').snowSlight}, сейчас -3°. Завтра: ${bot('ru').snowSlight}, до -2°.`;
       assert(html.includes(`<span class="ch-head-weather-day-name">${locale === 'en' ? 'Wed' : 'Ср'}</span>`), `${locale}: the column's weekday`);
       assert(label?.replace(/[‎‏−]/g, (c) => (c === '−' ? '-' : '')) === want, `${locale}: ${label}`);
       assert(/<bdi dir="ltr">[^<]*3°<\/bdi>/.test(html) && /<bdi dir="ltr">[^<]*7°[^<]*1°<\/bdi>/.test(html) && /<bdi dir="ltr" class="ch-head-weather-day-high">[^<]*2°<\/bdi>/.test(html), `${locale}: ${html.slice(html.indexOf('ch-head-weather'))}`);
@@ -673,6 +674,95 @@ async function runChecks(): Promise<void> {
       assert(/<span class="ch-head-weather-now"><svg[^>]*width="22"[^>]*height="22"/.test(html), `${icon}: ${html.slice(html.indexOf('ch-head-weather'), html.indexOf('ch-head-weather') + 300)}`);
       const dayHtml = header('en', { weather: { ...WEATHER, days: [TODAY, { ...DAYS[0], icon }] } });
       assert(/<span class="ch-head-weather-day"><span class="ch-head-weather-day-name">[^<]*<\/span><svg[^>]*width="16"[^>]*height="16"/.test(dayHtml), `${icon}: the day's icon`);
+    }
+  });
+
+  await check('c. the icon beside the temperature is the weather now (owner 2026-12-08): the step holding the home\'s clock, in its night form, a step that is over skipped; today\'s icon, small (14 px), sits beside the low–high; with every step over both are today\'s; the label says today\'s condition with the low–high, then the condition now with the temperature; the forecast sheet reads the same rule (nowLook)', () => {
+    const at = Date.parse('2026-11-03T17:00:00Z'); // 19:00 in Israel
+    const step = (o: Row): Row => ({ at, time: '2026-11-03T19:00', hours: 1, temp: 21, low: null, high: null, rain: null, icon: 'moon', condition: 'בהיר', ...o });
+    const steps = [step({ at: at - 3_600_000, time: '2026-11-03T18:00', icon: 'cloudRain', condition: 'גשם' }), step({}), step({ at: at + 3_600_000, time: '2026-11-03T20:00', icon: 'cloudMoon', condition: 'מעונן' })];
+    const svgs = (html: string) => {
+      const block = html.slice(html.indexOf('class="ch-head-weather"'), html.indexOf('</header>'));
+      return {
+        now: /<span class="ch-head-weather-now">(<svg[^>]*>)/.exec(block)?.[1] ?? '',
+        today: /<span class="ch-head-weather-range">(<svg[^>]*>)/.exec(block)?.[1] ?? '',
+        label: /aria-label="([^"]*)"/.exec(block)?.[1] ?? '',
+      };
+    };
+    const live = svgs(header('he', { weather: { ...WEATHER, steps }, onWeather: noop, weatherNowMs: at + 30 * 60_000 }));
+    assert(/lucide-moon\b/.test(live.now) && /width="22"/.test(live.now), `now: ${live.now}`);
+    assert(/lucide-cloud-sun\b/.test(live.today) && /width="14"/.test(live.today) && /height="14"/.test(live.today), `today: ${live.today}`);
+    assert(live.label.startsWith('מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. בהיר, עכשיו 22°.'), `label: ${live.label}`);
+    const over = svgs(header('he', { weather: { ...WEATHER, steps }, onWeather: noop, weatherNowMs: at + 2 * 3_600_000 }));
+    assert(/lucide-cloud-sun\b/.test(over.now) && /lucide-cloud-sun\b/.test(over.today), `every step over: ${over.now} ${over.today}`);
+    assert(over.label.startsWith('מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. מעונן חלקית, עכשיו 22°.'), `label: ${over.label}`);
+    for (const rel of ['app/[locale]/(app)/dashboard/HomeHeader.tsx', 'app/[locale]/(app)/dashboard/ForecastSheet.tsx']) {
+      const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      assert(/\bnowLook\(/.test(src), `${rel} does not read the weather now through nowLook`);
+    }
+    const sheet = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/ForecastSheet.tsx'), 'utf8');
+    assert(!/current\?\.icon \?\? today\.icon/.test(sheet), 'the sheet keeps a rule of its own');
+  });
+
+  await check('c. the narrow header\'s corner (owner 2026-12-08): with four buttons the header says so (data-buttons="4"), and its text column ends with the weather\'s corner, rendered only then: the temperature now over today\'s low–high with today\'s small icon, one button with the block\'s own label that opens the forecast, after the day in reading order; the warning lines in the text column, hidden from readers; the ghost while it loads; an image without onWeather; nothing with fewer buttons or no weather', () => {
+    const warnings = [{ kind: 'sharav', date: '2026-11-03', severity: 'severe', high: 38, until: 15 }];
+    const html = header('he', { today: '2026-11-03', onAdd: noop, onZmanim: noop, weather: { ...WEATHER, warnings }, onWeather: noop, weatherOpen: true });
+    assert(html.startsWith('<header class="ch-head" data-buttons="4">'), html.slice(0, 80));
+    const text = html.slice(html.indexOf('<div class="ch-head-text">'), html.indexOf('<div class="ch-head-side">'));
+    const corner = /<button type="button" class="ch-head-now" aria-label="([^"]*)" aria-haspopup="dialog" aria-expanded="true">([\s\S]*?)<\/button>/.exec(text);
+    assert(corner, `no corner: ${text}`);
+    const blockLabel = /<button type="button" class="ch-head-weather" aria-label="([^"]*)"/.exec(html)?.[1];
+    assert(blockLabel && corner[1] === blockLabel, `the corner's label is the block's: ${corner[1]} / ${blockLabel}`);
+    assert(/^<span class="ch-head-weather-now"><svg[^>]*width="22"[\s\S]*?<\/svg><bdi dir="ltr">22°<\/bdi><\/span><span class="ch-head-weather-range"><svg[^>]*lucide-cloud-sun[^>]*>[\s\S]*?<\/svg><bdi dir="ltr">15°–24°<\/bdi><\/span>$/.test(corner[2]), `the corner: ${corner[2]}`);
+    assert(text.indexOf('class="ch-head-title"') >= 0 && text.indexOf('class="ch-head-title"') < text.indexOf('class="ch-head-now"'), 'the day is read first');
+    const warns = /<div class="ch-head-now-warns" aria-hidden="true">([\s\S]*?)<\/div>/.exec(text);
+    assert(warns && /^<span class="ch-head-weather-warn is-narrow" data-kind="sharav" aria-hidden="true"><svg[^>]*lucide-flame/.test(warns[1]), `the warning lines: ${warns?.[1]}`);
+    assert([...html.matchAll(/<span class="ch-head-weather-warn" data-kind="/g)].length === 1, 'the block keeps its own line');
+    const loading = header('he', { onAdd: noop, onZmanim: noop, weather: 'loading' });
+    assert(/<div class="ch-head-now-ghost" aria-hidden="true"><span class="ch-head-weather-ghost-now"><\/span><span class="ch-head-weather-ghost-range"><\/span><\/div>/.test(loading), `the ghost: ${loading.slice(loading.indexOf('ch-head-now'), loading.indexOf('ch-head-now') + 200)}`);
+    const still = header('he', { onAdd: noop, onZmanim: noop, weather: WEATHER });
+    assert(/<div class="ch-head-now" role="img" aria-label="מזג האוויר היום, חריש: [^"]+">/.test(still) && !/class="ch-head-now"[^>]*aria-haspopup/.test(still), 'without onWeather the corner is an image');
+    const three = header('he', { onZmanim: noop, weather: WEATHER, onWeather: noop });
+    assert(three.startsWith('<header class="ch-head" data-buttons="3">') && !three.includes('ch-head-now'), `three buttons: ${three.slice(0, 80)}`);
+    const none = header('he', { onAdd: noop, onZmanim: noop });
+    assert(!none.includes('ch-head-now'), 'no weather, no corner');
+  });
+
+  await check('c. the narrow header\'s CSS (owner 2026-12-08): the corner, its ghost and its warning lines are hidden by default; under 348 px with four buttons (a container query on data-buttons="4") the text column takes the whole width as a grid, the day in the first row and the Hebrew date in the second, the corner beside both at the end, the warning lines shown, and the zman lines and the side column\'s weather hidden (the clock and the corner open them); the corner is a 44 px button with no look of its own, end-aligned, its focus visible; the range puts today\'s small muted icon left of the numbers; the Month\'s one-line header on a short phone hides the corner too and is a block again, after the narrow rules', () => {
+    const flat = (css: string) => css.replace(/\s+/g, ' ');
+    const all = flat(HOME_SHELL_CSS);
+    assert(/\.ch-head-now, \.ch-head-now-ghost, \.ch-head-now-warns \{ display: none; \}/.test(all), 'hidden by default');
+    const blocks = [...HOME_SHELL_CSS.matchAll(/@container \(inline-size < 348px\) \{([\s\S]*?)\n\}/g)].map((m) => flat(m[1]));
+    const narrow = blocks.find((b) => b.includes('data-buttons="4"')) ?? '';
+    assert(narrow, `no narrow block: ${blocks.length}`);
+    const four = '.ch-head[data-buttons="4"]';
+    const has = (selector: string, decls: string[]) => {
+      const m = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(narrow);
+      assert(m, `no rule ${selector}: ${narrow}`);
+      for (const d of decls) assert(m[1].includes(d), `${selector} lacks ${d}: ${m[1]}`);
+    };
+    has(`${four} .ch-head-text`, ['flex-basis: 100%;', 'display: grid;', 'grid-template-columns: minmax(0, 1fr) auto;', 'column-gap: 8px;']);
+    has(`${four} .ch-head-text > *`, ['grid-column: 1 / -1;']);
+    has(`${four} .ch-head-title, ${four} .ch-head-ghost`, ['grid-column: 1;', 'grid-row: 1;']);
+    has(`${four} .ch-head-line`, ['grid-column: 1;', 'grid-row: 2;']);
+    has(`${four} .ch-head-now, ${four} .ch-head-now-ghost`, ['display: flex;', 'grid-column: 2;', 'grid-row: 1 / span 2;']);
+    has(`${four} .ch-head-now-warns`, ['display: flex;']);
+    has(`${four} .ch-head-zman, ${four} .ch-head-weather, ${four} .ch-head-weather-ghost`, ['display: none;']);
+    const btn = /button\.ch-head-now \{([^}]*)\}/.exec(all)?.[1] ?? '';
+    assert(['min-block-size: 44px;', 'border: 0;', 'background: none;', 'padding: 0;', 'color: inherit;'].every((d) => btn.includes(d)), `the corner's button: ${btn}`);
+    assert(/button\.ch-head-now:focus-visible \{ outline: 2px solid var\(--ch-accent\);/.test(all), 'a visible focus');
+    const corner = /\n\.ch-head-now \{([^}]*)\}/.exec(HOME_SHELL_CSS)?.[1] ?? '';
+    assert(/flex-direction: column;/.test(corner) && /align-items: flex-end;/.test(corner) && /align-self: start;/.test(corner), `the corner: ${corner}`);
+    const range = /\n\.ch-head-weather-range \{([^}]*)\}/.exec(HOME_SHELL_CSS)?.[1] ?? '';
+    assert(/direction: ltr;/.test(range) && /display: flex;/.test(range) && /align-items: center;/.test(range) && /gap: 4px;/.test(range), `the range: ${range}`);
+    assert(/\.ch-head-weather-range svg \{ flex: none; color: var\(--ch-muted\); \}/.test(all), 'today\'s icon is muted');
+    const month = HOME_SHELL_CSS.indexOf('@media (max-height: 700px) and (orientation: portrait) {');
+    const narrowAt = HOME_SHELL_CSS.indexOf('.ch-head[data-buttons="4"] .ch-head-text');
+    assert(narrowAt > 0 && month > narrowAt, 'the Month\'s one-line rules come after the narrow ones (same weight, so they win)');
+    const monthBlock = flat(HOME_SHELL_CSS.slice(month));
+    assert(/\.ch-home-top\.is-month \.ch-head-text \{ display: block;/.test(monthBlock), 'the one-line header\'s text column is a block again');
+    for (const gone of ['.ch-head-now', '.ch-head-now-ghost', '.ch-head-now-warns']) {
+      assert(new RegExp(`\\.ch-home-top\\.is-month ${gone.replace(/\./g, '\\.')}[,\\s][^{]*\\{ display: none; \\}`).test(monthBlock), `the one-line header keeps ${gone}`);
     }
   });
 

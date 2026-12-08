@@ -14,6 +14,17 @@ export function liveSteps(steps: readonly HomeWeatherStep[], nowMs: number): Hom
   return steps.filter((step) => step.at + step.hours * HOUR_MS > nowMs);
 }
 
+/**
+ * The weather now, one rule for the header and the sheet: the step holding `nowMs` (the first one not over; its icon has the
+ * night form), and its icon and condition; with every step over, today's icon and condition (owner 2026-12-08: the icon
+ * beside the temperature now is the weather now, today's sits beside the low-high).
+ */
+export function nowLook(weather: HomeWeather, nowMs: number): { step: HomeWeatherStep | undefined; icon: string; condition: string } {
+  const step = liveSteps(weather.steps, nowMs)[0];
+  const today = weather.days[0];
+  return { step, icon: step?.icon ?? today.icon, condition: step?.condition ?? today.condition };
+}
+
 /** The sheet's hour row: the leading run of hourly steps (MET's hours, before its 6-hour blocks begin). */
 export function hourRow(steps: readonly HomeWeatherStep[]): HomeWeatherStep[] {
   const firstBlock = steps.findIndex((step) => step.hours !== 1);

@@ -47,7 +47,7 @@
       "nextHolidayTomorrow": "{name} מחר",
       "weatherNow": "{now}°",
       "weatherRange": "{low}°–{high}°",
-      "weather": "מזג האוויר היום, {place}: {condition}. עכשיו {now}°, בין {low}° ל־{high}°.",
+      "weather": "מזג האוויר היום, {place}: {condition}, בין {low}° ל־{high}°. {nowCondition}, עכשיו {now}°.",
       "weatherDay": "{weekday}: {condition}, עד {high}°."
     },
     "forecast": {

@@ -73,7 +73,7 @@ const KEYS: Record<string, readonly string[]> = {
   // Today's weather under the header's buttons: the label, the temperature now, the low-high (scripts/smoke-home-weather.ts)
   'header.weatherNow': ['now'],
   'header.weatherRange': ['low', 'high'],
-  'header.weather': ['place', 'condition', 'now', 'low', 'high'],
+  'header.weather': ['place', 'condition', 'low', 'high', 'nowCondition', 'now'],
   'header.weatherDay': ['weekday', 'condition', 'high'],
   // The full forecast sheet and the header's warning lines (scripts/smoke-forecast-sheet.ts)
   'forecast.title': [],
@@ -559,6 +559,7 @@ const SAMPLES: Record<string, string | number> = {
   low: 15,
   high: 24,
   condition: 'Partly cloudy',
+  nowCondition: 'Clear',
   place: 'Harish',
   temp: 17,
   speed: 31,

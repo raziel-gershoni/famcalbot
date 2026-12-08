@@ -26,7 +26,7 @@ import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { isolateLtr } from '@/src/lib/bidi-isolate';
 import { formatForecastWeekday, formatWeekdayLong } from '@/src/lib/calendar-view/format';
 import { FORECAST_SHEET_CSS } from '@/src/lib/calendar-view/forecast-sheet-css';
-import { dayWords, hourRow, laterWarnings, liveSteps, stepClock, stepsOfDay, topWarnings, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
+import { dayWords, hourRow, laterWarnings, liveSteps, nowLook, stepClock, stepsOfDay, topWarnings, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
 import type { HomeWeather, HomeWeatherDay, HomeWeatherStep } from '@/src/lib/calendar-view/home-weather';
 import { UNKNOWN_WEATHER_ICON, WARNING_ICONS, WEATHER_ICONS } from './weather-icons';
 
@@ -102,9 +102,10 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
   const steps = liveSteps(weather.steps, nowMs);
   const hours = hourRow(steps);
   const near = topWarnings(weather, nowMs);
-  // Now is the step holding the moment (its icon has the night form); before any step, today's
-  const current = steps[0];
-  const NowIcon = WEATHER_ICONS[current?.icon ?? today.icon] ?? UNKNOWN_WEATHER_ICON;
+  // Now is the step holding the moment (its icon has the night form); with every step over, today's (the header's rule too)
+  const now = nowLook(weather, nowMs);
+  const current = now.step;
+  const NowIcon = WEATHER_ICONS[now.icon] ?? UNKNOWN_WEATHER_ICON;
   const title = f('title');
 
   return (
@@ -135,7 +136,7 @@ export function ForecastSheet({ weather, locale, nowMs, onClose }: ForecastSheet
             <NowIcon size={32} aria-hidden="true" focusable="false" />
             <bdi dir="ltr" className="ch-fc-now-temp">{n.deg(current?.temp ?? weather.now)}</bdi>
           </div>
-          <p className="ch-fc-now-condition">{current?.condition ?? today.condition}</p>
+          <p className="ch-fc-now-condition">{now.condition}</p>
           <p className="ch-fc-now-range">
             <bdi dir="ltr">{n.range(today.low, today.high)}</bdi>
           </p>

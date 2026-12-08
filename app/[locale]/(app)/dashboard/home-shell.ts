@@ -24,6 +24,13 @@
 //   buttons, two beside three, and none beside two (no event or reminder kind, or no Jewish calendar: 96 px leave the
 //   strip under 38 px). A wrapped line always keeps its first item, so the strip starts with an empty zero-width one
 //   (::before): without it the first day would stay on the line, spilling past the strip's start edge.
+// - With four buttons under 348 px (a narrow phone, or a 375 px one in Display Zoom at 320) the buttons take a row of their
+//   own, and the half-empty rows beside the day and under the buttons gave events about 300 of 580 px (owner 2026-12-08). There
+//   the header's text column is a grid of the whole width: the day and its Hebrew date beside the weather's corner (.ch-head-now:
+//   the temperature now over today's low-high, a button that opens the forecast), the other lines under them, and no zman lines
+//   (the clock opens them) and no block under the buttons (the place and the days are in the forecast). The header goes from
+//   about 277 to about 153 px. The header says how many buttons it shows (data-buttons), so the rule reads the count, not a
+//   guess from the width.
 // - The header's Hebrew date, this week's parasha (and special Shabbat) and the countdown share a
 //   line, joined by dots (.ch-head-line, each part after the date is a .ch-head-next). When
 //   they don't fit, a part starts the next line and its dot falls before the line's
@@ -280,7 +287,16 @@ button.ch-head-weather:focus-visible {
   color: var(--ch-muted);
 }
 .ch-head-weather-range {
+  /* Today's low-high with today's small icon left of the numbers in every language, as the temperature's row. */
+  direction: ltr;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 14px;
+  color: var(--ch-muted);
+}
+.ch-head-weather-range svg {
+  flex: none;
   color: var(--ch-muted);
 }
 .ch-head-weather-days {
@@ -350,6 +366,86 @@ button.ch-head-weather:focus-visible {
 .ch-head-weather-ghost-range {
   block-size: 14px;
   inline-size: 48px;
+}
+.ch-head-now,
+.ch-head-now-ghost,
+.ch-head-now-warns {
+  display: none;
+}
+.ch-head-now {
+  /* The narrow header's weather (owner 2026-12-08): the temperature now over today's low-high, at the end edge beside the
+     day and its Hebrew date, shown only by the container query below. */
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: start;
+  font-variant-numeric: tabular-nums;
+}
+button.ch-head-now {
+  min-block-size: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button.ch-head-now:focus-visible {
+  outline: 2px solid var(--ch-accent);
+  outline-offset: 2px;
+}
+.ch-head-now-ghost {
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: start;
+  gap: 6px;
+  padding-block-start: 4px;
+}
+.ch-head-now-warns {
+  flex-direction: column;
+  gap: 2px;
+  margin-block-start: 4px;
+}
+@container (inline-size < 348px) {
+  /* Four buttons under 348 px take a row of their own (the note at the top), so the day's lines have the whole width (owner
+     2026-12-08): the weather's corner sits beside the day and its Hebrew date, its warning lines under the day's lines, and
+     the zman lines and the block under the buttons go (the clock and the corner open them). The Month's one-line header on
+     a short phone comes later, with the same weight, and wins. */
+  .ch-head[data-buttons="4"] .ch-head-text {
+    flex-basis: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+  .ch-head[data-buttons="4"] .ch-head-text > * {
+    grid-column: 1 / -1;
+  }
+  .ch-head[data-buttons="4"] .ch-head-title,
+  .ch-head[data-buttons="4"] .ch-head-ghost {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .ch-head[data-buttons="4"] .ch-head-line {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .ch-head[data-buttons="4"] .ch-head-now,
+  .ch-head[data-buttons="4"] .ch-head-now-ghost {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .ch-head[data-buttons="4"] .ch-head-now-warns {
+    display: flex;
+  }
+  .ch-head[data-buttons="4"] .ch-head-zman,
+  .ch-head[data-buttons="4"] .ch-head-weather,
+  .ch-head[data-buttons="4"] .ch-head-weather-ghost {
+    display: none;
+  }
 }
 .ch-banners {
   display: flex;
@@ -626,6 +722,7 @@ button.ch-head-weather:focus-visible {
     padding: 6px 16px;
   }
   .ch-home-top.is-month .ch-head-text {
+    display: block;
     flex: 1 1 0;
     min-inline-size: 0;
     container-type: inline-size;
@@ -676,7 +773,10 @@ button.ch-head-weather:focus-visible {
   .ch-home-top.is-month .ch-head-zman,
   .ch-home-top.is-month .ch-head-next,
   .ch-home-top.is-month .ch-head-weather,
-  .ch-home-top.is-month .ch-head-weather-ghost {
+  .ch-home-top.is-month .ch-head-weather-ghost,
+  .ch-home-top.is-month .ch-head-now,
+  .ch-home-top.is-month .ch-head-now-ghost,
+  .ch-home-top.is-month .ch-head-now-warns {
     display: none;
   }
 }

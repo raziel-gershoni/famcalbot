@@ -47,7 +47,7 @@
       "nextHolidayTomorrow": "{name} tomorrow",
       "weatherNow": "{now}°",
       "weatherRange": "{low}°–{high}°",
-      "weather": "Weather today, {place}: {condition}. Now {now}°, from {low}° to {high}°.",
+      "weather": "Weather today, {place}: {condition}, from {low}° to {high}°. {nowCondition}, now {now}°.",
       "weatherDay": "{weekday}: {condition}, up to {high}°."
     },
     "forecast": {
