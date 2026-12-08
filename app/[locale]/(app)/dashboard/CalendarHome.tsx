@@ -119,7 +119,7 @@ import { postReminderAction, type ReminderActionFn, type ReminderActionName } fr
 import { REAL_EDITING, type EditingApi, type WriteOutcome } from '@/src/lib/calendar-view/editor-client';
 import { REAL_ZMANIM, zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
 import { REAL_HOME_WEATHER, type HomeWeather, type HomeWeatherApi } from '@/src/lib/calendar-view/home-weather';
-import { isStale, nextWarningEnd } from '@/src/lib/calendar-view/forecast-view';
+import { isStale, nextWeatherChange } from '@/src/lib/calendar-view/forecast-view';
 import { allOfThem, createBody, crossesKinds, editItemForm, isNativeCalendar, newItemForm, updateBody, type EditorForm } from '@/src/lib/calendar-view/editor-model';
 import type { EditScope, EditorInfoResponse, ItemEditInfoResponse } from '@/src/lib/calendar-view/editor-types';
 import type { DayKey, ItemDTO, ItemReminderDTO, SourceName } from '@/src/lib/calendar-view/types';
@@ -754,8 +754,11 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const [forecastAt, setForecastAt] = useState(0);
   /** The last answer with a forecast: the open sheet keeps showing it while a new day's or language's answer is on its way. */
   const [heldWeather, setHeldWeather] = useState<HomeWeather | null>(null);
-  /** The home's clock for the header's warning lines, moved on when one of today's warnings ends (a timer below). */
-  const [warningsAt, setWarningsAt] = useState(0);
+  /**
+   * The home's clock for the header's weather (the warning lines and the weather now), moved on when one of today's
+   * warnings or the step holding the moment ends (a timer below) and on the foreground (iOS freezes the timer with the app).
+   */
+  const [weatherClockAt, setWeatherClockAt] = useState(0);
   // A new ask (the home turned usable, a new day, another user or language) shows the loading state from its own render.
   const weatherAsk = hasLocation && homeUsable ? JSON.stringify([weatherDay, userId, locale]) : null;
   const [weatherAsked, setWeatherAsked] = useState(weatherAsk);
@@ -826,15 +829,28 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   /** What the open sheet shows: the answer, or while a new one is on its way, the last one. */
   const sheetWeather = weather !== null && weather !== 'loading' ? weather : weather === 'loading' ? heldWeather : null;
 
-  // Today's warning lines in the header end with their hour ("until 15:00"): a timer moves the header's clock on then, so
-  // a home left open drops the line. The answer itself is asked for once a day.
+  // The header's weather changes with the held answer's own steps: today's warning lines end with their hour ("until
+  // 15:00"), and the weather now (its icon, condition and temperature) moves on at each step's end. A timer moves the
+  // header's clock on then, and the foreground does too (iOS freezes the timer with the app), so a home left open drops the
+  // line and keeps the weather now current with no request (owner 2026-12-08). The answer itself is asked for once a day.
   useEffect(() => {
     if (weather === null || weather === 'loading') return;
     const now = deps.now();
-    const next = nextWarningEnd(weather, now);
+    const next = nextWeatherChange(weather, now);
     if (next === null) return;
-    return deps.setTimer(() => setWarningsAt(deps.now()), next - now);
-  }, [weather, warningsAt, deps]);
+    return deps.setTimer(() => setWeatherClockAt(deps.now()), Math.max(0, next - now));
+  }, [weather, weatherClockAt, deps]);
+  useEffect(() => {
+    const tick = () => {
+      if (!DOM_VISIBILITY.isHidden()) setWeatherClockAt(deps.now());
+    };
+    document.addEventListener('visibilitychange', tick);
+    const offActivated = onTelegramEvent('activated', tick);
+    return () => {
+      document.removeEventListener('visibilitychange', tick);
+      offActivated();
+    };
+  }, [deps]);
 
   // The zman that passed last and the next one under the header's date lines, wherever the sun is and a place is saved (a
   // list counted at the zone's main city shows nothing): today's list (the sheet's own request) asked once the home is
@@ -1550,7 +1566,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           weather={hasLocation && homeUsable ? weather : null}
           onWeather={hasLocation && homeUsable && weather !== null && weather !== 'loading' ? openForecast : undefined}
           weatherOpen={sheet === 'forecast'}
-          weatherNowMs={Math.max(weatherAt, warningsAt)}
+          weatherNowMs={Math.max(weatherAt, weatherClockAt)}
           zmanWindow={zmanWindow.window}
         />
         {tabsShown ? <HomeTabs tab={activeTab} onTab={switchTab} /> : null}

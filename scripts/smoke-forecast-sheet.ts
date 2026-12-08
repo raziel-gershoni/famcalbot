@@ -30,7 +30,7 @@ import path from 'node:path';
 import React, { createElement, type ComponentProps, type ReactElement } from 'react';
 import { NextIntlClientProvider, createTranslator } from 'next-intl';
 import type { HomeWeather, HomeWeatherDay, HomeWeatherStep, HomeWeatherWarning } from '../src/lib/calendar-view/home-weather';
-import { FORECAST_STALE_MS, dayWords, hourRow, isStale, laterWarnings, liveSteps, nearDayOf, nearWarnings, nextWarningEnd, stepClock, stepsOfDay, topWarnings, untilLabel, warningEnded } from '../src/lib/calendar-view/forecast-view';
+import { FORECAST_STALE_MS, dayWords, hourRow, isStale, laterWarnings, liveSteps, nearDayOf, nearWarnings, nextWarningEnd, nextWeatherChange, nowLook, stepClock, stepsOfDay, topWarnings, untilLabel, warningEnded } from '../src/lib/calendar-view/forecast-view';
 import { FORECAST_SHEET_CSS as PLAIN_SHEET_CSS } from '../src/lib/calendar-view/forecast-sheet-css';
 import { formatWeekdayLong } from '../src/lib/calendar-view/format';
 import { FORECAST_SHEET_CSS, ForecastSheet } from '../app/[locale]/(app)/dashboard/ForecastSheet';
@@ -188,6 +188,25 @@ async function runChecks(): Promise<void> {
     assert(warningEnded(warning('dust', DATES[0], { until: 11 }), w, il('2026-12-01T13:30')), 'before the first step');
     assert(!warningEnded(warning('dust', DATES[0], { until: null }), w, il('2026-12-02T23:00')) && !warningEnded(warning('dust', DATES[1], { until: 9 }), w, il('2026-12-03T00:00')), 'no end, another day');
     assert(nextWarningEnd(w, il('2026-12-01T13:30')) === end && nextWarningEnd(w, end) === il('2026-12-01T16:00') && nextWarningEnd(w, il('2026-12-01T16:00')) === null, `next ${nextWarningEnd(w, il('2026-12-01T13:30'))}`);
+  });
+
+  await check('v2. the weather now and when it next changes (owner 2026-12-08): nowLook is the step holding the moment (a step ending exactly then is over), else today\'s icon and condition; nextWeatherChange is the end of the step holding the moment or one of today\'s warnings ending, whichever is first (before the first step, that step\'s end), a 6-hour block\'s end 6 hours on, and null with neither ahead', () => {
+    const steps = ['2026-12-01T13:00', '2026-12-01T14:00', '2026-12-01T15:00'].map((t, k) => step(t, { icon: ['sun', 'cloudSun', 'moon'][k], condition: ['Clear', 'Partly cloudy', 'Clear night'][k] }));
+    const w = weather({ steps, warnings: [] });
+    const look = nowLook(w, il('2026-12-01T14:00'));
+    assert(look.step === steps[1] && look.icon === 'cloudSun' && look.condition === 'Partly cloudy', `at 14:00: ${look.icon}`);
+    const over = nowLook(w, il('2026-12-01T16:00'));
+    assert(over.step === undefined && over.icon === w.days[0].icon && over.condition === w.days[0].condition, `every step over: ${over.icon}`);
+    assert(nextWeatherChange(w, il('2026-12-01T13:30')) === il('2026-12-01T14:00'), 'the step\'s end');
+    assert(nextWeatherChange(w, il('2026-12-01T14:00')) === il('2026-12-01T15:00'), 'a step ending exactly now is over');
+    assert(nextWeatherChange(w, il('2026-12-01T16:00')) === null, 'nothing ahead');
+    const early = weather({ steps, warnings: [warning('dust', DATES[0], { until: 13 })] });
+    assert(nextWeatherChange(early, il('2026-12-01T12:30')) === il('2026-12-01T13:00'), `a warning ending first: ${nextWeatherChange(early, il('2026-12-01T12:30'))}`);
+    const late = weather({ steps, warnings: [warning('dust', DATES[0], { until: 15 })] });
+    assert(nextWeatherChange(late, il('2026-12-01T13:30')) === il('2026-12-01T14:00'), 'the step ending first');
+    assert(nextWeatherChange(late, il('2026-12-01T16:30')) === null, 'the warning over and no step left');
+    const block = weather({ steps: [step('2026-12-01T12:00', { hours: 6 })], warnings: [] });
+    assert(nextWeatherChange(block, il('2026-12-01T13:00')) === il('2026-12-01T18:00'), 'a 6-hour block');
   });
 
   await check('v2. the days are named as people say them: today, tomorrow and the day after tomorrow by the answer\'s today (across a month\'s and a year\'s end), a later day by its weekday; in each language "Tomorrow" / "מחר" / "Завтра" and "Day after tomorrow" / "מחרתיים" / "Послезавтра"', () => {

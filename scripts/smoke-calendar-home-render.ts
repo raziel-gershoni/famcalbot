@@ -11184,7 +11184,7 @@ async function main() {
       assert(!/hash=|auth_date|query_id/.test(call.url) && call.body === null, 'the init data is in no URL or body');
       const block = weatherBlock(ok);
       assert(block.length === 1, `${block.length} weather blocks`);
-      assert(block[0].getAttribute('aria-label') === 'Weather today, Harish: Partly cloudy, from 15° to 24°. Partly cloudy, now 22°. Tomorrow: Slight rain, up to 19°. Day after tomorrow: Overcast, up to 23°. Sunday: Clear sky, up to 25°. Opens the full forecast.', `${block[0].getAttribute('aria-label')}`);
+      assert(block[0].getAttribute('aria-label') === 'Weather today, Harish: Partly cloudy, from 15° to 24°. Now 22°. Tomorrow: Slight rain, up to 19°. Day after tomorrow: Overcast, up to 23°. Sunday: Clear sky, up to 25°. Opens the full forecast.', `${block[0].getAttribute('aria-label')}`);
       assertHas(ok.text(), ['Harish', '22°', '15°–24°', 'Fri', 'Sat', 'Sun', '19°', '23°', '25°'], 'the place, the numbers and the days');
       const side = block[0].parentNode as FakeElement;
       assert(side.className === 'ch-head-side' && elements(side).some((e) => e.className === 'ch-head-buttons'), 'the block is under the buttons in the side column');
@@ -11200,7 +11200,7 @@ async function main() {
     const he = await mountHome('he', { hasLocation: true }, fakeClock('2026-10-15T07:00:00Z'));
     try {
       assert(weatherCalls[0]?.query.get('locale') === 'he', 'the locale is asked');
-      assert(weatherBlock(he)[0]?.getAttribute('aria-label') === 'מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. מעונן חלקית, עכשיו 22°. מחר: מעונן חלקית, עד 19°. מחרתיים: מעונן חלקית, עד 23°. ראשון: מעונן חלקית, עד 25°. לתחזית המלאה.', `${weatherBlock(he)[0]?.getAttribute('aria-label')}`);
+      assert(weatherBlock(he)[0]?.getAttribute('aria-label') === 'מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. עכשיו 22°. מחר: מעונן חלקית, עד 19°. מחרתיים: מעונן חלקית, עד 23°. ראשון: מעונן חלקית, עד 25°. לתחזית המלאה.', `${weatherBlock(he)[0]?.getAttribute('aria-label')}`);
       const place = elements(weatherBlock(he)[0]).filter((e) => e.className === 'ch-head-weather-place');
       assert(place.length === 1 && place[0].textContent === 'חריש' && elements(place[0]).some((e) => e.localName === 'bdi'), 'the place line, the place inside a bdi');
       const names = elements(weatherBlock(he)[0]).filter((e) => e.className === 'ch-head-weather-day-name').map((e) => e.textContent);
@@ -11297,7 +11297,7 @@ async function main() {
       await clock.advance(31_000);
       assert(m.html().includes('<h1 class="ch-head-title">Friday, 16 October</h1>'), 'the header moved on');
       assert(weatherCount() === 2, `${weatherCount()} requests after midnight`);
-      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('now 9°.'), `${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
+      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.toLowerCase().includes('now 9°.'), `${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
     } finally {
       m.unmount();
     }
@@ -11323,7 +11323,7 @@ async function main() {
       await settle();
       assert(m.html().includes('<h1 class="ch-head-title">Friday, 16 October</h1>'), 'the header moved on');
       assert(weatherCount() === 2, `${weatherCount()} requests after the new today`);
-      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('now 9°.'), `${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
+      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.toLowerCase().includes('now 9°.'), `${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
     } finally {
       m.unmount();
     }
@@ -11345,12 +11345,12 @@ async function main() {
       assert(weatherCount() === 1 && weatherBlock(m).length === 0, 'the first request is still on its way');
       serverToday = day(1);
       await clock.advance(31_000);
-      assert(weatherCount() === 2 && weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('now 9°.'), `${weatherCount()} requests, ${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
+      assert(weatherCount() === 2 && weatherBlock(m)[0]?.getAttribute('aria-label')?.toLowerCase().includes('now 9°.'), `${weatherCount()} requests, ${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
       await React.act(async () => {
         release(ok200({ weather: { ...WEATHER_OK.weather, now: 22 } }));
         for (let i = 0; i < 6; i++) await new Promise((resolve) => setImmediate(resolve));
       });
-      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('now 9°.'), `the stale answer won: ${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
+      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.toLowerCase().includes('now 9°.'), `the stale answer won: ${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
     } finally {
       m.unmount();
     }
@@ -11459,7 +11459,7 @@ async function main() {
       assert(weatherCount() === 2, `16 minutes: ${weatherCount()} requests`);
       const now = elements(forecastDialog(m)[0]).filter((e) => e.className === 'ch-fc-now-temp');
       assert(now.length === 1 && textOf(htmlOf(now[0])) === '9°', `the sheet's now: ${now.map((e) => textOf(htmlOf(e)))}`);
-      assert(weatherBlock(m)[0].getAttribute('aria-label')?.includes('now 9°.'), `the header: ${weatherBlock(m)[0].getAttribute('aria-label')}`);
+      assert(weatherBlock(m)[0].getAttribute('aria-label')?.toLowerCase().includes('now 9°.'), `the header: ${weatherBlock(m)[0].getAttribute('aria-label')}`);
       // At 10:16 the 10:00 hour still holds the moment: the row starts with it
       const times = elements(forecastDialog(m)[0]).filter((e) => e.className === 'ch-fc-step-time').map((e) => textOf(htmlOf(e)));
       assert(times[0] === '10:00', `times ${show(times)}`);
@@ -11470,7 +11470,7 @@ async function main() {
       m.click(weatherBlock(m)[0]);
       await settle();
       assert(weatherCount() === 3 && forecastDialog(m).length === 1, `${weatherCount()} requests`);
-      assert(textOf(htmlOf(elements(forecastDialog(m)[0]).filter((e) => e.className === 'ch-fc-now-temp')[0])) === '9°' && weatherBlock(m)[0].getAttribute('aria-label')?.includes('now 9°.'), 'the held answer stays');
+      assert(textOf(htmlOf(elements(forecastDialog(m)[0]).filter((e) => e.className === 'ch-fc-now-temp')[0])) === '9°' && weatherBlock(m)[0].getAttribute('aria-label')?.toLowerCase().includes('now 9°.'), 'the held answer stays');
       assert(warnings.some((w) => w.startsWith('[home-weather] re-ask failed 502')) && errors.some((e) => e.startsWith('[home-weather] the forecast was not delivered: status 502')), `warnings ${show(warnings)} errors ${show(errors)}`);
       m.click(button(forecastDialog(m)[0], 'Close'));
       // An hour later, the held answer (its re-ask failing again): the hours that ended before the sheet opened are gone
@@ -11519,7 +11519,7 @@ async function main() {
       await settle();
       await React.act(async () => releases[0](ok200(forecastAnswer(77))));
       await settle();
-      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('now 5°.') && !weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('77'), `the stale re-ask won: ${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
+      assert(weatherBlock(m)[0]?.getAttribute('aria-label')?.toLowerCase().includes('now 5°.') && !weatherBlock(m)[0]?.getAttribute('aria-label')?.includes('77'), `the stale re-ask won: ${weatherBlock(m)[0]?.getAttribute('aria-label')}`);
     } finally {
       m.unmount();
     }
@@ -11545,6 +11545,32 @@ async function main() {
       // The sheet is closed, not just unshown: Telegram's BackButton goes with it (it was shown for the open sheet)
       const back = tg.calls.filter((c: string) => c.startsWith('BackButton.') && /show|hide/.test(c));
       assert(back[back.length - 1] === 'BackButton.hide()', `the BackButton: ${show(back)}`);
+    } finally {
+      m.unmount();
+    }
+  });
+
+  await check('#126f5 the weather now moves on with the held answer\'s steps on a home left open (owner 2026-12-08): at the end of the step holding the moment a timer moves the header\'s clock on, and the temperature and its condition are the next step\'s, with no request; on the foreground after iOS froze the timer, the step holding the real moment, with no request', async () => {
+    resetHome();
+    fakeWindow.Telegram = { WebApp: fakeTelegramHome().webApp };
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    serveWeather = () => ok200(forecastAnswer(22));
+    const clock = fakeClock('2026-10-15T07:00:00Z');
+    const m = await mountHome('en', { hasLocation: true }, clock);
+    try {
+      const label = () => weatherBlock(m)[0]?.getAttribute('aria-label') ?? '';
+      // 10:00 in Israel: the 10:00 step (22°), clear, unlike the day's partly cloudy
+      assert(label().includes('Partly cloudy, from 15° to 24°. Clear sky, now 22°.') && weatherCount() === 1, `at 10:00: ${label()}`);
+      await clock.advance(3_600_000);
+      assert(label().includes('Clear sky, now 23°.') && weatherCount() === 1, `at 11:00, the next step: ${label()}, ${weatherCount()} requests`);
+      // iOS froze the app (no timer ran) for two hours: the foreground catches up to the 13:00 step
+      clock.jump(2 * 3_600_000);
+      fakeDocument.visibilityState = 'hidden';
+      fireDocument('visibilitychange');
+      fakeDocument.visibilityState = 'visible';
+      fireDocument('visibilitychange');
+      await settle();
+      assert(label().includes('Clear sky, now 25°.') && weatherCount() === 1, `back at 13:00: ${label()}, ${weatherCount()} requests`);
     } finally {
       m.unmount();
     }

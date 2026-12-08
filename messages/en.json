@@ -48,6 +48,7 @@
       "weatherNow": "{now}°",
       "weatherRange": "{low}°–{high}°",
       "weather": "Weather today, {place}: {condition}, from {low}° to {high}°. {nowCondition}, now {now}°.",
+      "weatherSteady": "Weather today, {place}: {condition}, from {low}° to {high}°. Now {now}°.",
       "weatherDay": "{weekday}: {condition}, up to {high}°."
     },
     "forecast": {

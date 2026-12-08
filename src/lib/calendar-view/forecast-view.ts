@@ -66,6 +66,19 @@ export function nextWarningEnd(weather: HomeWeather, nowMs: number): number | nu
   return next;
 }
 
+/**
+ * When the header's weather next changes after `nowMs`: the end of the step holding it (the weather now moves on to the
+ * next step's icon, condition and temperature) or one of today's warnings ending, whichever is first; null when neither is
+ * ahead. The home moves its clock on then, so a home left open keeps the weather now current without asking again.
+ */
+export function nextWeatherChange(weather: HomeWeather, nowMs: number): number | null {
+  const step = liveSteps(weather.steps, nowMs)[0];
+  const stepEnd = step ? step.at + step.hours * HOUR_MS : null;
+  const warningEnd = nextWarningEnd(weather, nowMs);
+  if (stepEnd === null) return warningEnd;
+  return warningEnd === null ? stepEnd : Math.min(stepEnd, warningEnd);
+}
+
 const isNear = (weather: HomeWeather, warning: HomeWeatherWarning): boolean => weather.days.slice(0, 2).some((day) => day.date === warning.date);
 const inOrder = (a: HomeWeatherWarning, b: HomeWeatherWarning): number => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind === b.kind ? 0 : a.kind === 'sharav' ? -1 : 1);
 

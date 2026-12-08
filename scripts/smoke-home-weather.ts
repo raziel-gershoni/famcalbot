@@ -625,7 +625,7 @@ async function runChecks(): Promise<void> {
     const block = html.slice(start, html.indexOf('</header>'));
     const label = /aria-label="([^"]*)"/.exec(block)?.[1];
     const want = [
-      'מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. מעונן חלקית, עכשיו 22°.',
+      'מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. עכשיו 22°.',
       'מחר: גשם קל, עד 19°.',
       'מחרתיים: מעונן חלקית, עד 23°.',
       'שישי: שמיים בהירים, עד 25°.',
@@ -662,8 +662,8 @@ async function runChecks(): Promise<void> {
       const html = header(locale, { weather: { ...WEATHER, place: 'Harish', now: -3, days } });
       const label = /role="img" aria-label="([^"]*)"/.exec(html)?.[1];
       const want = locale === 'en'
-        ? `Weather today, Harish: ${bot('en').snowSlight}, from -7° to 1°. ${bot('en').snowSlight}, now -3°. Tomorrow: ${bot('en').snowSlight}, up to -2°.`
-        : `Погода сегодня, Harish: ${bot('ru').snowSlight}, от -7° до 1°. ${bot('ru').snowSlight}, сейчас -3°. Завтра: ${bot('ru').snowSlight}, до -2°.`;
+        ? `Weather today, Harish: ${bot('en').snowSlight}, from -7° to 1°. Now -3°. Tomorrow: ${bot('en').snowSlight}, up to -2°.`
+        : `Погода сегодня, Harish: ${bot('ru').snowSlight}, от -7° до 1°. Сейчас -3°. Завтра: ${bot('ru').snowSlight}, до -2°.`;
       assert(html.includes(`<span class="ch-head-weather-day-name">${locale === 'en' ? 'Wed' : 'Ср'}</span>`), `${locale}: the column's weekday`);
       assert(label?.replace(/[‎‏−]/g, (c) => (c === '−' ? '-' : '')) === want, `${locale}: ${label}`);
       assert(/<bdi dir="ltr">[^<]*3°<\/bdi>/.test(html) && /<bdi dir="ltr">[^<]*7°[^<]*1°<\/bdi>/.test(html) && /<bdi dir="ltr" class="ch-head-weather-day-high">[^<]*2°<\/bdi>/.test(html), `${locale}: ${html.slice(html.indexOf('ch-head-weather'))}`);
@@ -692,10 +692,16 @@ async function runChecks(): Promise<void> {
     const live = svgs(header('he', { weather: { ...WEATHER, steps }, onWeather: noop, weatherNowMs: at + 30 * 60_000 }));
     assert(/lucide-moon\b/.test(live.now) && /width="22"/.test(live.now), `now: ${live.now}`);
     assert(/lucide-cloud-sun\b/.test(live.today) && /width="14"/.test(live.today) && /height="14"/.test(live.today), `today: ${live.today}`);
-    assert(live.label.startsWith('מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. בהיר, עכשיו 22°.'), `label: ${live.label}`);
+    // The temperature is the same step's (21°, not the answer's 22°), as the forecast sheet pairs them
+    assert(live.label.startsWith('מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. בהיר, עכשיו 21°.'), `label: ${live.label}`);
+    assert(/<span class="ch-head-weather-now"><svg[\s\S]*?<\/svg><bdi dir="ltr">21°<\/bdi>/.test(header('he', { weather: { ...WEATHER, steps }, onWeather: noop, weatherNowMs: at + 30 * 60_000 })), 'the temperature shown is the step\'s');
+    // A step later, the next step's icon and temperature
+    const next = svgs(header('he', { weather: { ...WEATHER, steps: steps.map((x, k) => ({ ...x, temp: 20 + k })) }, onWeather: noop, weatherNowMs: at + 90 * 60_000 }));
+    assert(/lucide-cloud-moon\b/.test(next.now) && next.label.includes('מעונן, עכשיו 22°.'), `a step later: ${next.now} ${next.label}`);
     const over = svgs(header('he', { weather: { ...WEATHER, steps }, onWeather: noop, weatherNowMs: at + 2 * 3_600_000 }));
     assert(/lucide-cloud-sun\b/.test(over.now) && /lucide-cloud-sun\b/.test(over.today), `every step over: ${over.now} ${over.today}`);
-    assert(over.label.startsWith('מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. מעונן חלקית, עכשיו 22°.'), `label: ${over.label}`);
+    // Today's weather now is today's own: said once (the steady wording)
+    assert(over.label.startsWith('מזג האוויר היום, חריש: מעונן חלקית, בין 15° ל־24°. עכשיו 22°.'), `label: ${over.label}`);
     for (const rel of ['app/[locale]/(app)/dashboard/HomeHeader.tsx', 'app/[locale]/(app)/dashboard/ForecastSheet.tsx']) {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       assert(/\bnowLook\(/.test(src), `${rel} does not read the weather now through nowLook`);

@@ -81,12 +81,16 @@ function useWeatherWords(weather: HomeWeather | 'loading' | null | undefined, no
   const today = weather.days[0];
   const later = weather.days.slice(1, 1 + HEADER_DAYS);
   const look = nowLook(weather, nowMs);
-  const now = number.format(weather.now);
+  // The temperature from the same step as the icon (the forecast sheet's pairing); the answer's own before any step
+  const now = number.format(look.step?.temp ?? weather.now);
   const low = number.format(today.low);
   const high = number.format(today.high);
   const warnings = nearWarnings(weather, nowMs).map((warning) => ({ warning, text: warningWords(f, warning, weather, false) }));
   const label = [
-    t('weather', { place: weather.place, condition: today.condition, low, high, nowCondition: look.condition, now }),
+    // A day whose weather now is its own weather says it once ("Clear sky, from 15° to 24°. Now 22°.")
+    look.condition === today.condition
+      ? t('weatherSteady', { place: weather.place, condition: today.condition, low, high, now })
+      : t('weather', { place: weather.place, condition: today.condition, low, high, nowCondition: look.condition, now }),
     ...later.map((day) => t('weatherDay', { weekday: dayWords(f, day.date, today.date, formatWeekdayLong(day.date, locale)), condition: day.condition, high: number.format(day.high) })),
     ...warnings.map((w) => `${w.text}.`),
     ...(opens ? [f('open')] : []),

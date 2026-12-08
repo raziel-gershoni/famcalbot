@@ -74,6 +74,7 @@ const KEYS: Record<string, readonly string[]> = {
   'header.weatherNow': ['now'],
   'header.weatherRange': ['low', 'high'],
   'header.weather': ['place', 'condition', 'low', 'high', 'nowCondition', 'now'],
+  'header.weatherSteady': ['place', 'condition', 'low', 'high', 'now'],
   'header.weatherDay': ['weekday', 'condition', 'high'],
   // The full forecast sheet and the header's warning lines (scripts/smoke-forecast-sheet.ts)
   'forecast.title': [],
