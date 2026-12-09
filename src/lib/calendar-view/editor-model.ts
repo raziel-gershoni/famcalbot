@@ -102,6 +102,11 @@ export interface EditorForm {
   /** The offset's size in clock minutes (0..ZMAN_OFFSET_MAX_MIN) and whether it is before the zman (after otherwise). */
   zmanMinutes: number;
   zmanBefore: boolean;
+  /**
+   * Fill from text, a zman with several opinions: each zman the person may pick, with the day the reader found for it
+   * (its next time). Picking one moves the start there while the start is still one of these days (pickZman).
+   */
+  zmanDays?: Record<string, string>;
 }
 
 export type FieldName = 'title' | 'location' | 'notes' | 'start' | 'end' | 'alert' | 'repeat' | 'zman';
@@ -367,6 +372,14 @@ export const effectiveAllDay = (form: Pick<EditorForm, 'kind' | 'timeMode' | 'al
 export function zmanSpecOf(form: Pick<EditorForm, 'zmanPick' | 'zmanHours' | 'zmanMinutes' | 'zmanBefore'>): ZmanSpecValue {
   const offsetMin = form.zmanMinutes === 0 ? 0 : (form.zmanBefore ? -1 : 1) * form.zmanMinutes;
   return form.zmanPick === HOURS_PICK ? { halachicHours: form.zmanHours, offsetMin } : { zman: form.zmanPick, offsetMin };
+}
+
+/** The zman row's pick: a pick Fill from text found a day for moves the start there, while the start is still one of its days. */
+export function pickZman(form: EditorForm, zmanPick: string): EditorForm {
+  const days = form.zmanDays;
+  const day = days?.[zmanPick];
+  if (!days || !day || !Object.values(days).includes(form.startDay)) return { ...form, zmanPick };
+  return { ...moveStart(form, { startDay: day }), zmanPick };
 }
 
 /** The default pick when the mode is turned on: the latest time for Shema (GRA) where the set offers it, else its first zman. */

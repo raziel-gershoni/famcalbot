@@ -18,12 +18,12 @@ import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { ButtonRow, FORM_CSS, FormCard, SaveBar, TextField } from '@/components/app-ui/form-kit';
 import { EDITOR_FORM_CSS } from './form-kit';
 import { ConfirmSheet } from './ScopeSheet';
-import { effectiveAllDay, isByZman, type EditorForm } from '@/src/lib/calendar-view/editor-model';
+import { effectiveAllDay, isByZman, zmanSpecOf, type EditorForm } from '@/src/lib/calendar-view/editor-model';
 import type { EditorCalendar } from '@/src/lib/calendar-view/editor-types';
 import { FILL_FILES_MAX, FILL_TEXT_MAX } from '@/src/lib/calendar-view/fill-types';
 import { fillTypeOf } from '@/src/lib/calendar-view/fill-client';
 import { formatDayRange, formatDayShort } from '@/src/lib/calendar-view/format';
-import { zmanName } from '@/src/lib/calendar-view/zman-words';
+import { zmanRuleWords } from '@/src/lib/calendar-view/zman-words';
 import type { WeekStart } from '@/src/lib/calendar-view/types';
 import { repeatFormText } from './repeat-words';
 
@@ -166,9 +166,15 @@ export function FillSheet({ onRead, onClose, cancelRef }: FillSheetProps) {
     if (text.trim() === '' && files.length === 0) return setMessage(t('fill.errors.empty'));
     setBusy(true);
     setMessage(null);
-    const reply = await onRead(text, files);
-    setBusy(false);
-    if (reply.kind === 'message') setMessage(reply.text);
+    try {
+      const reply = await onRead(text, files);
+      if (reply.kind === 'message') setMessage(reply.text);
+    } catch {
+      // Never stuck busy: Cancel and Back wait on it.
+      setMessage(t('fill.errors.failed'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -290,7 +296,7 @@ export function FillListSheet({ items, notes, calendars, weekStart, busy, error,
   const whenOf = useMemo(
     () => (form: EditorForm) => {
       const days = formatDayRange(form.startDay, form.kind === 'event' ? form.endDay : form.startDay, locale);
-      const zman = isByZman(form) && form.zmanPick !== '' ? zmanName(t, form.zmanPick, null) : null;
+      const zman = isByZman(form) && form.zmanPick !== '' ? zmanRuleWords(t, zmanSpecOf(form), null) : null;
       // Times read left to right inside a Hebrew line: each is isolated (LRI … PDI).
       const ltr = (s: string) => `\u2066${s}\u2069`;
       const time = effectiveAllDay(form) ? (zman ?? (form.kind === 'event' ? t('editor.allDay') : null)) : ltr(form.kind === 'event' ? `${form.startTime}–${form.endTime}` : form.startTime);
@@ -332,7 +338,16 @@ export function FillListSheet({ items, notes, calendars, weekStart, busy, error,
             ))}
           </div>
         </div>
-        <SaveBar label={t('fill.list.addAll', { count: ready })} busy={busy} disabled={ready === 0} error={error} onSave={onAddAll} />
+        {ready > 0 ? (
+          <SaveBar label={t('fill.list.addAll', { count: ready })} busy={busy} error={error} onSave={onAddAll} />
+        ) : error ? (
+          // Nothing left to add at once (each needs opening): the line stays, with no button.
+          <div className="ch-save-bar">
+            <p className="ch-form-error" role="alert">
+              {error}
+            </p>
+          </div>
+        ) : null}
       </BottomSheet>
       {asking ? (
         <ConfirmSheet

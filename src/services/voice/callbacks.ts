@@ -118,8 +118,11 @@ export async function handleEventCallback(
       const reminder = event.kind === 'reminder';
       const timezone = await resolveUserTimezone(user);
       if (result.eventId) {
-        trackCreatedEvent(user.telegramId!, result.eventId, calendarId, event)
-          .catch(err => captureError(err, 'voice-track-event', { user_id: user.id }, 'warning'));
+        // "Change it" is kept per Telegram id: an account with no Telegram has none (it would share one key).
+        if (user.telegramId != null) {
+          trackCreatedEvent(user.telegramId, result.eventId, calendarId, event)
+            .catch(err => captureError(err, 'voice-track-event', { user_id: user.id }, 'warning'));
+        }
 
         // Recent-events: feed the sliding window so follow-ups like "move it"
         // resolve via by_description against the most recent CRUD (PR 9).

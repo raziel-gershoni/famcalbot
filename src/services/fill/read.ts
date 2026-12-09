@@ -15,12 +15,10 @@ import { FILL_PDF_TYPE } from '../../lib/calendar-view/fill-types';
 import { resolveUserTimezone } from '../../lib/timezone';
 import { captureError } from '../../lib/error-capture';
 import { getCalendarAssignmentsForUser } from '../calendar-provider';
-import { processTextWithGemini } from '../forward-event/gemini-text';
+import { readForwardedText } from '../forward-event/read-text';
 import { processMediaWithGemini, MediaRejectedError, type MediaPart } from '../image-event/gemini-image';
 import { preparePdf, PdfUnreadableError } from '../image-event/pdf';
 import { dedupeIntents } from '../image-event/handler';
-import { getReminderSupport } from '../native-reminders/support';
-import { primaryIntent, reminderPromptContext, resolveReminderIntents } from '../native-reminders/resolve';
 import { convertEditRequestToUpdates } from '../voice/event-resolution';
 import { findIntentTarget, type IntentTargetError } from '../voice/intent-target';
 import { isNativeCalendarId } from '../native-calendar/event-store';
@@ -53,23 +51,13 @@ const NONE_OF: Record<IntentTargetError, FillNone> = {
 export async function readFill(user: UserConfig, input: FillInput): Promise<FillAnswer> {
   const [calendars, timezone] = await Promise.all([getCalendarAssignmentsForUser(user), resolveUserTimezone(user)]);
   const language = user.language || 'en';
-  return input.files.length > 0 ? readFiles(user, input, calendars, timezone, language) : readText(user, input.text, calendars, timezone, language);
+  return input.files.length > 0 ? readFiles(user, input, calendars, timezone, language) : readText(user, input.text, calendars, timezone);
 }
 
 /** Several new items, one, a change or a delete: the forwarded-message handler's choice, item for item. */
-async function readText(user: UserConfig, text: string, calendars: CalendarAssignment[], timezone: string, language: string): Promise<FillAnswer> {
-  // In forwarded text "me" is whoever wrote it, so the prompt names no partner and every reminder is the reader's own.
-  const support = await getReminderSupport(user);
-  const extraction = await processTextWithGemini(text, language, calendars, timezone, support.supported ? await reminderPromptContext(user, { withPartner: false }) : undefined);
-  let intentResult: VoiceIntentResult = extraction.intentResult;
-  let intentResults: VoiceIntentResult[] = extraction.intentResults ?? [intentResult];
-  let unplaced = 0;
-  if (support.supported) {
-    const resolved = await resolveReminderIntents(user, intentResults, timezone, { selfOnly: true });
-    intentResults = resolved.intents;
-    intentResult = primaryIntent(resolved) ?? intentResult;
-    unplaced = resolved.failures.length;
-  }
+async function readText(user: UserConfig, text: string, calendars: CalendarAssignment[], timezone: string): Promise<FillAnswer> {
+  const { intentResult, intentResults, failures } = await readForwardedText(user, text, calendars, timezone);
+  const unplaced = failures.length;
 
   const creates = intentResults.filter((r) => r.intent === 'create' && r.event && !r.error);
   if (creates.length > 1) return { kind: 'create', items: creates.map((r) => draftOf(r.event!, timezone)), unplaced, notes: [] };

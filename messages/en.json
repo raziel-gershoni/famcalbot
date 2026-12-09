@@ -372,7 +372,7 @@
       "list": {
         "title": "{count, plural, one {Found # item} other {Found # items}}",
         "hint": "Tap one to check it, or add them all.",
-        "addAll": "{count, plural, one {Add it} other {Add all #}}",
+        "addAll": "{count, plural, one {Add # item} other {Add # items}}",
         "needsOpen": "Open it to finish",
         "someFailed": "Some couldn’t be added. Open them to check.",
         "discard": "Discard these items?"

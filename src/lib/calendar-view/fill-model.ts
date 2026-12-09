@@ -39,7 +39,8 @@ export function draftForm(draft: FillDraft, base: EditorForm, calendars: readonl
   const calendarId = !reminder && draft.calendarId && calendars.some((c) => c.id === draft.calendarId) ? draft.calendarId : base.calendarId;
   let repeat: RepeatForm = draft.repeat ? formRepeat(draft.repeat, start.day) : 'none';
   if (!reminder && isHebrewForm(repeat) && !isNativeCalendar(calendarId)) repeat = toGregorian(repeat, start.day);
-  const byZman = reminder && (draft.zmanSpec !== undefined || draft.zmanToChoose === true);
+  const choose = reminder ? draft.zmanToChoose : undefined;
+  const byZman = reminder && (draft.zmanSpec !== undefined || choose !== undefined);
   return {
     ...base,
     kind: draft.kind,
@@ -57,7 +58,12 @@ export function draftForm(draft: FillDraft, base: EditorForm, calendars: readonl
     eachMarksDone: false,
     alert: 'default',
     birthday: false,
-    ...(byZman ? { ...zmanFormOf(draft.zmanSpec, 'zman'), timeMode: 'zman' as const } : zmanFormOf(null, 'time')),
+    ...(!byZman
+      ? zmanFormOf(null, 'time')
+      : choose
+        ? // None picked, the offset kept: "10 minutes before" stays whichever opinion is picked.
+          { ...zmanFormOf(null, 'time'), timeMode: 'zman' as const, zmanMinutes: Math.abs(choose.offsetMin), zmanBefore: choose.offsetMin <= 0, zmanDays: choose.days }
+        : { ...zmanFormOf(draft.zmanSpec, 'zman'), timeMode: 'zman' as const }),
   };
 }
 

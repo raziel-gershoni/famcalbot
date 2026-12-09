@@ -32,8 +32,11 @@ export interface FillDraft {
   calendarId: string | null;
   /** A reminder by zman: its rule. */
   zmanSpec?: ZmanSpecValue;
-  /** A reminder by a zman with several opinions and none said: by zman, and the person picks the zman (never defaulted). */
-  zmanToChoose?: true;
+  /**
+   * A reminder by a zman with several opinions and none said: by zman, and the person picks the zman (never defaulted).
+   * Its offset (minutes, negative before), and each opinion's zman with the day the reader found for it (its next time).
+   */
+  zmanToChoose?: { offsetMin: number; days: Record<string, string> };
 }
 
 /** A change to an existing item, as the editor's fields take it: only what the words changed. */

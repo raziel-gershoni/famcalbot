@@ -6,16 +6,13 @@
 import { getBot, getMessagingService } from '../telegram';
 import { getUserByTelegramId } from '../user-service';
 import { MessageFormat } from '../messaging/types';
-import { processTextWithGemini } from './gemini-text';
+import { readForwardedText } from './read-text';
 import { resolveUserTimezone } from '../../lib/timezone';
 import { buildUrl } from '../../config/urls';
 import { getBotMessages } from '../../lib/bot-messages';
 import { trackActivityAsync, addBreadcrumb, setUserContext } from '../analytics-service';
 import { checkFeatureAccess } from '../subscription-service';
 import { sendAnchorQuestions, showEventConfirmation } from '../voice/confirmations';
-import { getReminderSupport } from '../native-reminders/support';
-import { primaryIntent, reminderPromptContext, resolveReminderIntents } from '../native-reminders/resolve';
-import type { ReminderFailure } from '../native-reminders/resolve';
 import { handleEditIntent, handleDeleteIntent } from '../voice';
 import { captureError } from '../../lib/error-capture';
 import { startTypingInterval } from '../telegram/command-pipeline';
@@ -115,26 +112,7 @@ export async function handleForwardedMessage(
     stopTyping = startTypingInterval(chatId, messagingService);
 
     const timezone = await resolveUserTimezone(user);
-    // Native reminders (spec R3). In forwarded text "me" is whoever forwarded it, so the
-    // prompt names no partner and every reminder is the forwarder's own (spec §3.1).
-    const support = await getReminderSupport(user);
-    const extraction = await processTextWithGemini(
-      messageText,
-      user.language || 'en',
-      userCalendars,
-      timezone,
-      support.supported ? await reminderPromptContext(user, { withPartner: false }) : undefined
-    );
-    const { metrics } = extraction;
-    let { intentResult, intentResults } = extraction;
-    let reminderFailures: ReminderFailure[] = [];
-    if (support.supported) {
-      const resolved = await resolveReminderIntents(user, intentResults ?? [intentResult], timezone, { selfOnly: true });
-      intentResults = resolved.intents;
-      // Skip only an item resolution failed (not an edit or delete): the failures are asked about after its card
-      intentResult = primaryIntent(resolved) ?? intentResult;
-      reminderFailures = resolved.failures;
-    }
+    const { intentResult, intentResults, failures: reminderFailures, metrics } = await readForwardedText(user, messageText, userCalendars, timezone);
 
     // Build admin footer from processing metrics
     const adminFooter = user.isAdmin

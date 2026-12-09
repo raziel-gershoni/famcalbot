@@ -233,7 +233,7 @@ async function main() {
     const byZman = drafts.draftOf({ title: 'Shema', startTime: jlm('2026-12-17T00:00'), endTime: jlm('2026-12-17T00:00'), allDay: true, confidence: 'high', kind: 'reminder', zmanSpec: spec }, TZ);
     assertSame([byZman.allDay, byZman.start, byZman.end, byZman.zmanSpec, byZman.zmanToChoose], [true, '2026-12-17', '2026-12-17', spec, undefined], 'by zman');
     const choose = drafts.draftOf({ title: 'Shema', startTime: jlm('2026-12-17T00:00'), endTime: jlm('2026-12-17T00:00'), allDay: true, confidence: 'high', kind: 'reminder', zmanChoices: [{ spec, day: '2026-12-18' }, { spec: { zman: 'SOF_SHMA_MGA', offsetMin: -10 }, day: '2026-12-17' }] }, TZ);
-    assertSame([choose.start, choose.zmanToChoose, 'zmanSpec' in choose], ['2026-12-18', true, false], 'choose');
+    assertSame([choose.start, choose.zmanToChoose, 'zmanSpec' in choose], ['2026-12-18', { offsetMin: -10, days: { SOF_SHMA_GRA: '2026-12-18', SOF_SHMA_MGA: '2026-12-17' } }, false], 'choose');
   });
 
   const timedTarget: Row = { summary: 'Dentist', start: '2026-12-17T14:30:00.000Z', end: '2026-12-17T15:30:00.000Z', calendarName: 'Family', calendarId: 'native:main1', eventId: 'ckdentist000000000000001' };
@@ -242,10 +242,13 @@ async function main() {
     assertSame(drafts.editPatch(timedTarget, move, TZ), { allDay: false, start: '2026-12-18T18:00', end: '2026-12-18T19:00' }, 'move');
     assertSame(drafts.editPatch(timedTarget, { title: 'Dentist (Dr. Levi)' }, TZ), { title: 'Dentist (Dr. Levi)' }, 'title');
     const reminder = { ...timedTarget, eventType: 'reminder', end: timedTarget.start };
-    const later = convertEditRequestToUpdates({ newStartTime: '20:00' }, reminder, TZ, '09:00');
-    assertSame(drafts.editPatch(reminder, later, TZ), { allDay: false, start: '2026-12-17T20:00' }, 'reminder');
+    const evening = convertEditRequestToUpdates({ newStartTime: '20:00' }, reminder, TZ, '09:00');
+    assertSame(drafts.editPatch(reminder, evening, TZ), { allDay: false, start: '2026-12-17T20:00' }, 'reminder');
     const wholeDay = convertEditRequestToUpdates({ newAllDay: true, newStartDate: '2026-12-20' }, timedTarget, TZ, '09:00');
     assertSame(drafts.editPatch(timedTarget, wholeDay, TZ), { allDay: true, start: '2026-12-20', end: '2026-12-20' }, 'all day');
+    const googleTrip = { summary: 'Trip', start: '2026-12-17', end: '2026-12-20', calendarName: 'Google', calendarId: 'family@group.calendar.google.com', eventId: 'trip1' };
+    const later = convertEditRequestToUpdates({ newStartDate: '2026-12-24' }, googleTrip, TZ, '09:00');
+    assertSame(drafts.editPatch(googleTrip, later, TZ), { allDay: true, start: '2026-12-24', end: '2026-12-26' }, 'a three-day Google trip moved keeps its days');
   });
 
   // ---- The editor's side ----
@@ -267,8 +270,14 @@ async function main() {
   });
 
   await check('#6 a zman to choose: by zman with none picked, Save’s check asks for it (errZman), "Add all" leaves it; a picked one is ready', () => {
-    const choose = model.draftForm({ kind: 'reminder', title: 'Shema', location: '', notes: '', allDay: true, start: '2026-12-18', end: '2026-12-18', repeat: null, calendarId: null, zmanToChoose: true }, base, calendars);
-    assertSame([choose.timeMode, choose.zmanPick, editor.checkForm(choose).zman, model.readyToAdd(choose)], ['zman', '', 'errZman', false], 'to choose');
+    const days = { SOF_SHMA_GRA: '2026-12-17', SOF_SHMA_MGA: '2026-12-18' };
+    const choose = model.draftForm({ kind: 'reminder', title: 'Shema', location: '', notes: '', allDay: true, start: '2026-12-18', end: '2026-12-18', repeat: null, calendarId: null, zmanToChoose: { offsetMin: -10, days } }, base, calendars);
+    assertSame([choose.timeMode, choose.zmanPick, choose.zmanMinutes, choose.zmanBefore, editor.checkForm(choose).zman, model.readyToAdd(choose)], ['zman', '', 10, true, 'errZman', false], 'to choose, "10 minutes before" kept');
+    const gra = editor.pickZman(choose, 'SOF_SHMA_GRA');
+    assertSame([gra.zmanPick, gra.startDay, editor.createBody(gra).zmanSpec, editor.createBody(gra).start], ['SOF_SHMA_GRA', '2026-12-17', { zman: 'SOF_SHMA_GRA', offsetMin: -10 }, '2026-12-17'], 'GRA on its own day');
+    const own = editor.pickZman({ ...choose, startDay: '2026-12-25' }, 'SOF_SHMA_GRA');
+    assertSame(own.startDay, '2026-12-25', 'a day the person set stays');
+    assertSame(editor.pickZman({ ...choose, zmanDays: undefined }, 'SOF_SHMA_GRA').startDay, '2026-12-18', 'no days: the pick only');
     const picked = model.draftForm({ kind: 'reminder', title: 'Shema', location: '', notes: '', allDay: true, start: '2026-12-18', end: '2026-12-18', repeat: null, calendarId: null, zmanSpec: { zman: 'SOF_SHMA_GRA', offsetMin: -10 } }, base, calendars);
     assertSame([picked.timeMode, picked.zmanPick, picked.zmanMinutes, picked.zmanBefore, model.readyToAdd(picked)], ['zman', 'SOF_SHMA_GRA', 10, true, true], 'picked');
     assertSame(editor.createBody(picked).zmanSpec, { zman: 'SOF_SHMA_GRA', offsetMin: -10 }, 'its rule is saved');
@@ -283,6 +292,11 @@ async function main() {
     assertSame(model.patchedForm(initial, { title: 'Dentist (Dr. Levi)' }).title, 'Dentist (Dr. Levi)', 'title');
     const day = model.patchedForm(initial, { allDay: true, start: '2026-12-20', end: '2026-12-20' });
     assertSame([day.allDay, day.startDay, day.endDay], [true, '2026-12-20', '2026-12-20'], 'all day');
+    const trip = { ...base, title: 'Trip', allDay: true, startDay: '2026-12-17', endDay: '2026-12-19' };
+    const moved3 = model.patchedForm(trip, { allDay: true, start: '2026-12-24', end: '2026-12-26' });
+    assertSame([moved3.startDay, moved3.endDay], ['2026-12-24', '2026-12-26'], 'an all-day trip moved');
+    const timedAgain = model.patchedForm(trip, { allDay: false, start: '2026-12-17T10:00', end: '2026-12-17T11:00' });
+    assertSame([timedAgain.allDay, timedAgain.startTime, timedAgain.endDay, timedAgain.endTime], [false, '10:00', '2026-12-17', '11:00'], 'made timed');
     const zmanReminder = { ...base, kind: 'reminder', allDay: true, timeMode: 'zman', zmanPick: 'SOF_SHMA_GRA', startDay: '2026-12-17' };
     const timed = model.patchedForm(zmanReminder, { allDay: false, start: '2026-12-17T20:00' });
     assertSame([timed.timeMode, timed.allDay, timed.startTime], ['time', false, '20:00'], 'off by zman');
@@ -416,6 +430,17 @@ async function main() {
     assertSame((await post(formOf('', Array.from({ length: 11 }, () => jpeg())))).body, { error: 'invalid', field: 'files' }, 'eleven');
     assertSame((await post(formOf('', [jpeg(6 * 1024 * 1024), jpeg(5 * 1024 * 1024)]))).status, 413, 'eleven MB');
     assertSame((await post(formOf('hi'), { 'content-length': String(20 * 1024 * 1024) })).status, 413, 'declared too large, unread');
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(1024 * 1024));
+        if (pulled > 40) controller.close();
+      },
+    });
+    const chunked: Response = await fillRoute.POST(new NextRequest('http://localhost/api/calendar/fill?user_id=7', { method: 'POST', body: endless, duplex: 'half', headers: { 'content-type': 'multipart/form-data; boundary=x' } }));
+    assertSame(chunked.status, 413, 'a chunked body past the cap');
+    assert(pulled < 20, `stopped reading near the cap (${pulled} MB pulled)`);
     mediaAnswer = { intentResult: intent(ev('Party', '2026-12-21T17:00')), intentResults: [intent(ev('Party', '2026-12-21T17:00'))] };
     const ok = await post(formOf('', [jpeg(10, 'b.jpg', 'image/jpg')]));
     assertSame([ok.status, mediaCalls[mediaCalls.length - 1].types], [200, ['image/jpeg']], 'image/jpg read as a JPEG');
@@ -453,6 +478,17 @@ async function main() {
     assert(consoleLines.some((l) => l === '[fill] user 7: Add all saved 2 of 3'), 'the one line');
   });
 
+  await check('#21 the client reads only answers it knows: a create with drafts, an edit, a delete, a none; anything else is a failure', () => {
+    const { isFillAnswer, fillTypeOf } = nodeRequire(path.join(ROOT, 'src/lib/calendar-view/fill-client.ts'));
+    const draft = { kind: 'event', title: 'A', location: '', notes: '', allDay: false, start: '2026-12-17T10:00', end: '2026-12-17T11:00', repeat: null, calendarId: null };
+    assert(isFillAnswer({ kind: 'create', items: [draft], unplaced: 0, notes: [] }), 'create');
+    assert(!isFillAnswer({ kind: 'create', items: [], unplaced: 0, notes: [] }), 'create with none');
+    assert(!isFillAnswer({ kind: 'create', items: [{ ...draft, start: 'Thursday' }], unplaced: 0, notes: [] }), 'a bad wall');
+    assert(isFillAnswer({ kind: 'edit', key: 'famcal|x', patch: {} }) && isFillAnswer({ kind: 'delete', key: 'famcal|x' }) && isFillAnswer({ kind: 'none', reason: 'nothing' }), 'edit, delete, none');
+    assert(!isFillAnswer({ kind: 'move' }) && !isFillAnswer(null), 'unknown');
+    assertSame([fillTypeOf({ type: '', name: 'IMG_1.HEIC' }), fillTypeOf({ type: 'image/jpg', name: 'a' }), fillTypeOf({ type: 'text/plain', name: 'a.txt' })], ['image/heic', 'image/jpeg', null], 'types');
+  });
+
   // ---- The sheets ----
 
   await check('#20 the sheets render in each language: the editor’s Fill row on a new item only, the paste sheet, the list with "Add all" for the ready ones, the zman to choose; their CSS passes the lint', async () => {
@@ -477,10 +513,17 @@ async function main() {
       for (const text of [t.fill.title, t.fill.placeholder, t.fill.addFiles, t.fill.read, t.fill.filesHint]) assert(paste.includes(text.replace(/&/g, '&amp;')), `${locale}: the paste sheet says ${text}`);
       assert(paste.includes('accept="image/*,application/pdf"') && paste.includes('multiple'), `${locale}: the picker takes photos and PDFs`);
       const ready = model.draftForm({ kind: 'event', title: 'Concert', location: '', notes: '', allDay: false, start: '2026-12-17T19:30', end: '2026-12-17T21:30', repeat: { freq: 'weekly', interval: 1 }, calendarId: 'native:main1' }, base, calendars);
-      const choose = model.draftForm({ kind: 'reminder', title: 'Shema', location: '', notes: '', allDay: true, start: '2026-12-18', end: '2026-12-18', repeat: null, calendarId: null, zmanToChoose: true }, base, calendars);
+      const choose = model.draftForm({ kind: 'reminder', title: 'Shema', location: '', notes: '', allDay: true, start: '2026-12-18', end: '2026-12-18', repeat: null, calendarId: null, zmanToChoose: { offsetMin: -10, days: { SOF_SHMA_GRA: '2026-12-18' } } }, base, calendars);
       const list = render(h(FillListSheet, { items: [{ id: 0, form: ready, ready: true }, { id: 1, form: choose, ready: false }], notes: ['A note'], calendars, weekStart: 0, busy: false, error: null, onOpen: noop, onAddAll: noop, onClose: noop }));
       assert(list.includes('Concert') && list.includes('Shema') && list.includes('A note'), `${locale}: the items and the note`);
       assert(list.includes(t.fill.list.needsOpen), `${locale}: the zman to choose says to open it`);
+      assert(!list.includes(t.fill.list.addAll.slice(0, 0) + 'calendarHome.'), `${locale}: no raw key`);
+      const hours = { ...choose, timeMode: 'zman', zmanPick: 'hours', zmanHours: 3, zmanMinutes: 10, zmanBefore: false };
+      const hoursList = render(h(FillListSheet, { items: [{ id: 0, form: hours, ready: true }], notes: [], calendars, weekStart: 0, busy: false, error: null, onOpen: noop, onAddAll: noop, onClose: noop }));
+      assert(!hoursList.includes('calendarHome.') && !hoursList.includes('zmanim.'), `${locale}: an hours rule is worded, not a key`);
+      assert(/\d/.test(hoursList.split(t.fill.list.hint)[1] ?? ''), `${locale}: the rule's numbers show`);
+      const none = render(h(FillListSheet, { items: [{ id: 1, form: choose, ready: false }], notes: [], calendars, weekStart: 0, busy: false, error: 'Some failed', onOpen: noop, onAddAll: noop, onClose: noop }));
+      assert(!none.includes('ch-save "') && !none.includes('class="ch-btn ch-btn-primary ch-save"') && none.includes('Some failed'), `${locale}: nothing ready: no button, the line stays`);
       assert(list.includes('\u206619:30–21:30\u2069'), `${locale}: the times isolated left to right`);
       const zman = render(h(EditorSheet, { mode: 'create', initial: base, prefill: choose, zmanim: { community: 'sephardi', place: 'saved', day: '2026-12-18', zmanim: [{ key: 'SOF_SHMA_GRA', opinion: 'gra', at: null }, { key: 'SOF_SHMA_MGA', opinion: 'mga', at: null }], hours: [] }, ...editorProps }));
       assert(zman.includes(`<option value="" selected="">${t.editor.zmanChoose}</option>`), `${locale}: the zman row asks to choose`);

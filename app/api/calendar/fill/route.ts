@@ -36,6 +36,34 @@ function typeOf(file: File): string | null {
   return type === FILL_PDF_TYPE || (FILL_IMAGE_TYPES as readonly string[]).includes(type) ? type : null;
 }
 
+/**
+ * The body's bytes, or null once they pass `cap`: the rest is not read. A body with no declared length (chunked) is
+ * held to the cap as it arrives, so nothing larger is ever buffered.
+ */
+async function readCapped(body: ReadableStream<Uint8Array> | null, cap: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!body) return new Uint8Array(new ArrayBuffer(0));
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > cap) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(new ArrayBuffer(size));
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes;
+}
+
 /** How a read came out, for the one log line and the usage event. */
 function outcomeOf(answer: FillAnswer): string {
   return answer.kind === 'none' ? `none (${answer.reason})` : answer.kind;
@@ -56,9 +84,14 @@ export async function POST(request: NextRequest) {
     return json({ error: 'not_allowed' }, 403);
   }
 
+  const bytes = await readCapped(request.body, FILL_BYTES_MAX + FORM_SLACK_BYTES);
+  if (!bytes) {
+    console.warn(`[fill] user ${user.id}: refused a form over ${FILL_BYTES_MAX + FORM_SLACK_BYTES} bytes as it arrived`);
+    return json({ error: 'too_large' }, 413);
+  }
   let form: FormData;
   try {
-    form = await request.formData();
+    form = await new Response(bytes, { headers: { 'content-type': request.headers.get('content-type') ?? '' } }).formData();
   } catch {
     return json({ error: 'bad_request' }, 400);
   }

@@ -106,7 +106,14 @@ export function draftOf(event: ParsedEvent, tz: string): FillDraft {
     repeat: repeatSpecOf(event.recurrence, start.slice(0, 10)),
     calendarId: reminder ? null : (event.calendarId ?? null),
     ...(byZman && event.zmanSpec ? { zmanSpec: event.zmanSpec } : {}),
-    ...(choices ? { zmanToChoose: true as const } : {}),
+    ...(choices
+      ? {
+          zmanToChoose: {
+            offsetMin: choices[0].spec.offsetMin,
+            days: Object.fromEntries(choices.flatMap((c) => ('zman' in c.spec ? [[c.spec.zman, c.day]] : []))),
+          },
+        }
+      : {}),
   };
 }
 

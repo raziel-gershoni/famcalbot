@@ -48,6 +48,7 @@ import {
   clockIn,
   effectiveAllDay,
   isByZman,
+  pickZman,
   setTimeMode,
   zmanPreviewMs,
   crossesKinds,
@@ -404,7 +405,7 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
   const previewMs = byZman ? zmanPreviewMs(form, zmanim) : null;
   const zmanRows = byZman ? (
     <>
-      <ValueRow label={t('editor.zmanLabel')} value={form.zmanPick} options={zmanOptions} onChange={(zmanPick) => change({ ...form, zmanPick })} error={errorOf('zman')} />
+      <ValueRow label={t('editor.zmanLabel')} value={form.zmanPick} options={zmanOptions} onChange={(zmanPick) => change(pickZman(form, zmanPick))} error={errorOf('zman')} />
       {form.zmanPick === HOURS_PICK ? (
         <StepperRow
           label={t('editor.zmanHoursLabel')}

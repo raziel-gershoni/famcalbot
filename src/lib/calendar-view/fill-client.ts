@@ -62,6 +62,9 @@ export async function shrinkPhoto(file: File, type: string): Promise<Blob> {
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) return file;
+    // A JPEG has no transparency: a transparent flyer's background is white, as it is seen, not black.
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', PHOTO_QUALITY));
     return blob && blob.size < file.size ? blob : file;
