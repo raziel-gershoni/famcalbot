@@ -83,7 +83,8 @@ import { Notice } from '@/components/app-ui/Notice';
 import { RepeatSheet } from './RepeatSheet';
 import { zmanName } from '@/src/lib/calendar-view/zman-words';
 import { endOfInfo, infoText, repeatFormText, withEndText, type WordsContext } from './repeat-words';
-import { ButtonRow, FORM_CSS, FormCard, FormRow, RadioPair, SaveBar, Segmented, StepperRow, SwitchRow, TextField, ValueRow, type SelectOption } from '@/components/app-ui/form-kit';
+import { ButtonRow, Chevron, FORM_CSS, FormCard, FormRow, RadioPair, SaveBar, Segmented, StepperRow, SwitchRow, TextField, ValueRow, type SelectOption } from '@/components/app-ui/form-kit';
+import { ClipboardPaste } from 'lucide-react';
 import { EDITOR_FORM_CSS, PillRow, preloadPickers } from './form-kit';
 import { ConfirmSheet, ScopeSheet, useErrorText, type SubmitError } from './ScopeSheet';
 
@@ -124,6 +125,13 @@ export interface EditorSheetProps {
   /** Edit: the item's edit info and key. */
   info?: ItemEditInfoResponse;
   itemKey?: string;
+  /**
+   * The form to begin with when it isn't `initial` (Fill from text: a new item the reader found, or an edit with the
+   * change filled in). `initial` stays what Cancel compares with and what an edit's save diffs against.
+   */
+  prefill?: EditorForm;
+  /** A new item's "Fill from text" row (fill-from-text spec, decision 1): shown when given. */
+  onFill?: () => void;
   onSave: (form: EditorForm, scope: EditScope) => Promise<SaveOutcome>;
   /** Closes the editor, with no save. */
   onClose: () => void;
@@ -142,11 +150,11 @@ const INLINE_NOTE_KEY = {
 } as const;
 type InlineNote = keyof typeof INLINE_NOTE_KEY;
 
-export function EditorSheet({ mode, initial, kinds, calendars = [], partner, hebrewDates = false, reminderTime = DEFAULT_REMINDER_TIME, alertsOn = false, defaultLead = 0, zmanim, tz: userTz, onOpenSettings, today = '', weekStart = 0, onPickerChange, info, itemKey, onSave, onClose, cancelRef }: EditorSheetProps) {
+export function EditorSheet({ mode, initial, kinds, calendars = [], partner, hebrewDates = false, reminderTime = DEFAULT_REMINDER_TIME, alertsOn = false, defaultLead = 0, zmanim, tz: userTz, onOpenSettings, today = '', weekStart = 0, onPickerChange, info, itemKey, prefill, onFill, onSave, onClose, cancelRef }: EditorSheetProps) {
   const t = useTranslations('calendarHome');
   const locale = useLocale();
   const [start] = useState(initial);
-  const [form, setForm] = useState<EditorForm>(initial);
+  const [form, setForm] = useState<EditorForm>(prefill ?? initial);
   const [showErrors, setShowErrors] = useState(false);
   /** A field the server refused, and what its row says (errField unless the server named why). */
   const [serverField, setServerField] = useState<{ field: FieldName; key: 'errField' | 'errSeriesYear' | 'errRepeat' } | null>(null);
@@ -171,10 +179,10 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
   const [inlineNote, setInlineNote] = useState<InlineNote | null>(null);
   const errorText = useErrorText(error);
   /** The last real start day: the repeat choices keep their words while a date is being typed. */
-  const [lastDay, setLastDay] = useState(isRealDay(initial.startDay, MIN_YEAR_BIRTH) ? initial.startDay : '');
+  const [lastDay, setLastDay] = useState(isRealDay((prefill ?? initial).startDay, MIN_YEAR_BIRTH) ? (prefill ?? initial).startDay : '');
   if (isRealDay(form.startDay, MIN_YEAR_BIRTH) && form.startDay !== lastDay) setLastDay(form.startDay);
   /** The last real length: what a start typed through years that aren't real moves the end by. */
-  const [heldSpan, setHeldSpan] = useState(() => spanOf(initial));
+  const [heldSpan, setHeldSpan] = useState(() => spanOf(prefill ?? initial));
   const span = spanOf(form);
   if (span && (span.allDay !== heldSpan?.allDay || span.size !== heldSpan.size)) setHeldSpan(span);
 
@@ -386,6 +394,8 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
   const zmanOffered = reminder && (!!zmanim || byZman);
   const noPlace = zmanim?.place === 'none';
   const zmanOptions: SelectOption[] = [
+    // None picked yet (Fill from text leaves one of several opinions to the person): the row says to choose.
+    ...(form.zmanPick === '' ? [{ value: '', text: t('editor.zmanChoose') }] : []),
     ...(zmanim?.zmanim ?? []).map((z) => ({ value: z.key, text: zmanName(t, z.key, z.opinion) })),
     { value: HOURS_PICK, text: t('zmanim.hoursName') },
   ];
@@ -394,7 +404,7 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
   const previewMs = byZman ? zmanPreviewMs(form, zmanim) : null;
   const zmanRows = byZman ? (
     <>
-      <ValueRow label={t('editor.zmanLabel')} value={form.zmanPick} options={zmanOptions} onChange={(zmanPick) => change({ ...form, zmanPick })} />
+      <ValueRow label={t('editor.zmanLabel')} value={form.zmanPick} options={zmanOptions} onChange={(zmanPick) => change({ ...form, zmanPick })} error={errorOf('zman')} />
       {form.zmanPick === HOURS_PICK ? (
         <StepperRow
           label={t('editor.zmanHoursLabel')}
@@ -470,6 +480,18 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
         </header>
         <div className="ch-editor-body">
           <div className="ch-form-page">
+            {!edit && onFill ? (
+              <FormCard>
+                <button type="button" className="ch-form-row ch-fill-row" aria-haspopup="dialog" onClick={onFill}>
+                  <ClipboardPaste className="ch-fill-row-icon" size={20} aria-hidden="true" />
+                  <span className="ch-form-label">
+                    <span>{t('fill.row')}</span>
+                    <span className="ch-form-hint">{t('fill.rowHint')}</span>
+                  </span>
+                  <Chevron />
+                </button>
+              </FormCard>
+            ) : null}
             {showKindSwitch ? <Segmented label={t('editor.kind.label')} value={form.kind} options={kindOptions} onChange={(kind) => change(setKind(form, kind))} /> : null}
 
             <FormCard>

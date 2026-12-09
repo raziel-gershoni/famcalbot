@@ -127,9 +127,9 @@ function isItemInfoExtras(value: Record<string, unknown>): boolean {
 
 /**
  * One request, a read with a time limit and a write without one. Resolves to the status and
- * the parsed body (null when not JSON), or null when it failed.
+ * the parsed body (null when not JSON), or null when it failed. Fill from text's "Add all" sends through it too.
  */
-async function send(url: string, init: { method: string; body?: unknown }): Promise<{ status: number; body: unknown } | null> {
+export async function send(url: string, init: { method: string; body?: unknown }): Promise<{ status: number; body: unknown } | null> {
   const limited = init.method === 'GET';
   const controller = limited && typeof AbortController === 'function' ? new AbortController() : null;
   const timer = limited ? setTimeout(() => controller?.abort(), READ_TIME_LIMIT_MS) : null;

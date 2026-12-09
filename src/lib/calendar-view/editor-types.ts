@@ -101,6 +101,11 @@ export interface EditorInfoResponse {
    * zman their set offers. Absent when reminders are not available, or when it could not be worked out.
    */
   zmanim?: ZmanimInfo;
+  /**
+   * The editor's "Fill from text" row shows (fill-from-text spec, decision 5): a plan with the bot's AI events and a
+   * calendar to add to. Absent from an older server.
+   */
+  fill?: boolean;
 }
 
 /** How a series repeats, as its rule says; the client words it ("Every Tuesday"). */

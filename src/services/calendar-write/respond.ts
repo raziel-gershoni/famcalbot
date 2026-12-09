@@ -31,18 +31,22 @@ export function userIdOf(raw: unknown): string | null {
  * original is still there beside its copy.
  */
 export function writeResponse(result: WriteResult): NextResponse {
+  const { body, status } = writeAnswer(result);
+  return json(body, status);
+}
+
+/** A write's result as its answer's body and status (writeResponse, and each item of "Add all"). */
+export function writeAnswer(result: WriteResult): { body: WriteResponse; status: number } {
   switch (result.status) {
-    case 'ok': {
-      const body: WriteResponse = { status: 'ok', ...(result.key ? { key: result.key } : {}), ...(result.leftIn !== undefined ? { leftIn: result.leftIn } : {}) };
-      return json(body);
-    }
-    case 'invalid': return json({ error: 'invalid', field: result.field, ...(result.reason ? { reason: result.reason } : {}) } satisfies WriteResponse, 400);
-    case 'not_allowed': return json({ error: 'not_allowed' } satisfies WriteResponse, 403);
-    case 'not_found': return json({ error: 'not_found' } satisfies WriteResponse, 404);
-    case 'changed': return json({ error: 'changed' } satisfies WriteResponse, 409);
-    case 'reconnect': return json({ error: 'reconnect', reason: result.reason } satisfies WriteResponse, 403);
-    case 'busy': return json({ error: 'busy' } satisfies WriteResponse, 429);
-    case 'move_failed': return json({ error: 'move_failed' } satisfies WriteResponse, 500);
-    case 'failed': return json({ error: 'internal_error' } satisfies WriteResponse, 500);
+    case 'ok':
+      return { body: { status: 'ok', ...(result.key ? { key: result.key } : {}), ...(result.leftIn !== undefined ? { leftIn: result.leftIn } : {}) }, status: 200 };
+    case 'invalid': return { body: { error: 'invalid', field: result.field, ...(result.reason ? { reason: result.reason } : {}) }, status: 400 };
+    case 'not_allowed': return { body: { error: 'not_allowed' }, status: 403 };
+    case 'not_found': return { body: { error: 'not_found' }, status: 404 };
+    case 'changed': return { body: { error: 'changed' }, status: 409 };
+    case 'reconnect': return { body: { error: 'reconnect', reason: result.reason }, status: 403 };
+    case 'busy': return { body: { error: 'busy' }, status: 429 };
+    case 'move_failed': return { body: { error: 'move_failed' }, status: 500 };
+    case 'failed': return { body: { error: 'internal_error' }, status: 500 };
   }
 }

@@ -30,6 +30,7 @@ import {
 import { classifyRule, endOfRule, fixesDays, isHebrewRule, specOfRule, type HebrewColumns, type VirtualInstance } from '../native-calendar/recurrence';
 import { loadViewerContext, recipientIdsForViewer, type PartnerSummary, type ViewerContext } from '../native-reminders/ownership';
 import { getReminderSupport } from '../native-reminders/support';
+import { fillAllowed } from '../fill/access';
 import { reachableForReminders } from '../web-push/reach';
 import { reminderTimeOf } from '../../lib/reminder-time';
 import { readZmanSpec } from '../../lib/calendar-view/zman-spec';
@@ -154,8 +155,10 @@ export async function editorInfo(user: UserConfig, tz: string): Promise<EditorIn
   const drawn = await displayColourMap(user);
   const calendars = listed.map((c) => ({ ...displayColourFor(c, drawn), main: c.id === mainId }));
   const partner = ctx?.partner ? { name: ctx.partner.name, canRemind: partnerCanRemind(ctx), alertsOn: await partnerAlertsOn(ctx.partner) } : null;
+  const canAdd = calendars.length > 0 || reminders.supported;
   return {
     kinds: { event: calendars.length > 0, reminder: reminders.supported },
+    fill: canAdd && (await fillAllowed(user)),
     calendars,
     partner,
     tz,

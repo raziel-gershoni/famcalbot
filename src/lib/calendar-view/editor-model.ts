@@ -104,10 +104,10 @@ export interface EditorForm {
   zmanBefore: boolean;
 }
 
-export type FieldName = 'title' | 'location' | 'notes' | 'start' | 'end' | 'alert' | 'repeat';
+export type FieldName = 'title' | 'location' | 'notes' | 'start' | 'end' | 'alert' | 'repeat' | 'zman';
 
 /** The copy key (calendarHome.editor.<key>) of each inline error, by field. */
-export type FieldErrors = Partial<Record<FieldName, 'errTitle' | 'errTitleLong' | 'errTooLong' | 'errDate' | 'errYear' | 'errSeriesYear' | 'errEnd' | 'errField' | 'errRepeat' | 'errRepeatEnd'>>;
+export type FieldErrors = Partial<Record<FieldName, 'errTitle' | 'errTitleLong' | 'errTooLong' | 'errDate' | 'errYear' | 'errSeriesYear' | 'errEnd' | 'errField' | 'errRepeat' | 'errRepeatEnd' | 'errZman'>>;
 
 // ---- Wall-time arithmetic ----
 
@@ -339,10 +339,15 @@ export function editItemForm(info: ItemEditInfoResponse): EditorForm {
 
 /** The zman fields of an edit: the series' rule when it has one (even for an occurrence moved to a time of its own), else the defaults. */
 function zmanFields(info: ItemEditInfoResponse): Pick<EditorForm, 'timeMode' | 'zmanPick' | 'zmanHours' | 'zmanMinutes' | 'zmanBefore'> {
-  const spec = readZmanSpec(info.zmanSpec);
+  return zmanFormOf(info.zmanSpec, info.timeMode === 'zman' ? 'zman' : 'time');
+}
+
+/** A rule (as a request or the server carries it) as the form's zman fields, in `timeMode`; the defaults when it is none. */
+export function zmanFormOf(raw: unknown, timeMode: TimeMode): Pick<EditorForm, 'timeMode' | 'zmanPick' | 'zmanHours' | 'zmanMinutes' | 'zmanBefore'> {
+  const spec = readZmanSpec(raw);
   if (!spec) return { ...ZMAN_DEFAULTS };
   return {
-    timeMode: info.timeMode === 'zman' ? 'zman' : 'time',
+    timeMode,
     zmanPick: 'zman' in spec ? spec.zman : HOURS_PICK,
     zmanHours: 'halachicHours' in spec ? Math.min(ZMAN_HOURS_MAX, Math.max(ZMAN_HOURS_MIN, spec.halachicHours)) : ZMAN_DEFAULTS.zmanHours,
     zmanMinutes: Math.abs(spec.offsetMin),
@@ -535,6 +540,8 @@ export function checkForm(form: EditorForm, info?: ItemEditInfoResponse): FieldE
   if (length(form.notes.trim()) > NOTES_MAX) errors.notes = 'errTooLong';
 
   const reminder = form.kind === 'reminder';
+  // By zman with none picked yet (Fill from text never picks one of several opinions for the person).
+  if (isByZman(form) && form.zmanPick === '') errors.zman = 'errZman';
   const timed = !form.allDay;
   const floor = floorOf(form);
   if (endsBeforeStart(form.repeat, repeatDayOf(form, info))) errors.repeat = 'errRepeatEnd';

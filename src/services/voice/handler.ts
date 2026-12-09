@@ -8,15 +8,14 @@ import { getUserByTelegramId } from '../user-service';
 import { MessageFormat } from '../messaging/types';
 import { VoiceIntentResult } from '../event-parser';
 import { notAddressedTelemetry, processVoiceWithGemini } from './gemini-voice';
-import { CalendarEvent } from '../calendar';
-import { fetchEventsInRange } from '../calendar-provider';
 import { resolveUserTimezone } from '../../lib/timezone';
 import { buildUrl } from '../../config/urls';
 import { UserConfig } from '../../types';
 import { getBotMessages } from '../../lib/bot-messages';
 import { trackActivityAsync, addBreadcrumb, setUserContext } from '../analytics-service';
 import { checkFeatureAccess } from '../subscription-service';
-import { downloadVoiceFile, getLastCreatedEvent, findMatchingEvent, convertEditRequestToUpdates, isLastCreatedEvent, UNAVAILABLE } from './event-resolution';
+import { downloadVoiceFile, convertEditRequestToUpdates, UNAVAILABLE } from './event-resolution';
+import { findIntentTarget, type IntentTargetError } from './intent-target';
 import { sendAnchorQuestions, showEventConfirmation, showEditConfirmation, showDeleteConfirmation, zmanParseQuestion } from './confirmations';
 import { getReminderSupport } from '../native-reminders/support';
 import { primaryIntent, reminderPromptContext, resolveReminderIntents } from '../native-reminders/resolve';
@@ -42,6 +41,16 @@ function unavailableText(error: string, t: any): string {
   return error === UNAVAILABLE.google ? t.errors.googleUnreachable : t.errors.calendarFetch;
 }
 
+/** What the bot says when the event an edit or a delete names couldn't be found. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function targetErrorText(error: IntentTargetError, t: any, action: 'edit' | 'cancel'): string {
+  if (error === 'no_last') return t.voice?.noLastEvent || `❌ No recent event found. Try specifying which event to ${action}.`;
+  if (error === UNAVAILABLE.google || error === UNAVAILABLE.famcal) return unavailableText(error, t);
+  if (error === 'no_events_found') return t.voice?.noEventsFound || '❌ No events found in that time range.';
+  if (error === 'multiple_matches') return t.voice?.ambiguousEvent || '🤔 Found multiple matching events. Please be more specific.';
+  return t.voice?.eventNotFound || `❌ Couldn't find the event to ${action === 'edit' ? 'edit' : 'delete'}.`;
+}
+
 /**
  * Handle EDIT intent - find event and show edit confirmation
  */
@@ -64,78 +73,12 @@ export async function handleEditIntent(
   }
   const userCalendars = await getCalendarAssignmentsForUser(user);
 
-  let targetEvent: CalendarEvent | undefined;
-  let targetCalendarId: string | undefined;
-
-  if (intentResult.eventReference?.type === 'last_created') {
-    const lastEvent = await getLastCreatedEvent(user.telegramId!);
-    if (!lastEvent) {
-      await messagingService.sendMessage(chatId,
-        t.voice?.noLastEvent || "❌ No recent event found. Try specifying which event to edit.",
-        { format: MessageFormat.HTML }
-      );
-      return;
-    }
-
-    const { events, failed } = await fetchEventsInRange(
-      user,
-      [lastEvent.calendarId],
-      new Date(lastEvent.startTime.getTime() - 60000),
-      new Date(lastEvent.endTime.getTime() + 60000)
-    );
-
-    targetEvent = events.find(e => isLastCreatedEvent(e, lastEvent));
-    targetCalendarId = lastEvent.calendarId;
-    // Its calendar couldn't be read: say so, not "couldn't find"
-    if (!targetEvent && failed.length > 0) {
-      await messagingService.sendMessage(chatId, unavailableText(failed.includes('google') ? UNAVAILABLE.google : UNAVAILABLE.famcal, t), { format: MessageFormat.HTML });
-      return;
-    }
-
-  } else if (intentResult.eventReference?.type === 'by_description') {
-    const calendarIds = userCalendars.map(c => c.calendarId);
-    const matchResult = await findMatchingEvent(
-      user,
-      calendarIds,
-      intentResult.eventReference,
-      user.language || 'en',
-      undefined,
-      { request: transcription, openReminders: true }
-    );
-
-    if ('error' in matchResult) {
-      if (matchResult.error === 'no_events_found') {
-        await messagingService.sendMessage(chatId,
-          t.voice?.noEventsFound || "❌ No events found in that time range.",
-          { format: MessageFormat.HTML }
-        );
-      } else if (matchResult.error === UNAVAILABLE.google || matchResult.error === UNAVAILABLE.famcal) {
-        await messagingService.sendMessage(chatId, unavailableText(matchResult.error, t), { format: MessageFormat.HTML });
-      } else if (matchResult.error === 'multiple_matches') {
-        await messagingService.sendMessage(chatId,
-          t.voice?.ambiguousEvent || "🤔 Found multiple matching events. Please be more specific.",
-          { format: MessageFormat.HTML }
-        );
-      } else {
-        await messagingService.sendMessage(chatId,
-          t.voice?.eventNotFound || "❌ Couldn't find that event.",
-          { format: MessageFormat.HTML }
-        );
-      }
-      return;
-    }
-
-    targetEvent = matchResult.event;
-    targetCalendarId = matchResult.calendarId;
-  }
-
-  if (!targetEvent || !targetCalendarId) {
-    await messagingService.sendMessage(chatId,
-      t.voice?.eventNotFound || "❌ Couldn't find the event to edit.",
-      { format: MessageFormat.HTML }
-    );
+  const target = await findIntentTarget(user, intentResult, transcription, userCalendars.map(c => c.calendarId));
+  if ('error' in target) {
+    await messagingService.sendMessage(chatId, targetErrorText(target.error, t, 'edit'), { format: MessageFormat.HTML });
     return;
   }
+  const { event: targetEvent, calendarId: targetCalendarId } = target;
 
   const timezone = await resolveUserTimezone(user);
   const updates = convertEditRequestToUpdates(intentResult.editRequest, targetEvent, timezone, user.reminderTime);
@@ -178,80 +121,13 @@ export async function handleDeleteIntent(
   }
   const userCalendars = await getCalendarAssignmentsForUser(user);
 
-  let targetEvent: CalendarEvent | undefined;
-  let targetCalendarId: string | undefined;
-
-  if (intentResult.eventReference?.type === 'last_created') {
-    const lastEvent = await getLastCreatedEvent(user.telegramId!);
-    if (!lastEvent) {
-      await messagingService.sendMessage(chatId,
-        t.voice?.noLastEvent || "❌ No recent event found. Try specifying which event to cancel.",
-        { format: MessageFormat.HTML }
-      );
-      return;
-    }
-
-    const { events, failed } = await fetchEventsInRange(
-      user,
-      [lastEvent.calendarId],
-      new Date(lastEvent.startTime.getTime() - 60000),
-      new Date(lastEvent.endTime.getTime() + 60000)
-    );
-
-    targetEvent = events.find(e => isLastCreatedEvent(e, lastEvent));
-    targetCalendarId = lastEvent.calendarId;
-    // Its calendar couldn't be read: say so, not "couldn't find"
-    if (!targetEvent && failed.length > 0) {
-      await messagingService.sendMessage(chatId, unavailableText(failed.includes('google') ? UNAVAILABLE.google : UNAVAILABLE.famcal, t), { format: MessageFormat.HTML });
-      return;
-    }
-
-  } else if (intentResult.eventReference?.type === 'by_description') {
-    const calendarIds = userCalendars.map(c => c.calendarId);
-    const matchResult = await findMatchingEvent(
-      user,
-      calendarIds,
-      intentResult.eventReference,
-      user.language || 'en',
-      undefined,
-      { request: transcription, openReminders: true }
-    );
-
-    if ('error' in matchResult) {
-      if (matchResult.error === 'no_events_found') {
-        await messagingService.sendMessage(chatId,
-          t.voice?.noEventsFound || "❌ No events found in that time range.",
-          { format: MessageFormat.HTML }
-        );
-      } else if (matchResult.error === UNAVAILABLE.google || matchResult.error === UNAVAILABLE.famcal) {
-        await messagingService.sendMessage(chatId, unavailableText(matchResult.error, t), { format: MessageFormat.HTML });
-      } else if (matchResult.error === 'multiple_matches') {
-        await messagingService.sendMessage(chatId,
-          t.voice?.ambiguousEvent || "🤔 Found multiple matching events. Please be more specific.",
-          { format: MessageFormat.HTML }
-        );
-      } else {
-        await messagingService.sendMessage(chatId,
-          t.voice?.eventNotFound || "❌ Couldn't find that event.",
-          { format: MessageFormat.HTML }
-        );
-      }
-      return;
-    }
-
-    targetEvent = matchResult.event;
-    targetCalendarId = matchResult.calendarId;
-  }
-
-  if (!targetEvent || !targetCalendarId) {
-    await messagingService.sendMessage(chatId,
-      t.voice?.eventNotFound || "❌ Couldn't find the event to delete.",
-      { format: MessageFormat.HTML }
-    );
+  const target = await findIntentTarget(user, intentResult, transcription, userCalendars.map(c => c.calendarId));
+  if ('error' in target) {
+    await messagingService.sendMessage(chatId, targetErrorText(target.error, t, 'cancel'), { format: MessageFormat.HTML });
     return;
   }
 
-  await showDeleteConfirmation(chatId, messageId, targetEvent, targetCalendarId, transcription, user, intentResult.scope, adminFooter);
+  await showDeleteConfirmation(chatId, messageId, target.event, target.calendarId, transcription, user, intentResult.scope, adminFooter);
 }
 
 /**

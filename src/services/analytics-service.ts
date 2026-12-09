@@ -48,6 +48,8 @@ export type ActivityAction =
   | 'calendar_item_deleted'
   // A cross-source move ("Google as a connection" §5; metadata: from, to, recurring, source 'app')
   | 'calendar_item_moved'
+  // The calendar home's Fill from text (metadata: files, outcome, items, source 'app'); its saves are the editor's
+  | 'calendar_fill_read'
   // Settings & config
   | 'settings_changed'
   | 'calendar_connected'

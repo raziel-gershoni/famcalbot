@@ -140,6 +140,18 @@ export const EDITOR_FORM_CSS = `
 .ch-app[data-theme='dark'] .ch-pill {
   background: var(--ch-separator);
 }
+/* Fill from text's row, first in a new item's editor: the way in, in the accent. */
+.ch-fill-row {
+  gap: 12px;
+  padding-block: 8px;
+}
+.ch-fill-row .ch-form-label > span:first-child {
+  color: var(--ch-accent);
+}
+.ch-fill-row-icon {
+  flex: none;
+  color: var(--ch-accent);
+}
 `;
 
 export interface PillRowProps {

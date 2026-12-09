@@ -117,6 +117,9 @@ import { dayDelta, moveBody, planMove, undoBody, undoable, type CantLift, type M
 import { addDaysToKey, closedReminders, dayStatus, emptyStore, homeNotices, itemCopies, reduceStore, type StoreFacts } from '@/src/lib/calendar-view/store';
 import { postReminderAction, type ReminderActionFn, type ReminderActionName } from '@/src/lib/calendar-view/reminder-client';
 import { REAL_EDITING, type EditingApi, type WriteOutcome } from '@/src/lib/calendar-view/editor-client';
+import { REAL_FILL, type AddAllOutcome, type FillApi } from '@/src/lib/calendar-view/fill-client';
+import { draftForm, patchedForm, readyToAdd } from '@/src/lib/calendar-view/fill-model';
+import type { BatchItemResult, FillAnswer, FillNote } from '@/src/lib/calendar-view/fill-types';
 import { REAL_ZMANIM, zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
 import { REAL_HOME_WEATHER, type HomeWeather, type HomeWeatherApi } from '@/src/lib/calendar-view/home-weather';
 import { isStale, nextWeatherChange } from '@/src/lib/calendar-view/forecast-view';
@@ -145,6 +148,7 @@ import { DragBar, type BarContent, type BarState, type UndoEntry } from './DragB
 import type { DropEvent } from './DragSurface';
 import type { MonthDrag } from './MonthView';
 import { EditorSheet, type MoveNote, type SaveOutcome } from './EditorSheet';
+import { FillListSheet, FillSheet, type FillListItem, type FillReply } from './FillSheet';
 import type { SheetActions, SheetEditing, SheetNote } from './ItemSheet';
 import { MenuSheet } from './MenuSheet';
 import { DOM_VISIBILITY, afterShown } from '@/src/lib/visibility-timers';
@@ -202,6 +206,8 @@ export interface HomeDeps {
   zmanim: ZmanimApi;
   /** The header's request for today's weather. */
   weather: HomeWeatherApi;
+  /** Fill from text's read and "Add all"; the real ones when a smoke gives none. */
+  fill?: FillApi;
   /** A failure worth a report (a drop that could not be saved): to the console and to Sentry, with this context (no titles). */
   report: (error: unknown, context: string, extra: Record<string, unknown>) => void;
 }
@@ -227,6 +233,7 @@ const REAL_DEPS: HomeDeps = {
   editing: REAL_EDITING,
   zmanim: REAL_ZMANIM,
   weather: REAL_HOME_WEATHER,
+  fill: REAL_FILL,
   report: reportToSentry,
 };
 
@@ -250,10 +257,17 @@ function withReminder(row: AgendaRow, reminder: ItemReminderDTO): AgendaRow {
   return { ...row, item, mark: reminderMark(item) };
 }
 
-/** The editor on screen: a new item, or an edit of the open one. */
-type EditorState =
-  | { mode: 'create'; initial: EditorForm; info: EditorInfoResponse; kinds: { event: boolean; reminder: boolean } }
-  | { mode: 'edit'; initial: EditorForm; info: ItemEditInfoResponse; key: string };
+/**
+ * The editor on screen: a new item, or an edit of the open one. Fill from text gives it a `prefill` (the form it begins
+ * with) and, for an item opened from the list, its `fillId`; `nonce` mounts it afresh when the form is replaced.
+ */
+type EditorState = { prefill?: EditorForm; nonce?: number } & (
+  | { mode: 'create'; initial: EditorForm; info: EditorInfoResponse; kinds: { event: boolean; reminder: boolean }; fillId?: number }
+  | { mode: 'edit'; initial: EditorForm; info: ItemEditInfoResponse; key: string }
+);
+
+/** Fill from text's list of several found items, and the lines said with them. */
+type FillListState = { items: FillListItem[]; notes: string[] };
 
 /** A delete asked for from the item sheet. */
 type DeleteState = { key: string; info: ItemEditInfoResponse; title: string };
@@ -440,6 +454,15 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const [follow, setFollow] = useState<{ key: string; next: string | null; landed: boolean; note?: { kind: SheetNote; calendar: string } } | null>(null);
   const writingRef = useRef(false);
   const editorCancel = useRef<(() => void) | null>(null);
+  /** Fill from text (fill-from-text spec): its sheet over the "+" editor, and the list of several found items. */
+  const [fillOpen, setFillOpen] = useState(false);
+  const [fillList, setFillList] = useState<FillListState | null>(null);
+  const [fillBusy, setFillBusy] = useState(false);
+  const [fillError, setFillError] = useState<string | null>(null);
+  const fillCancel = useRef<(() => void) | null>(null);
+  const fillListCancel = useRef<(() => void) | null>(null);
+  /** Mounts the editor afresh when Fill from text replaces its form. */
+  const editorNonce = useRef(0);
   /** A date or time sheet of the editor is open: a wheel dragged down would otherwise minimize the app. */
   const [pickerOpen, setPickerOpen] = useState(false);
   /** Drag to move: an item is lifted (the BackButton counts it). */
@@ -1025,17 +1048,22 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     if (out.kind === 'reconnect') dispatch({ type: 'reconnect', reason: out.reason });
   };
 
+  /** A new item's defaults, as the "+" starts it. */
+  const newBase = (): EditorForm | null =>
+    editorInfo && facts
+      ? newItemForm({
+          today: facts.today,
+          // On the Month the selected day is always on screen: "+" starts on it (Ruling 3).
+          pickedDay: listDay,
+          nowMs: deps.now(),
+          tz: editorInfo.tz,
+          kinds,
+          calendars: editorInfo.calendars,
+        })
+      : null;
   const openAdd = () => {
-    if (!editorInfo || !facts) return;
-    const initial = newItemForm({
-      today: facts.today,
-      // On the Month the selected day is always on screen: "+" starts on it (Ruling 3).
-      pickedDay: listDay,
-      nowMs: deps.now(),
-      tz: editorInfo.tz,
-      kinds,
-      calendars: editorInfo.calendars,
-    });
+    const initial = newBase();
+    if (!initial || !editorInfo) return;
     setSheet(null);
     setEditor({ mode: 'create', initial, info: editorInfo, kinds });
   };
@@ -1047,6 +1075,96 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     if (!openInfo || !selectedKey) return;
     setDeleteError(null);
     setDeleting({ key: selectedKey, info: openInfo, title: openInfo.occurrence.title });
+  };
+
+  // ---- Fill from text (fill-from-text spec) ----
+  // The sheet reads (the bot's readers, on the server); what came of it opens where the person checks it: the "+"
+  // editor filled in (one new item), the list (several, or one with lines to say), the editor on the named item with
+  // the change filled in, or its delete confirmation. Anything else is a line in the sheet, which keeps the text.
+  const fillApi = deps.fill ?? REAL_FILL;
+  const nextNonce = () => ++editorNonce.current;
+  /** The lines said with an answer: a long PDF, files left out, reminders that couldn't be set up. */
+  const fillNotes = (notes: readonly FillNote[], unplaced: number): string[] => [
+    ...notes.map((n) => (n.kind === 'pdfTrimmed' ? t('fill.notes.pdfTrimmed', { kept: n.kept, total: n.total }) : t('fill.notes.partsUnreadable'))),
+    ...(unplaced > 0 ? [t('fill.unplaced', { count: unplaced })] : []),
+  ];
+  const applyFill = async (answer: FillAnswer): Promise<FillReply> => {
+    if (answer.kind === 'none') {
+      const line = answer.reason === 'unplaced' ? t('fill.unplaced', { count: answer.unplaced ?? 1 }) : t(`fill.none.${answer.reason}`);
+      return { kind: 'message', text: [line, ...fillNotes(answer.notes ?? [], 0)].join(' ') };
+    }
+    if (answer.kind === 'create') {
+      const base = newBase();
+      if (!base || !editorInfo) return { kind: 'message', text: t('fill.errors.failed') };
+      const forms = answer.items.map((draft) => draftForm(draft, base, editorInfo.calendars));
+      const notes = fillNotes(answer.notes, answer.unplaced);
+      setFillOpen(false);
+      if (forms.length === 1 && notes.length === 0) {
+        // The "+" editor's form, replaced; its baseline stays the empty one, so Cancel asks before the find is dropped.
+        setEditor({ mode: 'create', initial: base, prefill: forms[0], info: editorInfo, kinds, nonce: nextNonce() });
+      } else {
+        setEditor(null);
+        setFillError(null);
+        setFillList({ items: forms.map((form, id) => ({ id, form, ready: readyToAdd(form) })), notes });
+      }
+      return { kind: 'done' };
+    }
+    // A change or a delete: the item read live, as the pencil reads it.
+    const info = await deps.editing.item(userId, answer.key);
+    if (!info) return { kind: 'message', text: t('fill.errors.failed') };
+    if (answer.kind === 'edit' ? !info.canEdit : !info.canDelete) return { kind: 'message', text: t('editor.submitErrors.notAllowed') };
+    setFillOpen(false);
+    if (answer.kind === 'edit') {
+      const initial = editItemForm(info);
+      setEditor({ mode: 'edit', initial, prefill: patchedForm(initial, answer.patch), info, key: answer.key, nonce: nextNonce() });
+    } else {
+      setEditor(null);
+      setDeleteError(null);
+      setDeleting({ key: answer.key, info, title: info.occurrence.title });
+    }
+    return { kind: 'done' };
+  };
+  const readFill = async (text: string, files: File[]): Promise<FillReply> => {
+    const out = await fillApi.read(userId, text, files);
+    return out.kind === 'answer' ? applyFill(out.answer) : { kind: 'message', text: t(`fill.errors.${out.kind}`) };
+  };
+  /** A listed item in the editor, as it was found: Cancel goes back to the list, asking only after a change. */
+  const openFillItem = (id: number) => {
+    const item = fillList?.items.find((i) => i.id === id);
+    if (!item || !editorInfo) return;
+    setEditor({ mode: 'create', initial: item.form, info: editorInfo, kinds, fillId: id, nonce: nextNonce() });
+  };
+  /** "Add all": the listed items the editor's checks pass, in one request (one partner note); the rest stay listed. */
+  const addAllFill = async () => {
+    if (!fillList || fillBusy) return;
+    const targets = fillList.items.filter((i) => i.ready && !i.failed);
+    if (targets.length === 0) return;
+    setFillBusy(true);
+    setFillError(null);
+    let out: AddAllOutcome;
+    try {
+      out = await fillApi.addAll(userId, targets.map((i) => createBody(i.form)));
+    } catch {
+      out = { kind: 'failed' };
+    }
+    setFillBusy(false);
+    if (out.kind === 'failed') {
+      setFillError(t('editor.submitErrors.failed'));
+      return;
+    }
+    const results = out.results;
+    const saved = new Set(targets.filter((_, k) => 'status' in results[k]).map((i) => i.id));
+    const reconnect = results.find((r): r is Extract<BatchItemResult, { error: string }> => 'error' in r && r.error === 'reconnect');
+    if (reconnect) dispatch({ type: 'reconnect', reason: reconnect.reason === 'scopes' ? 'scopes' : 'token' });
+    if (saved.size > 0) void refreshWritten();
+    const rest = fillList.items.filter((i) => !saved.has(i.id)).map((i) => (targets.includes(i) ? { ...i, failed: true } : i));
+    if (rest.length === 0) {
+      setFillList(null);
+      hapticSuccess();
+    } else {
+      setFillList({ ...fillList, items: rest });
+      if (rest.some((i) => i.failed)) setFillError(t('fill.list.someFailed'));
+    }
   };
 
   // Save from the editor: one write at a time. Success closes the editor and asks FamCal again;
@@ -1084,7 +1202,18 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         // The same key's edit info again; a new key's is asked when the sheet moves to it.
         if (!armed.next) setInfoTick((n) => n + 1);
         void landed.then(() => setFollow((cur) => (cur === armed ? { ...armed, landed: true } : cur)));
-      } else hapticSuccess();
+      } else {
+        hapticSuccess();
+        // An item opened from Fill from text's list leaves it; the list comes back with the rest.
+        const fillId = editor.fillId;
+        if (fillId !== undefined) {
+          setFillError(null);
+          setFillList((cur) => {
+            const items = cur?.items.filter((i) => i.id !== fillId) ?? [];
+            return cur && items.length > 0 ? { ...cur, items } : null;
+          });
+        }
+      }
     }
     return result;
   };
@@ -1447,11 +1576,13 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     else if (scopeAsk !== null) cancelScopeAsk();
     else if (deleting !== null) {
       if (!deleteBusy) setDeleting(null);
-    } else if (editor !== null) editorCancel.current?.();
+    } else if (fillOpen) fillCancel.current?.();
+    else if (editor !== null) editorCancel.current?.();
+    else if (fillList !== null) fillListCancel.current?.();
     else if (sheet !== null) setSheet(null);
     else if (itemOpen) setSelected(null);
   };
-  const backActive = itemOpen || dragging || jumpShown || scopeAsk !== null || (blocked !== 'noCredential' && (sheet !== null || editor !== null || deleting !== null));
+  const backActive = itemOpen || dragging || jumpShown || scopeAsk !== null || (blocked !== 'noCredential' && (sheet !== null || editor !== null || deleting !== null || fillOpen || fillList !== null));
   // No swipe-down to minimize while the Month shows (spec §1; its loading included) or the upright Agenda
   // step does (owner 2026-12-06): there a drag down scrolls the months or a list inside the region. An open date or time sheet locks them too (editor
   // upgrades spec §1), and so does a lifted item (drag to move, spec §4): the finger is dragging it.
@@ -1617,8 +1748,11 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
       ) : null}
       {editor ? (
         <EditorSheet
+          key={editor.nonce ?? 0}
           mode={editor.mode}
           initial={editor.initial}
+          prefill={editor.prefill}
+          onFill={editor.mode === 'create' && editor.fillId === undefined && editorInfo?.fill === true ? () => setFillOpen(true) : undefined}
           hebrewDates={facts?.hebrewDates ?? false}
           reminderTime={editorInfo?.reminderTime}
           alertsOn={editorInfo?.alertsOn === true}
@@ -1635,6 +1769,24 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           onSave={saveEditor}
           onClose={() => setEditor(null)}
           cancelRef={editorCancel}
+        />
+      ) : null}
+      {fillOpen ? <FillSheet onRead={readFill} onClose={() => setFillOpen(false)} cancelRef={fillCancel} /> : null}
+      {fillList && !editor ? (
+        <FillListSheet
+          items={fillList.items}
+          notes={fillList.notes}
+          calendars={editorInfo?.calendars ?? []}
+          weekStart={facts?.weekStart ?? 0}
+          busy={fillBusy}
+          error={fillError}
+          onOpen={openFillItem}
+          onAddAll={() => void addAllFill()}
+          onClose={() => {
+            setFillList(null);
+            setFillError(null);
+          }}
+          cancelRef={fillListCancel}
         />
       ) : null}
       {scopeAsk ? (

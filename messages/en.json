@@ -331,6 +331,53 @@
       "failedTitle": "Couldn’t load the zmanim",
       "failedBody": "Check your connection and try again."
     },
+    "fill": {
+      "row": "Fill from text",
+      "rowHint": "Paste a message, or add a photo or PDF",
+      "title": "Fill from text",
+      "textLabel": "Text to read",
+      "placeholder": "Paste a message, an email or a schedule",
+      "count": "{count} / {max}",
+      "addFiles": "Add a photo or PDF",
+      "removeFile": "Remove {name}",
+      "filesHint": "Photos and PDFs can only add events. To change or cancel one, write it.",
+      "read": "Read",
+      "reading": "Reading…",
+      "errors": {
+        "notFile": "Only photos and PDF files",
+        "tooMany": "Up to {max} files",
+        "tooLarge": "The files are too large together. Try fewer.",
+        "tooLong": "Keep the text to {max} characters",
+        "empty": "Paste some text or add a file",
+        "failed": "Couldn’t read it. Try again.",
+        "busy": "Too many reads at once. Try again in a minute.",
+        "notAllowed": "This isn’t part of your plan"
+      },
+      "none": {
+        "nothing": "No event or reminder found here. Add the day and time, or try other words.",
+        "noLast": "Write which event, by its name or day.",
+        "notFound": "Couldn’t find that event. Try its name and day.",
+        "noEvents": "No events at that time.",
+        "several": "Several events match. Add the day or the time.",
+        "unavailableGoogle": "Google Calendar couldn’t be reached, so the event wasn’t found. Try again.",
+        "unavailableFamcal": "The calendar couldn’t be read. Try again.",
+        "unreadablePdf": "Couldn’t open this PDF. It may need a password or be damaged. Try a photo of it.",
+        "unreadableFiles": "Couldn’t read these files. Try a clearer photo."
+      },
+      "unplaced": "{count, plural, one {One reminder couldn’t be set up: its event or zman wasn’t found. Add it with a time.} other {# reminders couldn’t be set up: their events or zmanim weren’t found. Add them with a time.}}",
+      "notes": {
+        "pdfTrimmed": "The PDF is long, so only its first {kept} pages of {total} were read.",
+        "partsUnreadable": "Some files couldn’t be read and were left out."
+      },
+      "list": {
+        "title": "{count, plural, one {Found # item} other {Found # items}}",
+        "hint": "Tap one to check it, or add them all.",
+        "addAll": "{count, plural, one {Add it} other {Add all #}}",
+        "needsOpen": "Open it to finish",
+        "someFailed": "Some couldn’t be added. Open them to check.",
+        "discard": "Discard these items?"
+      }
+    },
     "editor": {
       "titleNew": "New",
       "titleEdit": "Edit",
@@ -453,6 +500,7 @@
       "byZman": "By zman",
       "byZmanHint": "A halachic time, worked out each day for your place",
       "zmanLabel": "Zman",
+      "zmanChoose": "Choose",
       "zmanHoursLabel": "After sunrise",
       "zmanHoursUnit": "{count, plural, one {halachic hour} other {halachic hours}}",
       "zmanHoursLess": "Fewer halachic hours",
@@ -479,7 +527,8 @@
         "errEnd": "It ends before it starts",
         "errField": "Check this one",
         "errRepeat": "Check how it repeats",
-        "errRepeatEnd": "The repeat can't end before it starts"
+        "errRepeatEnd": "The repeat can't end before it starts",
+        "errZman": "Choose the zman"
       },
       "submitErrors": {
         "notAllowed": "You can’t change this one",

@@ -81,6 +81,13 @@ export const askInChatRateLimiter = new Ratelimit({
   prefix: 'ratelimit:ask-in-chat',
 });
 
+// The calendar home's Fill from text: each read is a model call
+export const fillRateLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(10, '1 m'),
+  prefix: 'ratelimit:calendar-fill',
+});
+
 export interface RateLimitResult {
   success: boolean;
   remaining: number;
