@@ -1,5 +1,5 @@
 // Smoke test for Join (web sign-up spec 2026-11-03 §2.9, §3.6, §8 "Join"; plan Task 7): Settings' Add Google and Add
-// email may end on a way that an account made on famcal.bot holds (W, no chat). Instead of 6b's `taken`, the person is
+// email may end on a way that an account made on zehayom.app holds (W, no chat). Instead of 6b's `taken`, the person is
 // asked whether to join W into this account (T), with what moves; the answer runs the WhatsApp merge, taught that W may
 // have no chat (mergeIntoAccount, its decisions from mergePlan).
 //
@@ -31,7 +31,7 @@ import {
 
 const TAL = 9; // T: Telegram
 const TAL_TG = 111111111;
-const DANA = 21; // W: made on famcal.bot, Google and email ways, no chat
+const DANA = 21; // W: made on zehayom.app, Google and email ways, no chat
 const NOA = 7; // another Telegram account that signs in with Google
 const NOA_TG = 222222222;
 const PAZ = 31; // Dana's partner
@@ -101,7 +101,7 @@ const waysOf = (id: number): string[] => (DB.signInIdentity ?? []).filter(i => i
 const joinKeys = (): string[] => [...redisStore.keys()].filter(k => k.startsWith('signin:join:'));
 const location = (res: Row): string => res.headers.get('location') ?? '';
 const pathOf = (res: Row): string => {
-  const url = new URL(location(res), 'https://famcal.bot');
+  const url = new URL(location(res), 'https://zehayom.app');
   return url.pathname;
 };
 const MSG: Record<string, Row> = Object.fromEntries(['en', 'he', 'ru'].map(l => [l, JSON.parse(fs.readFileSync(path.join(ROOT, 'messages', `${l}.json`), 'utf8'))]));
@@ -149,7 +149,7 @@ async function main() {
   };
   /** The question's id from the callback's landing (/en/signin/add-google/join?token=<id>). */
   const joinIdOf = (res: Row): string => {
-    const id = new URL(location(res), 'https://famcal.bot').searchParams.get('token') ?? '';
+    const id = new URL(location(res), 'https://zehayom.app').searchParams.get('token') ?? '';
     joinIds.push(id);
     return id;
   };
@@ -160,7 +160,7 @@ async function main() {
 
   // ---- Offered only after the proof, only for an account with no chat ----
 
-  await check('#1 Add Google ending on the Google account of an account made on famcal.bot (no chat): the callback signs this browser in as Tal and lands on the Join question; no way is attached and no notice is sent yet; the question is kept only as its hash, bound to Tal, for 10 minutes', async () => {
+  await check('#1 Add Google ending on the Google account of an account made on zehayom.app (no chat): the callback signs this browser in as Tal and lands on the Join question; no way is attached and no notice is sent yet; the question is kept only as its hash, bound to Tal, for 10 minutes', async () => {
     seed();
     const res = await addGoogle(TAL_TG, tal, danaGoogle);
     assert(pathOf(res) === '/en/signin/add-google/join', `location ${location(res)}; captured ${show(captured)}`);

@@ -506,7 +506,7 @@ async function main() {
     for (const raw of ['zmanimSite.city.back', 'countries.IL', 'countries.HK', 'cities.tel-aviv', 'cities.petah-tikva', 'holidays.names.pesachIi', 'calendarHome.zmanimList.noTime', 'landing.hero.title']) {
       assert(RAW_KEY.test(`Times in ${raw} today`), `${raw} is not seen as a raw key`);
     }
-    for (const fine of ['Israel', 'Candle lighting in Tel Aviv.', 'famcal.bot', 'Countries IL', 'the countries. IL', 'zmanim and Shabbat times']) {
+    for (const fine of ['Israel', 'Candle lighting in Tel Aviv.', 'zehayom.app', 'Countries IL', 'the countries. IL', 'zmanim and Shabbat times']) {
       assert(!RAW_KEY.test(fine), `${fine} is seen as a raw key`);
     }
   });

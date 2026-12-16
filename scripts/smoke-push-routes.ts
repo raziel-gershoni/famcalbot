@@ -43,7 +43,7 @@ import {
 
 const nodeRequire = createRequire(__filename);
 const HOUR = 3_600_000;
-const BASE = 'https://famcal.bot';
+const BASE = 'https://zehayom.app';
 
 const DANA = 50; // no chat, English
 const NOAM = 51; // no chat, Hebrew

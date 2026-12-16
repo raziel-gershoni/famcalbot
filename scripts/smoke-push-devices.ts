@@ -88,7 +88,7 @@ async function main() {
   const config = await load('src/services/web-push/config.ts').catch(() => ({} as Row));
   const devices = await load('src/services/web-push/devices.ts').catch(() => ({} as Row));
 
-  await check('D1 config: push is on only with both VAPID keys set (blank or spaces is unset), the keys trimmed and read at call time; the contact claim is mailto:privacy@famcal.bot; PUSH_ENV is the two names', () => {
+  await check('D1 config: push is on only with both VAPID keys set (blank or spaces is unset), the keys trimmed and read at call time; the contact claim is mailto:privacy@zehayom.app; PUSH_ENV is the two names', () => {
     const both = { VAPID_PUBLIC_KEY: ' pub-key ', VAPID_PRIVATE_KEY: 'priv-key' };
     assert(show(config.PUSH_ENV) === show(['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY']), `PUSH_ENV ${show(config.PUSH_ENV)}`);
     const cases: [string, Row, string[]][] = [
@@ -113,7 +113,7 @@ async function main() {
     [process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY] = saved;
     if (saved[0] === undefined) delete process.env.VAPID_PUBLIC_KEY;
     if (saved[1] === undefined) delete process.env.VAPID_PRIVATE_KEY;
-    assert(config.vapidSubject() === 'mailto:privacy@famcal.bot', `subject ${config.vapidSubject()}`);
+    assert(config.vapidSubject() === 'mailto:privacy@zehayom.app', `subject ${config.vapidSubject()}`);
     assert(!/process\.env\.NEXT_PUBLIC_VAPID/.test(read('src/services/web-push/config.ts')), 'a NEXT_PUBLIC_ key');
   });
 

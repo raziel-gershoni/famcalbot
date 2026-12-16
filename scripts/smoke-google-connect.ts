@@ -1418,14 +1418,14 @@ async function main() {
     process.env.WHATSAPP_APP_SECRET = APP_SECRET;
     try {
       const id = await pendingFor(42);
-      const canonical = JSON.stringify(waText(WA_BSUID, `gc_${id} https://famcal.bot`, { bsuid: WA_BSUID }));
+      const canonical = JSON.stringify(waText(WA_BSUID, `gc_${id} https://zehayom.app`, { bsuid: WA_BSUID }));
       // As Meta writes it: non-ASCII as \uXXXX, '/' as '\/', and a space after a colon
       const raw = canonical
         .replace('"name":"Sender"', '"name": "\\u05e0\\u05d5\\u05e2\\u05d4"')
-        .replace('https://famcal.bot', 'https:\\/\\/famcal.bot');
+        .replace('https://zehayom.app', 'https:\\/\\/zehayom.app');
       const parsed = JSON.parse(raw);
       assert(parsed.entry[0].changes[0].value.contacts[0].profile.name === 'נועה'
-        && parsed.entry[0].changes[0].value.messages[0].text.body.endsWith(' https://famcal.bot'), `raw ${raw}`);
+        && parsed.entry[0].changes[0].value.messages[0].text.body.endsWith(' https://zehayom.app'), `raw ${raw}`);
       assert(JSON.stringify(parsed) !== raw, 'the raw body is canonical JSON');
       // A route that verified the re-serialized body would refuse Meta's real signature
       const { isValidWhatsAppSignature } = await load('src/lib/whatsapp-signature.ts');
@@ -1824,37 +1824,37 @@ async function main() {
     const UDP = String.raw`\(https://developers\.google\.com/terms/api-services-user-data-policy\)`;
     const want: Record<string, RegExp[]> = {
       en: [
-        /FamCal asks permission to read your calendars and to manage your events/,
-        /it also asks permission to manage the calendars FamCal itself creates, and only those/,
+        /ZeHayom asks permission to read your calendars and to manage your events/,
+        /it also asks permission to manage the calendars ZeHayom itself creates, and only those/,
         /We write to your Google Calendar only when you ask/,
-        /“FamCal · <name>” copy calendar/,
-        /Copying goes one way, and FamCal never reads those copies back/,
+        /“ZeHayom · <name>” copy calendar/,
+        /Copying goes one way, and ZeHayom never reads those copies back/,
         /Your Google events go to our AI provider, Google Gemini/,
-        /The people who run FamCal don’t look at your Google data/,
+        /The people who run ZeHayom don’t look at your Google data/,
         /We don’t use Google data for ads, we don’t sell it, and we don’t use it to train AI models/,
-        new RegExp(String.raw`FamCal’s use and transfer to any other app of information received from Google APIs will adhere to the \[Google API Services User Data Policy\]${UDP}, including the Limited Use requirements`),
+        new RegExp(String.raw`ZeHayom’s use and transfer to any other app of information received from Google APIs will adhere to the \[Google API Services User Data Policy\]${UDP}, including the Limited Use requirements`),
       ],
       he: [
-        /FamCal מבקש הרשאה לקרוא את היומנים שלכם ולנהל את האירועים שלכם/,
-        /הוא מבקש גם הרשאה לנהל את היומנים ש־FamCal עצמו יוצר, ורק אותם/,
+        /״זה היום״ מבקש הרשאה לקרוא את היומנים שלכם ולנהל את האירועים שלכם/,
+        /הוא מבקש גם הרשאה לנהל את היומנים ש״זה היום״ עצמו יוצר, ורק אותם/,
         /אנחנו כותבים ליומן Google שלכם רק כשאתם מבקשים/,
-        /יומן עותק בשם ״FamCal · <שם>״/,
-        /ההעתקה היא בכיוון אחד, ו־FamCal אף פעם לא קורא את העותקים האלה בחזרה/,
+        /יומן עותק בשם ״זה היום · <שם>״/,
+        /ההעתקה היא בכיוון אחד, ו״זה היום״ אף פעם לא קורא את העותקים האלה בחזרה/,
         /האירועים שלכם מ־Google נשלחים לספק הבינה המלאכותית שלנו, Google Gemini/,
-        /האנשים שמפעילים את FamCal לא מסתכלים במידע שלכם מ־Google/,
+        /האנשים שמפעילים את ״זה היום״ לא מסתכלים במידע שלכם מ־Google/,
         /אנחנו לא משתמשים במידע מ־Google לפרסום, לא מוכרים אותו, ולא משתמשים בו כדי לאמן מודלים של בינה מלאכותית/,
-        new RegExp(String.raw`השימוש של FamCal במידע שמתקבל מממשקי ה־API של Google, והעברתו לכל אפליקציה אחרת, יעמדו ב\[מדיניות נתוני המשתמש של שירותי Google API\]${UDP}, כולל דרישות השימוש המוגבל \(Limited Use\)`),
+        new RegExp(String.raw`השימוש של ״זה היום״ במידע שמתקבל מממשקי ה־API של Google, והעברתו לכל אפליקציה אחרת, יעמדו ב\[מדיניות נתוני המשתמש של שירותי Google API\]${UDP}, כולל דרישות השימוש המוגבל \(Limited Use\)`),
       ],
       ru: [
-        /FamCal запрашивает разрешение читать ваши календари и управлять вашими событиями/,
-        /он запрашивает также разрешение управлять календарями, которые создаёт сам FamCal, и только ими/,
+        /ZeHayom запрашивает разрешение читать ваши календари и управлять вашими событиями/,
+        /он запрашивает также разрешение управлять календарями, которые создаёт сам ZeHayom, и только ими/,
         /Мы вносим изменения в ваш Google Календарь, только когда вы об этом просите/,
-        /календарь-копию «FamCal · <название>»/,
-        /Копирование идёт в одну сторону, и FamCal никогда не читает эти копии обратно/,
+        /календарь-копию «ZeHayom · <название>»/,
+        /Копирование идёт в одну сторону, и ZeHayom никогда не читает эти копии обратно/,
         /Ваши события Google передаются нашему поставщику ИИ, Google Gemini/,
-        /Те, кто управляет FamCal, не просматривают ваши данные Google/,
+        /Те, кто управляет ZeHayom, не просматривают ваши данные Google/,
         /Мы не используем данные Google для рекламы, не продаём их и не используем для обучения моделей ИИ/,
-        new RegExp(String.raw`Использование FamCal информации, полученной через API Google, и её передача в любое другое приложение будут соответствовать \[Политике в отношении пользовательских данных сервисов Google API\]${UDP}, включая требования об ограниченном использовании \(Limited Use\)`),
+        new RegExp(String.raw`Использование ZeHayom информации, полученной через API Google, и её передача в любое другое приложение будут соответствовать \[Политике в отношении пользовательских данных сервисов Google API\]${UDP}, включая требования об ограниченном использовании \(Limited Use\)`),
       ],
     };
     // The Russian text binds a one-letter word to the next with a no-break space (smoke-site-truth T6): \s covers it

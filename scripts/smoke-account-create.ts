@@ -1,5 +1,5 @@
 // Smoke test for the one creation step (web sign-up spec 2026-11-03 §2.7, §3.5, §3.8; plan 6c-1 Task 1). Every new
-// FamCal account, from the bot's /start, a first WhatsApp message or a sign-up on famcal.bot, is made by createAccount
+// FamCal account, from the bot's /start, a first WhatsApp message or a sign-up on zehayom.app, is made by createAccount
 // (src/services/user-service.ts). The steps, in order:
 //   - the blocklist, for that way's own identifier (a Google sign-up's verified address too);
 //   - the user row (and, for the web only, its sign-in way in one transaction with it);
@@ -180,7 +180,7 @@ async function main() {
     assert((await users.getOrCreateUserByWhatsApp('+972500000001')).id === avi.id && (await users.getOrCreateUserByWhatsApp('IL.123', undefined, 'IL.123')).id === mira.id && DB.user.length === count, 'a known number or BSUID made another account');
   });
 
-  await check('#5 a sign-up on famcal.bot: after the ban check, one transaction makes the user (the typed name, the page language, the defaults, no chat, and the gender chosen at sign-up (female here)) and its way (used now), then one primary calendar; the log says via web-email / web-google; web_signup is recorded with the way', async () => {
+  await check('#5 a sign-up on zehayom.app: after the ban check, one transaction makes the user (the typed name, the page language, the defaults, no chat, and the gender chosen at sign-up (female here)) and its way (used now), then one primary calendar; the log says via web-email / web-google; web_signup is recorded with the way', async () => {
     seed();
     prismaCalls.length = 0;
     const dana = await users.createAccount({ via: 'web', gender: 'female', way: { kind: 'email', subject: 'dana@example.com', address: 'dana@example.com' }, name: 'Dana', language: 'he' });

@@ -384,7 +384,7 @@ async function runChecks(): Promise<void> {
     if (o.auth !== undefined) headers.authorization = o.auth;
     else if (o.key) headers.authorization = `Bearer ${o.key}`;
     if (o.origin) headers.origin = o.origin;
-    const request = new Request(`https://famcal.bot${url}`, { method: o.method ?? 'GET', headers });
+    const request = new Request(`https://zehayom.app${url}`, { method: o.method ?? 'GET', headers });
     const pathname = new URL(request.url).pathname;
     const route = pathname === '/api/v1/shabbat' ? routes.shabbat : pathname === '/api/v1/day' ? routes.day : routes.rest;
     const res: Response = await (o.method === 'OPTIONS' ? route.OPTIONS(request) : route.GET(request));

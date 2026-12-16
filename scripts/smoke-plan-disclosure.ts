@@ -81,14 +81,14 @@ async function main() {
   const D = await import('../src/lib/plan-disclosure');
 
   await check('D1 the policy pages in each language: English unprefixed, /he and /ru prefixed, the site\'s pageUrl; an unknown or missing language is English', () => {
-    const want: Record<Locale, string> = { en: 'https://famcal.bot', he: 'https://famcal.bot/he', ru: 'https://famcal.bot/ru' };
+    const want: Record<Locale, string> = { en: 'https://zehayom.app', he: 'https://zehayom.app/he', ru: 'https://zehayom.app/ru' };
     for (const l of LOCALES) {
       for (const page of ['terms', 'privacy'] as const) {
         assert(D.policyUrl(page, l) === `${want[l]}/${page}`, `${l} ${page}: ${D.policyUrl(page, l)}`);
         assert(D.policyUrl(page, l) === pageUrl(l, `/${page}`), `${l} ${page}: not the site's pageUrl`);
       }
     }
-    for (const odd of ['fr', '', null, undefined, 'Hebrew']) assert(D.policyUrl('terms', odd) === 'https://famcal.bot/terms', `${show(odd)}: ${D.policyUrl('terms', odd)}`);
+    for (const odd of ['fr', '', null, undefined, 'Hebrew']) assert(D.policyUrl('terms', odd) === 'https://zehayom.app/terms', `${show(odd)}: ${D.policyUrl('terms', odd)}`);
   });
 
   await check('D2 the two links: in Telegram an anchor each with its label, on one line; on WhatsApp "label: url" on a line each, plain text', () => {

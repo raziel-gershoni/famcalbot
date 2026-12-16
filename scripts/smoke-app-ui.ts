@@ -1203,7 +1203,7 @@ async function main() {
 
   await check("K17 CopyField: a field (label, value, a read-only input that reads left to right, a 44 px icon button named Copy link, a hidden status) whose tap writes the value to the clipboard, then says Copied (the button's name, the check mark and the status) for 2 seconds and goes back; with no clipboard, or one that rejects, it never says Copied, logs why ([copy] clipboard unavailable:), selects the input's whole text so a long press copies it, and throws nothing; a disabled field has a disabled button that copies nothing", async () => {
     installWindow();
-    const props = { label: 'Invite link', value: 'https://famcal.bot/en/invite/abc123', copyLabel: 'Copy link', copiedLabel: 'Copied' };
+    const props = { label: 'Invite link', value: 'https://zehayom.app/en/invite/abc123', copyLabel: 'Copy link', copiedLabel: 'Copied' };
     // Its parts, on the server
     const server = markupOf(renderToString(createElement(CopyField, props)));
     assert(server.startsWith('<div class="ch-copy-field"><input ') && server.includes('class="ch-copy-field-input"') && /readonly=""/i.test(server) && server.includes('dir="ltr"'), `the server markup: ${server.slice(0, 240)}`);

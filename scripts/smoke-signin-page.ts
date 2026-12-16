@@ -326,7 +326,7 @@ async function main() {
       const st = s.status as Row;
       const noAccount = await signin(locale, { status: 'no-account' });
       common(locale, noAccount, 'no-account');
-      // Sign-up open (Google): the page leads with the famcal.bot account line and says new people can create an account
+      // Sign-up open (Google): the page leads with the zehayom.app account line and says new people can create an account
       const newHere = word(locale, 'site.signin.status.noAccount.newHereSignUp', { ways: 'google' });
       for (const w of [st.noAccount.title, st.noAccount.webAccount, st.noAccount.body, st.noAccount.whatsapp, st.noAccount.whatsappButton, newHere, s.retry]) assert(textOf(noAccount).includes(w), `${locale} no-account: no "${w}"`);
       assert(textOf(noAccount).indexOf(st.noAccount.webAccount) < textOf(noAccount).indexOf(st.noAccount.body) && !textOf(noAccount).includes(st.noAccount.newHere), `${locale} no-account: the lead line or the old new-here line`);
@@ -341,7 +341,7 @@ async function main() {
         const html = await signin(locale, { status });
         common(locale, html, status);
         assert(textOf(html).includes(st[key].title) && ways(html).length === 0, `${locale} ${status}: ${textOf(html).slice(0, 200)}`);
-        if (status === 'suspended' || status === 'blocked') assert(html.includes('href="mailto:privacy@famcal.bot"') && textOf(html).includes('privacy@famcal.bot'), `${locale} ${status}: no contact address`);
+        if (status === 'suspended' || status === 'blocked') assert(html.includes('href="mailto:privacy@zehayom.app"') && textOf(html).includes('privacy@zehayom.app'), `${locale} ${status}: no contact address`);
         else assert(textOf(html).includes(st[key].body), `${locale} ${status}: the body`);
         assert(attrs(html, 'a').some((a) => decodeEntities(attr(a, 'href') ?? '') === `${prefix(locale)}/signin`), `${locale} ${status}: no way back to the ways`);
       }
@@ -363,14 +363,14 @@ async function main() {
   function openClient(locale: Locale, opts: { inApp?: boolean; miniApp?: boolean; siteKey?: string; invite?: string } = {}) {
     installWindow();
     assigned.length = 0;
-    fakeWindow.location = { hash: '', origin: 'https://famcal.bot', href: 'https://famcal.bot/signin', assign: (u: string) => void assigned.push(u) };
+    fakeWindow.location = { hash: '', origin: 'https://zehayom.app', href: 'https://zehayom.app/signin', assign: (u: string) => void assigned.push(u) };
     if (opts.inApp) fakeWindow.TelegramWebviewProxy = {};
     else delete fakeWindow.TelegramWebviewProxy;
     fakeWindow.Telegram = opts.miniApp ? { WebApp: fakeTelegram([], '7.7') } : undefined;
     const props = {
       ways: { telegram: true, google: true, email: true },
       telegramAppUrl: 'https://t.me/family_calendar_telegram_bot?start=dashboard',
-      pageAddress: `famcal.bot${prefix(locale)}/signin`,
+      pageAddress: `zehayom.app${prefix(locale)}/signin`,
       ...(opts.siteKey ? { turnstileSiteKey: opts.siteKey } : {}),
       ...(opts.invite ? { invite: opts.invite } : {}),
     };
@@ -630,7 +630,7 @@ async function main() {
           assert(flat(m.container).includes(s.telegramInAppNote) && !flat(m.container).includes(s.telegramNote), `${locale} ${where}: Telegram's note`);
           assert(!way(m, 'google'), `${locale} ${where}: a Google link inside Telegram`);
           const notice = byClass(m, 'site-signin-notice')[0];
-          assert(notice && flat(notice).includes(s.googleInApp) && flat(notice).includes(`famcal.bot${prefix(locale)}/signin`), `${locale} ${where}: Google's notice ${notice && flat(notice)}`);
+          assert(notice && flat(notice).includes(s.googleInApp) && flat(notice).includes(`zehayom.app${prefix(locale)}/signin`), `${locale} ${where}: Google's notice ${notice && flat(notice)}`);
           assert(way(m, 'email'), `${locale} ${where}: no email way`);
           // No OIDC flow: no link to a start route anywhere, and tapping Telegram's way asks the server for nothing and navigates nowhere in this page
           const starts = elements(m.container).filter((e) => (e.getAttribute('href') ?? '').startsWith('/api/auth/'));
@@ -686,7 +686,7 @@ async function main() {
       // Continue
       installWindow();
       assigned.length = 0;
-      fakeWindow.location = { hash: '', origin: 'https://famcal.bot', href: 'https://famcal.bot/signin', assign: (u: string) => void assigned.push(u) };
+      fakeWindow.location = { hash: '', origin: 'https://zehayom.app', href: 'https://zehayom.app/signin', assign: (u: string) => void assigned.push(u) };
       const m = mount(h(NextIntlClientProvider, { locale, timeZone: 'Asia/Jerusalem', messages: { site: messages[locale].site } } as never, h(AddGoogleClient, { token: TOKEN })) as unknown as ReactElement);
       try {
         const button = () => way(m, 'google') as FakeElement;
@@ -745,8 +745,8 @@ async function main() {
     reloads.length = 0;
     fakeWindow.location = {
       hash: '',
-      origin: 'https://famcal.bot',
-      href: `https://famcal.bot${prefix(locale)}/signup`,
+      origin: 'https://zehayom.app',
+      href: `https://zehayom.app${prefix(locale)}/signup`,
       assign: (u: string) => void assigned.push(u),
       reload: () => void reloads.push(locale),
     };
@@ -919,10 +919,10 @@ async function main() {
     for (const locale of LOCALES) {
       installWindow();
       assigned.length = 0;
-      fakeWindow.location = { hash: '', origin: 'https://famcal.bot', href: 'https://famcal.bot/signin', assign: (u: string) => void assigned.push(u) };
+      fakeWindow.location = { hash: '', origin: 'https://zehayom.app', href: 'https://zehayom.app/signin', assign: (u: string) => void assigned.push(u) };
       delete fakeWindow.TelegramWebviewProxy;
       fakeWindow.Telegram = undefined;
-      const props = { ways: { telegram: false, google: false, email: true }, telegramAppUrl: '', pageAddress: `famcal.bot${prefix(locale)}/signin` };
+      const props = { ways: { telegram: false, google: false, email: true }, telegramAppUrl: '', pageAddress: `zehayom.app${prefix(locale)}/signin` };
       for (const [answerWay, status] of [['google', 'exists-google'], ['email', 'exists-email']] as const) {
         assigned.length = 0;
         const m = mount(h(NextIntlClientProvider, { locale, timeZone: 'Asia/Jerusalem', messages: { site: messages[locale].site } } as never, h(SignInClient, props)) as unknown as ReactElement);
@@ -1131,10 +1131,10 @@ async function main() {
         assert(flat(m.container).includes(s.emailSentOpen) && !flat(m.container).includes(s.emailSent), `${locale}: the sent line ${flat(m.container).slice(0, 200)}`);
         m.input(inputOf(m), '123456');
         assigned.length = 0;
-        routes = { 'POST /api/auth/email/verify': () => json({ ok: true, redirect: `https://famcal.bot/${locale}/signup` }) };
+        routes = { 'POST /api/auth/email/verify': () => json({ ok: true, redirect: `https://zehayom.app/${locale}/signup` }) };
         m.submit(formOf(m));
         await settle();
-        assert(show(assigned) === show([`https://famcal.bot/${locale}/signup`]), `${locale}: the sign-up page ${show(assigned)}`);
+        assert(show(assigned) === show([`https://zehayom.app/${locale}/signup`]), `${locale}: the sign-up page ${show(assigned)}`);
       } finally {
         m.unmount();
       }

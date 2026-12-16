@@ -240,14 +240,14 @@ async function main(): Promise<void> {
     assert(met.roundedCoordinate(32.0853) === '32.09' && met.roundedCoordinate(-74.006) === '-74.01' && met.roundedCoordinate(-0.004) === '0.00' && met.roundedCoordinate(51.5) === '51.50', 'rounding');
   });
 
-  await check('MET\'s rules: one request with FamCal\'s User-Agent, the place at 2 decimals and no timeout of our own; none while the answer is fresh (Expires); after it, If-Modified-Since with its Last-Modified, and a 304 keeps the stored answer with its new Expires; one Redis key per rounded place', async () => {
+  await check('MET\'s rules: one request with ZeHayom\'s User-Agent, the place at 2 decimals and no timeout of our own; none while the answer is fresh (Expires); after it, If-Modified-Since with its Last-Modified, and a 304 keeps the stored answer with its new Expires; one Redis key per rounded place', async () => {
     reset();
     answer = () => metOk(MET_TLV, 'Sat, 31 Oct 2026 18:00:00 GMT');
     const first = await ask();
     assert(nRequests() === 1, `${nRequests()} requests`);
     const url = new URL(requests[0].url);
     assert(url.origin + url.pathname === 'https://api.met.no/weatherapi/locationforecast/2.0/complete' && url.searchParams.get('lat') === '32.09' && url.searchParams.get('lon') === '34.78' && [...url.searchParams.keys()].length === 2, `url ${requests[0].url}`);
-    assert(requests[0].headers['user-agent'] === 'FamCal/1.0 (+https://famcal.bot)' && !('if-modified-since' in requests[0].headers), `headers ${show(requests[0].headers)}`);
+    assert(requests[0].headers['user-agent'] === 'ZeHayom/1.0 (+https://zehayom.app)' && !('if-modified-since' in requests[0].headers), `headers ${show(requests[0].headers)}`);
     assert(requests[0].signal === undefined, 'the request carries a signal: a timeout of our own');
     assert(show([...redisStore.keys()]) === show(['weather:met:32.09,34.78']), `keys ${show([...redisStore.keys()])}`);
     clock = Date.parse('2026-10-31T17:59:00Z');

@@ -102,9 +102,9 @@ async function main() {
     const out = scrub.scrubServerEvent({
       request: {
         method: 'POST',
-        url: 'https://famcal.bot/api/webhook',
+        url: 'https://zehayom.app/api/webhook',
         headers: {
-          host: 'famcal.bot',
+          host: 'zehayom.app',
           Authorization: `Bearer ${CRON}`,
           'X-Telegram-Bot-Api-Secret-Token': TG_SECRET,
           'content-type': 'application/json',
@@ -112,17 +112,17 @@ async function main() {
       },
     });
     assert(leaks(out).length === 0, `leaks ${leaks(out).join(', ')}: ${show(out)}`);
-    assert(show(out.request.headers) === show({ host: 'famcal.bot', 'content-type': 'application/json' }), `headers ${show(out.request.headers)}`);
+    assert(show(out.request.headers) === show({ host: 'zehayom.app', 'content-type': 'application/json' }), `headers ${show(out.request.headers)}`);
   });
 
   await check('#2 server event: secret, sig and hub.verify_token query values scrubbed in url, query_string (string, object, pairs) and the nextjs request path; other values kept', () => {
     const query = `user_id=9&secret=${CRON}&sig=${SIG}&ts=1760000000&hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=ch-1&signal=on`;
     const want = 'user_id=9&secret=[scrubbed]&sig=[scrubbed]&ts=1760000000&hub.mode=subscribe&hub.verify_token=[scrubbed]&hub.challenge=ch-1&signal=on';
     const out = scrub.scrubServerEvent({
-      request: { url: `https://famcal.bot/api/weather-image?${query}`, query_string: query },
+      request: { url: `https://zehayom.app/api/weather-image?${query}`, query_string: query },
       contexts: { nextjs: { request_path: `/api/weather-image?${query}` } },
     });
-    assert(out.request.url === `https://famcal.bot/api/weather-image?${want}`, `url ${out.request.url}`);
+    assert(out.request.url === `https://zehayom.app/api/weather-image?${want}`, `url ${out.request.url}`);
     assert(out.request.query_string === want, `query_string ${out.request.query_string}`);
     assert(out.contexts.nextjs.request_path === `/api/weather-image?${want}`, `request_path ${out.contexts.nextjs.request_path}`);
     const obj = scrub.scrubServerEvent({ request: { query_string: { user_id: '9', secret: CRON, sig: SIG, 'hub.verify_token': VERIFY, ts: '1' } } }).request.query_string;
@@ -136,8 +136,8 @@ async function main() {
     assert(plain === 'https://api.telegram.org/bot[scrubbed]/sendMessage?chat_id=9', `plain ${plain}`);
     const encoded = scrub.scrubServerEvent({ request: { url: `https://api.telegram.org/bot${BOT_TOKEN.replace(':', '%3A')}/getMe` } }).request.url;
     assert(encoded === 'https://api.telegram.org/bot[scrubbed]/getMe', `encoded ${encoded}`);
-    const untouched = scrub.scrubServerEvent({ request: { url: 'https://famcal.bot/robots.txt?about=bots' } }).request.url;
-    assert(untouched === 'https://famcal.bot/robots.txt?about=bots', `untouched ${untouched}`);
+    const untouched = scrub.scrubServerEvent({ request: { url: 'https://zehayom.app/robots.txt?about=bots' } }).request.url;
+    assert(untouched === 'https://zehayom.app/robots.txt?about=bots', `untouched ${untouched}`);
   });
 
   await check('#4 server transaction: span descriptions and URL attributes scrubbed; the secret header attributes dropped, in the trace context and in each span', () => {
@@ -148,7 +148,7 @@ async function main() {
       'http.request.header.x-telegram-bot-api-secret-token': TG_SECRET,
       'http.request.header.user_agent': 'TelegramBot',
       'url.full': `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`,
-      'http.url': `https://famcal.bot/api/reminders?secret=${CRON}`,
+      'http.url': `https://zehayom.app/api/reminders?secret=${CRON}`,
     });
     const out = scrub.scrubServerTransaction({
       type: 'transaction',
@@ -160,7 +160,7 @@ async function main() {
       const keys = Object.keys(d).sort();
       assert(show(keys) === show(['http.method', 'http.request.header.user_agent', 'http.url', 'url.full']), `${where} keys ${show(keys)}`);
       assert(d['url.full'] === 'https://api.telegram.org/bot[scrubbed]/sendMessage', `${where} url.full ${d['url.full']}`);
-      assert(d['http.url'] === 'https://famcal.bot/api/reminders?secret=[scrubbed]', `${where} http.url ${d['http.url']}`);
+      assert(d['http.url'] === 'https://zehayom.app/api/reminders?secret=[scrubbed]', `${where} http.url ${d['http.url']}`);
     }
     assert(out.spans[0].description === 'POST https://api.telegram.org/bot[scrubbed]/sendMessage', `description ${out.spans[0].description}`);
   });
@@ -173,8 +173,8 @@ async function main() {
     assert(typeof before === 'function', 'sentry.server.config.ts has no beforeBreadcrumb');
     const http = before({ category: 'http', type: 'http', data: { url: `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, method: 'POST', status_code: 200 } }, {});
     assert(show(http) === show({ category: 'http', type: 'http', data: { url: 'https://api.telegram.org/bot[scrubbed]/sendMessage', method: 'POST', status_code: 200 } }), `http ${show(http)}`);
-    const fetchCrumb = before({ category: 'fetch', data: { url: `https://famcal.bot/api/weather-image?user_id=9&sig=${SIG}`, method: 'GET' } }, {});
-    assert(fetchCrumb.data.url === 'https://famcal.bot/api/weather-image?user_id=9&sig=[scrubbed]', `fetch ${show(fetchCrumb)}`);
+    const fetchCrumb = before({ category: 'fetch', data: { url: `https://zehayom.app/api/weather-image?user_id=9&sig=${SIG}`, method: 'GET' } }, {});
+    assert(fetchCrumb.data.url === 'https://zehayom.app/api/weather-image?user_id=9&sig=[scrubbed]', `fetch ${show(fetchCrumb)}`);
     const consoleCrumb = before({ category: 'console', message: `request to https://api.telegram.org/bot${BOT_TOKEN}/getMe failed`, data: { arguments: ['x'] } }, {});
     assert(consoleCrumb.message === 'request to https://api.telegram.org/bot[scrubbed]/getMe failed', `console ${show(consoleCrumb)}`);
     assert(show(consoleCrumb.data) === show({ arguments: ['x'] }), `console data ${show(consoleCrumb.data)}`);
@@ -203,24 +203,24 @@ async function main() {
     assert(!/\bimport\b[^;]*['"]dotenv['"]|require\(\s*['"]dotenv|dotenv\.config\s*\(/.test(src), 'setup-webhook still loads dotenv');
     const build = hook.buildSetWebhookParams;
     assert(typeof build === 'function', 'buildSetWebhookParams is not exported');
-    const ok = build({ TELEGRAM_WEBHOOK_SECRET: 'Ab_9-z' }, 'https://famcal.bot/api/webhook');
-    assert(show(ok) === show({ url: 'https://famcal.bot/api/webhook', secret_token: 'Ab_9-z' }), `params ${show(ok)}`);
+    const ok = build({ TELEGRAM_WEBHOOK_SECRET: 'Ab_9-z' }, 'https://zehayom.app/api/webhook');
+    assert(show(ok) === show({ url: 'https://zehayom.app/api/webhook', secret_token: 'Ab_9-z' }), `params ${show(ok)}`);
     const throwsFor = (env: Row, url: string | undefined) => { try { build(env, url); return false; } catch { return true; } };
     const bad: [string, Row, string | undefined][] = [
-      ['secret unset', {}, 'https://famcal.bot/api/webhook'],
-      ['secret empty', { TELEGRAM_WEBHOOK_SECRET: '' }, 'https://famcal.bot/api/webhook'],
-      ['secret with a space', { TELEGRAM_WEBHOOK_SECRET: 'a b' }, 'https://famcal.bot/api/webhook'],
-      ['secret with a colon', { TELEGRAM_WEBHOOK_SECRET: 'a:b' }, 'https://famcal.bot/api/webhook'],
-      ['secret of 257 characters', { TELEGRAM_WEBHOOK_SECRET: 'a'.repeat(257) }, 'https://famcal.bot/api/webhook'],
+      ['secret unset', {}, 'https://zehayom.app/api/webhook'],
+      ['secret empty', { TELEGRAM_WEBHOOK_SECRET: '' }, 'https://zehayom.app/api/webhook'],
+      ['secret with a space', { TELEGRAM_WEBHOOK_SECRET: 'a b' }, 'https://zehayom.app/api/webhook'],
+      ['secret with a colon', { TELEGRAM_WEBHOOK_SECRET: 'a:b' }, 'https://zehayom.app/api/webhook'],
+      ['secret of 257 characters', { TELEGRAM_WEBHOOK_SECRET: 'a'.repeat(257) }, 'https://zehayom.app/api/webhook'],
       ['no URL', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, undefined],
-      ['http URL', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, 'http://famcal.bot/api/webhook'],
-      ['another path', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, 'https://famcal.bot/api/webhooks'],
-      ['a trailing slash', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, 'https://famcal.bot/api/webhook/'],
-      ['a query', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, 'https://famcal.bot/api/webhook?x=1'],
+      ['http URL', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, 'http://zehayom.app/api/webhook'],
+      ['another path', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, 'https://zehayom.app/api/webhooks'],
+      ['a trailing slash', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, 'https://zehayom.app/api/webhook/'],
+      ['a query', { TELEGRAM_WEBHOOK_SECRET: 'abc' }, 'https://zehayom.app/api/webhook?x=1'],
     ];
     const accepted = bad.filter(([, env, url]) => !throwsFor(env, url)).map(([name]) => name);
     assert(accepted.length === 0, `accepted: ${accepted.join(', ')}`);
-    assert(!throwsFor({ TELEGRAM_WEBHOOK_SECRET: 'a'.repeat(256) }, 'https://famcal.bot/api/webhook'), 'a 256-character secret was refused');
+    assert(!throwsFor({ TELEGRAM_WEBHOOK_SECRET: 'a'.repeat(256) }, 'https://zehayom.app/api/webhook'), 'a 256-character secret was refused');
   });
 
   await check('#7 setup-webhook run(): a missing token or secret, or a bad URL, exits 1 before any call; set does getMe, setWebhook, getWebhookInfo and never prints the token or the secret', async () => {
@@ -238,7 +238,7 @@ async function main() {
           if (method === fail) throw new Error(`Telegram said no to bot${BOT_TOKEN} with ${TG_SECRET}`);
           if (method === 'getMe') return { id: 1, is_bot: true, username: 'FamCalTestBot' };
           if (method === 'getWebhookInfo') {
-            return { url: 'https://famcal.bot/api/webhook', pending_update_count: 3, last_error_date: 1760000000, last_error_message: 'Wrong response from the webhook: 401 Unauthorized' };
+            return { url: 'https://zehayom.app/api/webhook', pending_update_count: 3, last_error_date: 1760000000, last_error_message: 'Wrong response from the webhook: 401 Unauthorized' };
           }
           return true;
         };
@@ -248,10 +248,10 @@ async function main() {
     };
 
     for (const [name, e, args] of [
-      ['no token', { TELEGRAM_WEBHOOK_SECRET: TG_SECRET }, ['set', 'https://famcal.bot/api/webhook']],
+      ['no token', { TELEGRAM_WEBHOOK_SECRET: TG_SECRET }, ['set', 'https://zehayom.app/api/webhook']],
       ['no secret', { TELEGRAM_BOT_TOKEN: BOT_TOKEN }, ['get']],
-      ['bad URL', env, ['set', 'https://famcal.bot/api/other']],
-      ['bad secret', { ...env, TELEGRAM_WEBHOOK_SECRET: 'has space' }, ['set', 'https://famcal.bot/api/webhook']],
+      ['bad URL', env, ['set', 'https://zehayom.app/api/other']],
+      ['bad secret', { ...env, TELEGRAM_WEBHOOK_SECRET: 'has space' }, ['set', 'https://zehayom.app/api/webhook']],
     ] as [string, Row, string[]][]) {
       const s = session();
       const code = await run(args, e, s.makeCall, s.log, s.log);
@@ -260,18 +260,18 @@ async function main() {
     }
 
     const set = session();
-    const code = await run(['set', 'https://famcal.bot/api/webhook'], env, set.makeCall, set.log, set.log);
+    const code = await run(['set', 'https://zehayom.app/api/webhook'], env, set.makeCall, set.log, set.log);
     assert(code === 0, `set: exit ${code}; ${show(set.lines)}`);
     assert(show(set.calls.map(c => c.method)) === show(['getMe', 'setWebhook', 'getWebhookInfo']), `calls ${show(set.calls.map(c => c.method))}`);
-    assert(show(set.calls[1].params) === show({ url: 'https://famcal.bot/api/webhook', secret_token: TG_SECRET }), `setWebhook params ${show(set.calls[1].params)}`);
+    assert(show(set.calls[1].params) === show({ url: 'https://zehayom.app/api/webhook', secret_token: TG_SECRET }), `setWebhook params ${show(set.calls[1].params)}`);
     const out = set.lines.join('\n');
-    for (const want of ['@FamCalTestBot', 'https://famcal.bot/api/webhook', '3', 'Wrong response from the webhook: 401 Unauthorized']) {
+    for (const want of ['@FamCalTestBot', 'https://zehayom.app/api/webhook', '3', 'Wrong response from the webhook: 401 Unauthorized']) {
       assert(out.includes(want), `output lacks ${want}: ${out}`);
     }
     assert(leaks(out).length === 0 && !out.includes(TG_SECRET), `output leaks: ${out}`);
 
     const failing = session('setWebhook');
-    const failCode = await run(['set', 'https://famcal.bot/api/webhook'], env, failing.makeCall, failing.log, failing.log);
+    const failCode = await run(['set', 'https://zehayom.app/api/webhook'], env, failing.makeCall, failing.log, failing.log);
     const failOut = failing.lines.join('\n');
     assert(failCode === 1, `failed setWebhook: exit ${failCode}`);
     assert(/Telegram said no/.test(failOut) && leaks(failOut).length === 0 && !failOut.includes(TG_SECRET), `failure output: ${failOut}`);

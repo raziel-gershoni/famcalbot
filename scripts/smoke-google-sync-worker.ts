@@ -801,7 +801,7 @@ async function main() {
 
   // ---- Calendars ----
 
-  await check('calendars: a new copy (creating, no Google calendar) is made "FamCal · Home" in the user\'s zone, its description in the user\'s language ending with [famcal:<linkId>], no calendarList write (Google refuses it for this grant; the copies carry no alerts themselves), then ok with its id, name and the token\'s account', async () => {
+  await check('calendars: a new copy (creating, no Google calendar) is made "ZeHayom · Home" in the user\'s zone, its description in the user\'s language ending with [famcal:<linkId>], no calendarList write (Google refuses it for this grant; the copies carry no alerts themselves), then ok with its id, name and the token\'s account', async () => {
     seed();
     DB.googleSyncLink.push(linkRow('L', TAL, 'home', { state: 'creating', googleAccount: null, backfilledAt: null, dirtySeq: 1 }));
     seriesRow('one', 'home');
@@ -809,8 +809,8 @@ async function main() {
     const made = [...google.calendars.values()];
     assert(made.length === 1 && gcalls('calendars.insert').length === 1, `calendars ${show(made)} calls ${show(google.calls)}`);
     const c = made[0];
-    assert(c.summary === 'FamCal · Home' && c.timeZone === IL, `summary/zone ${show(c)}`);
-    assert(c.description.startsWith('FamCal keeps this calendar in step with your FamCal calendar “Home”') && c.description.endsWith('\n\n[famcal:L]'), `description ${show(c.description)}`);
+    assert(c.summary === 'ZeHayom · Home' && c.timeZone === IL, `summary/zone ${show(c)}`);
+    assert(c.description.startsWith('ZeHayom keeps this calendar in step with your ZeHayom calendar “Home”') && c.description.endsWith('\n\n[famcal:L]'), `description ${show(c.description)}`);
     assert(gcalls('calendarList.patch').length === 0, `a calendarList write: ${show(google.calls)}`);
     const l = link('L');
     assert(l.state === 'ok' && l.googleCalendarId === c.id && l.pushedName === 'Home' && l.googleAccount === ACCOUNT && l.pushedSeq === 1, `link ${show(l)}`);
@@ -824,13 +824,13 @@ async function main() {
     DB.googleSyncLink.push(linkRow('L', TAL, 'home', { state: 'creating', backfilledAt: null }));
     await pass();
     const c = [...google.calendars.values()][0];
-    assert(c?.summary === 'FamCal · ⁨בית⁩' && c.description.includes('FamCal מעדכן את היומן הזה') && c.description.endsWith('[famcal:L]'), `he ${show(c)}`);
+    assert(c?.summary === 'זה היום · ⁨בית⁩' && c.description.includes('״זה היום״ מעדכן את היומן הזה') && c.description.endsWith('[famcal:L]'), `he ${show(c)}`);
     seed();
-    googleCalendar('mine', null, { summary: 'FamCal · Home', description: 'my own' });
+    googleCalendar('mine', null, { summary: 'ZeHayom · Home', description: 'my own' });
     DB.googleSyncLink.push(linkRow('L', TAL, 'home', { state: 'creating', backfilledAt: null }));
     await pass();
     const made = [...google.calendars.values()].filter((x) => x.id !== 'mine');
-    assert(made.length === 1 && made[0].summary === 'FamCal · Home (2)', `clash ${show(made)}`);
+    assert(made.length === 1 && made[0].summary === 'ZeHayom · Home (2)', `clash ${show(made)}`);
   });
 
   await check('calendars: a retry while creating finds the calendar by its token in the calendar list and adopts it: no second calendar', async () => {
@@ -847,7 +847,7 @@ async function main() {
     seedCopy({ pushedName: 'Old', dirtySeq: 3, pushedSeq: 2 });
     await pass();
     const c = google.calendars.get('g-home')!;
-    assert(c.summary === 'FamCal · Home' && c.description.includes('“Home”') && c.description.endsWith('[famcal:L]'), `calendar ${show(c)}`);
+    assert(c.summary === 'ZeHayom · Home' && c.description.includes('“Home”') && c.description.endsWith('[famcal:L]'), `calendar ${show(c)}`);
     assert(link('L').pushedName === 'Home' && link('L').pushedSeq === 3, `link ${show(link('L'))}`);
     google.calls = [];
     await pass();
@@ -913,10 +913,10 @@ async function main() {
     assert(link('L').state === 'error' && link('L').lastError === 'not_our_calendar' && captured.some((x) => x.ctx === 'google-sync-turn-off' && x.level === 'error'), `link ${show(link('L'))} captured ${show(captured)}`);
   });
 
-  await check('Keep: the description says FamCal no longer updates it (the token kept); the calendar and its events stay', async () => {
+  await check('Keep: the description says ZeHayom no longer updates it (the token kept); the calendar and its events stay', async () => {
     const c = seedTurnOff('keep');
     await pass();
-    assert(c.description === "FamCal no longer updates this calendar. It's yours to keep, change or delete.\n\n[famcal:L]", `description ${show(c.description)}`);
+    assert(c.description === "ZeHayom no longer updates this calendar. It's yours to keep, change or delete.\n\n[famcal:L]", `description ${show(c.description)}`);
     assert(google.calendars.has('g-home') && c.events.get('evl')!.status === 'confirmed' && gcalls('calendars.delete').length === 0, `calls ${show(google.calls)}`);
     assert(link('L').pushedSeq === 2 && table('googleSyncItem').length === 1, `link ${show(link('L'))}`);
   });
@@ -948,7 +948,7 @@ async function main() {
     itemRow('L', 'one', { googleEventId: old, dirtySeq: 2, pushedSeq: 1, masterHash: null, slotHashes: {} });
     seriesRow('two', 'home', { title: TITLES[3] });
     await pass();
-    assert(gcalls('calendars.insert').length === 0 && c.description.includes('FamCal keeps this calendar'), `calls ${show(google.calls)} ${show(c.description)}`);
+    assert(gcalls('calendars.insert').length === 0 && c.description.includes('ZeHayom keeps this calendar'), `calls ${show(google.calls)} ${show(c.description)}`);
     assert(c.events.get(old)!.status === 'cancelled' && c.events.get(eventId('L', 'one', 1))?.status === 'confirmed' && item('one')!.generation === 1, `events ${show(gEvents())}`);
     assert(link('L').backfilledAt?.getTime() === NOW.getTime() && item('two')?.pushedSeq === item('two')?.dirtySeq && c.events.has(eventId('L', 'two', 0)), `backfill ${show(DB.googleSyncItem)}`);
   });
@@ -1559,7 +1559,7 @@ async function main() {
     assert(sent.length === 1, `a second message in one outage ${show(sent)}`);
   });
 
-  await check('token: an account with no chat (made on famcal.bot) gets no reconnect message and no notified stamp, and the skip is logged with its id (web sign-up plan, Task 12); the copies still go to token', async () => {
+  await check('token: an account with no chat (made on zehayom.app) gets no reconnect message and no notified stamp, and the skip is logged with its id (web sign-up plan, Task 12); the copies still go to token', async () => {
     seedCopy();
     Object.assign(DB.user[0], { googleRefreshToken: '', telegramId: null, whatsappPhone: null, whatsappBsuid: null });
     seriesRow('a', 'home');
@@ -1571,7 +1571,7 @@ async function main() {
     assert(logs.includes(`[google-sync] user ${TAL}: no chat; no reconnect message`), `logged: ${show(logs.filter((l) => l.startsWith('[google-sync]')))}`);
   });
 
-  /** An account made on famcal.bot (no chat) with `devices` browsers that have notifications on. */
+  /** An account made on zehayom.app (no chat) with `devices` browsers that have notifications on. */
   const webAccount = (devices: number, o: Row = {}) =>
     Object.assign(DB.user[0], { googleRefreshToken: '', telegramId: null, whatsappPhone: null, whatsappBsuid: null, _count: { pushDevices: devices }, ...o });
   // Read through functions: TypeScript would narrow a repeated `pushCalls.length` or `sent[0].via` after the first assert
@@ -1594,7 +1594,7 @@ async function main() {
     const { url, ...rest } = pushCalls[0].input;
     assert(show(rest) === show({
       kind: 'reconnect', title: 'Copies to Google are paused',
-      body: 'FamCal can\'t reach your Google Calendar right now, so your FamCal calendars aren\'t being copied there.', tag: 'google-reconnect', lang: 'en',
+      body: 'ZeHayom can\'t reach your Google Calendar right now, so your ZeHayom calendars aren\'t being copied there.', tag: 'google-reconnect', lang: 'en',
     }), `input ${show(rest)}`);
     assert(String(url).startsWith('http') && String(url).endsWith(`/refresh-token?user_id=${TAL}`), `url ${show(url)}`);
     assert(DB.user[0].googleSyncNotifiedAt?.getTime() === NOW.getTime(), 'not stamped told');
@@ -1845,7 +1845,7 @@ async function main() {
     insertRefused(2);
     await pass();
     assert(['L', 'L2', 'LK'].every((id) => link(id).state === 'ok' && link(id).lastError === 'token' && retryOf(id).startsWith('1:')), `links ${show(DB.googleSyncLink.map((l) => [l.id, l.state, l.lastError, retryOf(l.id)]))}`);
-    assert(link('LK').pushedSeq === 1 && !google.calendars.get('g-kids')!.description.startsWith('FamCal no longer updates'), `keep ${show(link('LK'))}`);
+    assert(link('LK').pushedSeq === 1 && !google.calendars.get('g-kids')!.description.startsWith('ZeHayom no longer updates'), `keep ${show(link('LK'))}`);
     // The turn-off's own account call, the token check, then the account check of the copies that are on.
     assert(gcalls('account').length === 3 && google.clients === 3, `account calls ${show(google.calls)} clients ${google.clients}`);
     assert(captured.filter((c) => c.ctx === 'google-sync-token-check').length === 1 && sent.length === 0, `captured ${show(captured)} sent ${show(sent)}`);
@@ -2187,7 +2187,7 @@ async function main() {
     const made = [...google.calendars.values()];
     assert(made.length === 1 && link('L').googleCalendarId === made[0].id, `link ${show(link('L'))} calendars ${show(made.map((c) => c.id))}`);
     const orphans = JSON.parse(redisStore.get('google-sync:orphans:1')?.value ?? '[]');
-    assert(show(orphans) === show(['FamCal · Home']), `orphans ${show(orphans)}`);
+    assert(show(orphans) === show(['ZeHayom · Home']), `orphans ${show(orphans)}`);
     assert(captured.some((c) => c.ctx === 'google-sync-orphan-calendar') && sent.length === 0, `captured ${show(captured)}`);
   });
 
@@ -2467,7 +2467,7 @@ async function main() {
     assert(!google.calendars.has('g-home') && link('L').pushedSeq === 2 && link('L').googleCalendarId === null, `remove ${show(link('L'))} ${show(google.calls)}`);
     seedCopy({ googleCalendarId: null, state: 'creating', enabled: false, unlinkChoice: 'keep', dirtySeq: 2, pushedSeq: 1 });
     await pass();
-    assert(google.calendars.get('g-home')!.description.startsWith('FamCal no longer updates') && link('L').googleCalendarId === 'g-home' && link('L').pushedSeq === 2, `keep ${show(link('L'))}`);
+    assert(google.calendars.get('g-home')!.description.startsWith('ZeHayom no longer updates') && link('L').googleCalendarId === 'g-home' && link('L').pushedSeq === 2, `keep ${show(link('L'))}`);
     seedCopy({ googleCalendarId: null, state: 'creating', enabled: false, unlinkChoice: 'remove', dirtySeq: 2, pushedSeq: 1 });
     google.calendars.delete('g-home');
     await pass();

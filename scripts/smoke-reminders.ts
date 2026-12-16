@@ -551,7 +551,7 @@ async function saveSettings(when: Date, telegramId: number, body: Record<string,
   console.log = () => {};
   try {
     clock = when.getTime();
-    const request = { url: `https://famcal.bot/api/settings?user_id=${telegramId}`, json: async () => body };
+    const request = { url: `https://zehayom.app/api/settings?user_id=${telegramId}`, json: async () => body };
     const response = (await route.POST(request as never)) as unknown as { status: number };
     assert(response.status === 200, `settings save returned ${response.status}`);
   } finally {
@@ -887,7 +887,7 @@ async function main() {
       const log = console.log;
       console.log = () => {};
       try {
-        const request = { url: 'https://famcal.bot/api/settings?user_id=1030', json: async () => body };
+        const request = { url: 'https://zehayom.app/api/settings?user_id=1030', json: async () => body };
         return ((await route.POST(request as never)) as unknown as { status: number }).status;
       } finally {
         console.log = log;

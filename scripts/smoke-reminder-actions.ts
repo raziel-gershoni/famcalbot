@@ -617,7 +617,7 @@ async function main() {
     assert(sends().length === 0, json(botCalls));
   });
 
-  await check('who: a creator with no Telegram (an account made on famcal.bot) gets no note, and the skip is logged with the creator\'s id (web sign-up plan, Task 12); the Done stands', async () => {
+  await check('who: a creator with no Telegram (an account made on zehayom.app) gets no note, and the skip is logged with the creator\'s id (web sign-up plan, Task 12); the Done stands', async () => {
     reset();
     db.users.find((u) => u.id === RAZIEL)!.telegramId = null;
     const lines: string[] = [];

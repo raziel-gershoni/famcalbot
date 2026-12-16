@@ -102,9 +102,11 @@ async function main() {
         continue;
       }
       const draft = section.slice(at).split(/\n### /)[0] ?? '';
+      // The spec is a dated record and still says FamCal: it is read in the product's new name (the Hebrew rules of the rename: a prefix letter joins the opening gershayim)
+      const rebranded = (locale: Locale) => (locale === 'he' ? draft.replace(/([בלמשוכ])[-־]FamCal/g, '$1״זה היום״').replace(/FamCal/g, '״זה היום״') : draft.replace(/FamCal/g, 'ZeHayom'));
       for (const locale of LOCALES) {
         const op = ASK_LEGAL[locale].find(o => o.id === id);
-        if (!op || !('text' in op) || !draft.includes(`New: ${op.text}`)) problems.push(`${id} ${locale}: the spec's draft is not the messages' wording`);
+        if (!op || !('text' in op) || !rebranded(locale).includes(`New: ${op.text}`)) problems.push(`${id} ${locale}: the spec's draft is not the messages' wording`);
       }
     }
     assert(problems.length === 0, problems.join('\n'));

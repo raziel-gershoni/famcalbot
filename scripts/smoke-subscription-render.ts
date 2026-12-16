@@ -340,7 +340,7 @@ async function main() {
       assert(order.every((n, i) => n > 0 && (i === 0 || n > order[i - 1])), `${locale}: the order ${show(order)}`);
       assert(html.includes(`<h2 id=`) && html.includes(`${planName(locale, 'free')}</h2>`), `${locale}: the current plan's name is a heading`);
       if (locale !== 'en') {
-        const bare = text.replace(/Telegram|WhatsApp|FamCal|Pro/g, '');
+        const bare = text.replace(/Telegram|WhatsApp|ZeHayom|Pro/g, '');
         assert(!/[A-Za-z]/.test(bare), `${locale}: Latin letters in ${bare.match(/\S*[A-Za-z]\S*/g)?.slice(0, 5)}`);
       }
       // Counts and prices are left to right; the price is the locale's number, and a hidden sentence says it for a screen reader
@@ -755,7 +755,7 @@ async function main() {
         assert(terms && classes(terms).includes('ch-notice-action') && terms.getAttribute('type') === 'button', `${locale}: no Terms action`);
         tg.m.click(terms);
         assert(show(tg.calls.filter((c) => c.startsWith('openLink'))) === show([`openLink(${policyUrl('terms', locale)})`]), `${locale}: ${show(tg.calls.filter((c) => c.startsWith('openLink')))}`);
-        assert(policyUrl('terms', locale) === (locale === 'en' ? 'https://famcal.bot/terms' : `https://famcal.bot/${locale}/terms`), `${locale}: ${policyUrl('terms', locale)}`);
+        assert(policyUrl('terms', locale) === (locale === 'en' ? 'https://zehayom.app/terms' : `https://zehayom.app/${locale}/terms`), `${locale}: ${policyUrl('terms', locale)}`);
         assert(pushes.length === 0 && !tg.calls.includes('close()') && posts().length === 0, `${locale}: the Mini App moved: ${show({ pushes, calls: tg.calls, posts: posts().length })}`);
       } finally {
         close(tg);
@@ -769,7 +769,7 @@ async function main() {
       const terms = buttonsOf(browser.m).find((b) => flat(b) === word('ru', 'screen.termsLink'));
       assert(terms, 'no Terms action in a browser');
       browser.m.click(terms);
-      assert(show(opened) === show([['https://famcal.bot/ru/terms', '_blank', 'noopener,noreferrer']]), `the tab: ${show(opened)}`);
+      assert(show(opened) === show([['https://zehayom.app/ru/terms', '_blank', 'noopener,noreferrer']]), `the tab: ${show(opened)}`);
       assert(show(appLogs) === show([]), `logged: ${show(appLogs)}`);
     } finally {
       close(browser);

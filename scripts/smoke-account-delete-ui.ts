@@ -124,7 +124,7 @@ async function main() {
     installWindow();
     const w = globalThis as unknown as { window: Row; fetch: typeof fetch };
     const assigned: string[] = [];
-    (w.window as Row).location = { href: 'https://famcal.bot/en/settings', hash: '', assign: (u: string) => void assigned.push(u) };
+    (w.window as Row).location = { href: 'https://zehayom.app/en/settings', hash: '', assign: (u: string) => void assigned.push(u) };
     const origFetch = globalThis.fetch;
     const calls: { url: string; init: RequestInit }[] = [];
     for (const [status, want] of [[200, ad('en').doneTitle], [404, ad('en').goneTitle]] as const) {

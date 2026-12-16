@@ -1846,7 +1846,7 @@ async function main() {
     concurrent = null;
     assert(!deletedFirst && !userRow(W) && !syncRow('link-w'), `order ${show(gcalls)}; W ${show(userRow(W))}`);
     assert(!gcals.has('g-link-w') && gcalls.includes('calendars.delete google-rt-w'), `Remove ${show(gcalls)}`);
-    assert(gcals.get('g-link-k')!.description.endsWith('[famcal:link-k]') && gcals.get('g-link-k')!.description.startsWith('FamCal no longer updates') && gcalls.includes('calendars.patch google-rt-merged'), `Keep ${show(gcals.get('g-link-k'))} ${show(gcalls)}`);
+    assert(gcals.get('g-link-k')!.description.endsWith('[famcal:link-k]') && gcals.get('g-link-k')!.description.startsWith('ZeHayom no longer updates') && gcalls.includes('calendars.patch google-rt-merged'), `Keep ${show(gcals.get('g-link-k'))} ${show(gcalls)}`);
     assert(!gcalls.some(c => c.includes('link-done')) && gcals.get('g-link-done')!.description.startsWith('Kept.') && gcalls.filter(c => c.startsWith('calendars.get')).length === 2, `carried-out copy touched ${show(gcalls)}`);
   });
 
@@ -2037,7 +2037,7 @@ async function main() {
     assert(empty.success === true && DB.subscription.length === 1 && DB.subscription[0].id === 'sub-w' && DB.subscription[0].userId === T, `T with none: ${show(DB.subscription)}`);
   });
 
-  await check('#69 a W with no chat (made on famcal.bot) joins T through mergeAccounts: T keeps its own Telegram id, WhatsApp number and messagingPlatform; into a WhatsApp-only T, T stays WhatsApp-only and no menu button is set', async () => {
+  await check('#69 a W with no chat (made on zehayom.app) joins T through mergeAccounts: T keeps its own Telegram id, WhatsApp number and messagingPlatform; into a WhatsApp-only T, T stays WhatsApp-only and no menu button is set', async () => {
     const { mergeAccounts } = await load('src/services/account-linking.ts');
     /** menuButtons.length, not narrowed by the earlier check (tsc would read a later === 0 as impossible) */
     const menuCount = (): number => menuButtons.length;

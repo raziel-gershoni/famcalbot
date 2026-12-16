@@ -112,7 +112,7 @@ function open(locale: Locale, view: Row, opts: { telegram?: boolean } = {}) {
   installWindow();
   assigned.length = 0;
   sheetCalls.length = 0;
-  fakeWindow.location = { hash: '', origin: 'https://famcal.bot', assign: (u: string) => void assigned.push(u) };
+  fakeWindow.location = { hash: '', origin: 'https://zehayom.app', assign: (u: string) => void assigned.push(u) };
   const tgCalls: string[] = [];
   const tg = opts.telegram ? fakeTelegram(tgCalls, '7.7') : null;
   if (tg) tg.openLink = (url: string) => void tgCalls.push(`openLink(${url})`);
@@ -434,14 +434,14 @@ async function main() {
     await settle();
     try {
       // Task 6 answers the link absolute (buildUrl over localeHref, ?token=)
-      routes['POST /api/auth/google/add-link'] = () => json({ url: `https://famcal.bot/he/signin/add-google?token=${LINK_TOKEN}` });
+      routes['POST /api/auth/google/add-link'] = () => json({ url: `https://zehayom.app/he/signin/add-google?token=${LINK_TOKEN}` });
       tg.m.click(button(tg.m, w('he').googleAdd) as FakeElement);
       await settle();
       assert(last('/api/auth/google/add-link')?.url === '/api/auth/google/add-link?user_id=7' && show(last('/api/auth/google/add-link')?.body) === show({}), `the add-link request ${show(last('/api/auth/google/add-link'))}`);
       assert(dialog(tg.m)?.getAttribute('aria-label') === w('he').googleSheetTitle && flat(dialog(tg.m) as FakeElement).includes(w('he').googleSheetBody), 'no sheet inside Telegram');
       assert(!tg.tgCalls.some((c) => c.startsWith('openLink')), 'the link opened before the tap');
       tg.m.click(button(tg.m, w('he').googleOpen) as FakeElement);
-      assert(tg.tgCalls.includes(`openLink(https://famcal.bot/he/signin/add-google?token=${LINK_TOKEN})`), `openLink ${show(tg.tgCalls)}`);
+      assert(tg.tgCalls.includes(`openLink(https://zehayom.app/he/signin/add-google?token=${LINK_TOKEN})`), `openLink ${show(tg.tgCalls)}`);
       assert(!dialog(tg.m) && statusLine(tg.m).includes(w('he').googleOpened), 'after the tap');
     } finally {
       closeAll(tg);
@@ -453,7 +453,7 @@ async function main() {
       routes['POST /api/auth/google/add-link'] = () => json({ url: `/signin/add-google?token=${LINK_TOKEN}` });
       web.m.click(button(web.m, w('en').googleAdd) as FakeElement);
       await settle();
-      assert(show(assigned) === show([`https://famcal.bot/signin/add-google?token=${LINK_TOKEN}`]) && !dialog(web.m), `a browser ${show(assigned)}`);
+      assert(show(assigned) === show([`https://zehayom.app/signin/add-google?token=${LINK_TOKEN}`]) && !dialog(web.m), `a browser ${show(assigned)}`);
     } finally {
       closeAll(web);
     }

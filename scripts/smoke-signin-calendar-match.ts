@@ -58,7 +58,7 @@ async function main() {
   const location = (res: Row): string => res.headers.get('location') ?? '';
   /** Where a redirect goes, path and query (an absolute landing carries its locale prefix, English included: src/lib/web-session.ts). */
   const pathOf = (res: Row): string => {
-    const url = new URL(location(res), 'https://famcal.bot');
+    const url = new URL(location(res), 'https://zehayom.app');
     return `${url.pathname}${url.search}`;
   };
   let flows = 0;

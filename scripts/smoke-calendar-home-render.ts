@@ -1861,7 +1861,7 @@ async function main() {
       assert(after.indexOf('class="ch-head"') < after.indexOf('class="ch-agenda-region"') && after.indexOf('class="ch-agenda-region"') < after.indexOf('class="ch-handle"') && after.indexOf('class="ch-handle"') < after.indexOf('class="ch-agenda"'), 'the header, the region with its handle, then the Agenda');
       assert(closestClass(byClass(m.container, 'ch-agenda')[0] ?? null, 'ch-agenda-scroller') !== null, 'the Agenda scrolls inside the region');
       assertLacks(after, ['calendarHome.'], 'no untranslated key');
-      assertLacks(textOf(after), ['Open FamCal in Telegram'], 'inside Telegram, no Telegram banner');
+      assertLacks(textOf(after), ['Open ZeHayom in Telegram'], 'inside Telegram, no Telegram banner');
       assert(show(ranges()) === show(['famcal default']), `one request in all: ${show(ranges())}`);
     } finally {
       m.unmount();
@@ -2246,7 +2246,7 @@ async function main() {
       assert(dialog?.getAttribute('aria-label') === 'Send to chat' && dialog.getAttribute('aria-modal') === 'true', 'a modal dialog labelled Send to chat');
       assertHas(
         dialogText(m.container),
-        ['Send to chat FamCal sends it to your chat', 'Today’s summary Events and reminders for today', 'Tomorrow’s summary What’s coming up tomorrow', 'This week Coming up this week', `Next week · ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).formatRange(new Date('2026-10-18T12:00:00Z'), new Date('2026-10-24T12:00:00Z'))} Coming up next week`, 'Weather Today’s forecast', 'Close'],
+        ['Send to chat ZeHayom sends it to your chat', 'Today’s summary Events and reminders for today', 'Tomorrow’s summary What’s coming up tomorrow', 'This week Coming up this week', `Next week · ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).formatRange(new Date('2026-10-18T12:00:00Z'), new Date('2026-10-24T12:00:00Z'))} Coming up next week`, 'Weather Today’s forecast', 'Close'],
         'the options',
       );
       const order = elements(dialog).filter((e) => e.hasAttribute('data-send')).map((e) => e.getAttribute('data-send'));
@@ -2271,7 +2271,7 @@ async function main() {
       ['browser 200 (WhatsApp)', { status: 200, body: { success: true, platform: 'whatsapp' } }, 'tomorrow', 'Sent to WhatsApp', { command: 'summary', args: 'tmrw' }],
       ['browser 200 (Telegram)', { status: 200, body: { success: true, platform: 'telegram' } }, 'today', 'Sent to Telegram', { command: 'summary' }],
       ['browser 200 (no chat named)', { status: 200, body: { success: true } }, 'today', 'Sent. Check your chat', { command: 'summary' }],
-      ['400 wa_link_needed', { status: 400, body: { success: false, error: 'wa_link_needed' } }, 'weather', 'To send to WhatsApp, open FamCal from the link in WhatsApp. Send “settings” there and tap the link.', { command: 'weather' }],
+      ['400 wa_link_needed', { status: 400, body: { success: false, error: 'wa_link_needed' } }, 'weather', 'To send to WhatsApp, open ZeHayom from the link in WhatsApp. Send “settings” there and tap the link.', { command: 'weather' }],
       ['429', { status: 429, body: {} }, 'weather', 'Lots of requests right now. Try again in a minute.', { command: 'weather' }],
       // In a browser a refused session is a sign-in that ended (6c-1): sign in again; inside Telegram it stays "reopen from the chat" (#140)
       ['403', { status: 403, body: {} }, 'today', 'Your sign-in has ended. Sign in again.', { command: 'summary' }],
@@ -2402,7 +2402,7 @@ async function main() {
     answerFetch = () => ok200(answer({ items: WEEK }));
     const m = await mountHome('en', { trialDaysLeft: 5, hasLocation: false, hasTelegram: false });
     try {
-      assertHas(m.text(), ['5 days left in your trial See plans Set your location for the right times Set location Open FamCal in Telegram Reminders, voice summaries and more are waiting there.'], 'en, in a browser');
+      assertHas(m.text(), ['5 days left in your trial See plans Set your location for the right times Set location Open ZeHayom in Telegram Reminders, voice summaries and more are waiting there.'], 'en, in a browser');
       const link = byData(m.container, 'banner', 'openInTelegram');
       assert(link.localName === 'a' && link.getAttribute('href') === 'https://t.me/family_calendar_telegram_bot?start=connect' && link.getAttribute('target') === '_blank', `the Telegram link: ${htmlOf(link).slice(0, 160)}`);
       m.click(byData(m.container, 'banner', 'trial'));
@@ -2418,7 +2418,7 @@ async function main() {
       const w = await mountHome('en', { trialDaysLeft: 5, hasLocation: false, hasTelegram });
       try {
         assertHas(w.text(), ['5 days left in your trial'], `hasTelegram ${hasTelegram}: the other banners stay`);
-        assertLacks(w.html(), ['data-banner="openInTelegram"', 'Open FamCal in Telegram'], `hasTelegram ${hasTelegram}: no Telegram banner`);
+        assertLacks(w.html(), ['data-banner="openInTelegram"', 'Open ZeHayom in Telegram'], `hasTelegram ${hasTelegram}: no Telegram banner`);
       } finally {
         w.unmount();
       }
@@ -2429,8 +2429,8 @@ async function main() {
     answerFetch = () => ok200(googleAnswer({ sources: { google: { status: 'reconnect', reason: 'scopes' } }, calendars: [] }));
     const g = await mountHome('he', { ...GOOGLE_HOME, trialDaysLeft: 2 });
     try {
-      assertHas(g.text(), ['נשארו יומיים לתקופת הניסיון', 'FamCal צריך הרשאה לקרוא את היומן צריך להתחבר מחדש ל-Google ולאשר גישה ליומן. חיבור מחדש ל-Google'], 'he: the trial (two days) and the scopes banner');
-      assertLacks(g.text(), ['לפתוח את FamCal בטלגרם', 'Nothing planned'], 'inside Telegram: no Telegram banner; a reconnect is never "nothing planned"');
+      assertHas(g.text(), ['נשארו יומיים לתקופת הניסיון', '״זה היום״ צריך הרשאה לקרוא את היומן צריך להתחבר מחדש ל-Google ולאשר גישה ליומן. חיבור מחדש ל-Google'], 'he: the trial (two days) and the scopes banner');
+      assertLacks(g.text(), ['לפתוח את ״זה היום״ בטלגרם', 'Nothing planned'], 'inside Telegram: no Telegram banner; a reconnect is never "nothing planned"');
       g.click(byData(g.container, 'banner', 'reconnectScopes'));
       assert(show(pushes) === show(['/refresh-token?user_id=5550002']), `pushes: ${show(pushes)}`);
     } finally {
@@ -2495,7 +2495,7 @@ async function main() {
   await check('#35 the error boundary (§5): a render error shows the Reload card in the home\'s look and language; a chunk-load error reloads once by itself, never twice in a minute', async () => {
     assert(
       isChunkLoadError(Object.assign(new Error('Loading chunk 123 failed.'), { name: 'ChunkLoadError' })) &&
-        isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://famcal.bot/_next/static/chunks/x.js')) &&
+        isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://zehayom.app/_next/static/chunks/x.js')) &&
         isChunkLoadError(new TypeError('Importing a module script failed.')) &&
         !isChunkLoadError(new TypeError('x is undefined')),
       'isChunkLoadError',
@@ -9123,7 +9123,7 @@ async function main() {
     const info = infoFor({ source: 'google', occurrence: { start: `${day(0)}T19:30`, end: `${day(0)}T22:00`, allDay: false, title: 'Dinner with the Cohens', location: '', description: '' } });
     const serve = (key: string) => (key === 'google|dinner' ? ok200(info) : ({ status: 404, body: {} } as FetchAnswer));
     const bannerText = (m: Home) => textOf(htmlOf(m.container));
-    for (const [reason, banner] of [['token', 'Your Google connection expired'], ['scopes', 'FamCal needs permission to read your calendar']] as const) {
+    for (const [reason, banner] of [['token', 'Your Google connection expired'], ['scopes', 'ZeHayom needs permission to read your calendar']] as const) {
       const { m } = await googleHome('en', { item: serve, write: () => ({ status: 403, body: { error: 'reconnect', reason } }) });
       try {
         await openEditor(m, 'Dinner with the Cohens');
@@ -10828,7 +10828,7 @@ async function main() {
       assertHas(textOf(htmlOf(work())), ['Turning on…'], 'the busy line');
       release(ok200({ status: 'consent', oauthUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=u1_x', serverTime: 1 }));
       await settle();
-      assertHas(textOf(htmlOf(work())), ['Approve in Google, then tap the link FamCal sends you.'], 'the wait line');
+      assertHas(textOf(htmlOf(work())), ['Approve in Google, then tap the link ZeHayom sends you.'], 'the wait line');
       m.click(buttonIn(work(), 'Open Google'));
       assert(tg.calls.includes('openLink(https://accounts.google.com/o/oauth2/v2/auth?state=u1_x)'), `calls ${show(tg.calls)}`);
     } finally {
@@ -10854,7 +10854,7 @@ async function main() {
     try {
       m.click(switchIn(cardOf(m, 'Home')));
       await settle();
-      assertHas(textOf(htmlOf(sheetIn(m))), ['from Google too, including anything you added to it?', 'FamCal · '], 'the question');
+      assertHas(textOf(htmlOf(sheetIn(m))), ['from Google too, including anything you added to it?', 'ZeHayom · '], 'the question');
       m.click(buttonIn(sheetIn(m), 'Cancel'));
       await settle();
       assert(!copyCalls().some((c) => c.method === 'DELETE') && byRole(m.container, 'dialog').length === 0, 'Cancel sent a DELETE or left the sheet');
@@ -11032,7 +11032,7 @@ async function main() {
       rows = [VIEW.rows[0], copyRow('plain', { status: 'approve', consentOpen: false })];
       fireDocument('visibilitychange');
       await settle();
-      assertLacks(textOf(htmlOf(work())), ['Open Google', 'then tap the link FamCal sends you'], 'the wait after the commit');
+      assertLacks(textOf(htmlOf(work())), ['Open Google', 'then tap the link ZeHayom sends you'], 'the wait after the commit');
       const posts = () => copyCalls().filter((c) => c.method === 'POST').length;
       const before = posts();
       a.m.click(buttonIn(work(), 'Approve in Google'));

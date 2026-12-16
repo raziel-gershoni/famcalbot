@@ -14,7 +14,7 @@
 // A person with the switch off gets them as before.
 //
 // And a person with no chat (web sign-up plan, Task 12; B features plan, Task 1): the trial-expired notice goes to Telegram,
-// or, for an account with no chat (made on famcal.bot) and a browser with notifications on, as one browser notification
+// or, for an account with no chat (made on zehayom.app) and a browser with notifications on, as one browser notification
 // (kind plan-ended, the plan page, the account's language). The pause holds it as it holds Telegram's. An account with no
 // device, and a WhatsApp-only one (WhatsApp alone reaches nobody here), is skipped with one line naming the send and the
 // user id (`[trial-expired notice] skipped user <id>: no Telegram and no device with notifications on`); the trial ends
@@ -313,7 +313,7 @@ async function main(): Promise<void> {
 
   // ---- No Telegram (web sign-up plan, Task 12) ----
 
-  /** A person with no chat (made on famcal.bot), the switch off. */
+  /** A person with no chat (made on zehayom.app), the switch off. */
   const noChat = (id: number, extra: Row = {}) => {
     users[id] = { ...users[2], id, telegramId: null, whatsappPhone: null, whatsappBsuid: null, messagingPlatform: 'telegram', ...extra };
     redisStore.set(`tz:user:${id}`, 'Asia/Jerusalem');

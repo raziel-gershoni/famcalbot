@@ -384,7 +384,7 @@ async function main() {
       assert(show(await post(bad)) === show({ status: 400, body: { error: 'INVALID_REQUEST' }, cache: null }), `${show(bad)} was taken`);
     }
     const { NextRequest } = await import('next/server');
-    const notJson = await route.POST(new NextRequest('https://famcal.bot/api/admin/api-keys', { method: 'POST', headers: { 'x-telegram-init-data': adminInit() }, body: '{"action":' }));
+    const notJson = await route.POST(new NextRequest('https://zehayom.app/api/admin/api-keys', { method: 'POST', headers: { 'x-telegram-init-data': adminInit() }, body: '{"action":' }));
     assert(notJson.status === 400 && show(await body(notJson)) === show({ error: 'INVALID_REQUEST' }), 'a body that is no JSON');
     const other = await post({ action: 'create', appName: 'Candle app', origins: '' });
     remember(other.body.key);

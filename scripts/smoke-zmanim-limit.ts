@@ -141,7 +141,7 @@ async function main() {
     const { default: proxy, config } = await load('proxy.ts');
     const { NextRequest } = await import('next/server');
     const get = (path: string, address: string, headers: Record<string, string> = {}) =>
-      proxy(new NextRequest(`https://famcal.bot${path}`, { headers: { 'x-real-ip': address, ...headers } })) as Promise<Response>;
+      proxy(new NextRequest(`https://zehayom.app${path}`, { headers: { 'x-real-ip': address, ...headers } })) as Promise<Response>;
     assert(show(config.matcher) === show(['/((?!api|_next|_vercel|refresh-token|oauth-callback|oauth-complete|.*\\..*).*)']), `the matcher ${show(config.matcher)}`);
     // The proxy reads the clock: held still, so the 61 requests fall in one minute however long they take
     const realNow = Date.now;
@@ -162,9 +162,9 @@ async function main() {
       assert(refused.headers.get('content-type')?.startsWith('text/html') === true, `the 429's type ${refused.headers.get('content-type')}`);
       assert(refused.headers.get('x-middleware-rewrite') === null, 'next-intl ran on a refused request');
       const blog = await get('/blog', ADDRESS);
-      assert(blog.status === 200 && blog.headers.get('x-middleware-rewrite') === 'https://famcal.bot/en/blog', `the blog for a limited address: ${blog.status}`);
+      assert(blog.status === 200 && blog.headers.get('x-middleware-rewrite') === 'https://zehayom.app/en/blog', `the blog for a limited address: ${blog.status}`);
       const other = await get('/zmanim/jerusalem', OTHER);
-      assert(other.status === 200 && other.headers.get('x-middleware-rewrite') === 'https://famcal.bot/en/zmanim/jerusalem', `another address: ${other.status}`);
+      assert(other.status === 200 && other.headers.get('x-middleware-rewrite') === 'https://zehayom.app/en/zmanim/jerusalem', `another address: ${other.status}`);
     } finally {
       Date.now = realNow;
     }
@@ -213,7 +213,7 @@ async function main() {
     delete (globalThis as Row).__zmanimPageLimit;
     const { default: proxy } = await load('proxy.ts');
     const { NextRequest } = await import('next/server');
-    const get = (path: string, address: string) => proxy(new NextRequest(`https://famcal.bot${path}`, { headers: { 'x-real-ip': address } })) as Promise<Response>;
+    const get = (path: string, address: string) => proxy(new NextRequest(`https://zehayom.app${path}`, { headers: { 'x-real-ip': address } })) as Promise<Response>;
     const realNow = Date.now;
     Date.now = () => T0;
     const watch = watchTimers(true);
@@ -238,7 +238,7 @@ async function main() {
     delete (globalThis as Row).__zmanimPageLimit;
     const { default: proxy } = await load('proxy.ts');
     const { NextRequest } = await import('next/server');
-    const get = (path: string, address: string) => proxy(new NextRequest(`https://famcal.bot${path}`, { headers: { 'x-real-ip': address } })) as Promise<Response>;
+    const get = (path: string, address: string) => proxy(new NextRequest(`https://zehayom.app${path}`, { headers: { 'x-real-ip': address } })) as Promise<Response>;
     const realNow = Date.now;
     Date.now = () => T0;
     const watch = watchTimers(true);

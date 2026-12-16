@@ -141,7 +141,7 @@ async function main() {
     assert(textOf(rowHtml('en', {}, { status: 'gone' })).includes('Create it again'), 'gone wording');
   });
 
-  await check('the consent wait: "Approve in Google, then tap the link FamCal sends you." with an Open Google button, also on a copy that is off', async () => {
+  await check('the consent wait: "Approve in Google, then tap the link ZeHayom sends you." with an Open Google button, also on a copy that is off', async () => {
     for (const l of LOCALES) {
       for (const row of [{ on: false, status: 'off' as const }, { status: 'approve' as const }]) {
         const html = rowHtml(l, { waiting: true }, row);
@@ -151,7 +151,7 @@ async function main() {
         assert(actions.length === 1 && actions[0].text === gc(l).actions.openGoogle, `${l} ${row.status}: ${show(actions)}`);
       }
     }
-    assert(textOf(rowHtml('en', { waiting: true }, { on: false, status: 'off' })).includes('Approve in Google, then tap the link FamCal sends you.'), 'spec wording');
+    assert(textOf(rowHtml('en', { waiting: true }, { on: false, status: 'off' })).includes('Approve in Google, then tap the link ZeHayom sends you.'), 'spec wording');
   });
 
   await check('busy: the switch is disabled with aria-busy, a spinner and the busy line instead of the status; no action button while busy', async () => {
@@ -234,7 +234,7 @@ async function main() {
 
   await check('the unlink question (asked by the page in a sheet, not by the row): spec §1\'s words with the copy calendar\'s name, Remove and Keep and Cancel in every language; a right-to-left name is isolated inside the sentence; the row itself no longer carries it', async () => {
     const question = (l: Locale, name: string) => gc(l).unlink.question.replace('{name}', isolate(name));
-    assert(question('en', 'Home').replace(/[\u2068\u2069]/g, '') === 'Delete the calendar “FamCal · Home” from Google too, including anything you added to it?', `en ${question('en', 'Home')}`);
+    assert(question('en', 'Home').replace(/[\u2068\u2069]/g, '') === 'Delete the calendar “ZeHayom · Home” from Google too, including anything you added to it?', `en ${question('en', 'Home')}`);
     for (const l of LOCALES) {
       for (const k of ['question', 'remove', 'keep', 'cancel']) assert(typeof gc(l).unlink[k] === 'string' && gc(l).unlink[k].length > 0, `${l}: unlink.${k}`);
       assert(question(l, 'בית').includes('⁨בית⁩'), `${l}: the name is not isolated`);
@@ -242,7 +242,7 @@ async function main() {
       for (const status of ['off', 'copying', 'copied', 'approve', 'reconnect', 'plan', 'gone', 'otherAccount', 'error'] as const) {
         const html = rowHtml(l, {}, { status, on: status !== 'off' });
         assert(!buttons(html).some((b) => [gc(l).unlink.remove, gc(l).unlink.keep, gc(l).unlink.cancel].includes(b.text)), `${l} ${status}: a Remove / Keep / Cancel button in the row`);
-        assert(!textOf(html).includes('FamCal · '), `${l} ${status}: the question in the row`);
+        assert(!textOf(html).includes('ZeHayom · '), `${l} ${status}: the question in the row`);
       }
     }
     // A name in the row keeps its own direction
@@ -262,7 +262,7 @@ async function main() {
     for (const l of LOCALES) assert(earlier[l as 'en' | 'he' | 'ru'].test(gc(l).notes.hebrew), `${l}: ${gc(l).notes.hebrew}`);
   });
 
-  await check('the non-owner line names the owner, and the notes say one way, alerts from FamCal and Hebrew dates', async () => {
+  await check('the non-owner line names the owner, and the notes say one way, alerts from ZeHayom and Hebrew dates', async () => {
     for (const l of LOCALES) {
       const t = textOf(render(l, createElement(NonOwnerCopyLine, { owner: 'Noa' })));
       assert(t === gc(l).nonOwnerAll.replace('{owner}', 'Noa'), `${l}: ${t}`);
@@ -271,7 +271,7 @@ async function main() {
       const notes = textOf(render(l, createElement(GoogleCopyNotes)));
       for (const k of ['oneWay', 'alerts', 'hebrew']) assert(notes.includes(gc(l).notes[k]), `${l}: no ${k} in ${notes}`);
     }
-    assert(textOf(render('en', createElement(GoogleCopyNotes))).includes('Alerts come from FamCal, not from the Google copy.'), 'spec wording');
+    assert(textOf(render('en', createElement(GoogleCopyNotes))).includes('Alerts come from ZeHayom, not from the Google copy.'), 'spec wording');
     assert(textOf(render('en', createElement(NonOwnerCopyLine, { owner: 'Noa' }))) === 'Only Noa can copy these to Google.', 'spec wording');
     assert(gc('he').nonOwnerAll === 'את היומנים האלה אפשר להעתיק ל־Google רק מהחשבון של {owner}.' && gc('ru').nonOwnerAll === 'Скопировать эти календари в Google может только {owner}.', 'he and ru wording');
   });

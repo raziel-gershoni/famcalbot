@@ -351,7 +351,7 @@ async function main() {
         assert(!/\p{Extended_Pictographic}/u.test(text), `${l} ${key}: an emoji`);
         if (l !== 'en') {
           assert(text !== english, `${l} ${key}: the English text`);
-          assert(!/[A-Za-z]/.test(text.replace(/\{[^}]*\}/g, '').replace(/\b(?:plural|one|two|few|many|other)\b/g, '').replace(/Google Calendar|Google|FamCal/g, '')), `${l} ${key}: Latin letters in ${text}`);
+          assert(!/[A-Za-z]/.test(text.replace(/\{[^}]*\}/g, '').replace(/\b(?:plural|one|two|few|many|other)\b/g, '').replace(/Google Calendar|Google|ZeHayom/g, '')), `${l} ${key}: Latin letters in ${text}`);
         }
       }
     }
@@ -375,21 +375,21 @@ async function main() {
         'account.reconnect': 'Reconnect Google',
         'account.reconnectHint': 'If your Google events stop showing up, connect again.',
         'reconnectCard.title': 'The connection to Google stopped working',
-        'reconnectCard.body': 'Google no longer gives FamCal access to this account. Connect again to keep seeing your calendars.',
+        'reconnectCard.body': 'Google no longer gives ZeHayom access to this account. Connect again to keep seeing your calendars.',
       },
       he: {
         'account.title': 'חשבון Google',
         'account.reconnect': 'חיבור מחדש ל־Google',
         'account.reconnectHint': 'אם האירועים מ־Google הפסיקו להופיע, אפשר להתחבר מחדש.',
         'reconnectCard.title': 'החיבור ל־Google הפסיק לעבוד',
-        'reconnectCard.body': 'Google כבר לא מאפשר ל־FamCal גישה לחשבון הזה. כדי להמשיך לראות את היומנים, צריך להתחבר מחדש.',
+        'reconnectCard.body': 'Google כבר לא מאפשר ל״זה היום״ גישה לחשבון הזה. כדי להמשיך לראות את היומנים, צריך להתחבר מחדש.',
       },
       ru: {
         'account.title': 'Аккаунт Google',
         'account.reconnect': 'Переподключить Google',
         'account.reconnectHint': 'Если события из Google перестали появляться, подключите его заново.',
         'reconnectCard.title': 'Подключение к Google перестало работать',
-        'reconnectCard.body': 'Google больше не даёт FamCal доступ к этому аккаунту. Чтобы календари снова отображались, подключите его заново.',
+        'reconnectCard.body': 'Google больше не даёт ZeHayom доступ к этому аккаунту. Чтобы календари снова отображались, подключите его заново.',
       },
     };
     for (const l of LOCALES) for (const [key, text] of Object.entries(want[l])) assert(messageAt(l, `selectCalendars.${key}`) === text, `${l} selectCalendars.${key}: ${messageAt(l, `selectCalendars.${key}`)}`);
@@ -399,7 +399,7 @@ async function main() {
     assert(messages.he.selectCalendars.spouseHint === 'משמשים לכל יומני בן או בת הזוג, כדי שהסיכומים יזכירו את בן או בת הזוג בשם.', messages.he.selectCalendars.spouseHint);
     assert(messages.he.selectCalendars.empty.body === 'אפשר להוסיף יומן בחשבון Google ולפתוח את הדף הזה שוב.', messages.he.selectCalendars.empty.body);
     assert(messages.ru.selectCalendars.notePlaceholder === 'Например: по пятницам уроки заканчиваются раньше' && messages.ru.selectCalendars.notesHint === 'До трёх заметок, которые ИИ учитывает в каждой сводке, например: в какие дни уроки заканчиваются раньше.', `${messages.ru.selectCalendars.notePlaceholder} / ${messages.ru.selectCalendars.notesHint}`);
-    assert(messages.he.selectCalendars.errors.limit === 'בתוכנית שלכם יש מקום {limit, plural, one {ליומן אחד} two {לשני יומנים} other {ל־# יומנים}}, של FamCal ושל Google יחד.', messages.he.selectCalendars.errors.limit);
+    assert(messages.he.selectCalendars.errors.limit === 'בתוכנית שלכם יש מקום {limit, plural, one {ליומן אחד} two {לשני יומנים} other {ל־# יומנים}}, של ״זה היום״ ושל Google יחד.', messages.he.selectCalendars.errors.limit);
     for (const l of LOCALES) assert(!/ранний уход|early dismissal/i.test(messages[l].selectCalendars.notePlaceholder + messages[l].selectCalendars.notesHint) || l === 'en', `${l}: the calque is back`);
   });
 
@@ -497,7 +497,7 @@ async function main() {
           const text = page(o.m);
           assert(!/\b(?:selectCalendars|calendarsPage|calendars\.categories|ui)\.[a-zA-Z]/.test(text), `${locale} ${scheme}: a raw key in ${text}`);
           assert(!/\p{Extended_Pictographic}/u.test(text), `${locale} ${scheme}: an emoji`);
-          if (locale !== 'en') assert(!/[A-Za-z]/.test(text.replace(/Google|FamCal/g, '')), `${locale} ${scheme}: Latin letters in ${text}`);
+          if (locale !== 'en') assert(!/[A-Za-z]/.test(text.replace(/Google|ZeHayom/g, '')), `${locale} ${scheme}: Latin letters in ${text}`);
         } finally {
           close(o);
         }
@@ -681,9 +681,9 @@ async function main() {
 
   await check('S7 the calendar limit: a 403 calendar_limit_reached with the limit puts the switch back and says it as a sentence with the plan\'s room (en 1 / 3, he, ru one / few / many: 1, 3, 5, 21) and a See plans button to /<locale>/subscription?user_id=…; a tap the server would allow is never blocked by the page itself (a limit of 3 with three chosen still sends the tap)', async () => {
     const sentences: Record<Locale, [number, string][]> = {
-      en: [[1, 'Your plan has room for 1 calendar, FamCal and Google together.'], [3, 'Your plan has room for 3 calendars, FamCal and Google together.']],
-      he: [[1, 'בתוכנית שלכם יש מקום ליומן אחד, של FamCal ושל Google יחד.'], [2, 'בתוכנית שלכם יש מקום לשני יומנים, של FamCal ושל Google יחד.'], [3, 'בתוכנית שלכם יש מקום ל־3 יומנים, של FamCal ושל Google יחד.'], [5, 'בתוכנית שלכם יש מקום ל־5 יומנים, של FamCal ושל Google יחד.']],
-      ru: [[1, 'В вашем тарифе есть место для 1 календаря FamCal и Google вместе.'], [3, 'В вашем тарифе есть место для 3 календарей FamCal и Google вместе.'], [5, 'В вашем тарифе есть место для 5 календарей FamCal и Google вместе.'], [21, 'В вашем тарифе есть место для 21 календаря FamCal и Google вместе.']],
+      en: [[1, 'Your plan has room for 1 calendar, ZeHayom and Google together.'], [3, 'Your plan has room for 3 calendars, ZeHayom and Google together.']],
+      he: [[1, 'בתוכנית שלכם יש מקום ליומן אחד, של ״זה היום״ ושל Google יחד.'], [2, 'בתוכנית שלכם יש מקום לשני יומנים, של ״זה היום״ ושל Google יחד.'], [3, 'בתוכנית שלכם יש מקום ל־3 יומנים, של ״זה היום״ ושל Google יחד.'], [5, 'בתוכנית שלכם יש מקום ל־5 יומנים, של ״זה היום״ ושל Google יחד.']],
+      ru: [[1, 'В вашем тарифе есть место для 1 календаря ZeHayom и Google вместе.'], [3, 'В вашем тарифе есть место для 3 календарей ZeHayom и Google вместе.'], [5, 'В вашем тарифе есть место для 5 календарей ZeHayom и Google вместе.'], [21, 'В вашем тарифе есть место для 21 календаря ZeHayom и Google вместе.']],
     };
     for (const locale of LOCALES) {
       for (const [limit, sentence] of sentences[locale]) {
@@ -1173,8 +1173,8 @@ async function main() {
         note();
         const text = seen.join(' | ');
         for (const old of OLD) assert(!text.includes(old), `${locale}: "${old}" in ${text.slice(0, 200)}`);
-        assert(!/[A-Za-z]/.test(text.replace(/Google|FamCal/g, '')), `${locale}: Latin letters in ${text}`);
-        const english = labelsSeen.filter((l) => /[A-Za-z]/.test(l.replace(/Google|FamCal/g, '')));
+        assert(!/[A-Za-z]/.test(text.replace(/Google|ZeHayom/g, '')), `${locale}: Latin letters in ${text}`);
+        const english = labelsSeen.filter((l) => /[A-Za-z]/.test(l.replace(/Google|ZeHayom/g, '')));
         assert(english.length === 0, `${locale}: English title or aria-label: ${show(english)}`);
       } finally {
         close(o);
@@ -1441,7 +1441,7 @@ async function main() {
           assert(listRows(o.m).length === 2 && flat(listRows(o.m)[0]).startsWith(n.me) && flat(listRows(o.m)[1]).startsWith(n.kids), `${locale} ${scheme}: Chosen ${show(listRows(o.m).map(flat))}`);
           const text = page(o.m);
           assert(!text.includes('old@group') && !/\b(?:selectCalendars)\.[a-zA-Z]/.test(text), `${locale} ${scheme}: an id or a raw key in ${text}`);
-          if (locale !== 'en') assert(!/[A-Za-z]/.test(text.replace(/Google|FamCal/g, '')), `${locale} ${scheme}: Latin letters in ${text}`);
+          if (locale !== 'en') assert(!/[A-Za-z]/.test(text.replace(/Google|ZeHayom/g, '')), `${locale} ${scheme}: Latin letters in ${text}`);
         } finally {
           close(o);
         }
@@ -1737,7 +1737,7 @@ async function main() {
         assert(link && link.getAttribute('href') === '/refresh-token?user_id=5550001' && flat(link) === word(locale, 'account.reconnect') && classes(link).includes('ch-btn-primary'), `${locale}: the Reconnect link ${link && [link.getAttribute('href'), flat(link)]}`);
         assert(text.includes(gdw(locale, 'sectionTitle')) && mustButton(m.container, gdw(locale, 'button')), `${locale}: no Disconnect section`);
         assert(!text.includes(messageAt(locale, 'pageGate.errorTitle')) && !text.includes(messageAt(locale, 'pageGate.retry')), `${locale}: the generic retry card`);
-        if (locale !== 'en') assert(!/[A-Za-z]/.test(text.replace(/Google|FamCal/g, '')), `${locale}: Latin letters in ${text}`);
+        if (locale !== 'en') assert(!/[A-Za-z]/.test(text.replace(/Google|ZeHayom/g, '')), `${locale}: Latin letters in ${text}`);
         // Back: the disconnect sheet first, else Calendars
         const backOf = () => act(() => void (tg as Row as { backHandlers: (() => void)[] }).backHandlers[0]());
         m.click(mustButton(m.container, gdw(locale, 'button')));

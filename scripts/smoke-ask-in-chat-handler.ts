@@ -204,14 +204,14 @@ async function main() {
     assert(w.answers.length === 1 && w.prompts.length === 0 && w.reads.length === 0 && zones === 0 && w.reports.length === 0, show({ a: w.answers.length, p: w.prompts.length, r: w.reads.length, zones, rep: w.reports.length }));
     assert(calls.length === 1 && calls[0] === 1, show(calls));
     assert(textOf(w) === en.bot.askInChat.proOnly, show(textOf(w)));
-    assert(show(w.answers[0].article.reply_markup) === show({ inline_keyboard: [[{ text: en.bot.askInChat.plansButton, url: 'https://famcal.bot/#plans' }]] }), show(w.answers[0].article));
+    assert(show(w.answers[0].article.reply_markup) === show({ inline_keyboard: [[{ text: en.bot.askInChat.plansButton, url: 'https://zehayom.app/#plans' }]] }), show(w.answers[0].article));
     assert(logs.includes('[ask] user 1: not on a plan with ask_in_chat'), show(logs));
     const hebrew = await run(guest(SISTER), DANA, over);
     const heText = textOf(hebrew) ?? '';
     assert(hebrew.answers.length === 1 && heText === he.bot.askInChat.proOnly && /^\p{Script=Hebrew}/u.test(heText), show(heText));
-    assert(show(hebrew.answers[0].article.reply_markup) === show({ inline_keyboard: [[{ text: he.bot.askInChat.plansButton, url: 'https://famcal.bot/he#plans' }]] }), show(hebrew.answers[0].article));
+    assert(show(hebrew.answers[0].article.reply_markup) === show({ inline_keyboard: [[{ text: he.bot.askInChat.plansButton, url: 'https://zehayom.app/he#plans' }]] }), show(hebrew.answers[0].article));
     const russian = await run(guest(CALLER), { ...RAZ, language: 'ru' } as UserConfig, over);
-    assert(textOf(russian) === ru.bot.askInChat.proOnly && show(russian.answers[0].article.reply_markup) === show({ inline_keyboard: [[{ text: ru.bot.askInChat.plansButton, url: 'https://famcal.bot/ru#plans' }]] }), show(russian.answers[0].article));
+    assert(textOf(russian) === ru.bot.askInChat.proOnly && show(russian.answers[0].article.reply_markup) === show({ inline_keyboard: [[{ text: ru.bot.askInChat.plansButton, url: 'https://zehayom.app/ru#plans' }]] }), show(russian.answers[0].article));
   });
 
   await check('the handler\'s own plan check asks checkFeatureAccess (the tracking one, never peekFeatureAccess) for ask_in_chat by the DB id, and follows its answer', async () => {

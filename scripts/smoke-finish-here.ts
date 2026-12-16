@@ -34,7 +34,7 @@ import {
   resetWorld, sent, sessionCookie, show, stubModule, type Row,
 } from './lib/signin-world';
 
-const NOA = 7; // made on famcal.bot: no chat, Hebrew
+const NOA = 7; // made on zehayom.app: no chat, Hebrew
 const TAL = 9; // Telegram, English
 const TAL_TG = 111111111;
 const READ = 'https://www.googleapis.com/auth/calendar.readonly';
@@ -137,7 +137,7 @@ async function main() {
     const res = await finish(id, await sessionCookie(NOA, 'email'));
     const b = await body(res);
     assert(res.status === 200 && b.ok === true && b.page === 'select-calendars' && b.userId === NOA, `${res.status} ${show(b)}`);
-    assert(b.redirect === `https://famcal.bot/he/select-calendars?user_id=${NOA}`, `redirect ${b.redirect}`);
+    assert(b.redirect === `https://zehayom.app/he/select-calendars?user_id=${NOA}`, `redirect ${b.redirect}`);
     assert(tokenOf(NOA) === `rt-${NOA}` && userRow(NOA).googleRefreshToken !== `rt-${NOA}`, 'the token is not saved, encrypted, on the owner');
     assert(show(userRow(NOA).googleScopes) === show([READ, EVENTS]), `scopes ${show(userRow(NOA).googleScopes)}`);
     assert(redisStore.has(REDIS_KEYS.googleConnected(NOA)), 'no connected flag for the Mini App\'s poll');
@@ -151,7 +151,7 @@ async function main() {
     seed();
     const id = await park(NOA, { scopes: [READ, EVENTS, SYNC], sync: { nativeCalendarId: 'cal-1', googleAccount: null } });
     const b = await body(await finish(id, await sessionCookie(NOA, 'google')));
-    assert(b.ok === true && b.page === 'calendars' && b.redirect === `https://famcal.bot/he/calendars?user_id=${NOA}`, show(b));
+    assert(b.ok === true && b.page === 'calendars' && b.redirect === `https://zehayom.app/he/calendars?user_id=${NOA}`, show(b));
     assert(followUps.includes(`enable-sync:${NOA}:cal-1`) && followUps.includes(`restore-sync:${NOA}`), show(followUps));
   });
 

@@ -877,7 +877,7 @@ async function main() {
     assert(problems.length === 0, problems.join('; '));
   });
 
-  await check('#11d hasChat by the account, on the dashboard and on Settings: false for an account with no Telegram and no WhatsApp (made on famcal.bot), true for Telegram and for a WhatsApp-only account (phone or BSUID)', async () => {
+  await check('#11d hasChat by the account, on the dashboard and on Settings: false for an account with no Telegram and no WhatsApp (made on zehayom.app), true for Telegram and for a WhatsApp-only account (phone or BSUID)', async () => {
     seed();
     DB.user.push(baseUser({ id: 43, name: 'Web-User', language: 'en', messagingPlatform: 'telegram' }));
     DB.user.push(baseUser({ id: 44, name: 'WA-Phone', language: 'en', messagingPlatform: 'whatsapp', whatsappPhone: '972500000000' }));

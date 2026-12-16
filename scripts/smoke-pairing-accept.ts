@@ -782,7 +782,7 @@ async function main() {
     assert(problems.length === 0, problems.join('; '));
   });
 
-  await check('#18 an inviter with no chat (an account made on famcal.bot) and a browser with notifications on is told by one push, in their language (kind partner-accepted, the acceptor\'s name, the home, not paused: only their id goes with it); with no browser on, or push off, the old line and nothing is sent; an inviter with a chat gets no push', async () => {
+  await check('#18 an inviter with no chat (an account made on zehayom.app) and a browser with notifications on is told by one push, in their language (kind partner-accepted, the acceptor\'s name, the home, not paused: only their id goes with it); with no browser on, or push off, the old line and nothing is sent; an inviter with a chat gets no push', async () => {
     const { notifyInviterOfAccept } = await load('src/services/telegram/pair-handler.ts');
     const { buildUrl } = await load('src/config/urls.ts');
     const problems: string[] = [];

@@ -296,7 +296,7 @@ const NOT_PAUSED: Record<string, string> = {
   'src/services/partner-notes/send.ts': 'the note to the partner that the writer added, moved or removed something in their calendar (the writer\'s own action, partner calendar notes spec)',
   'src/services/native-reminders/typed-route.ts': 'the answer to a reminder the person typed',
   'src/services/native-reminders/ping.ts': 'the ping text and the edits of a ping that is already on screen; the one send, sendPing, is called by the paused pass',
-  'src/services/web-signin/email-send.ts': 'the sign-in code email, mailed only when the person asks for a code (on famcal.bot or in Settings), and the notice email (sendNoticeEmail), the answer to a way the person just added, joined or connected',
+  'src/services/web-signin/email-send.ts': 'the sign-in code email, mailed only when the person asks for a code (on zehayom.app or in Settings), and the notice email (sendNoticeEmail), the answer to a way the person just added, joined or connected',
   'src/services/web-signin/email-code.ts': 'makes and mails the code the person just asked for',
   'app/api/auth/email/request/route.ts': 'the code the person asked for on /signin (a sign-in code, or a sign-up code for an address on no account), sent right after the answer',
   'src/services/web-signin/notice.ts': 'the notice that a sign-in way was added or joined, that Telegram was connected, or that the calendar\'s Google account signed in for the first time, in the chat or by email (sendNoticeEmail): the answer to the person\'s own action (web sign-in spec §2.10, web sign-up spec §2.11)',

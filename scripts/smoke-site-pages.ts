@@ -215,12 +215,12 @@ async function main() {
     const heLegal = JSON.stringify(messages.he.legal);
     const setting = `הגדרת ״${messages.he.settings.zmanim.label}״`;
     assert(!/שיט[הת]/.test(heLegal) && heLegal.split(setting).length - 1 === 4, `he: the zmanim setting is not named "${setting}" in all four places`);
-    const parts = linkParts('Write to privacy@famcal.bot or https://famcal.bot/privacy, or t.me/family_calendar_telegram_bot?start=feedback.');
-    assert(show(parts.filter((p: Row) => p.href).map((p: Row) => p.href)) === show(['mailto:privacy@famcal.bot', 'https://famcal.bot/privacy', 'https://t.me/family_calendar_telegram_bot?start=feedback']), `the links ${show(parts)}`);
+    const parts = linkParts('Write to privacy@zehayom.app or https://zehayom.app/privacy, or t.me/family_calendar_telegram_bot?start=feedback.');
+    assert(show(parts.filter((p: Row) => p.href).map((p: Row) => p.href)) === show(['mailto:privacy@zehayom.app', 'https://zehayom.app/privacy', 'https://t.me/family_calendar_telegram_bot?start=feedback']), `the links ${show(parts)}`);
     const kinds = inlineParts('**Email:** {email}, see [Privacy Policy](/privacy), send /paysupport over HTTPS/TLS, `NEXT_LOCALE`.').map((p: Row) => p.kind + (p.name ? `:${p.name}` : ''));
     assert(show(kinds) === show(['strong', 'text', 'arg:email', 'text', 'link', 'text', 'command', 'text', 'code', 'text']), `the marks ${show(kinds)}`);
-    const handle = inlineParts('the name (@username), not privacy@famcal.bot').map((p: Row) => `${p.kind}:${p.text}`);
-    assert(show(handle) === show(['text:the name (', 'handle:@username', 'text:), not ', 'link:privacy@famcal.bot']), `an @handle ${show(handle)}`);
+    const handle = inlineParts('the name (@username), not privacy@zehayom.app').map((p: Row) => `${p.kind}:${p.text}`);
+    assert(show(handle) === show(['text:the name (', 'handle:@username', 'text:), not ', 'link:privacy@zehayom.app']), `an @handle ${show(handle)}`);
     let thrown = false;
     try {
       inlineParts('call {nobody}');
@@ -239,7 +239,7 @@ async function main() {
       const text = decodeEntities(textOf(html));
       for (const key of ['pageTitle', 'pageSubtitle', 'messagesTitle', 'msgShort', 'msgMedium', 'msgParent', 'qrTitle', 'downloadQr', 'botLinkTitle', 'whatsappLinkTitle', 'siteLinkTitle']) assert(text.includes(s[key]), `${locale}: no share.${key}`);
       assert((html.match(new RegExp(`<span aria-live="polite">${s.copy}</span>`, 'g')) ?? []).length === 6, `${locale}: the Copy buttons`);
-      assert(html.includes('https://famcal.bot') && html.includes('https://t.me/family_calendar_telegram_bot'), `${locale}: the links`);
+      assert(html.includes('https://zehayom.app') && html.includes('https://t.me/family_calendar_telegram_bot'), `${locale}: the links`);
       const meta = await generateMetadata({ params: Promise.resolve({ locale }) });
       assert(meta.robots?.index === false && meta.title === messages[locale].site.meta.share.title, `${locale}: the metadata ${show(meta)}`);
       // Kept out of search, so it names no canonical page and no other languages to index
@@ -319,24 +319,24 @@ async function main() {
     const want: Record<Locale, ['privacy' | 'terms', string, string][]> = {
       en: [
         ['terms', 'eligibility', 'To use the bots or the web app, you must be 18 or older'],
-        ['terms', 'eligibility', 'Anyone may use famcal.bot’s public pages, such as the zmanim pages, without an account.'],
-        ['terms', 'ai', 'On famcal.bot’s zmanim pages, they are computed for the centre of each city, so they can differ from the times where you are. **For a halachic time that matters, check a reliable source.**'],
+        ['terms', 'eligibility', 'Anyone may use zehayom.app’s public pages, such as the zmanim pages, without an account.'],
+        ['terms', 'ai', 'On zehayom.app’s zmanim pages, they are computed for the centre of each city, so they can differ from the times where you are. **For a halachic time that matters, check a reliable source.**'],
         ['privacy', 'keep', 'The request includes the page’s address: on the zmanim pages, that is the city, and any day or custom you pick there. To keep automated overuse off the site, our server counts each IP address’s requests to these pages, in memory only and for one minute. Visiting the site creates no account or profile.'],
         ['privacy', 'notKeep', 'On the zmanim pages, the city nearest you is found on your device, and your device’s position isn’t sent to us. We receive only the request for that city’s page.'],
         ['privacy', 'children', 'You must be 18 or older to use the bots or the web app.'],
       ],
       he: [
         ['terms', 'eligibility', 'כדי להשתמש בבוטים או באפליקציית הרשת צריך להיות בגיל 18 ומעלה'],
-        ['terms', 'eligibility', 'הדפים הציבוריים של famcal.bot, כמו דפי זמני היום, פתוחים לכולם, גם בלי חשבון.'],
-        ['terms', 'ai', 'בדפי זמני היום ב־famcal.bot הם מחושבים לפי מרכז העיר, ולכן הם עלולים להיות שונים מהזמנים במקום שבו אתם נמצאים. **זמן הלכתי שחשוב לכם, בדקו מול מקור אמין.**'],
+        ['terms', 'eligibility', 'הדפים הציבוריים של zehayom.app, כמו דפי זמני היום, פתוחים לכולם, גם בלי חשבון.'],
+        ['terms', 'ai', 'בדפי זמני היום ב־zehayom.app הם מחושבים לפי מרכז העיר, ולכן הם עלולים להיות שונים מהזמנים במקום שבו אתם נמצאים. **זמן הלכתי שחשוב לכם, בדקו מול מקור אמין.**'],
         ['privacy', 'keep', 'הבקשה כוללת את כתובת הדף: בדפי זמני היום זו העיר, וגם היום או המנהג שבחרתם שם. כדי להגן על האתר מעומס אוטומטי, השרת שלנו סופר את הבקשות לדפים האלה מכל כתובת IP, בזיכרון בלבד ולמשך דקה. ביקור באתר לא יוצר חשבון או פרופיל.'],
         ['privacy', 'notKeep', 'בדפי זמני היום, העיר הקרובה אליכם מחושבת במכשיר שלכם, והמיקום של המכשיר לא נשלח אלינו. אלינו מגיעה רק הבקשה לדף של העיר הזו.'],
         ['privacy', 'children', 'השימוש בבוטים או באפליקציית הרשת מותר רק מגיל 18 ומעלה.'],
       ],
       ru: [
         ['terms', 'eligibility', 'Чтобы пользоваться ботами или веб-приложением, вам должно быть не меньше 18 лет'],
-        ['terms', 'eligibility', 'Публичные страницы famcal.bot, например страницы зманим, открыты для всех, и аккаунт для них не нужен.'],
-        ['terms', 'ai', 'На страницах зманим сайта famcal.bot они рассчитываются для центра каждого города, поэтому могут отличаться от времени там, где вы находитесь. **Важное галахическое время проверяйте по надёжному источнику.**'],
+        ['terms', 'eligibility', 'Публичные страницы zehayom.app, например страницы зманим, открыты для всех, и аккаунт для них не нужен.'],
+        ['terms', 'ai', 'На страницах зманим сайта zehayom.app они рассчитываются для центра каждого города, поэтому могут отличаться от времени там, где вы находитесь. **Важное галахическое время проверяйте по надёжному источнику.**'],
         ['privacy', 'keep', 'В запросе есть адрес страницы: на страницах зманим это город, а также день или обычай, если вы их выбрали. Чтобы защитить сайт от автоматической перегрузки, наш сервер считает запросы к этим страницам с каждого IP-адреса, только в памяти и в течение минуты. Посещение сайта не создаёт ни аккаунта, ни профиля.'],
         ['privacy', 'notKeep', 'На страницах зманим ближайший к вам город определяется на вашем устройстве, и координаты устройства нам не отправляются. К нам приходит только запрос страницы этого города.'],
         ['privacy', 'children', 'Пользоваться ботами или веб-приложением можно только с 18 лет.'],

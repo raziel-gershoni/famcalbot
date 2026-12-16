@@ -7,7 +7,7 @@
 //  - U1 with Turnstile, an address on no account gets a sign-up code at the address typed (normalised), in the page's
 //    language (Hebrew right to left), kept as a keyed hash with its address and no account; the answer, its cookie and
 //    the work before it are those of an address on an account
-//  - U2 a right sign-up code answers { ok: true, redirect: https://famcal.bot/<locale>/signup } with a new famcal_signin
+//  - U2 a right sign-up code answers { ok: true, redirect: https://zehayom.app/<locale>/signup } with a new famcal_signin
 //    cookie (set, not cleared) for the flow { kind: 'signup', way: 'email', subject, address, locale }; the email flow
 //    is used up, no session is made, and the old cookie can't be used again
 //  - U3 without Turnstile, an address on no account is mailed nothing (6b's line), and its code check is "wrong"
@@ -157,7 +157,7 @@ async function main() {
     const before = flows();
     assert(before.length === 1 && before[0].kind === 'email', `flows before ${show(before)}`);
     const r = await verify(sent.cookie, sent.code);
-    assert(r.status === 200 && show(r.body) === show({ ok: true, redirect: 'https://famcal.bot/en/signup' }), `${r.status} ${show(r.body)}`);
+    assert(r.status === 200 && show(r.body) === show({ ok: true, redirect: 'https://zehayom.app/en/signup' }), `${r.status} ${show(r.body)}`);
     const next = r.res.cookies.get(SIGNIN_COOKIE_NAME) as Row | undefined;
     assert(next?.value && `${SIGNIN_COOKIE_NAME}=${next.value}` !== sent.cookie && Number(next.maxAge) > 0 && next.path === '/api/auth' && next.httpOnly === true, `the new flow cookie ${show(next)}`);
     assert(!sessionOf(r.res), 'a session for an address with no account');
@@ -169,7 +169,7 @@ async function main() {
     const he = await codeFor('dalia@example.com', { locale: 'he', ip: '198.51.100.40' });
     assert(he.code, 'no Hebrew code');
     const rh = await verify(he.cookie, he.code);
-    assert(show(rh.body) === show({ ok: true, redirect: 'https://famcal.bot/he/signup' }), `Hebrew ${show(rh.body)}`);
+    assert(show(rh.body) === show({ ok: true, redirect: 'https://zehayom.app/he/signup' }), `Hebrew ${show(rh.body)}`);
   });
 
   await check('U3 without Turnstile an address on no account is mailed nothing (6b\'s line), and a code check for it is "wrong"', async () => {
@@ -317,7 +317,7 @@ async function main() {
     assert(DB.user.length === users && !flows().some((f) => f.kind === 'signup'), 'browser B made something');
     assert(redisStore.has(REDIS_KEYS.signinCode('signup', key)) && !redisStore.has(REDIS_KEYS.signinCodeTries('signup', key)), 'browser B touched the code');
     const here = await verify(sent.cookie, sent.code);
-    assert(show(here.body) === show({ ok: true, redirect: 'https://famcal.bot/en/signup' }), `browser A after B: ${show(here.body)}`);
+    assert(show(here.body) === show({ ok: true, redirect: 'https://zehayom.app/en/signup' }), `browser A after B: ${show(here.body)}`);
     assert(flows().some((f) => f.kind === 'signup' && f.subject === 'other.browser@example.com'), 'no sign-up flow in browser A');
   });
 

@@ -1,5 +1,5 @@
 // Smoke test for Connect Telegram (web sign-up spec 2026-11-03 §2.9, §3.6; plan 6c-1 Task 6): an account made on
-// famcal.bot, with no chat, takes on a Telegram id through a one-time link, a question in the bot and a Connect press.
+// zehayom.app, with no chat, takes on a Telegram id through a one-time link, a question in the bot and a Connect press.
 //
 // What it pins:
 //   - the link (POST /api/telegram-connect): refused for an account with a chat, a sign-in over an hour old, a WhatsApp
@@ -287,7 +287,7 @@ async function main() {
     assert(sentCount() === 1 && sent[0].chatId === String(NEW_TG), `sent ${show(sent)}`);
     const q = sent[0];
     assert(q.text.includes('Dana') && q.text.includes('dana@gmail.com') && !q.text.includes('•••'), `the question: ${q.text}`);
-    assert(q.text.startsWith('Connect this Telegram to the FamCal account'), `not the English question: ${q.text}`);
+    assert(q.text.startsWith('Connect this Telegram to the ZeHayom account'), `not the English question: ${q.text}`);
     assert(show(buttonsOf(q).map(b => b.text)) === show([words('en').connect, words('en').cancel]), `buttons ${show(buttonsOf(q))}`);
     const pressId = pressIdOf(q);
     const record = JSON.parse(redisStore.get(REDIS_KEYS.telegramConnectPress(pressId)) ?? 'null');
@@ -320,7 +320,7 @@ async function main() {
     assert(!lines.some(l => l.includes(token) || l.includes('-100') || l.includes(String(NEW_TG))), `a line holds the token or an id: ${show(lines)}`);
     assert(!activities.some(a => a.action === 'bot_start'), `/start went on to the welcome path: ${show(activities)}`);
     await start(NEW_TG, `w_${token}`);
-    assert(pressKeys().length === 1 && lastSent().text.startsWith('Connect this Telegram to the FamCal account'), `the private chat: ${lastSent()?.text}`);
+    assert(pressKeys().length === 1 && lastSent().text.startsWith('Connect this Telegram to the ZeHayom account'), `the private chat: ${lastSent()?.text}`);
   });
 
   await check('/start w_ with a token that is not a link (made up, malformed, or expired) answers "expired", makes no account and no question', async () => {
@@ -640,7 +640,7 @@ async function main() {
     const token = tokens[0];
     const update = { update_id: 1, message: { message_id: 2, from: { id: NEW_TG }, chat: { id: NEW_TG }, text: `/start w_${token}` } };
     for (const data of [update, JSON.stringify(update)]) {
-      const event = scrubServerEvent({ request: { url: 'https://famcal.bot/api/webhook', data } });
+      const event = scrubServerEvent({ request: { url: 'https://zehayom.app/api/webhook', data } });
       const out = typeof event.request.data === 'string' ? event.request.data : JSON.stringify(event.request.data);
       assert(!out.includes(token) && out.includes('/start w_[scrubbed]'), `event body ${out}`);
     }
@@ -655,7 +655,7 @@ async function main() {
     assert(id.length === 32, `id ${id.length}`);
     const update = { update_id: 1, message: { message_id: 2, from: { id: NEW_TG }, chat: { id: NEW_TG }, text: `/start gc_${id}` } };
     for (const data of [update, JSON.stringify(update), { message: { text: `hello gc_${id} please` } }]) {
-      const event = scrubServerEvent({ request: { url: 'https://famcal.bot/api/webhook', data } });
+      const event = scrubServerEvent({ request: { url: 'https://zehayom.app/api/webhook', data } });
       const out = typeof event.request.data === 'string' ? event.request.data : JSON.stringify(event.request.data);
       assert(!out.includes(id) && out.includes('gc_[scrubbed]'), `event body ${out}`);
     }

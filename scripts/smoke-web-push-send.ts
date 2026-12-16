@@ -66,7 +66,7 @@ const SUBSCRIBER_OF: Record<string, Subscriber> = { [FCM]: S1, [APPLE]: S2 };
 const USER = { id: 7, pauseOnShabbat: true, zmanimCommunity: 'sephardi' };
 const TITLE = 'לאסוף את נועה מהגן';
 const BODY = 'תזכורת לשעה ארבע';
-const MESSAGE = { kind: 'reminder' as const, title: TITLE, body: BODY, url: 'https://famcal.bot/he/dashboard', tag: 'nr-clx7stateid', lang: 'he' as const };
+const MESSAGE = { kind: 'reminder' as const, title: TITLE, body: BODY, url: 'https://zehayom.app/he/dashboard', tag: 'nr-clx7stateid', lang: 'he' as const };
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 
@@ -233,7 +233,7 @@ async function main() {
       assert(h.get('content-encoding') === 'aes128gcm' && h.get('content-type') === 'application/octet-stream' && !h.has('content-length'), `encoding headers ${show([...h.entries()].filter(([k]) => k !== 'authorization'))}`);
       assert(decrypt(push) === want, 'the body does not decrypt to the payload');
       const vapid = vapidOf(h.get('authorization'));
-      assert(vapid.ok && vapid.key === VAPID.publicKey && vapid.claims.sub === 'mailto:privacy@famcal.bot' && vapid.claims.aud === new URL(push.url).origin, `VAPID ${show(vapid.claims)}`);
+      assert(vapid.ok && vapid.key === VAPID.publicKey && vapid.claims.sub === 'mailto:privacy@zehayom.app' && vapid.claims.aud === new URL(push.url).origin, `VAPID ${show(vapid.claims)}`);
       assert(vapid.claims.exp > Date.now() / 1000 && vapid.claims.exp <= Date.now() / 1000 + 86400, `exp ${vapid.claims.exp}`);
     }
     assert(show(sendLines()) === show(['[push] user 7: reminder sent to 2 of 2 devices']), `log ${show(logs)}`);

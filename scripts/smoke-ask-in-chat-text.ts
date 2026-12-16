@@ -225,14 +225,14 @@ function main() {
 
   check('Google unread: busy lines without a free claim, then the Google line; a day or a person with nothing busy has no line; nothing busy at all is "couldn\'t check"', () => {
     const gap = { googleGap: 'unavailable' as const };
-    same(text('en', solo('en', SOME, DAY, [FRI], gap)), "Friday 13.11:\nRaziel: busy 10:00-11:30 and 19:00-21:00\nGoogle Calendar couldn't be read, so this is from FamCal alone.", 'en day');
-    same(text('en', solo('en', EVENING, EVE, [FRI], gap)), "Friday 13.11, evening:\nRaziel: busy 19:00-21:00\nGoogle Calendar couldn't be read, so this is from FamCal alone.", 'en window');
-    same(text('en', solo('en', EVENING, AT20, [FRI], gap)), "Friday 13.11, 20:00:\nRaziel: busy (19:00-21:00)\nGoogle Calendar couldn't be read, so this is from FamCal alone.", 'en at');
-    same(text('en', solo('en', EVENING, DAY, [FRI, SAT], gap)), "Friday 13.11:\nRaziel: busy 19:00-21:00\nGoogle Calendar couldn't be read, so this is from FamCal alone.", 'a free Saturday has no line');
-    same(text('en', answerOf(FAMILY_CAST, DAY, [FRI], { ...gap, asked: new Set(['me', 'kid:maya', 'kid:']) })), "Friday 13.11:\nKids: busy 16:00-17:00\nGoogle Calendar couldn't be read, so this is from FamCal alone.", 'the free ones asked have no line');
+    same(text('en', solo('en', SOME, DAY, [FRI], gap)), "Friday 13.11:\nRaziel: busy 10:00-11:30 and 19:00-21:00\nGoogle Calendar couldn't be read, so this is from ZeHayom alone.", 'en day');
+    same(text('en', solo('en', EVENING, EVE, [FRI], gap)), "Friday 13.11, evening:\nRaziel: busy 19:00-21:00\nGoogle Calendar couldn't be read, so this is from ZeHayom alone.", 'en window');
+    same(text('en', solo('en', EVENING, AT20, [FRI], gap)), "Friday 13.11, 20:00:\nRaziel: busy (19:00-21:00)\nGoogle Calendar couldn't be read, so this is from ZeHayom alone.", 'en at');
+    same(text('en', solo('en', EVENING, DAY, [FRI, SAT], gap)), "Friday 13.11:\nRaziel: busy 19:00-21:00\nGoogle Calendar couldn't be read, so this is from ZeHayom alone.", 'a free Saturday has no line');
+    same(text('en', answerOf(FAMILY_CAST, DAY, [FRI], { ...gap, asked: new Set(['me', 'kid:maya', 'kid:']) })), "Friday 13.11:\nKids: busy 16:00-17:00\nGoogle Calendar couldn't be read, so this is from ZeHayom alone.", 'the free ones asked have no line');
     same(text('en', solo('en', [], DAY, [FRI, SAT], gap)), "Couldn't check the calendar right now. Try again in a minute.", 'nothing busy');
-    same(text('he', solo('he', SOME, DAY, [FRI], gap)), `יום שישי ${L}13.11${P}:\nרזיאל: יש תוכניות ${L}10:00–11:30${P} ו-${L}19:00–21:00${P}\nאת Google Calendar לא הצלחנו לקרוא, אז התשובה לפי FamCal בלבד.`, 'he');
-    same(text('ru', solo('ru', SOME, DAY, [FRI], gap)), `Пятница, 13.11:\nРазиэль: есть планы с${NB}10:00 до 11:30 и с${NB}19:00 до 21:00\nGoogle Календарь сейчас недоступен, поэтому ответ только по FamCal.`, 'ru');
+    same(text('he', solo('he', SOME, DAY, [FRI], gap)), `יום שישי ${L}13.11${P}:\nרזיאל: יש תוכניות ${L}10:00–11:30${P} ו-${L}19:00–21:00${P}\nאת Google Calendar לא הצלחנו לקרוא, אז התשובה לפי ״זה היום״ בלבד.`, 'he');
+    same(text('ru', solo('ru', SOME, DAY, [FRI], gap)), `Пятница, 13.11:\nРазиэль: есть планы с${NB}10:00 до 11:30 и с${NB}19:00 до 21:00\nGoogle Календарь сейчас недоступен, поэтому ответ только по ZeHayom.`, 'ru');
     for (const locale of ['en', 'he', 'ru'] as const) {
       const t = MESSAGES[locale].bot.askInChat.line;
       const cast: Cast = [[me(locale), SOME], [MAYA, []], [DANA, EVENING]];

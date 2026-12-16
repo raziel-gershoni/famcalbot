@@ -98,7 +98,7 @@ async function main() {
       const words = text.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w/])\/[a-z]+/g, '');
       // The footer's data sources: the Copernicus notice in the licence's own English, and the sources' proper names
       const unlicensed = words.replace(camsNotice(new Date().getFullYear()), '');
-      if (locale !== 'en') assert(!/[A-Za-z]{4,}/.test(unlicensed.replace(/FamCal|Telegram|WhatsApp|Google|Shabbat|Pro|PDF|English|Русский|Yom Tov|QR|MET Norway|Copernicus Atmosphere Monitoring Service|OpenStreetMap|Open-Meteo\.com|NLOD|CC BY|ODbL/g, '')) || locale === 'ru', `${locale}: English words in the page`);
+      if (locale !== 'en') assert(!/[A-Za-z]{4,}/.test(unlicensed.replace(/ZeHayom|Telegram|WhatsApp|Google|Shabbat|Pro|PDF|English|Русский|Yom Tov|QR|MET Norway|Copernicus Atmosphere Monitoring Service|OpenStreetMap|Open-Meteo\.com|NLOD|CC BY|ODbL/g, '')) || locale === 'ru', `${locale}: English words in the page`);
     }
   });
 
@@ -255,8 +255,8 @@ async function main() {
       const ld = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(pages[locale])?.[1] ?? 'null');
       const site = messages[locale].site.jsonLd;
       assert(Array.isArray(ld) && ld[0].description === site.description && ld[0].offers.description === site.offer && show(ld[0].featureList) === show(site.features), `${locale}: the JSON-LD ${show(ld?.[0])?.slice(0, 200)}`);
-      assert(ld[1]['@type'] === 'Organization' && ld[1].url === 'https://famcal.bot', `${locale}: the Organization block`);
-      assert(ld[0].url === { en: 'https://famcal.bot', he: 'https://famcal.bot/he', ru: 'https://famcal.bot/ru' }[locale], `${locale}: the app's url ${ld[0].url}`);
+      assert(ld[1]['@type'] === 'Organization' && ld[1].url === 'https://zehayom.app', `${locale}: the Organization block`);
+      assert(ld[0].url === { en: 'https://zehayom.app', he: 'https://zehayom.app/he', ru: 'https://zehayom.app/ru' }[locale], `${locale}: the app's url ${ld[0].url}`);
     }
   });
 
@@ -409,7 +409,7 @@ async function main() {
       const lines = [m.landing.how.step3.body, m.landing.features.reminders.doneSnooze, m.landing.channels.rows.reminders.telegram];
       for (const line of lines) {
         const quoted = [...line.matchAll(locale === 'he' ? /״([^״]+)״/g : /«([^»]+)»/g)].map((x) => x[1]);
-        const buttons = quoted.filter((q) => !/תזכיר|напомни/.test(q));
+        const buttons = quoted.filter((q) => !/תזכיר|напомни/.test(q) && q !== m.common.appName); // the brand's own name is quoted in Hebrew too
         assert(buttons.length >= 2 && buttons.every((b) => real.includes(b)), `${locale}: ${show(buttons)} are not all the ping's buttons ${show(real)}: ${line}`);
         assert(real.every((b) => buttons.includes(b)), `${locale}: not every button of the ping is named: ${line}`);
       }

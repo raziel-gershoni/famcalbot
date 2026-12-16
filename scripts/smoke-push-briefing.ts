@@ -109,7 +109,7 @@ function person(id: number, name: string, over: Record<string, unknown>): UserCo
   } as unknown as UserConfig;
 }
 
-/** An account made on famcal.bot with one browser on. */
+/** An account made on zehayom.app with one browser on. */
 const MAYA = person(31, 'Maya', { pushDeviceCount: 1 });
 const MAYA_HE = person(32, 'Michal', { pushDeviceCount: 2, language: 'he' });
 /** No chat and no device: nothing to send to. */

@@ -111,7 +111,7 @@ const world = {
 };
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const url = String(input);
-  const parsed = new URL(url, 'https://famcal.bot');
+  const parsed = new URL(url, 'https://zehayom.app');
   const call: Call = {
     url,
     path: parsed.pathname,
@@ -140,7 +140,7 @@ function reset(view: Row = NO_CHAT_VIEW) {
   world.signInView = view;
   installWindow();
   fakeWindow.Telegram = undefined;
-  fakeWindow.location = { hash: '', origin: 'https://famcal.bot', href: 'https://famcal.bot/settings?user_id=1', assign: (u: string) => void assigned.push(u) };
+  fakeWindow.location = { hash: '', origin: 'https://zehayom.app', href: 'https://zehayom.app/settings?user_id=1', assign: (u: string) => void assigned.push(u) };
   fakeWindow.localStorage = memoryStorage();
   fakeWindow.sessionStorage = memoryStorage();
 }
@@ -329,7 +329,7 @@ async function main() {
       world.connect = answer;
       const got = await openTelegramConnect(7);
       assert(got === want, `${what}: ${got}, want ${want}`);
-      assert(fakeWindow.location.href === 'https://famcal.bot/settings?user_id=1', `${what}: the tab moved to ${show(fakeWindow.location.href)}`);
+      assert(fakeWindow.location.href === 'https://zehayom.app/settings?user_id=1', `${what}: the tab moved to ${show(fakeWindow.location.href)}`);
       assert(appLogs.some((l) => l.startsWith('[telegram-connect]')), `${what}: not logged`);
       assert(!appLogs.some((l) => l.includes(CONNECT_TOKEN) || l.includes('t.me') || l.includes('example.com')), `${what}: a log holds a link: ${show(appLogs)}`);
     }
@@ -545,7 +545,7 @@ async function main() {
         if (locale === 'he') assert(/[֐-׿]/.test(value), `he: ${key} has no Hebrew: ${value}`);
         if (locale === 'ru') assert(/[А-Яа-яЁё]/.test(value), `ru: ${key} has no Russian: ${value}`);
       }
-      // famcal.bot is the site's address, not the bot
+      // zehayom.app is the site's address, not the bot
       for (const key of BROWSER_KEYS) assert(!/\bbot\b|בוט|бот/i.test(at(locale, key).replace(/famcal\.bot/g, '')), `${locale}: ${key} names the bot: ${at(locale, key)}`);
       assert(show(Object.keys(messages[locale].telegramConnect).sort()) === show(['action', 'failed', 'limit', 'opened', 'opening', 'signInAgain']), `${locale}: telegramConnect ${show(Object.keys(messages[locale].telegramConnect))}`);
     }

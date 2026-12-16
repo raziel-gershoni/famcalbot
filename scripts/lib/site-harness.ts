@@ -60,7 +60,7 @@ export const UNTRUE: [string, RegExp][] = [
   ['early access', /early access|early adopter|גישה מוקדמת|תקופת ההשקה|ранн\S* доступ/i],
   ['OpenAI', /openai/i],
   ['OpenWeatherMap', /openweather/i],
-  // "Sign in with Google" is true since web sign-in (6b): a Google account signs in on famcal.bot, and the Privacy
+  // "Sign in with Google" is true since web sign-in (6b): a Google account signs in on zehayom.app, and the Privacy
   // Policy says so. What stays untrue is Google as a step to start: connecting it is optional.
   ['Google as a step', /connect your google calendars?|מחברים את יומני Google|חברו את Google Calendar|подключаете google календари|подключите google calendar/i],
   ['two-way Google sync', /two-way|דו[- ]כיווני|двусторонн/i],
@@ -70,7 +70,7 @@ export const UNTRUE: [string, RegExp][] = [
   ['WhatsApp reminders', /reminders? (?:on|in|via) whatsapp|תזכורות בוואטסאפ|напоминания в whatsapp/i],
   ['auto-renewal', /auto-?renew|renews? automatically|מתחדש(?:ים)? אוטומטית|автоматически продлева|автопродлен/i],
   ['a scheduled weekly summary', /weekly summary every|every (?:sunday|week) (?:you get|it sends)|סיכום שבועי (?:בכל|כל)|еженедельн\S* сводк/i],
-  // An account made on famcal.bot works in the browser, but the assistant, reminders and briefings stay in the bots (web
+  // An account made on zehayom.app works in the browser, but the assistant, reminders and briefings stay in the bots (web
   // sign-up spec §2.16: nothing claims the browser does what the bots do)
   ['the browser doing what the bots do', /(?:everything|all) (?:that )?the bots? (?:does|do|can)|same as (?:in )?the bots?|כל מה ש(?:ה)?בוט(?:ים)? (?:עושה|עושים|יכול)|(?:всё|все) (?:то же|то,) (?:что|чт\S*) (?:и )?(?:в боте|умеет бот|делает бот)/i],
   // Gematriya is drawn only when FamCal speaks Hebrew (hebrew-date.ts), so only English and Russian can't promise it

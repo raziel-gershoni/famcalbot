@@ -20,7 +20,7 @@ export type Row = Record<string, any>;
 
 export const ROOT = path.resolve(__dirname, '..', '..');
 const nodeRequire = createRequire(__filename);
-export const BASE = 'https://famcal.bot';
+export const BASE = 'https://zehayom.app';
 export const DAY = 86_400_000;
 
 // Test values only (the fake env of ci-smokes.sh leaves these unset)
@@ -497,9 +497,9 @@ export const adminWarnings: { context: string; message: string }[] = [];
 /** Cloudflare Turnstile's siteverify: each call's form, in order. */
 export const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 export const siteverifyCalls: { form: URLSearchParams }[] = [];
-/** A siteverify answer: a pass for famcal.bot's email-code action, with `o` over it. */
+/** A siteverify answer: a pass for zehayom.app's email-code action, with `o` over it. */
 export function siteverifyAnswer(o: Row = {}): Row {
-  return { success: true, 'error-codes': [], challenge_ts: new Date().toISOString(), hostname: 'famcal.bot', action: 'email-code', cdata: '', ...o };
+  return { success: true, 'error-codes': [], challenge_ts: new Date().toISOString(), hostname: 'zehayom.app', action: 'email-code', cdata: '', ...o };
 }
 
 /** The scripted boundaries. A check sets what it needs after resetWorld(). */
@@ -597,7 +597,7 @@ export function initDataFor(tgId: number): string {
 export const load = (rel: string): Promise<Row> => import(path.join(ROOT, rel));
 
 /**
- * A request to famcal.bot: JSON, from famcal.bot (origin: null sends none, or another one), with the client address set
+ * A request to zehayom.app: JSON, from zehayom.app (origin: null sends none, or another one), with the client address set
  * (x-real-ip 203.0.113.9, or `ip`; ip: null sends none).
  */
 export function request(url: string, o: { method?: string; body?: unknown; cookie?: string; initData?: string; origin?: string | null; ip?: string | null } = {}): Row {

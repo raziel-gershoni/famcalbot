@@ -1,6 +1,6 @@
 // Smoke test for the admin's copy of a person's feedback (web sign-up plan, Task 12; spec 2026-11-03-web-sign-up §2.15):
 // notifyAdminFeedback (src/utils/error-notifier.ts) names the sender by their FamCal id, and by their Telegram id too
-// when they have one. An account made on famcal.bot has no Telegram, and its feedback reached the admin as "ID: N/A".
+// when they have one. An account made on zehayom.app has no Telegram, and its feedback reached the admin as "ID: N/A".
 //
 //  - A1 from an account with no Telegram: "FamCal id: 42", no Telegram line, no "N/A"; the name is escaped.
 //  - A2 from a Telegram account: "FamCal id: 7" and "Telegram id: 1007"; a payment question's facts follow the sender.

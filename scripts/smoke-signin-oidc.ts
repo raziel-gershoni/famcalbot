@@ -1,4 +1,4 @@
-// Smoke test for signing in on famcal.bot with Telegram and Google (spec
+// Smoke test for signing in on zehayom.app with Telegram and Google (spec
 // docs/superpowers/specs/2026-11-02-web-sign-in-design.md §3 and §8 "Flows"): the start routes' redirect, the
 // one-time checks kept for the browser (state, nonce, PKCE S256, famcal_signin), the callbacks' refusals (wrong,
 // reused or late state, no cookie, wrong nonce, wrong audience, a foreign signature, ES256, an expired token,
@@ -32,7 +32,7 @@ const nodeRequire = createRequire(__filename);
 process.env.TELEGRAM_BOT_TOKEN ||= 'test';
 process.env.SESSION_SECRET ||= 'test-session-secret';
 process.env.ENCRYPTION_KEY ||= '0'.repeat(64);
-process.env.NEXT_PUBLIC_APP_URL = 'https://famcal.bot';
+process.env.NEXT_PUBLIC_APP_URL = 'https://zehayom.app';
 process.env.GOOGLE_CLIENT_ID = 'calendar-client.apps.googleusercontent.com';
 const SIGNIN_ENV = {
   TELEGRAM_LOGIN_CLIENT_ID: '7000001',
@@ -410,7 +410,7 @@ async function main() {
 
   /** /api/auth/<p>/start: the provider's URL and this browser's famcal_signin cookie. */
   async function start(p: P, locale = 'en') {
-    const res: Response = await routes[p].start.GET(req(`https://famcal.bot/api/auth/${p}/start?locale=${locale}`));
+    const res: Response = await routes[p].start.GET(req(`https://zehayom.app/api/auth/${p}/start?locale=${locale}`));
     const flowCookie = `${SIGNIN_COOKIE_NAME}=${valueOf(res, SIGNIN_COOKIE_NAME)}`;
     return { res, url: new URL(location(res)), flowCookie };
   }
@@ -437,9 +437,9 @@ async function main() {
     delete process.env.TELEGRAM_LOGIN_CLIENT_SECRET;
     process.env.GOOGLE_SIGNIN_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
     try {
-      const tg = await routes.telegram.start.GET(req('https://famcal.bot/api/auth/telegram/start?locale=ru'));
+      const tg = await routes.telegram.start.GET(req('https://zehayom.app/api/auth/telegram/start?locale=ru'));
       assert(isSignInPage(tg, 'ru', 'unavailable'), `telegram: ${tg.status} ${location(tg)}`);
-      const g = await routes.google.start.GET(req('https://famcal.bot/api/auth/google/start?locale=en'));
+      const g = await routes.google.start.GET(req('https://zehayom.app/api/auth/google/start?locale=en'));
       assert(isSignInPage(g, 'en', 'unavailable'), `google on the calendar client: ${g.status} ${location(g)}`);
       assert(!cookieOf(tg, SIGNIN_COOKIE_NAME) && !cookieOf(g, SIGNIN_COOKIE_NAME), `a flow cookie was set: ${show([setCookies(tg), setCookies(g)])}`);
       assert(redisStore.size === 0, `flows kept: ${show([...redisStore.keys()])}`);
@@ -459,11 +459,11 @@ async function main() {
     assert(res.status >= 300 && res.status < 400, `status ${res.status}`);
     assert(`${url.origin}${url.pathname}` === SERVERS.telegram.auth, `to ${url.origin}${url.pathname}`);
     assert(q.get('client_id') === SIGNIN_ENV.TELEGRAM_LOGIN_CLIENT_ID && q.get('response_type') === 'code', `client ${show([...q])}`);
-    assert(q.get('redirect_uri') === 'https://famcal.bot/api/auth/telegram/callback', `redirect_uri ${q.get('redirect_uri')}`);
+    assert(q.get('redirect_uri') === 'https://zehayom.app/api/auth/telegram/callback', `redirect_uri ${q.get('redirect_uri')}`);
     assert(q.get('scope') === 'openid profile', `scope ${q.get('scope')}`);
     assert(q.get('code_challenge_method') === 'S256' && (q.get('code_challenge') ?? '').length === 43, `pkce ${q.get('code_challenge_method')} ${q.get('code_challenge')}`);
     assert((q.get('state') ?? '').length >= 22 && (q.get('nonce') ?? '').length >= 22 && q.get('state') !== q.get('nonce'), 'state and nonce');
-    assert(q.get('origin') === 'https://famcal.bot', `origin ${q.get('origin')}`);
+    assert(q.get('origin') === 'https://zehayom.app', `origin ${q.get('origin')}`);
     assert(!url.href.includes(SIGNIN_ENV.TELEGRAM_LOGIN_CLIENT_SECRET), 'the client secret is in the URL');
     const c = cookieOf(res, SIGNIN_COOKIE_NAME) ?? '';
     assert(/HttpOnly/i.test(c) && /Secure/i.test(c) && /SameSite=Lax/i.test(c) && /Path=\/api\/auth/i.test(c), `flow cookie ${c}`);
@@ -475,7 +475,7 @@ async function main() {
     const q = url.searchParams;
     assert(`${url.origin}${url.pathname}` === SERVERS.google.auth, `to ${url.origin}${url.pathname}`);
     assert(q.get('client_id') === SIGNIN_ENV.GOOGLE_SIGNIN_CLIENT_ID, `client_id ${q.get('client_id')}`);
-    assert(q.get('redirect_uri') === 'https://famcal.bot/api/auth/google/callback', `redirect_uri ${q.get('redirect_uri')}`);
+    assert(q.get('redirect_uri') === 'https://zehayom.app/api/auth/google/callback', `redirect_uri ${q.get('redirect_uri')}`);
     assert(q.get('scope') === 'openid email', `scope ${q.get('scope')}`);
     assert(q.get('code_challenge_method') === 'S256' && q.get('state') && q.get('nonce'), `checks ${show([...q.keys()])}`);
     assert(q.get('prompt') === 'select_account', `prompt ${q.get('prompt')}`);
@@ -777,7 +777,7 @@ async function main() {
     globalThis.fetch = (async (input: unknown, init?: RequestInit) => (discovery(String(input)) ? json({ error: 'gone' }, 404) : realFetch(input as string, init))) as typeof fetch;
     let first: Response;
     try {
-      first = await routes.telegram.start.GET(req('https://famcal.bot/api/auth/telegram/start?locale=en'));
+      first = await routes.telegram.start.GET(req('https://zehayom.app/api/auth/telegram/start?locale=en'));
     } finally {
       globalThis.fetch = realFetch;
     }

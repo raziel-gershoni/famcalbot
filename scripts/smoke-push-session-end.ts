@@ -27,8 +27,8 @@ import {
 
 const ADMIN = 1;
 const ADMIN_TG = 111111111;
-const W = 50; // made on famcal.bot: a Google way and an email way, no chat, three devices
-const P = 51; // made on famcal.bot: an email way only, one device
+const W = 50; // made on zehayom.app: a Google way and an email way, no chat, three devices
+const P = 51; // made on zehayom.app: an email way only, one device
 const T = 60; // Telegram, no device
 const T_TG = 600000060;
 

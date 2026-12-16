@@ -279,7 +279,7 @@ function visibleText(doc: string): string {
   return [body, ...labels].join(' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 }
 /** Latin words left in a Hebrew or Russian page once the names that stay Latin are taken out. */
-const NAMES = /\b(?:Google|FamCal|Telegram|WhatsApp|Gmail)\b/g;
+const NAMES = /\b(?:Google|ZeHayom|Telegram|WhatsApp|Gmail)\b/g;
 const englishIn = (text: string) => text.replace(NAMES, ' ').match(/[A-Za-z]{2,}/g) ?? [];
 
 // ---- The browser's side: the fake DOM, Telegram, fetch, the clock and the poll's interval ----

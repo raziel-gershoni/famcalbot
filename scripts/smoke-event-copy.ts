@@ -542,7 +542,7 @@ async function main() {
     event('ev-one');
     const res = await ask({ user_id: SENDER, key: 'famcal|ev-one' });
     assert(res.status === 200 && res.body.preparedId === 'prepared-1', `answer ${res.status} ${show(res.body)}`);
-    assertSame(res.body.text, `${SECRET_TITLE}\nThu 3 Dec, 10:00–11:00\n\nTo copy it: open the link, then tap Start in the FamCal chat.`, 'the share link\'s text');
+    assertSame(res.body.text, `${SECRET_TITLE}\nThu 3 Dec, 10:00–11:00\n\nTo copy it: open the link, then tap Start in the ZeHayom chat.`, 'the share link\'s text');
     assert(db.eventCopyOffer.length === 1 && db.eventCopyOffer[0].sourceEventId === 'ev-one' && db.eventCopyOffer[0].senderUserId === SENDER, 'the offer');
     const token = String(res.body.link).split('?start=cp_')[1];
     assert(res.body.link === offers.copyDeepLink(token) && offers.copyTokenFromStart(token) === token, `link ${res.body.link}`);
@@ -552,7 +552,7 @@ async function main() {
     assert(call.user_id === 101 && call.allow_user_chats === true && call.allow_group_chats === true, `params ${show({ ...call, result: undefined })}`);
     assert(!('allow_channel_chats' in call && call.allow_channel_chats) && !('allow_bot_chats' in call && call.allow_bot_chats), 'channels or bots allowed');
     const article = call.result;
-    assertSame(article.input_message_content.message_text, `${SECRET_TITLE}\nThu 3 Dec, 10:00–11:00\n\nTo copy it: tap the button below, then Start in the FamCal chat.`, 'the card\'s text');
+    assertSame(article.input_message_content.message_text, `${SECRET_TITLE}\nThu 3 Dec, 10:00–11:00\n\nTo copy it: tap the button below, then Start in the ZeHayom chat.`, 'the card\'s text');
     assert(article.type === 'article', 'an article');
     assert(article.input_message_content.link_preview_options.is_disabled === true, 'link preview on');
     assertSame(article.reply_markup.inline_keyboard, [[{ text: 'Copy to my calendar', url: res.body.link }]], 'article button');

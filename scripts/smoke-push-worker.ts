@@ -37,7 +37,7 @@ type Row = Record<string, any>;
 
 const ROOT = path.resolve(__dirname, '..');
 const nodeRequire = createRequire(__filename);
-const ORIGIN = 'https://famcal.bot';
+const ORIGIN = 'https://zehayom.app';
 const SOURCE = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
 
 type Result = { name: string; ok: boolean; reason?: string };
@@ -201,14 +201,14 @@ async function main() {
     assert(!('tag' in scope.shown[1].options) && !('renotify' in scope.shown[1].options), `untagged: ${show(scope.shown[1])}`);
   });
 
-  await check('a push whose payload cannot be read (no data, not JSON, the wrong shape) still shows "FamCal" with the home as its target, and a notification the browser refuses is not swallowed', async () => {
+  await check('a push whose payload cannot be read (no data, not JSON, the wrong shape) still shows "ZeHayom" with the home as its target, and a notification the browser refuses is not swallowed', async () => {
     const scope = boot();
     await scope.fire('push', {});
     await scope.fire('push', { data: { json: () => { throw new SyntaxError('Unexpected token') } } });
     for (const odd of [{}, null, [1], 'text', { notification: 'x' }, { notification: null }]) await scope.fire('push', pushOf(odd));
     assert(scope.shown.length === 8, `${scope.shown.length} shown`);
     for (const s of scope.shown) {
-      assert(s.title === 'FamCal' && s.options.body === '' && s.options.data.url === HOME && s.options.dir === 'auto' && !('tag' in s.options), `${show(s)}`);
+      assert(s.title === 'ZeHayom' && s.options.body === '' && s.options.data.url === HOME && s.options.dir === 'auto' && !('tag' in s.options), `${show(s)}`);
     }
     assert(scope.warnings.length === 1 && scope.warnings[0] === '[sw] a push with a payload that is not JSON', `warnings: ${show(scope.warnings)}`);
     scope.fails.showNotification = true;
@@ -220,9 +220,9 @@ async function main() {
   await check('fields of the wrong type are ignored (a title that is a number, a body that is an object, a dir that is neither); a navigate URL on another origin or that is no URL opens the home, a relative one stays on FamCal', async () => {
     const scope = boot();
     await scope.fire('push', pushOf(declarative({ title: 7, body: { a: 1 }, dir: 'weird', lang: 5, tag: 9, navigate: 3 })));
-    assert(show(scope.shown[0]) === show({ title: 'FamCal', options: { body: '', icon: '/icon-192.png', lang: '', dir: 'auto', data: { url: HOME }, silent: false } }), `${show(scope.shown[0])}`);
+    assert(show(scope.shown[0]) === show({ title: 'ZeHayom', options: { body: '', icon: '/icon-192.png', lang: '', dir: 'auto', data: { url: HOME }, silent: false } }), `${show(scope.shown[0])}`);
     const targets: [unknown, string][] = [
-      ['https://evil.example/phish', HOME], ['javascript:alert(1)', HOME], ['//evil.example/x', HOME], ['https://famcal.bot.evil.example/', HOME],
+      ['https://evil.example/phish', HOME], ['javascript:alert(1)', HOME], ['//evil.example/x', HOME], ['https://zehayom.app.evil.example/', HOME],
       ['', HOME], ['/he/dashboard?user_id=5', `${ORIGIN}/he/dashboard?user_id=5`], [`${ORIGIN}/ru/dashboard?user_id=6`, `${ORIGIN}/ru/dashboard?user_id=6`],
     ];
     for (const [navigate, want] of targets) {
@@ -261,7 +261,7 @@ async function main() {
     const [f, g] = [win(`${ORIGIN}/f`), win(`${ORIGIN}/g`)];
     await pick([f, g]);
     assert(f.calls.length === 2 && g.calls.length === 0, `first: ${show([f.calls, g.calls])}`);
-    const foreign = win('https://famcal.bot.evil.example/dashboard', { focused: true, visibilityState: 'visible' });
+    const foreign = win('https://zehayom.app.evil.example/dashboard', { focused: true, visibilityState: 'visible' });
     const other = win('https://evil.example/', { focused: true });
     const scope = await pick([foreign, other]);
     assert(foreign.calls.length === 0 && other.calls.length === 0 && show(scope.opened) === show([url]), `another site's window: ${show([foreign.calls, other.calls, scope.opened])}`);
@@ -299,7 +299,7 @@ async function main() {
 
   await check('nothing the worker logs holds a notification\'s title, body or URL', async () => {
     const scope = boot();
-    const words = ['Secret dentist title', 'Secret place body', 'https://famcal.bot/en/dashboard?user_id=777'];
+    const words = ['Secret dentist title', 'Secret place body', 'https://zehayom.app/en/dashboard?user_id=777'];
     await scope.fire('push', { data: { json: () => { throw new SyntaxError(`Unexpected token ${words[0]}`); } } });
     await scope.fire('push', pushOf(declarative({ title: words[0], body: words[1], navigate: words[2], tag: 't' })));
     scope.fails.openWindow = true;
@@ -315,7 +315,7 @@ async function main() {
     const { default: manifest } = nodeRequire(path.join(ROOT, 'app/manifest.ts'));
     const { APP_TOKENS } = nodeRequire(path.join(ROOT, 'components/app-ui/tokens.ts'));
     const m: Row = manifest();
-    assert(m.name === 'FamCal' && m.short_name === 'FamCal' && m.start_url === '/dashboard' && m.scope === '/' && m.display === 'standalone', `${show(m)}`);
+    assert(m.name === 'ZeHayom' && m.short_name === 'ZeHayom' && m.start_url === '/dashboard' && m.scope === '/' && m.display === 'standalone', `${show(m)}`);
     assert(m.background_color === APP_TOKENS.light.bg && m.theme_color === APP_TOKENS.light.bg, `colours ${m.background_color} ${m.theme_color}`);
     const icons: Row[] = m.icons;
     const byPurpose = (purpose: string) => icons.filter(i => i.purpose === purpose);

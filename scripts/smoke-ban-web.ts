@@ -35,17 +35,17 @@ import {
 
 const ADMIN = 9;
 const ADMIN_TG = 111111111;
-const W = 50; // made on famcal.bot: a Google way and an email way, no chat
+const W = 50; // made on zehayom.app: a Google way and an email way, no chat
 const T = 60; // Telegram and WhatsApp, and an email way
 const T_TG = 666000060;
 const T_PHONE = '+972500000060';
-const V = 70; // made on famcal.bot with an email code only
+const V = 70; // made on zehayom.app with an email code only
 const Q = 80; // Telegram only; adds ways in Settings
 const Q_TG = 800000080;
-const G = 90; // made on famcal.bot with Google only; its address as Google wrote it
+const G = 90; // made on zehayom.app with Google only; its address as Google wrote it
 const E = 91; // a Google way and an email way holding the same address
 const N = 92; // a Google way whose stored address FamCal can't keep (a non-ASCII local part)
-const B = 93; // made on famcal.bot with an email code for the address W's Google way holds
+const B = 93; // made on zehayom.app with an email code for the address W's Google way holds
 const TURNSTILE_TOKEN = 'XXXX.DUMMY.TOKEN.XXXX-ban';
 /** The identifiers and names of the run: none may reach a log line or a Sentry report. */
 const VALUES = [

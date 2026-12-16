@@ -137,7 +137,7 @@ async function main() {
       const cancel = attrs(html, 'a').findIndex((a) => decode(attr(a, 'href') ?? '') === `${p}/terms#cancel`);
       const link = html.split('<a ').slice(1)[cancel] ?? '';
       assert(cancel >= 0 && textOf(link.slice(link.indexOf('>') + 1)).startsWith(site.footer.cancel), `${locale}: the cancel link's words`);
-      assert(html.includes(`<bdi dir="ltr">© 2025–${year} FamCal</bdi>`), `${locale}: the years`);
+      assert(html.includes(`<bdi dir="ltr">${site.footer.copyright.replace("{year}", String(year))}</bdi>`), `${locale}: the years`);
       assert(html.includes(`aria-label="${site.footer.navLabel}"`), `${locale}: the footer's nav has no name`);
       assert(!EMOJI.test(html), `${locale}: an emoji`);
     }

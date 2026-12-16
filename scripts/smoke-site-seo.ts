@@ -20,7 +20,7 @@
 import { createRequire } from 'node:module';
 import { assert, check, finish, LOCALES, load, messages, show, stubIntlServer, stubMdx, type Locale, type Row } from './lib/site-harness';
 
-const SITE = 'https://famcal.bot';
+const SITE = 'https://zehayom.app';
 const url = (locale: Locale, path: string) => `${SITE}${locale === 'en' ? '' : `/${locale}`}${path === '/' ? '' : path}`;
 const POST = '/blog/why-i-built-famcal';
 const CITY = 'jerusalem';

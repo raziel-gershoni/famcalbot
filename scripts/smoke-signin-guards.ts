@@ -26,12 +26,12 @@ type Row = Record<string, any>;
 const ROOT = path.resolve(__dirname, '..');
 const nodeRequire = createRequire(__filename);
 
-// Test values, used only when the fake env left them unset. The app's origin is famcal.bot's.
+// Test values, used only when the fake env left them unset. The app's origin is zehayom.app's.
 process.env.TELEGRAM_BOT_TOKEN ||= 'test';
 process.env.SESSION_SECRET ||= 'test-session-secret';
 process.env.CRON_SECRET ||= 'test-cron';
 process.env.ENCRYPTION_KEY ||= '0'.repeat(64);
-process.env.NEXT_PUBLIC_APP_URL = 'https://famcal.bot';
+process.env.NEXT_PUBLIC_APP_URL = 'https://zehayom.app';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -322,25 +322,25 @@ async function main() {
 
   const req = (url: string, o: { method?: string; origin?: string | null; type?: string | null; body?: string; cookie?: string; headers?: Row } = {}) => {
     const headers: Row = { ...(o.headers ?? {}) };
-    if (o.origin !== null) headers.origin = o.origin ?? 'https://famcal.bot';
+    if (o.origin !== null) headers.origin = o.origin ?? 'https://zehayom.app';
     if (o.type !== null) headers['content-type'] = o.type ?? 'application/json';
     if (o.cookie) headers.cookie = o.cookie;
-    return new NextRequest(`https://famcal.bot${url}`, { method: o.method ?? 'POST', headers, body: o.body ?? (o.method === 'GET' ? undefined : '{}') });
+    return new NextRequest(`https://zehayom.app${url}`, { method: o.method ?? 'POST', headers, body: o.body ?? (o.method === 'GET' ? undefined : '{}') });
   };
 
   // ---- Same origin, JSON ----
 
-  await check('#1 refuseCrossSite lets a POST from https://famcal.bot with a JSON body through (with or without a charset)', async () => {
+  await check('#1 refuseCrossSite lets a POST from https://zehayom.app with a JSON body through (with or without a charset)', async () => {
     reset();
     const { refuseCrossSite } = await load('src/lib/same-origin.ts');
     assert(refuseCrossSite(req('/api/auth/signout')) === null, 'plain application/json refused');
     assert(refuseCrossSite(req('/api/auth/signout', { type: 'Application/JSON; charset=utf-8' })) === null, 'JSON with a charset refused');
   });
 
-  await check('#2 another Origin, none, "null", http:// or a famcal.bot subdomain is 403 { error: "cross_site" }, logged by path and reason only', async () => {
+  await check('#2 another Origin, none, "null", http:// or a zehayom.app subdomain is 403 { error: "cross_site" }, logged by path and reason only', async () => {
     reset();
     const { refuseCrossSite } = await load('src/lib/same-origin.ts');
-    for (const origin of ['https://evil.example', null, 'null', 'http://famcal.bot', 'https://www.famcal.bot', 'https://famcal.bot.evil.example']) {
+    for (const origin of ['https://evil.example', null, 'null', 'http://zehayom.app', 'https://www.zehayom.app', 'https://zehayom.app.evil.example']) {
       const res = refuseCrossSite(req('/api/auth/signout', { origin }));
       assert(res && res.status === 403, `${origin}: ${res?.status}`);
       assert(show(await res.json()) === show({ error: 'cross_site' }), `${origin}: body`);
@@ -372,7 +372,7 @@ async function main() {
 
   await check('#5 the address is x-real-ip (trimmed); none, empty or not an address is null; X-Forwarded-For is never read', async () => {
     const { clientAddress } = await load('src/services/web-signin/client-address.ts');
-    const at = (ip?: string) => clientAddress(new Request('https://famcal.bot/', { headers: { 'x-forwarded-for': '198.51.100.9', ...(ip === undefined ? {} : { 'x-real-ip': ip }) } }));
+    const at = (ip?: string) => clientAddress(new Request('https://zehayom.app/', { headers: { 'x-forwarded-for': '198.51.100.9', ...(ip === undefined ? {} : { 'x-real-ip': ip }) } }));
     assert(at('203.0.113.5') === '203.0.113.5', `v4: ${at('203.0.113.5')}`);
     assert(at(' 203.0.113.5 ') === '203.0.113.5', 'not trimmed');
     for (const v of [undefined, '', 'nonsense', '203.0.113.5, 198.51.100.9', '999.1.1.1']) assert(at(v) === null, `${v}: ${at(v)}`);
@@ -380,7 +380,7 @@ async function main() {
 
   await check('#6 an IPv6 address counts by its /64 (any compression, upper case, a %zone, an embedded IPv4); an IPv4-mapped one by its IPv4', async () => {
     const { clientAddress } = await load('src/services/web-signin/client-address.ts');
-    const at = (ip: string) => clientAddress(new Request('https://famcal.bot/', { headers: { 'x-real-ip': ip } }));
+    const at = (ip: string) => clientAddress(new Request('https://zehayom.app/', { headers: { 'x-real-ip': ip } }));
     const table: [string, string][] = [
       ['2001:db8:1:2:aaaa::1', '2001:db8:1:2::/64'],
       ['2001:db8:1:2:ffff:ffff:ffff:ffff', '2001:db8:1:2::/64'],
@@ -565,7 +565,7 @@ async function main() {
     reset();
     const { allowCodeRequest } = await limits();
     const { clientAddress } = await load('src/services/web-signin/client-address.ts');
-    const ip = (raw: string) => clientAddress(new Request('https://famcal.bot/', { headers: { 'x-real-ip': raw } }));
+    const ip = (raw: string) => clientAddress(new Request('https://zehayom.app/', { headers: { 'x-real-ip': raw } }));
     for (let i = 1; i <= 20; i++) {
       const r = await allowCodeRequest({ emailKey: await keyFor(`person${i}@example.com`), ip: ip(`2001:db8:1:2::${i.toString(16)}`) });
       assert(r.ok, `request ${i}: ${show(r)}`);
@@ -904,7 +904,7 @@ async function main() {
 
   await check('#35 accountAddressKey: an IPv4 address as it is; clientAddress\'s IPv6 /64 as its /48; an IPv4-mapped IPv6 address as its IPv4', async () => {
     const { accountAddressKey, clientAddress } = await load('src/services/web-signin/client-address.ts');
-    const at = (ip: string) => accountAddressKey(clientAddress(new Request('https://famcal.bot/', { headers: { 'x-real-ip': ip } })));
+    const at = (ip: string) => accountAddressKey(clientAddress(new Request('https://zehayom.app/', { headers: { 'x-real-ip': ip } })));
     const table: [string, string][] = [
       ['203.0.113.5', '203.0.113.5'],
       ['2001:db8:1:2:aaaa::1', '2001:db8:1::/48'],

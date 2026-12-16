@@ -128,7 +128,7 @@ async function main() {
     seed();
     const users = DB.user.length;
     const res = await googleCallback(DANA);
-    assert(location(res) === 'https://famcal.bot/en/signup', `location ${location(res)}`);
+    assert(location(res) === 'https://zehayom.app/en/signup', `location ${location(res)}`);
     const cookie = setCookie(res, SIGNIN_COOKIE_NAME);
     const value = flowValue(res);
     assert(/^[A-Za-z0-9_-]{43}$/.test(value) && /Path=\/api\/auth/i.test(cookie) && /Max-Age=600/i.test(cookie) && /HttpOnly/i.test(cookie) && /Secure/i.test(cookie) && /SameSite=lax/i.test(cookie), `famcal_signin ${cookie}`);
@@ -136,7 +136,7 @@ async function main() {
     assert(record?.kind === 'signup' && record.way === 'google' && record.subject === DANA.sub && record.address === DANA.email && record.locale === 'en' && typeof record.startedAt === 'number' && !('invite' in record), `record ${show(record)}`);
     assert(!sessionOf(res) && DB.user.length === users && DB.signInIdentity.length === 1, 'an account, a way or a session was made');
     const he = await googleCallback(DANA, { locale: 'he', invite: INVITE });
-    assert(location(he) === 'https://famcal.bot/he/signup' && recordOf(flowValue(he))?.invite === INVITE, `he ${location(he)} ${show(recordOf(flowValue(he)))}`);
+    assert(location(he) === 'https://zehayom.app/he/signup' && recordOf(flowValue(he))?.invite === INVITE, `he ${location(he)} ${show(recordOf(flowValue(he)))}`);
     const bad = await googleCallback(DANA, { invite: 'not-a-token' });
     const badRecord = recordOf(flowValue(bad));
     assert(badRecord?.kind === 'signup' && !('invite' in badRecord), `a malformed invite rode along: ${show(badRecord)}`);
@@ -153,11 +153,11 @@ async function main() {
     } finally {
       process.env.RESEND_API_KEY = resend;
     }
-    assert(location(res) === 'https://famcal.bot/en/signin?status=no-account', `location ${location(res)}`);
+    assert(location(res) === 'https://zehayom.app/en/signin?status=no-account', `location ${location(res)}`);
     assert(flowCleared(res) && !anySignUpRecord() && !sessionOf(res) && DB.user.length === users, 'a sign-up record, a live cookie, a session or an account');
     assert(logs.some(l => l.includes('[signin] google:') && l.includes('sign-up is off')), `no log line says why: ${show(logs.filter(l => l.includes('[signin]')))}`);
     const open = await googleCallback(DANA);
-    assert(location(open) === 'https://famcal.bot/en/signup', `with Resend set again: ${location(open)}`);
+    assert(location(open) === 'https://zehayom.app/en/signup', `with Resend set again: ${location(open)}`);
   });
 
   await check('S2 a calendar holder that does not match keeps the no-account page (a live check that disagrees, its switch off, another Google way), and two holders keep several: no sign-up record, the flow cookie cleared, no session', async () => {
@@ -171,7 +171,7 @@ async function main() {
       seed();
       setup();
       const res = await googleCallback({ sub: 'g-tal-new', email: 'tal@gmail.com' });
-      assert(location(res) === `https://famcal.bot/en/signin?status=${status}`, `${name}: ${location(res)}`);
+      assert(location(res) === `https://zehayom.app/en/signin?status=${status}`, `${name}: ${location(res)}`);
       assert(flowCleared(res) && !anySignUpRecord() && !sessionOf(res), `${name}: a sign-up record, a live cookie or a session`);
     }
   });
@@ -179,7 +179,7 @@ async function main() {
   await check('S3 a Google sign-in whose verified address is another account\'s email way lands on /signin?status=exists-email: no sign-up record, no session, and that email way is not touched', async () => {
     seed();
     const res = await googleCallback({ sub: 'g-noa', email: 'noa@example.com' });
-    assert(location(res) === 'https://famcal.bot/en/signin?status=exists-email', `location ${location(res)}`);
+    assert(location(res) === 'https://zehayom.app/en/signin?status=exists-email', `location ${location(res)}`);
     assert(flowCleared(res) && !anySignUpRecord() && !sessionOf(res) && DB.signInIdentity[0].lastUsedAt === null, 'a record, a session, or the way touched');
   });
 
@@ -188,13 +188,13 @@ async function main() {
       seed();
       ban(row);
       const res = await googleCallback(DANA);
-      assert(location(res) === 'https://famcal.bot/en/signin?status=blocked' && flowCleared(res) && !anySignUpRecord() && !sessionOf(res), `${name}: ${location(res)}`);
+      assert(location(res) === 'https://zehayom.app/en/signin?status=blocked' && flowCleared(res) && !anySignUpRecord() && !sessionOf(res), `${name}: ${location(res)}`);
     }
     seed();
     DB.signInIdentity.push(identityRow({ userId: TAL, kind: 'google', subject: 'g-tal', address: 'tal.work@gmail.com' }));
     ban({ email: 'tal.work@gmail.com' });
     const res = await googleCallback({ sub: 'g-tal', email: 'tal.work@gmail.com' });
-    assert(location(res) === 'https://famcal.bot/en/signin?status=blocked' && !sessionOf(res), `sign-in: ${location(res)}`);
+    assert(location(res) === 'https://zehayom.app/en/signin?status=blocked' && !sessionOf(res), `sign-in: ${location(res)}`);
   });
 
   // ---- The record ----
@@ -262,7 +262,7 @@ async function main() {
     const [user] = usersNamed(NAME);
     assert(user && DB.user.length === 3, `users ${show(DB.user.map(u => u.name))}`);
     assert(user.telegramId == null && user.whatsappPhone == null && user.whatsappBsuid == null && user.language === 'he', `user ${show(user)}`);
-    assert(show(answer) === show({ ok: true, redirect: `https://famcal.bot/he/dashboard?user_id=${user.id}` }), `answer ${show(answer)}`);
+    assert(show(answer) === show({ ok: true, redirect: `https://zehayom.app/he/dashboard?user_id=${user.id}` }), `answer ${show(answer)}`);
     const session = sessionOf(res);
     assert(session?.userId === user.id && session.method === 'google', `session ${show(session)}`);
     const ways = DB.signInIdentity.filter(i => i.userId === user.id);
@@ -278,7 +278,7 @@ async function main() {
       const cookie = await signUpFlow({ way: 'email', subject: 'rivka@example.com', address: 'rivka@example.com', locale: 'ru' });
       const res = await create(cookie, locale === undefined ? { name: 'Rivka' } : { name: 'Rivka', locale });
       const [user] = usersNamed('Rivka');
-      assert(user && user.language === 'ru' && (await body(res)).redirect === `https://famcal.bot/ru/dashboard?user_id=${user.id}`, `${show(locale)}: ${show(user)} ${show(await body(res))}`);
+      assert(user && user.language === 'ru' && (await body(res)).redirect === `https://zehayom.app/ru/dashboard?user_id=${user.id}`, `${show(locale)}: ${show(user)} ${show(await body(res))}`);
       const session = sessionOf(res);
       assert(session?.userId === user.id && session.method === 'email', `session ${show(session)}`);
       const ways = DB.signInIdentity.filter(i => i.userId === user.id);
@@ -358,7 +358,7 @@ async function main() {
     const cookie = await signUpFlow();
     world.claims = { ...DANA, emailVerified: true };
     const res = await callbackRoute.GET(request('/api/auth/google/callback?code=c&state=s', { cookie }));
-    assert(location(res) === 'https://famcal.bot/en/signin?status=restart', `location ${location(res)}`);
+    assert(location(res) === 'https://zehayom.app/en/signin?status=restart', `location ${location(res)}`);
     assert(show(await view(cookie)) === show({ way: 'google', address: DANA.email }), 'the sign-up record was used');
   });
 
@@ -458,7 +458,7 @@ async function main() {
 
   await check('S18 a Sentry error event of POST /api/auth/signup holds no name: its body as an object or a JSON string loses the name, cut-off JSON and a form have it scrubbed; the language stays', async () => {
     const { scrubServerEvent } = await load('src/lib/sentry-scrub.ts');
-    const dataOf = (data: unknown) => scrubServerEvent({ request: { url: 'https://famcal.bot/api/auth/signup', method: 'POST', data } }).request.data;
+    const dataOf = (data: unknown) => scrubServerEvent({ request: { url: 'https://zehayom.app/api/auth/signup', method: 'POST', data } }).request.data;
     const object = dataOf({ name: NAME, locale: 'he' });
     assert(show(object) === show({ locale: 'he' }), `object ${show(object)}`);
     const json = dataOf(JSON.stringify({ name: NAME, locale: 'he' }));

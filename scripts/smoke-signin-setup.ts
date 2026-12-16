@@ -120,7 +120,7 @@ async function main() {
       if (example.some((l) => l.startsWith(`${name}=`))) problems.push(`.env.example sets ${name} uncommented`);
     }
     if (!/^### Web sign-in$/m.test(readme)) problems.push('README has no "### Web sign-in" section');
-    for (const url of ['https://famcal.bot/api/auth/telegram/callback', 'https://famcal.bot/api/auth/google/callback']) if (!readme.includes(url)) problems.push(`README does not name ${url}`);
+    for (const url of ['https://zehayom.app/api/auth/telegram/callback', 'https://zehayom.app/api/auth/google/callback']) if (!readme.includes(url)) problems.push(`README does not name ${url}`);
     const rule = read('CLAUDE.md').split('\n').find((l) => l.startsWith('- Every web sign-in'));
     if (!rule) problems.push('CLAUDE.md has no "- Every web sign-in" rule');
     else for (const word of ['`finishSignIn`', ...SIGNIN_IDENTITY_FILES.map((f) => path.basename(f)), 'sessionsValidAfter', '`matchCalendarAccount`', '(never `sub`)']) if (!rule.includes(word)) problems.push(`the CLAUDE.md rule does not name ${word}`);

@@ -78,7 +78,7 @@ interface FetchCall {
 }
 const fetchCalls: FetchCall[] = [];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const newLink = (n: number) => ({ success: true, token: `tok-${n}`, url: `https://famcal.bot/en/invite/tok-${n}`, expiresAt: local(2026, 11, 10, 9, 5) });
+const newLink = (n: number) => ({ success: true, token: `tok-${n}`, url: `https://zehayom.app/en/invite/tok-${n}`, expiresAt: local(2026, 11, 10, 9, 5) });
 let created = 0;
 const world = {
   create: (): Response | Promise<Response> => json(newLink(++created)),
@@ -129,7 +129,7 @@ const propsOf = (locale: Locale, state: State): Row => ({
   locale,
   initial: {
     partner: state === 'paired' ? { name: NAMES[locale], acceptedAt: local(2026, 10, 3, 15, 45) } : null,
-    invite: state === 'withLink' ? { token: 'tok-0', url: `https://famcal.bot/${locale}/invite/tok-0`, expiresAt: local(2026, 11, 3, 15, 45) } : null,
+    invite: state === 'withLink' ? { token: 'tok-0', url: `https://zehayom.app/${locale}/invite/tok-0`, expiresAt: local(2026, 11, 3, 15, 45) } : null,
   },
 });
 
@@ -233,7 +233,7 @@ async function main() {
         }
         if (state === 'withLink') {
           const input = /<input[^>]*class="ch-copy-field-input"[^>]*>/.exec(html)?.[0] ?? '';
-          assert(input.includes('dir="ltr"') && /readonly=""/i.test(input) && input.includes(`value="https://famcal.bot/${locale}/invite/tok-0"`) && input.includes(`aria-label="${word(locale, 'linkLabel')}"`), `${where}: the link field: ${input}`);
+          assert(input.includes('dir="ltr"') && /readonly=""/i.test(input) && input.includes(`value="https://zehayom.app/${locale}/invite/tok-0"`) && input.includes(`aria-label="${word(locale, 'linkLabel')}"`), `${where}: the link field: ${input}`);
           assert(html.includes(`aria-label="${word(locale, 'copyLink')}"`) && text.includes(word(locale, 'linkLabel')) && text.includes(word(locale, 'activeLink')) && text.includes(word(locale, 'revoke')), `${where}: the link's parts: ${text}`);
           // 24-hour: the fixture's 15:45, on the 3rd of November
           const when = /(?:Expires|תוקף עד|Действует до) (.+?)(?= (?:Revoke|ביטול|Отозвать))/.exec(text)?.[1] ?? '';
@@ -269,12 +269,12 @@ async function main() {
       assert(!linkInput(o.m) && generateOf(o.m) && !revokeOf(o.m), 'before: Generate alone');
       o.m.click(generateOf(o.m) as FakeElement);
       await settle();
-      assert(creates().length === 1 && linkInput(o.m)?.value === 'https://famcal.bot/en/invite/tok-1', `generated: ${creates().length} request(s), ${linkInput(o.m)?.value}`);
+      assert(creates().length === 1 && linkInput(o.m)?.value === 'https://zehayom.app/en/invite/tok-1', `generated: ${creates().length} request(s), ${linkInput(o.m)?.value}`);
       assert(page(o.m).includes(w('linkLabel')) && !!revokeOf(o.m), 'the link, its label and the revoke row show');
       // Generating again: the new link replaces the old one (the server revoked it)
       o.m.click(generateOf(o.m) as FakeElement);
       await settle();
-      assert(creates().length === 2 && elements(o.m.container).filter((e) => e.localName === 'input').length === 1 && linkInput(o.m)?.value === 'https://famcal.bot/en/invite/tok-2', `replaced: ${creates().length} request(s), ${linkInput(o.m)?.value}`);
+      assert(creates().length === 2 && elements(o.m.container).filter((e) => e.localName === 'input').length === 1 && linkInput(o.m)?.value === 'https://zehayom.app/en/invite/tok-2', `replaced: ${creates().length} request(s), ${linkInput(o.m)?.value}`);
       // The copy button
       const navigatorBefore = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
       const written: string[] = [];
@@ -286,7 +286,7 @@ async function main() {
           o.m.click(copy);
           for (let i = 0; i < 4; i++) await Promise.resolve();
         });
-        assert(show(written) === show(['https://famcal.bot/en/invite/tok-2']) && elements(o.m.container).some((e) => e.getAttribute('role') === 'status' && flat(e) === w('copied')), `copied: ${show(written)}`);
+        assert(show(written) === show(['https://zehayom.app/en/invite/tok-2']) && elements(o.m.container).some((e) => e.getAttribute('role') === 'status' && flat(e) === w('copied')), `copied: ${show(written)}`);
         // Copy waits while the link is being replaced (it would copy the link the server is about to revoke), and the new link starts without "Copied"
         assert(flat(copiedStatus(o.m) as FakeElement) === w('copied') && !copyOf(o.m)?.hasAttribute('disabled'), 'Copied, and the button is usable, before generating again');
         let swap: (r: Response) => void = () => undefined;
@@ -303,7 +303,7 @@ async function main() {
           await new Promise((r) => setTimeout(r, 0));
         });
         await settle();
-        assert(linkInput(o.m)?.value === `https://famcal.bot/en/invite/tok-${created}` && flat(copiedStatus(o.m) as FakeElement) === '' && copyOf(o.m)?.getAttribute('aria-label') === w('copyLink') && !copyOf(o.m)?.hasAttribute('disabled'), `the new link: ${linkInput(o.m)?.value}, status ${show(flat(copiedStatus(o.m) as FakeElement))}, button ${copyOf(o.m)?.getAttribute('aria-label')}`);
+        assert(linkInput(o.m)?.value === `https://zehayom.app/en/invite/tok-${created}` && flat(copiedStatus(o.m) as FakeElement) === '' && copyOf(o.m)?.getAttribute('aria-label') === w('copyLink') && !copyOf(o.m)?.hasAttribute('disabled'), `the new link: ${linkInput(o.m)?.value}, status ${show(flat(copiedStatus(o.m) as FakeElement))}, button ${copyOf(o.m)?.getAttribute('aria-label')}`);
         world.create = () => json(newLink(++created));
       } finally {
         if (navigatorBefore) Object.defineProperty(globalThis, 'navigator', navigatorBefore);

@@ -99,7 +99,7 @@ async function main() {
       ['a token over 2048 characters', 'x'.repeat(2049), [], 0],
       ['a refused token', TOKEN, [siteverifyAnswer({ success: false, 'error-codes': ['invalid-input-response'] })], 1],
       ['timeout-or-duplicate', TOKEN, [siteverifyAnswer({ success: false, 'error-codes': ['timeout-or-duplicate'] })], 1],
-      ['another hostname', TOKEN, [siteverifyAnswer({ hostname: 'famcal.bot.evil.example' })], 1],
+      ['another hostname', TOKEN, [siteverifyAnswer({ hostname: 'zehayom.app.evil.example' })], 1],
       ['another action', TOKEN, [siteverifyAnswer({ action: 'login' })], 1],
       ['no action', TOKEN, [siteverifyAnswer({ action: undefined })], 1],
       ['a 5xx to the end of the retries', TOKEN, four(503), 4],
@@ -123,7 +123,7 @@ async function main() {
     assert(problems.length === 0, problems.join('; '));
   });
 
-  await check('T4 a retry repeats the request\'s idempotency key and another request gets a new one; the hostname is the app\'s (getBaseUrl), so another base URL refuses famcal.bot\'s answer', async () => {
+  await check('T4 a retry repeats the request\'s idempotency key and another request gets a new one; the hostname is the app\'s (getBaseUrl), so another base URL refuses zehayom.app\'s answer', async () => {
     configure({ siteKey: true, secret: true });
     resetWorld();
     world.siteverify = [503, siteverifyAnswer()];
@@ -136,12 +136,12 @@ async function main() {
     assert(third && UUID.test(third) && third !== first, `another request's key ${third}`);
     // verifyTurnstile takes no request, so the hostname it wants can only be the app's
     resetWorld();
-    assert(show(await turnstile.verifyTurnstile(TOKEN, null)) === show({ ok: true }), 'famcal.bot on famcal.bot');
+    assert(show(await turnstile.verifyTurnstile(TOKEN, null)) === show({ ok: true }), 'zehayom.app on zehayom.app');
     const base = process.env.NEXT_PUBLIC_APP_URL;
-    process.env.NEXT_PUBLIC_APP_URL = 'https://staging.famcal.bot';
+    process.env.NEXT_PUBLIC_APP_URL = 'https://staging.zehayom.app';
     try {
       const other = await turnstile.verifyTurnstile(TOKEN, null);
-      assert(show(other) === show({ ok: false, why: 'hostname' }), `famcal.bot's answer on staging: ${show(other)}`);
+      assert(show(other) === show({ ok: false, why: 'hostname' }), `zehayom.app's answer on staging: ${show(other)}`);
     } finally {
       process.env.NEXT_PUBLIC_APP_URL = base;
     }
@@ -154,7 +154,7 @@ async function main() {
     assert(leakedReports.length === 0, `error reports: ${show(leakedReports)}`);
     const { scrubServerEvent } = await load('src/lib/sentry-scrub.ts');
     for (const data of [JSON.stringify({ email: 'x@example.com', locale: 'en', token: TOKEN }), { email: 'x@example.com', locale: 'en', token: TOKEN }]) {
-      const event = scrubServerEvent({ request: { url: `https://famcal.bot/api/auth/email/request?token=${TOKEN}`, data } });
+      const event = scrubServerEvent({ request: { url: `https://zehayom.app/api/auth/email/request?token=${TOKEN}`, data } });
       assert(!show(event).includes(TOKEN), `Sentry keeps the token: ${show(event)}`);
     }
     const { secretValues } = await load('src/lib/console-scrub.ts');

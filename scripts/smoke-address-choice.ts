@@ -58,7 +58,7 @@ async function main() {
     addBreadcrumb: () => undefined, setUserContext: () => undefined, trackActivityAsync: () => undefined, trackActivity: async () => undefined,
     ACTIVITY_RETENTION_DAYS: 90, ACTIVITY_PURGE_BATCH: 5000, purgeOldActivity: async () => 0,
   });
-  stubModule('src/services/magic-link.ts', { generateMagicLink: async () => 'https://famcal.bot/m/smoke-link' });
+  stubModule('src/services/magic-link.ts', { generateMagicLink: async () => 'https://zehayom.app/m/smoke-link' });
   const { handleStartCommand } = await load('src/services/telegram/commands.ts');
   const choice = await load('src/services/address-choice.ts');
   const onboarding = await load('src/services/whatsapp-onboarding.ts');
@@ -150,7 +150,7 @@ async function main() {
     const mine = sent.filter((m) => m.platform === 'whatsapp' && m.chatId === WA_PHONE);
     const last = mine.at(-1);
     assert(last && last.text === words('he').addressQuestion && show(last.options.whatsappButtons) === show([{ id: 'gender_m', title: words('he').addressMale }, { id: 'gender_f', title: words('he').addressFemale }]), `the last message ${show(last)}`);
-    assert(mine.at(-2)?.options?.whatsappUrlButton?.url === 'https://famcal.bot/m/smoke-link', 'the question is not after the set-up link');
+    assert(mine.at(-2)?.options?.whatsappUrlButton?.url === 'https://zehayom.app/m/smoke-link', 'the question is not after the set-up link');
     assert(choice.genderOfWhatsAppButton('gender_f') === 'female' && choice.genderOfWhatsAppButton(' gender_m ') === 'male' && choice.genderOfWhatsAppButton('gender_x') === null && choice.genderOfWhatsAppButton('hello') === null, 'genderOfWhatsAppButton');
     await choice.answerAddressWhatsApp(WA_PHONE, WA_USER, 'female', 'he');
     assert(userRow(WA_USER)?.gender === 'female' && sent.at(-1)?.text === words('he').addressSavedFemale, `saved ${userRow(WA_USER)?.gender} ${show(sent.at(-1))}`);

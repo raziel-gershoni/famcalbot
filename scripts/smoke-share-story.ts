@@ -75,7 +75,7 @@ interface FetchCall {
 const fetchCalls: FetchCall[] = [];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const world = {
-  sign: (): Response | Promise<Response> => json({ url: 'https://famcal.bot/api/weather-image?user_id=7&sig=abc' }),
+  sign: (): Response | Promise<Response> => json({ url: 'https://zehayom.app/api/weather-image?user_id=7&sig=abc' }),
 };
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const url = String(input);
@@ -99,7 +99,7 @@ const reset = () => {
   fetchCalls.length = 0;
   appLogs.length = 0;
   held.length = 0;
-  world.sign = () => json({ url: 'https://famcal.bot/api/weather-image?user_id=7&sig=abc' });
+  world.sign = () => json({ url: 'https://zehayom.app/api/weather-image?user_id=7&sig=abc' });
 };
 
 let ShareStory: () => ReactElement;
@@ -234,7 +234,7 @@ async function main() {
           assert(signCalls().length === 1 && fetchCalls.length === 1, `${locale} ${query}: ${fetchCalls.length} requests`);
           assert(signCalls()[0].url === url, `${locale}: the URL ${signCalls()[0].url}, want ${url}`);
           assert(show(signCalls()[0].init.headers) === show({ 'X-Telegram-Init-Data': 'fake-init-data' }), `${locale}: the headers ${show(signCalls()[0].init.headers)}`);
-          assert(show(o.shared) === show([{ url: 'https://famcal.bot/api/weather-image?user_id=7&sig=abc', params: { widget_link: { url: 'https://famcal.bot', name: 'FamCal' } } }]), `${locale}: the story ${show(o.shared)}`);
+          assert(show(o.shared) === show([{ url: 'https://zehayom.app/api/weather-image?user_id=7&sig=abc', params: { widget_link: { url: 'https://zehayom.app', name: 'ZeHayom' } } }]), `${locale}: the story ${show(o.shared)}`);
           assert(held.length === 1 && held[0].delay === 5000 && closes(o) === 0, `${locale}: the timer ${show(held.map((h) => h.delay))}, ${closes(o)} closes before it`);
           held[0].fn();
           assert(closes(o) === 1, `${locale}: the window closes after the 5 seconds`);

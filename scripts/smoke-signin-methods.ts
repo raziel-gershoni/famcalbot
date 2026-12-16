@@ -40,8 +40,8 @@ const NOA = 7;
 const NOA_TG = 222222222;
 const DANA = 42;
 const DANA_PHONE = '+972500000042';
-const RINA = 60; // made on famcal.bot with an email code: no chat, one email way
-const OMER = 61; // made on famcal.bot with Google: no chat, one Google way
+const RINA = 60; // made on zehayom.app with an email code: no chat, one email way
+const OMER = 61; // made on zehayom.app with Google: no chat, one Google way
 
 function seed(): void {
   resetWorld();
@@ -63,7 +63,7 @@ const identitiesOf = (id: number): Row[] => (DB.signInIdentity ?? []).filter(i =
 const location = (res: Row): string => res.headers.get('location') ?? '';
 /** Where a redirect goes, path and query (an absolute landing carries its locale prefix, English included: src/lib/web-session.ts). */
 const pathOf = (res: Row): string => {
-  const url = new URL(location(res), 'https://famcal.bot');
+  const url = new URL(location(res), 'https://zehayom.app');
   return `${url.pathname}${url.search}`;
 };
 function codeIn(mail: Row): string {
@@ -354,13 +354,13 @@ async function main() {
 
   // ---- Add Google ----
 
-  await check('#17 Add Google answers a one-time famcal.bot link in the person\'s language (?token=; English unprefixed, Hebrew under /he); Redis keeps only its hash; has-one for an account with a Google way, unavailable without the sign-in client', async () => {
+  await check('#17 Add Google answers a one-time zehayom.app link in the person\'s language (?token=; English unprefixed, Hebrew under /he); Redis keeps only its hash; has-one for an account with a Google way, unavailable without the sign-in client', async () => {
     seed();
     const res = await addLink(TAL_TG, tal);
     const b = await body(res);
-    assert(res.status === 200 && typeof b.url === 'string' && b.url.startsWith('https://famcal.bot/signin/add-google?token='), `link ${res.status} ${show(b)}`);
+    assert(res.status === 200 && typeof b.url === 'string' && b.url.startsWith('https://zehayom.app/signin/add-google?token='), `link ${res.status} ${show(b)}`);
     const he = await body(await addLink(DANA, { cookie: await sessionCookie(DANA, 'wa') }));
-    assert(typeof he.url === 'string' && he.url.startsWith('https://famcal.bot/he/signin/add-google?token='), `Hebrew link ${show(he)}`);
+    assert(typeof he.url === 'string' && he.url.startsWith('https://zehayom.app/he/signin/add-google?token='), `Hebrew link ${show(he)}`);
     tokenOf(he.url);
     const token = tokenOf(b.url);
     assert(/^[A-Za-z0-9_-]{32}$/.test(token), `token ${token}`);
@@ -696,9 +696,9 @@ async function main() {
     const evil = await calendarOn(TAL_TG, tal, { origin: 'https://evil.example' });
     const none = await calendarOn(TAL_TG, tal, { origin: null });
     assert(evil.status === 403 && none.status === 403, `origin: ${evil.status}, ${none.status}`);
-    const form = await calendarOnRoute.POST(new NextRequest(`https://famcal.bot/api/signin-methods/calendar-on?user_id=${TAL_TG}`, {
+    const form = await calendarOnRoute.POST(new NextRequest(`https://zehayom.app/api/signin-methods/calendar-on?user_id=${TAL_TG}`, {
       method: 'POST',
-      headers: { origin: 'https://famcal.bot', 'content-type': 'application/x-www-form-urlencoded', 'x-telegram-init-data': tal.initData ?? '' },
+      headers: { origin: 'https://zehayom.app', 'content-type': 'application/x-www-form-urlencoded', 'x-telegram-init-data': tal.initData ?? '' },
       body: 'a=b',
     }));
     assert(form.status === 415, `form ${form.status}`);
@@ -725,7 +725,7 @@ async function main() {
 
   const identities = await load('src/services/web-signin/identities.ts');
   const { sendSignInNotice } = await load('src/services/web-signin/notice.ts');
-  /** Two accounts made on famcal.bot, with no chat: Rina by email, Omer by Google. */
+  /** Two accounts made on zehayom.app, with no chat: Rina by email, Omer by Google. */
   const seedWeb = (): void => {
     seed();
     DB.user.push(
@@ -774,7 +774,7 @@ async function main() {
     assert(sent.length === 1 && sent[0].chatId === String(TAL_TG) && noticeMails().length === 0, `sent ${show(sent)} notices ${noticeMails().length}`);
   });
 
-  await check('#47 Telegram connected to an account made on famcal.bot: the notice is emailed to its email way (the new chat is the way just added), in its own words, with no Remove and with privacy@famcal.bot', async () => {
+  await check('#47 Telegram connected to an account made on zehayom.app: the notice is emailed to its email way (the new chat is the way just added), in its own words, with no Remove and with privacy@zehayom.app', async () => {
     seedWeb();
     const row = DB.user.find(u => u.id === RINA)!;
     row.telegramId = BigInt(666666666); // as Task 6's Connect leaves it
@@ -783,7 +783,7 @@ async function main() {
     const notices = noticeMails();
     assert(notices.length === 1 && show(notices[0].to) === show(['rina@example.com']) && sent.length === 0, `notices ${show(notices.map(m => m.to))} sent ${show(sent)}`);
     const text = String(notices[0].body.text);
-    assert(text.includes('privacy@famcal.bot') && text.includes('Telegram') && !text.includes('«Убрать»'), `text ${text}`);
+    assert(text.includes('privacy@zehayom.app') && text.includes('Telegram') && !text.includes('«Убрать»'), `text ${text}`);
   });
 
   await check('#48 notices have their own budget: 3 a UTC day for one account, then 10 a day in all; each refusal logs its SECURITY line with a captured warning (the user id, never the address); sign-in codes still go out after', async () => {
@@ -873,7 +873,7 @@ async function main() {
     assert(tx >= 0 && lock > tx && count > lock, `calls ${show(prismaCalls)}`);
   });
 
-  await check('#54 the words: noticeSentEmail and lastWay in Settings, and the notice email\'s subjects and why line, in all three catalogues; the Telegram notice (Task 6\'s telegramConnected) names privacy@famcal.bot and no Remove', async () => {
+  await check('#54 the words: noticeSentEmail and lastWay in Settings, and the notice email\'s subjects and why line, in all three catalogues; the Telegram notice (Task 6\'s telegramConnected) names privacy@zehayom.app and no Remove', async () => {
     const read = (lang: string): Row => JSON.parse(fs.readFileSync(path.join(ROOT, 'messages', `${lang}.json`), 'utf8'));
     const remove3: Record<string, string> = { en: 'Remove', he: 'הסרה', ru: 'Убрать' };
     for (const lang of ['en', 'he', 'ru']) {
@@ -883,7 +883,7 @@ async function main() {
       for (const key of ['emailSubject', 'emailSubjectTelegram', 'emailWhy']) assert(typeof m.signinNotice[key] === 'string' && m.signinNotice[key].length > 0, `${lang} signinNotice.${key}`);
       // Task 6 Step 8's words, read as they are
       const tg = String(m.signinNotice.telegramConnected);
-      assert(tg.includes('privacy@famcal.bot') && !tg.includes(remove3[lang]), `${lang} telegramConnected: ${tg}`);
+      assert(tg.includes('privacy@zehayom.app') && !tg.includes(remove3[lang]), `${lang} telegramConnected: ${tg}`);
     }
   });
 
@@ -995,7 +995,7 @@ async function main() {
     assert(world.googleAsks.length === 0 && userRow(TAL).googleAccountKey === null, `Google was asked or a key kept: ${show(world.googleAsks)}`);
     const ok = await calendarOn(TAL, await agedCookie(TAL, 59, 'google'));
     assert(ok.status === 200 && (await body(ok)).ok === true && userRow(TAL).googleAccountKey === KEY_TAL, `59 minutes ${ok.status} ${show(await body(ok))}`);
-    // Join: a real pending question (Tal may take in Rina, made on famcal.bot) survives a stale press and is answered by a fresh one
+    // Join: a real pending question (Tal may take in Rina, made on zehayom.app) survives a stale press and is answered by a fresh one
     seedWeb();
     const { getUserById } = await load('src/services/user-service.ts');
     const question = await join.offerJoin(await getUserById(TAL), RINA, { kind: 'email', subject: 'rina@example.com', address: 'rina@example.com' });

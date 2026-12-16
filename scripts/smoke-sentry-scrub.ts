@@ -81,10 +81,10 @@ function serverEvent(): Row {
     event_id: 'e1',
     request: {
       method: 'GET',
-      url: `https://famcal.bot/api/native-calendars?user_id=9&initData=${INIT}#frag`,
+      url: `https://zehayom.app/api/native-calendars?user_id=9&initData=${INIT}#frag`,
       query_string: `user_id=9&initData=${INIT}`,
       headers: {
-        host: 'famcal.bot',
+        host: 'zehayom.app',
         'user-agent': 'TelegramBot',
         'X-Telegram-Init-Data': INIT,
         Cookie: SESSION,
@@ -105,7 +105,7 @@ function spanData(): Row {
     'http.request.header.x-telegram-init-data': INIT,
     'http.request.header.cookie': '[Filtered]',
     'http.request.header.cookie.__Host-famcal_session': '[Filtered]',
-    'url.full': `https://famcal.bot/api/pair?user_id=9&initData=${INIT}`,
+    'url.full': `https://zehayom.app/api/pair?user_id=9&initData=${INIT}`,
   };
 }
 
@@ -127,10 +127,10 @@ async function main() {
     const out = scrub.scrubServerEvent(serverEvent());
     const r = out.request;
     assert(leaks(out).length === 0, `leaks ${leaks(out).join(', ')}: ${show(out)}`);
-    assert(r.url === 'https://famcal.bot/api/native-calendars?user_id=9&initData=[scrubbed]', `url ${r.url}`);
+    assert(r.url === 'https://zehayom.app/api/native-calendars?user_id=9&initData=[scrubbed]', `url ${r.url}`);
     assert(r.query_string === 'user_id=9&initData=[scrubbed]', `query_string ${r.query_string}`);
     assert(!('cookies' in r), `cookies ${show(r.cookies)}`);
-    assert(show(r.headers) === show({ host: 'famcal.bot', 'user-agent': 'TelegramBot' }), `headers ${show(r.headers)}`);
+    assert(show(r.headers) === show({ host: 'zehayom.app', 'user-agent': 'TelegramBot' }), `headers ${show(r.headers)}`);
     assert(show(r.data) === show({ user_id: 9, color: 'blue' }), `data ${show(r.data)}`);
     assert(r.method === 'GET' && out.event_id === 'e1', `other fields: ${show(out)}`);
     assert(out.contexts.nextjs.request_path === '/api/native-calendars?user_id=9&initData=[scrubbed]' && out.contexts.nextjs.router_kind === 'App Router',
@@ -168,12 +168,12 @@ async function main() {
     for (const [where, data] of [['trace', out.contexts.trace.data], ['span', out.spans[0].data]] as [string, Row][]) {
       const keys = Object.keys(data).sort();
       assert(show(keys) === show(['http.method', 'http.request.header.user_agent', 'url.full']), `${where} keys ${show(keys)}`);
-      assert(data['url.full'] === 'https://famcal.bot/api/pair?user_id=9&initData=[scrubbed]', `${where} url.full ${data['url.full']}`);
+      assert(data['url.full'] === 'https://zehayom.app/api/pair?user_id=9&initData=[scrubbed]', `${where} url.full ${data['url.full']}`);
     }
   });
 
   await check('#5 browser event: no #tgWebAppData in request.url or in navigation, fetch and xhr breadcrumbs; other breadcrumbs untouched', () => {
-    const launch = `https://famcal.bot/he/dashboard?user_id=9#tgWebAppData=${INIT}&tgWebAppVersion=8.0`;
+    const launch = `https://zehayom.app/he/dashboard?user_id=9#tgWebAppData=${INIT}&tgWebAppVersion=8.0`;
     const out = scrub.scrubBrowserEvent({
       request: { url: launch, headers: { 'User-Agent': 'x' } },
       breadcrumbs: [
@@ -184,7 +184,7 @@ async function main() {
       ],
     });
     assert(leaks(out).length === 0, `leaks ${leaks(out).join(', ')}: ${show(out)}`);
-    assert(out.request.url === 'https://famcal.bot/he/dashboard?user_id=9', `request.url ${out.request.url}`);
+    assert(out.request.url === 'https://zehayom.app/he/dashboard?user_id=9', `request.url ${out.request.url}`);
     const [nav, fetchCrumb, xhr, consoleCrumb] = out.breadcrumbs;
     assert(nav.data.from === '/he/dashboard?user_id=9' && nav.data.to === '/he/settings?user_id=9', `navigation ${show(nav)}`);
     assert(fetchCrumb.data.url === '/api/x?user_id=9' && fetchCrumb.data.status_code === 200, `fetch ${show(fetchCrumb)}`);
@@ -211,7 +211,7 @@ async function main() {
         : null;
       if (!tx || leaks(tx).length) problems.push(`${name} beforeSendTransaction: ${tx ? leaks(tx).join(', ') : 'missing'}`);
     }
-    const launch = `https://famcal.bot/en/dashboard?user_id=9#tgWebAppData=${INIT}`;
+    const launch = `https://zehayom.app/en/dashboard?user_id=9#tgWebAppData=${INIT}`;
     const ev = typeof client.beforeSend === 'function' ? client.beforeSend({ request: { url: launch } }, {}) : null;
     if (!ev || leaks(ev).length) problems.push(`client beforeSend: ${ev ? leaks(ev).join(', ') : 'missing'}`);
     const tx = typeof client.beforeSendTransaction === 'function' ? client.beforeSendTransaction({ type: 'transaction', request: { url: launch } }, {}) : null;
@@ -346,11 +346,11 @@ async function main() {
     const query = `state=${STATE}&code=${encodeURIComponent(CODE)}&scope=openid%20email&authuser=0&token=${TOKEN}&id_token=${ID_TOKEN}&email=${encodeURIComponent(EMAIL)}&barcode=5&statement=x&user_id=9`;
     const want = 'state=[scrubbed]&code=[scrubbed]&scope=openid%20email&authuser=0&token=[scrubbed]&id_token=[scrubbed]&email=[scrubbed]&barcode=5&statement=x&user_id=9';
     const out = scrub.scrubServerEvent({
-      request: { url: `https://famcal.bot/api/auth/google/callback?${query}`, query_string: query },
+      request: { url: `https://zehayom.app/api/auth/google/callback?${query}`, query_string: query },
       contexts: { nextjs: { request_path: `/api/auth/google/callback?${query}` } },
     });
     assert(signInLeaks(out).length === 0, `leaks ${signInLeaks(out).join(', ')}: ${show(out)}`);
-    assert(out.request.url === `https://famcal.bot/api/auth/google/callback?${want}`, `url ${out.request.url}`);
+    assert(out.request.url === `https://zehayom.app/api/auth/google/callback?${want}`, `url ${out.request.url}`);
     assert(out.request.query_string === want, `query_string ${out.request.query_string}`);
     assert(out.contexts.nextjs.request_path === `/api/auth/google/callback?${want}`, `request_path ${out.contexts.nextjs.request_path}`);
     const obj = scrub.scrubServerEvent({ request: { query_string: { code: CODE, State: STATE, token: TOKEN, email: EMAIL, locale: 'he' } } }).request.query_string;
@@ -374,12 +374,12 @@ async function main() {
   });
 
   await check('#14 breadcrumbs, transactions and the browser: sign-in values scrubbed from http.query and urls, the transaction name, request.url and navigation', async () => {
-    const crumb = scrub.scrubServerBreadcrumb({ category: 'http', data: { url: `https://famcal.bot/oauth-callback?code=${CODE}&state=${STATE}`, 'http.query': `?code=${CODE}&state=${STATE}`, status_code: 302 } });
+    const crumb = scrub.scrubServerBreadcrumb({ category: 'http', data: { url: `https://zehayom.app/oauth-callback?code=${CODE}&state=${STATE}`, 'http.query': `?code=${CODE}&state=${STATE}`, status_code: 302 } });
     assert(signInLeaks(crumb).length === 0 && crumb.data.status_code === 302, `breadcrumb ${show(crumb)}`);
-    const tx = scrub.scrubServerTransaction({ type: 'transaction', transaction: `GET /api/auth/magic?token=${TOKEN}&locale=he`, contexts: { trace: { data: { 'url.full': `https://famcal.bot/api/auth/magic?token=${TOKEN}` } } } });
+    const tx = scrub.scrubServerTransaction({ type: 'transaction', transaction: `GET /api/auth/magic?token=${TOKEN}&locale=he`, contexts: { trace: { data: { 'url.full': `https://zehayom.app/api/auth/magic?token=${TOKEN}` } } } });
     assert(signInLeaks(tx).length === 0 && tx.transaction === 'GET /api/auth/magic?token=[scrubbed]&locale=he', `transaction ${show(tx)}`);
     const browser = scrub.scrubBrowserEvent({
-      request: { url: `https://famcal.bot/he/signin/add-google?token=${TOKEN}` },
+      request: { url: `https://zehayom.app/he/signin/add-google?token=${TOKEN}` },
       breadcrumbs: [{ category: 'navigation', data: { from: `/he/signin/add-google?token=${TOKEN}`, to: '/he/dashboard?user_id=9' } }],
     });
     assert(signInLeaks(browser).length === 0, `browser ${show(browser)}`);
@@ -427,7 +427,7 @@ async function main() {
         assert(!scrub.scrubUrl(url).includes('tok-'), `${host} is accepted for devices, but its path reaches Sentry: ${scrub.scrubUrl(url)}`);
       }
     }
-    for (const kept of ['https://example.test/fcm/send/abc', 'https://fcm.googleapis.com.example.test/fcm/send/abc', 'https://famcal.bot/api/push/devices', 'https://www.googleapis.com/calendar/v3/colors']) {
+    for (const kept of ['https://example.test/fcm/send/abc', 'https://fcm.googleapis.com.example.test/fcm/send/abc', 'https://zehayom.app/api/push/devices', 'https://www.googleapis.com/calendar/v3/colors']) {
       assert(scrub.scrubUrl(kept) === kept, `${kept} was changed: ${scrub.scrubUrl(kept)}`);
     }
   });
@@ -453,8 +453,8 @@ async function main() {
   await check('#17 the Jewish times API\'s place: lat, lon and city scrubbed from url, query_string (string, object any case, pairs), the nextjs request path, breadcrumbs and the transaction name; names that only contain them (flat, citycode) and the rest kept', () => {
     const query = 'city=jerusalem&from=2026-11-13&lat=31.7690&lon=35.2163&flat=1&citycode=7&lang=he';
     const want = 'city=[scrubbed]&from=2026-11-13&lat=[scrubbed]&lon=[scrubbed]&flat=1&citycode=7&lang=he';
-    const out = scrub.scrubServerEvent({ request: { url: `https://famcal.bot/api/v1/shabbat?${query}`, query_string: query }, contexts: { nextjs: { request_path: `/api/v1/shabbat?${query}` } } });
-    assert(out.request.url === `https://famcal.bot/api/v1/shabbat?${want}`, `url ${out.request.url}`);
+    const out = scrub.scrubServerEvent({ request: { url: `https://zehayom.app/api/v1/shabbat?${query}`, query_string: query }, contexts: { nextjs: { request_path: `/api/v1/shabbat?${query}` } } });
+    assert(out.request.url === `https://zehayom.app/api/v1/shabbat?${want}`, `url ${out.request.url}`);
     assert(out.request.query_string === want, `query_string ${out.request.query_string}`);
     assert(out.contexts.nextjs.request_path === `/api/v1/shabbat?${want}`, `request_path ${out.contexts.nextjs.request_path}`);
     const obj = scrub.scrubServerEvent({ request: { query_string: { City: 'haifa', lat: '32.8', lon: '35', lang: 'en' } } }).request.query_string;

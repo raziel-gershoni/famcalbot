@@ -55,7 +55,7 @@ async function main() {
     assert(fs.existsSync(path.join(ROOT, 'app/(connect)/layout.tsx')), 'the connect pages lost their root layout');
   });
 
-  const { default: AppLayout, viewport: appViewport, metadata: appMetadata } = await load(`${LOCALE_DIR}/(app)/layout.tsx`);
+  const { default: AppLayout, viewport: appViewport, generateMetadata: appGenerateMetadata } = await load(`${LOCALE_DIR}/(app)/layout.tsx`);
   const { default: SiteLayout, viewport: siteViewport, generateMetadata, generateStaticParams } = await load(`${LOCALE_DIR}/(site)/layout.tsx`);
   // Either build of each module (the layouts' own imports may be the CommonJS or the ESM copy)
   const nodeRequire = createRequire(__filename);
@@ -71,7 +71,11 @@ async function main() {
 
   await check('L2 the Mini App layout as it was: the Telegram SDK beforeInteractive in <head>, no zoom (maximumScale 1, userScalable false), the 16 px input rule and touch-action: manipulation, the whole catalogue, and noindex', async () => {
     assert(appViewport.maximumScale === 1 && appViewport.userScalable === false, `viewport ${show(appViewport)}`);
-    assert(appMetadata.robots?.index === false && appMetadata.robots?.follow === false, `robots ${show(appMetadata.robots)}`);
+    for (const locale of LOCALES) {
+      const appMetadata = await appGenerateMetadata({ params: Promise.resolve({ locale }) });
+      assert(appMetadata.robots?.index === false && appMetadata.robots?.follow === false, `${locale}: robots ${show(appMetadata.robots)}`);
+      assert(appMetadata.title === messages[locale].common.appName, `${locale}: title ${show(appMetadata.title)}`);
+    }
     for (const locale of LOCALES) {
       // The proxy put the locale on the request; getMessages() reads it there
       request.locale = locale;
@@ -136,10 +140,10 @@ async function main() {
     // content); any other version (a deploy's overlap: the other build's hash) is never stored
     const { GET, dynamic } = await load('app/site.css/route.ts');
     const { SITE_CSS, SITE_CSS_HREF } = await load('src/site/site-css.ts');
-    const res: Response = GET(new Request(`https://famcal.bot${SITE_CSS_HREF}`));
+    const res: Response = GET(new Request(`https://zehayom.app${SITE_CSS_HREF}`));
     assert(dynamic !== 'force-static' && res.headers.get('content-type') === 'text/css; charset=utf-8' && res.headers.get('cache-control') === 'public, max-age=31536000, immutable', `the sheet's headers: ${dynamic}, ${res.headers.get('content-type')}, ${res.headers.get('cache-control')}`);
     assert((await res.text()) === SITE_CSS, 'the sheet is not SITE_CSS');
-    for (const url of ['https://famcal.bot/site.css?v=000000000000', 'https://famcal.bot/site.css', `https://famcal.bot${SITE_CSS_HREF}0`]) {
+    for (const url of ['https://zehayom.app/site.css?v=000000000000', 'https://zehayom.app/site.css', `https://zehayom.app${SITE_CSS_HREF}0`]) {
       const other: Response = GET(new Request(url));
       assert(other.headers.get('cache-control') === 'no-store' && (await other.text()) === SITE_CSS, `${url}: ${other.headers.get('cache-control')}`);
     }
@@ -147,15 +151,15 @@ async function main() {
     assert(SITE_CSS_HREF === `/site.css?v=${createHash('sha256').update(SITE_CSS).digest('hex').slice(0, 12)}`, `the sheet's version ${SITE_CSS_HREF}`);
   });
 
-  await check('L4 the site metadata from messages in en, he and ru: the title and its "%s | FamCal" template, the description, the keywords and the share image\'s alt; the site URL as metadataBase', async () => {
+  await check('L4 the site metadata from messages in en, he and ru: the title and its "%s | <common.appName>" template, the description, the keywords and the share image\'s alt; the site URL as metadataBase', async () => {
     for (const locale of LOCALES) {
       const m = await generateMetadata({ params: Promise.resolve({ locale }) });
       const l = messages[locale];
-      assert(m.title?.default === l.landing.meta.title && m.title?.template === '%s | FamCal', `${locale}: title ${show(m.title)}`);
+      assert(m.title?.default === l.landing.meta.title && m.title?.template === `%s | ${l.common.appName}`, `${locale}: title ${show(m.title)}`);
       assert(m.description === l.landing.meta.description, `${locale}: description ${m.description}`);
       assert(m.keywords === l.site.meta.keywords, `${locale}: keywords ${m.keywords}`);
       assert(m.openGraph?.images?.[0]?.alt === l.landing.meta.ogImageAlt, `${locale}: og alt ${show(m.openGraph?.images)}`);
-      assert(String(m.metadataBase) === 'https://famcal.bot/', `${locale}: metadataBase ${m.metadataBase}`);
+      assert(String(m.metadataBase) === 'https://zehayom.app/', `${locale}: metadataBase ${m.metadataBase}`);
     }
   });
 
@@ -168,7 +172,7 @@ async function main() {
       assert(m.robots?.index === false && m.robots?.follow === false, `${locale}: robots ${show(m.robots)}`);
       for (const card of [m.openGraph, m.twitter]) {
         const image = card?.images?.[0];
-        assert(card?.title === m.title && image?.url === `https://famcal.bot/og/${locale}.png` && image?.alt === l.landing.meta.ogImageAlt, `${locale}: the card ${show(card)}`);
+        assert(card?.title === m.title && image?.url === `https://zehayom.app/og/${locale}.png` && image?.alt === l.landing.meta.ogImageAlt, `${locale}: the card ${show(card)}`);
       }
       assert(m.twitter?.card === 'summary_large_image' && m.openGraph?.images?.[0]?.width === 1200, `${locale}: the image's size or card ${show(m.twitter)}`);
     }

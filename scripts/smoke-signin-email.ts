@@ -11,7 +11,7 @@
 //     nothing up and mails nothing, and a code already sent keeps working; a check while wrong codes are paused is
 //     refused before the code is touched; a wrong or expired code is counted as wrong, for unknown addresses too;
 //   - the code: 6 digits, to the address stored on the account (never the typed text), in the person's language
-//     (Hebrew right to left), from FamCal <signin@famcal.bot> with replies to privacy@famcal.bot and an Idempotency-Key
+//     (Hebrew right to left), from FamCal <signin@zehayom.app> with replies to privacy@zehayom.app and an Idempotency-Key
 //     a retry repeats; kept only as a keyed hash for 10 minutes; a new one replaces the old; the try is counted before
 //     the compare; 5 tries void it; a right one signs in once and is used up;
 //   - two code requests in one browser (two tabs): a code sent under the other tab's flow cookie is the generic "wrong"
@@ -47,7 +47,7 @@ const nodeRequire = createRequire(__filename);
 // Test values only; the fake env leaves these empty.
 process.env.SESSION_SECRET ||= 'smoke-session-secret';
 process.env.TELEGRAM_BOT_TOKEN ||= 'test';
-process.env.NEXT_PUBLIC_APP_URL = 'https://famcal.bot';
+process.env.NEXT_PUBLIC_APP_URL = 'https://zehayom.app';
 const RESEND_KEY = 're_smoke_not_a_real_key';
 process.env.RESEND_API_KEY = RESEND_KEY;
 // Email sign-up is off here (no Turnstile): 6b's behaviour, an address on no account is mailed nothing
@@ -471,7 +471,7 @@ async function main() {
     ru: nodeRequire(path.join(ROOT, 'messages/ru.json')),
   };
 
-  const ORIGIN = 'https://famcal.bot';
+  const ORIGIN = 'https://zehayom.app';
   const IP = '203.0.113.7';
   const post = (route: string, body: unknown, o: { cookie?: string; origin?: string } = {}) =>
     new NextRequest(`${ORIGIN}${route}`, {
@@ -547,14 +547,14 @@ async function main() {
 
   // ---- The email ----
 
-  await check('#3 the code goes to the address stored on the account, not the typed text, in Hebrew right to left, from FamCal <signin@famcal.bot> with replies to privacy@famcal.bot, with the key and an Idempotency-Key', async () => {
+  await check('#3 the code goes to the address stored on the account, not the typed text, in Hebrew right to left, from ZeHayom <signin@zehayom.app> with replies to privacy@zehayom.app, with the key and an Idempotency-Key', async () => {
     seed();
     const { call, code } = await codeFor('  DANA.Levi@EXAMPLE.com ');
     assert(call && code, `no email: ${show(logs.slice(-5))}`);
     assert(show(call.body.to) === show([ADDR.dana]), `to ${show(call.body.to)}`);
     const he = MESSAGES.he.signinEmail;
     assert(call.body.subject === he.signin.subject.replace('{code}', code), `subject ${call.body.subject}`);
-    assert(call.body.from === 'FamCal <signin@famcal.bot>' && call.body.reply_to === 'privacy@famcal.bot', `from ${call.body.from}, reply_to ${call.body.reply_to}`);
+    assert(call.body.from === 'ZeHayom <signin@zehayom.app>' && call.body.reply_to === 'privacy@zehayom.app', `from ${call.body.from}, reply_to ${call.body.reply_to}`);
     const text = String(call.body.text);
     assert(text.includes(code) && text.includes(he.signin.body) && text.includes(he.expiry), 'the text part');
     const html = String(call.body.html);

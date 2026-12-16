@@ -154,7 +154,7 @@ async function main() {
       tz: 'Asia/Jerusalem', language: 'en', now: NOW,
       complete: async p => { prompt = p; return fakeCompletion(answer({ date: '2026-11-14' })); },
     });
-    assert(prompt.includes("FamCal's own earlier answer"), 'flag');
+    assert(prompt.includes("ZeHayom's own earlier answer"), 'flag');
   });
 
   await check('readAskWindow: a rejected answer is asked again once with the reason; the second answer stands', async () => {

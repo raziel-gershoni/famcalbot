@@ -3,9 +3,9 @@
 // What it pins:
 //   - the landing for an invite is /{locale}/invite/{token}, with no user_id, and every other finish is the calendar
 //     (Task 4's smoke pins cleanInviteToken itself);
-//   - a browser signed in on famcal.bot accepts with its cookie (no initData): the pairing is made and the inviter told;
+//   - a browser signed in on zehayom.app accepts with its cookie (no initData): the pairing is made and the inviter told;
 //     a session that was ended gets 401 with the cookie cleared, and one for another account 401, with nothing paired;
-//   - Accept and the invite's own POST and DELETE come only from famcal.bot (another Origin, or none: 403), and a
+//   - Accept and the invite's own POST and DELETE come only from zehayom.app (another Origin, or none: 403), and a
 //     same-site invite still works;
 //   - an inviter with no chat: the accept works, nothing is sent, and the skip is logged; the chat accept's notice
 //     failure is logged too (no empty catch);
@@ -41,8 +41,8 @@ import {
 
 const TAL = 9; // Telegram, English: the inviter
 const TAL_TG = 111111111;
-const NOA = 7; // made on famcal.bot, Google and email ways, Russian, no chat
-const DANA = 42; // made on famcal.bot, an email way, Hebrew, no chat
+const NOA = 7; // made on zehayom.app, Google and email ways, Russian, no chat
+const DANA = 42; // made on zehayom.app, an email way, Hebrew, no chat
 const TOKEN = 'a1'.repeat(32); // an invite token as createInvite makes it: 64 lowercase hex
 const DAY = 86_400_000;
 
@@ -68,7 +68,7 @@ function seed(o: { inviter?: number } = {}): void {
 const userRow = (id: number): Row => DB.user.find(u => u.id === id) as Row;
 const location = (res: Row): string => res.headers.get('location') ?? '';
 const pathOf = (url: string): string => {
-  const u = new URL(url, 'https://famcal.bot');
+  const u = new URL(url, 'https://zehayom.app');
   return `${u.pathname}${u.search}`;
 };
 /** The sign-in flow records in Redis (one per start), as stored */
@@ -148,12 +148,12 @@ async function main() {
 
   await check('W1 an invite lands on /{locale}/invite/{token} with no user_id, anything else on the calendar (a token that is not one is no invite)', async () => {
     const { appPageUrl, landingPage } = await load('src/lib/web-session.ts');
-    assert(appPageUrl('he', { invite: TOKEN }, 7) === `https://famcal.bot/he/invite/${TOKEN}`, appPageUrl('he', { invite: TOKEN }, 7));
-    assert(appPageUrl('en', { invite: TOKEN }, 7) === `https://famcal.bot/en/invite/${TOKEN}`, 'English has no prefix');
+    assert(appPageUrl('he', { invite: TOKEN }, 7) === `https://zehayom.app/he/invite/${TOKEN}`, appPageUrl('he', { invite: TOKEN }, 7));
+    assert(appPageUrl('en', { invite: TOKEN }, 7) === `https://zehayom.app/en/invite/${TOKEN}`, 'English has no prefix');
     assert(show(landingPage(TOKEN)) === show({ invite: TOKEN }) && landingPage(undefined) === 'dashboard' && landingPage('nope') === 'dashboard', 'landingPage');
   });
 
-  await check('W2 a browser signed in on famcal.bot accepts with its cookie alone (no initData): the pairing is made, the answer names the inviter, the inviter is told in Telegram', async () => {
+  await check('W2 a browser signed in on zehayom.app accepts with its cookie alone (no initData): the pairing is made, the answer names the inviter, the inviter is told in Telegram', async () => {
     seed();
     const res = await acceptAs(NOA, { cookie: await sessionCookie(NOA, 'google') });
     const b = await body(res);
@@ -175,7 +175,7 @@ async function main() {
     assert(DB.pairing.length === 0 && DB.pairingInvite[0].acceptedAt === null, `paired ${show(DB.pairing)}`);
   });
 
-  await check('W4 Accept, and the invite\'s POST and DELETE, come only from famcal.bot: another Origin or none is 403 with nothing changed; a same-site invite still works', async () => {
+  await check('W4 Accept, and the invite\'s POST and DELETE, come only from zehayom.app: another Origin or none is 403 with nothing changed; a same-site invite still works', async () => {
     seed();
     const cookie = await sessionCookie(NOA, 'google');
     const evil = await acceptAs(NOA, { cookie }, { origin: 'https://evil.example' });
@@ -248,7 +248,7 @@ async function main() {
     seed();
     world.claims = { sub: 'g-new', email: 'new.person@gmail.com', emailVerified: true };
     const { back } = await startThenBack('google', `locale=he&invite=${TOKEN}`);
-    assert(new URL(location(back), 'https://famcal.bot').pathname === '/he/signup', `the callback went to ${location(back)}`);
+    assert(new URL(location(back), 'https://zehayom.app').pathname === '/he/signup', `the callback went to ${location(back)}`);
     assert(flowRecords().some(r => r.kind === 'signup' && r.invite === TOKEN), `the sign-up record ${show(flowRecords())}`);
     const made = await signupRoute.POST(request('/api/auth/signup', { body: { name: 'Avi', gender: 'male' }, cookie: cookieOf(back, SIGNIN_COOKIE_NAME) }));
     const m = await body(made);
@@ -274,7 +274,7 @@ async function main() {
   await check('W12 Sentry drops the token: from a URL and its query (string, object, pairs), a JSON or form body (and cut-off JSON), the invite page\'s path, the transaction name and the browser\'s breadcrumbs; the rest is kept', () => {
     const event = scrub.scrubServerEvent({
       request: {
-        url: `https://famcal.bot/api/auth/google/start?locale=he&invite=${TOKEN}`,
+        url: `https://zehayom.app/api/auth/google/start?locale=he&invite=${TOKEN}`,
         query_string: `locale=he&invite=${TOKEN}&invited=1`,
         data: JSON.stringify({ email: 'x@example.com', locale: 'he', invite: TOKEN }),
       },
@@ -290,11 +290,11 @@ async function main() {
       const out = scrub.scrubServerEvent({ request: { data } }).request.data;
       assert(!String(out).includes(TOKEN) && String(out).includes('locale'), `body ${show(out)}`);
     }
-    assert(scrub.scrubUrl(`https://famcal.bot/he/invite/${TOKEN}`) === 'https://famcal.bot/he/invite/[scrubbed]', scrub.scrubUrl(`https://famcal.bot/he/invite/${TOKEN}`));
+    assert(scrub.scrubUrl(`https://zehayom.app/he/invite/${TOKEN}`) === 'https://zehayom.app/he/invite/[scrubbed]', scrub.scrubUrl(`https://zehayom.app/he/invite/${TOKEN}`));
     const transaction = scrub.scrubServerTransaction({ transaction: `GET /he/invite/${TOKEN}` });
     assert(transaction.transaction === 'GET /he/invite/[scrubbed]', `transaction ${transaction.transaction}`);
     const browser = scrub.scrubBrowserEvent({
-      request: { url: `https://famcal.bot/invite/${TOKEN}` },
+      request: { url: `https://zehayom.app/invite/${TOKEN}` },
       breadcrumbs: [
         { category: 'navigation', data: { from: '/signin', to: `/he/invite/${TOKEN}` } },
         { category: 'fetch', data: { url: `/api/auth/telegram/start?locale=he&invite=${TOKEN}` } },
@@ -308,7 +308,7 @@ async function main() {
       seed();
       world.claims = { sub: `g-${ending}`, email: `${ending}.person@gmail.com`, emailVerified: true };
       const { back } = await startThenBack('google', `locale=he&invite=${TOKEN}`);
-      assert(new URL(location(back), 'https://famcal.bot').pathname === '/he/signup', `${ending}: the callback went to ${location(back)}`);
+      assert(new URL(location(back), 'https://zehayom.app').pathname === '/he/signup', `${ending}: the callback went to ${location(back)}`);
       if (ending === 'revoked') {
         DB.pairingInvite[0].revokedAt = new Date();
       } else {

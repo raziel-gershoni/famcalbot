@@ -15,7 +15,7 @@
 //    links, each hidden when its link is empty (and their line with them);
 //  - V4 the server page: an invalid token is the crash card with its way home, as wide as the valid card; a valid one hands InviteClient what it always did
 //    (the inviter's name with its fallbacks, the deep links, the expiry) and the session cookie's account (signature and age only), or null;
-//  - V7 signed in on famcal.bot (web sign-up spec §3.7): Accept with the cookie (user_id is the DB id, no initData), Open
+//  - V7 signed in on zehayom.app (web sign-up spec §3.7): Accept with the cookie (user_id is the DB id, no initData), Open
 //    your calendar after it, a 401 turns the page signed out, the browser's "could not accept"; Telegram still wins inside it;
 //  - V5 the page is made of the kit: no Tailwind class, no emoji, no gradient, none of the old comments, its own CSS passes the lint;
 //    V6 React logs no warning.
@@ -522,7 +522,7 @@ async function main() {
         for (const name of NAMES_ENV) delete process.env[name];
       }
     }
-    // A browser signed in on famcal.bot: the session's account (the cookie's signature and age only; the accept route
+    // A browser signed in on zehayom.app: the session's account (the cookie's signature and age only; the accept route
     // checks the rest); a tampered cookie, or none, is null
     {
       const { createSessionToken, SESSION_COOKIE_NAME } = await import('../src/lib/session-auth');
@@ -559,7 +559,7 @@ async function main() {
     }
   });
 
-  await check('V7 signed in on famcal.bot (sessionUserId, no Telegram): Accept alone; it posts once to /api/pair/accept?user_id=<the DB id> with { token } and the cookie (same-origin), never initData; success shows Open your calendar (the dashboard in the page\'s language), not Close; a 401 means the session ended: its line, then Sign in to accept (with the invite) and the bot links, no Accept, nothing reported; an unknown code says the browser\'s "could not accept"; inside Telegram the Telegram user still accepts with initData', async () => {
+  await check('V7 signed in on zehayom.app (sessionUserId, no Telegram): Accept alone; it posts once to /api/pair/accept?user_id=<the DB id> with { token } and the cookie (same-origin), never initData; success shows Open your calendar (the dashboard in the page\'s language), not Close; a 401 means the session ended: its line, then Sign in to accept (with the invite) and the bot links, no Accept, nothing reported; an unknown code says the browser\'s "could not accept"; inside Telegram the Telegram user still accepts with initData', async () => {
     const HEX = 'b2'.repeat(32);
     const prefix = (l: Locale) => (l === 'en' ? '' : `/${l}`);
     for (const locale of LOCALES) {

@@ -2,7 +2,7 @@
 // - the __Host-famcal_session cookie lasts by how the person signed in: 30 days for Telegram, Google or an email code,
 //   24 hours for a WhatsApp link;
 // - a cookie made before 6b reads as a WhatsApp link's, signed in at its iat;
-// - renewal happens only in page-data, only for a famcal.bot sign-in's cookie, after a day, and keeps its method and
+// - renewal happens only in page-data, only for a zehayom.app sign-in's cookie, after a day, and keeps its method and
 //   first sign-in time;
 // - every session signed in before the row's sessionsValidAfter is refused, to the millisecond;
 // - a refused cookie is cleared with the answer, so neither /signin nor /dashboard loops;
@@ -44,9 +44,9 @@ process.env.TELEGRAM_BOT_TOKEN ||= 'test';
 process.env.SESSION_SECRET ||= 'test-session-secret';
 process.env.ENCRYPTION_KEY ||= '0'.repeat(64);
 // The site's address: the finishing step's redirects and /signin are absolute on it.
-process.env.NEXT_PUBLIC_APP_URL = 'https://famcal.bot';
+process.env.NEXT_PUBLIC_APP_URL = 'https://zehayom.app';
 
-const BASE = 'https://famcal.bot';
+const BASE = 'https://zehayom.app';
 const NAME = '__Host-famcal_session';
 const DAY = 86_400_000;
 const WEB_TTL = 30 * 24 * 3600;
@@ -457,7 +457,7 @@ async function main() {
     assert(S.validateSessionToken(signed({ userId: 42, m: 'tg', at: Date.now(), iat: iat - 2 * WEB_TTL, exp: iat - WEB_TTL })) === null, 'an expired cookie is accepted');
   });
 
-  await check('#3 needsRenewal: a famcal.bot sign-in\'s cookie over a day old, never a WhatsApp link\'s', () => {
+  await check('#3 needsRenewal: a zehayom.app sign-in\'s cookie over a day old, never a WhatsApp link\'s', () => {
     const now = Date.now();
     const s = (method: string, ageMs: number) => {
       const iat = Math.floor((now - ageMs) / 1000);

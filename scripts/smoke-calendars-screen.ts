@@ -572,7 +572,7 @@ async function main() {
           assert(!/\b(?:calendarsPage|googleCopy|ui|calendars\.categories)\.[a-zA-Z]/.test(text), `${locale} ${scheme}: a raw key in ${text}`);
           assert(!/\p{Extended_Pictographic}/u.test(text), `${locale} ${scheme}: an emoji`);
           assert(!/\b[AP]\.?M\b/i.test(text), `${locale} ${scheme}: a 12-hour time`);
-          if (locale !== 'en') assert(!/[A-Za-z]/.test(text.replace(/Google|FamCal|Solo|Noa/g, '')), `${locale} ${scheme}: Latin letters in ${text}`);
+          if (locale !== 'en') assert(!/[A-Za-z]/.test(text.replace(/Google|FamCal|ZeHayom|Solo|Noa/g, '')), `${locale} ${scheme}: Latin letters in ${text}`);
         } finally {
           close(o);
         }
@@ -1144,7 +1144,7 @@ async function main() {
       o.m.click(home());
       await settle();
       const sheet = sheetOf(o.m) as FakeElement;
-      assert(sheet && flat(sheet).includes('from Google too, including anything you added to it?') && flat(sheet).includes('FamCal · Home'), `the question: ${sheet && flat(sheet)}`);
+      assert(sheet && flat(sheet).includes('from Google too, including anything you added to it?') && flat(sheet).includes('ZeHayom · Home'), `the question: ${sheet && flat(sheet)}`);
       assert(show(buttonsOf(sheet).map(flat)) === show(['Remove', 'Keep', 'Cancel']), `the buttons ${show(buttonsOf(sheet).map(flat))}`);
       o.m.click(cancelButton(o.m));
       assert(!sheetOf(o.m) && callsTo('DELETE', '/api/google-sync').length === 0, 'Cancel sent a DELETE');
@@ -1346,7 +1346,7 @@ async function main() {
           // The words of the language's own strings may spell a word of the old copy: only the English and the retired ones are checked
           if (/[A-Za-z]/.test(old)) assert(!text.includes(old), `${locale}: "${old}" in ${text.slice(0, 300)}`);
         }
-        assert(!/[A-Za-z]/.test(text.replace(/Google|FamCal|Noa/g, '')), `${locale}: Latin letters in ${text}`);
+        assert(!/[A-Za-z]/.test(text.replace(/Google|FamCal|ZeHayom|Noa/g, '')), `${locale}: Latin letters in ${text}`);
         for (const retired of ['נראות', 'תוויות', 'Видимость', 'Метки', 'Приватный', 'Твои']) assert(!text.includes(retired), `${locale}: the retired word ${retired}`);
       } finally {
         close(o);

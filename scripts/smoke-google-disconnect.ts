@@ -477,7 +477,7 @@ async function main() {
     google.calendars.get('g-L1')!.failDelete = true;
     const res = await run(true);
     assert(!google.calendars.has('g-L2') && google.calendars.has('g-L1'), `calendars ${show([...google.calendars.keys()])}`);
-    assert(show(res.leftover) === show(['FamCal · Home']), `leftover ${show(res.leftover)}`);
+    assert(show(res.leftover) === show(['ZeHayom · Home']), `leftover ${show(res.leftover)}`);
     assert(captured.some((c) => c.ctx === 'google-disconnect-copy'), `captured ${show(captured)}`);
     assert(link('L1') && link('L1').enabled === false && !link('L2'), `links ${show(T('googleSyncLink').map((l) => l.id))}`);
     assert(row('user', ME)!.googleRefreshToken === '', 'the token was not cleared');
@@ -490,14 +490,14 @@ async function main() {
     const res = await run(true);
     assert(google.calendars.has('g-L1') && !google.calendars.get('g-L1')!.events.some((e) => e.id === 'e-L1') && google.calendars.get('g-L1')!.events.some((e) => e.id === 'mine'), `L1 ${show(google.calendars.get('g-L1'))}`);
     assert(google.calendars.has('g-L2') && google.calendars.get('g-L2')!.events.length === 1, 'L2 touched');
-    assert(show([...res.leftover].sort()) === show(['FamCal · Home', 'FamCal · Work']), `leftover ${show(res.leftover)}`);
+    assert(show([...res.leftover].sort()) === show(['ZeHayom · Home', 'ZeHayom · Work']), `leftover ${show(res.leftover)}`);
   });
 
   await check('a dead token (Google 401 on the account check): every copy is listed, the revoke is still tried, the clear runs', async () => {
     seed();
     google.failAccount.add(TOKEN);
     const res = await run(true);
-    assert(show([...res.leftover].sort()) === show(['FamCal · Home', 'FamCal · Work']), `leftover ${show(res.leftover)}`);
+    assert(show([...res.leftover].sort()) === show(['ZeHayom · Home', 'ZeHayom · Work']), `leftover ${show(res.leftover)}`);
     assert(revokes.length === 1 && row('user', ME)!.googleRefreshToken === '', 'revoke or clear missing');
     assert(captured.filter((c) => c.ctx === 'google-disconnect-copy').length === 2, `captured ${show(captured)}`);
   });
@@ -734,9 +734,9 @@ async function main() {
 
   await check('I1 marker: a failed clear still ends with the done marker, and a calendar the worker could not delete is listed in the result', async () => {
     seed();
-    store.set(REDIS_KEYS.googleSyncOrphans(ME), ['FamCal · Orphan']);
+    store.set(REDIS_KEYS.googleSyncOrphans(ME), ['ZeHayom · Orphan']);
     const res = await run(true);
-    assert(show(res.leftover) === show(['FamCal · Orphan']), `leftover ${show(res.leftover)}`);
+    assert(show(res.leftover) === show(['ZeHayom · Orphan']), `leftover ${show(res.leftover)}`);
     assert(!store.has(REDIS_KEYS.googleSyncOrphans(ME)), 'the orphan record was not consumed');
     seed();
     failTransaction = true;
@@ -777,7 +777,7 @@ async function main() {
       Object.assign(link('L1'), { enabled: false, unlinkChoice: 'keep', pushedSeq: 2, dirtySeq: 3 });
       const res = await run(box);
       assert(google.calendars.has('g-L1') && events.some((e) => e === 'google:patch g-L1') && !google.calendars.get('g-L1')!.description.includes('Managed'), `box ${box}: description ${google.calendars.get('g-L1')?.description} events ${show(events)}`);
-      assert(!res.leftover.includes('FamCal · Home'), `leftover ${show(res.leftover)}`);
+      assert(!res.leftover.includes('ZeHayom · Home'), `leftover ${show(res.leftover)}`);
     }
   });
 
@@ -848,7 +848,7 @@ async function main() {
     google.calendars.get('g-L1')!.failDelete = true;
     const res = await post({ deleteCopies: true });
     const body = await res.json();
-    assert(res.status === 200 && body.status === 'disconnected' && show(body.leftover) === show(['FamCal · Home']), `${res.status} ${show(body)}`);
+    assert(res.status === 200 && body.status === 'disconnected' && show(body.leftover) === show(['ZeHayom · Home']), `${res.status} ${show(body)}`);
     assert(authCalls.length === 1 && authCalls[0].limiter === 'settings' && authCalls[0].endpoint === 'google-disconnect' && authCalls[0].initData === 'signed', `auth ${show(authCalls)}`);
     assert(row('user', ME)!.googleRefreshToken === '' && row('user', OTHER)!.googleRefreshToken !== '', 'wrong user cleared');
   });

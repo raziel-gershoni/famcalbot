@@ -168,7 +168,7 @@ function makeRegistration(start: 'activated' | 'installs' | 'redundant'): Row {
     }, 0);
   }
   return {
-    scope: 'https://famcal.bot/',
+    scope: 'https://zehayom.app/',
     get active() {
       return worker.state === 'activated' ? worker : null;
     },
@@ -246,7 +246,7 @@ const server = {
 };
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const url = String(input);
-  const parsed = new URL(url, 'https://famcal.bot');
+  const parsed = new URL(url, 'https://zehayom.app');
   const call: Call = { url, path: parsed.pathname, method: init.method ?? 'GET', headers: { ...(init.headers as Record<string, string> | undefined) }, body: typeof init.body === 'string' ? JSON.parse(init.body) : null, credentials: init.credentials };
   calls.push(call);
   steps.push(`${call.method} ${call.path}`);
@@ -276,7 +276,7 @@ function reset(device: Partial<Device> = {}, view: Row = NO_CHAT_VIEW) {
   server.view = view;
   installWindow();
   fakeWindow.Telegram = undefined;
-  fakeWindow.location = { hash: '', origin: 'https://famcal.bot', href: 'https://famcal.bot/settings?user_id=1', assign: (u: string) => void assigned.push(u) };
+  fakeWindow.location = { hash: '', origin: 'https://zehayom.app', href: 'https://zehayom.app/settings?user_id=1', assign: (u: string) => void assigned.push(u) };
   fakeWindow.localStorage = memoryStorage();
   fakeWindow.sessionStorage = memoryStorage();
   installDevice(device);

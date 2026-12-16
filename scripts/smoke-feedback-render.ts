@@ -189,7 +189,7 @@ async function main() {
       assert(!/feedback\.|ui\.|dashboard\./.test(text), `${locale}: a raw key in ${text}`);
       assert(!/\p{Extended_Pictographic}/u.test(text), `${locale}: an emoji`);
       if (locale !== 'en') {
-        const bare = text.replace(/FamCal/g, '');
+        const bare = text.replace(/ZeHayom/g, '');
         assert(!/[A-Za-z]/.test(bare), `${locale}: Latin letters in ${bare.match(/\S*[A-Za-z]\S*/g)?.slice(0, 5)}`);
       }
       const area = /<textarea\b[^>]*>/.exec(html)?.[0] ?? '';

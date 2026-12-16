@@ -282,28 +282,28 @@ async function main() {
   await check('privacy: the old blanket promise is gone; the text says, in en, he and ru: disconnecting revokes the access at Google, then deletes the key, the calendar choices and the cached data; the box deletes the copy calendars; the access can be removed at Google; what is kept from Google is deleted on disconnect, a moved event stays a FamCal event, and copies chosen to be kept stay', async () => {
     const want: Record<Locale, RegExp[]> = {
       en: [
-        /disconnect Google under “Google account” on the Google calendars screen, which opens from Calendars\. We revoke FamCal’s access at Google, then delete the key, your Google calendar choices and the Google data we cached\./,
-        /If you tick the box, we also delete the FamCal copy calendars from your Google account\./,
-        /You can also remove FamCal’s access at any time from your Google Account’s permissions page/,
+        /disconnect Google under “Google account” on the Google calendars screen, which opens from Calendars\. We revoke ZeHayom’s access at Google, then delete the key, your Google calendar choices and the Google data we cached\./,
+        /If you tick the box, we also delete the ZeHayom copy calendars from your Google account\./,
+        /You can also remove ZeHayom’s access at any time from your Google Account’s permissions page/,
         /Disconnecting Google deletes it/,
-        /If you move a Google event into FamCal, it becomes a FamCal event and we keep it like any other\./,
-        /remove your FamCal copy calendars from Google, except those you chose to keep, and revoke FamCal’s access to your Google account/,
+        /If you move a Google event into ZeHayom, it becomes a ZeHayom event and we keep it like any other\./,
+        /remove your ZeHayom copy calendars from Google, except those you chose to keep, and revoke ZeHayom’s access to your Google account/,
       ],
       he: [
-        /לנתק את Google תחת ״חשבון Google״ במסך ״יומני Google״, שנכנסים אליו דרך ״יומנים״\. אנחנו מבטלים את הגישה של FamCal אצל Google, ואז מוחקים את המפתח, את בחירת יומני ה־Google שלכם ואת המידע מ־Google שהחזקנו בזיכרון המטמון\./,
-        /אם מסמנים את התיבה, אנחנו מוחקים גם את יומני העותק של FamCal מחשבון ה־Google שלכם\./,
-        /אפשר גם להסיר בכל עת את הגישה של FamCal בדף ההרשאות של חשבון Google שלכם/,
+        /לנתק את Google תחת ״חשבון Google״ במסך ״יומני Google״, שנכנסים אליו דרך ״יומנים״\. אנחנו מבטלים את הגישה של ״זה היום״ אצל Google, ואז מוחקים את המפתח, את בחירת יומני ה־Google שלכם ואת המידע מ־Google שהחזקנו בזיכרון המטמון\./,
+        /אם מסמנים את התיבה, אנחנו מוחקים גם את יומני העותק של ״זה היום״ מחשבון ה־Google שלכם\./,
+        /אפשר גם להסיר בכל עת את הגישה של ״זה היום״ בדף ההרשאות של חשבון Google שלכם/,
         /ניתוק Google מוחק את המידע הזה/,
-        /אם מעבירים אירוע מ־Google ל־FamCal, הוא הופך לאירוע של FamCal, ואנחנו שומרים אותו כמו כל אירוע אחר\./,
-        /מסירים מ־Google את יומני העותק של FamCal, חוץ מאלה שבחרתם להשאיר, ומבטלים את הגישה של FamCal לחשבון ה־Google שלכם/,
+        /אם מעבירים אירוע מ־Google ל״זה היום״, הוא הופך לאירוע של ״זה היום״, ואנחנו שומרים אותו כמו כל אירוע אחר\./,
+        /מסירים מ־Google את יומני העותק של ״זה היום״, חוץ מאלה שבחרתם להשאיר, ומבטלים את הגישה של ״זה היום״ לחשבון ה־Google שלכם/,
       ],
       ru: [
-        /отключить Google в разделе «Аккаунт Google» на экране «Календари Google», который открывается из раздела «Календари»\. Мы отзываем доступ FamCal в Google, а затем удаляем ключ, ваш выбор календарей Google и закешированные данные Google\./,
-        /Если вы отметите галочку, мы удалим также календари-копии FamCal из вашего аккаунта Google\./,
-        /вы в любой момент можете отозвать доступ FamCal на странице разрешений вашего аккаунта Google/,
+        /отключить Google в разделе «Аккаунт Google» на экране «Календари Google», который открывается из раздела «Календари»\. Мы отзываем доступ ZeHayom в Google, а затем удаляем ключ, ваш выбор календарей Google и закешированные данные Google\./,
+        /Если вы отметите галочку, мы удалим также календари-копии ZeHayom из вашего аккаунта Google\./,
+        /вы в любой момент можете отозвать доступ ZeHayom на странице разрешений вашего аккаунта Google/,
         /При отключении Google эти данные удаляются/,
-        /Если вы переносите событие из Google в FamCal, оно становится событием FamCal, и мы храним его, как любое другое\./,
-        /удаляем ваши календари-копии FamCal из Google, кроме тех, что вы решили оставить, и отзываем доступ FamCal к вашему аккаунту Google/,
+        /Если вы переносите событие из Google в ZeHayom, оно становится событием ZeHayom, и мы храним его, как любое другое\./,
+        /удаляем ваши календари-копии ZeHayom из Google, кроме тех, что вы решили оставить, и отзываем доступ ZeHayom к вашему аккаунту Google/,
       ],
     };
     const old = [/When you disconnect your Google Calendar or delete your account/, /כאשר אתה מנתק את יומן Google או מוחק את חשבונך/, /Когда вы отключаете Google Calendar или удаляете свой аккаунт/];
