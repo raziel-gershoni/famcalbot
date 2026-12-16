@@ -49,6 +49,18 @@ const nextConfig = {
   // The locales are i18n/routing.ts's; scripts/smoke-site-pages.ts keeps this list equal to them.
   async redirects() {
     return [
+      // The old host moves to the new one with its path and query (rebrand spec 2026-12-16, decision 3; the hosts are
+      // src/config/brand.ts's OLD_HOST and APP_ORIGIN, written here because this file can't import TypeScript, and
+      // scripts/smoke-host-redirect.ts checks they match). Three paths stay on famcal.bot: /api/webhook (Telegram and
+      // Meta post there and follow no redirect), /sw.js (a browser refuses a redirected service worker) and /api/v1/
+      // (the owner's apps call the Jewish times API there until they move). 307 for the first week after the cutover,
+      // then permanent: true (308), so a mistake in the first days isn't cached by browsers and search engines.
+      {
+        source: '/:path((?!api/webhook(?:/|$)|api/v1/|sw\\.js$).*)',
+        has: [{ type: 'host', value: 'famcal.bot' }],
+        destination: 'https://zehayom.app/:path',
+        permanent: false,
+      },
       { source: '/how-it-works', destination: '/#how', permanent: true },
       { source: '/en/how-it-works', destination: '/#how', permanent: true },
       { source: '/:locale(he|ru)/how-it-works', destination: '/:locale#how', permanent: true },
