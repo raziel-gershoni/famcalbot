@@ -249,7 +249,7 @@ async function main() {
     const subs = DB.subscription.filter(s => s.userId === TAL);
     assert(subs.length === 1 && subs[0].id === 'sub-t' && !DB.subscription.some(s => s.id === 'sub-w'), `subscriptions ${show(DB.subscription)}`);
     assert(sent.length === 1 && sent[0].platform === 'telegram' && sent[0].chatId === String(TAL_TG), `notices ${show(sent)}`);
-    assert(sent[0].text.includes('d•••@gmail.com') && !sent[0].text.includes('dana@gmail.com') && sent[0].text.includes('privacy@famcal.bot'), `notice ${sent[0].text}`);
+    assert(sent[0].text.includes('d•••@gmail.com') && !sent[0].text.includes('dana@gmail.com') && sent[0].text.includes('privacy@zehayom.app'), `notice ${sent[0].text}`);
     const again = await answer(TAL, browser, id);
     assert(again.status === 410 && (await body(again)).error === 'expired', `again ${again.status}`);
   });
@@ -457,7 +457,7 @@ async function main() {
 
   // ---- The words ----
 
-  await check('#11 the question\'s words are in all three catalogues with the same keys: settings.signIn.join (the question, what moves) and site.signin.addGoogle.join (the page\'s buttons); the joined notices name Settings\' path and privacy@famcal.bot', async () => {
+  await check('#11 the question\'s words are in all three catalogues with the same keys: settings.signIn.join (the question, what moves) and site.signin.addGoogle.join (the page\'s buttons); the joined notices name Settings\' path and privacy@zehayom.app', async () => {
     const read = (lang: string): Row => JSON.parse(fs.readFileSync(path.join(ROOT, 'messages', `${lang}.json`), 'utf8'));
     const en = read('en');
     const settingsKeys = Object.keys(en.settings.signIn.join).sort();
@@ -473,7 +473,7 @@ async function main() {
       for (const key of ['joinedGoogle', 'joinedEmail', 'joinedBoth']) {
         const text = String(m.signinNotice[key]);
         const holes = key === 'joinedBoth' ? ['{google}', '{email}'] : ['{address}'];
-        assert(text.includes(path3[lang]) && text.includes('privacy@famcal.bot') && holes.every(h => text.includes(h)), `${lang}.signinNotice.${key}: ${text}`);
+        assert(text.includes(path3[lang]) && text.includes('privacy@zehayom.app') && holes.every(h => text.includes(h)), `${lang}.signinNotice.${key}: ${text}`);
       }
     }
   });

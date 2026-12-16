@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "FamCalBot",
+    "appName": "ZeHayom",
     "loading": "Loading...",
     "sending": "Sending...",
     "sent": "Sent!",
@@ -17,13 +17,13 @@
   },
   "feedback": {
     "title": "Feedback",
-    "intro": "Tell us what works, what doesn't, and what you'd like FamCal to do.",
+    "intro": "Tell us what works, what doesn't, and what you'd like ZeHayom to do.",
     "fieldLabel": "Your feedback",
     "placeholder": "Write here",
     "moreNeeded": "{count, plural, one {# more character to go} other {# more characters to go}}",
     "send": "Send",
     "rateLimit": "You've reached today's limit. You can send more tomorrow.",
-    "openFromChat": "Open this page from your FamCal chat to send feedback.",
+    "openFromChat": "Open this page from your ZeHayom chat to send feedback.",
     "tooShort": "Write at least {min} characters.",
     "tooLong": "Keep it to {max} characters.",
     "failed": "Couldn't send. Try again.",
@@ -78,7 +78,7 @@
     },
     "send": {
       "title": "Send to chat",
-      "subtitle": "FamCal sends it to your chat",
+      "subtitle": "ZeHayom sends it to your chat",
       "today": "Today’s summary",
       "todayHint": "Events and reminders for today",
       "tomorrow": "Tomorrow’s summary",
@@ -93,10 +93,10 @@
       "sent": "Sent. Check your chat",
       "sentWhatsApp": "Sent to WhatsApp",
       "sentTelegram": "Sent to Telegram",
-      "waLinkNeeded": "To send to WhatsApp, open FamCal from the link in WhatsApp. Send “settings” there and tap the link.",
+      "waLinkNeeded": "To send to WhatsApp, open ZeHayom from the link in WhatsApp. Send “settings” there and tap the link.",
       "busy": "Lots of requests right now. Try again in a minute.",
       "failed": "Couldn’t send it. Try again.",
-      "signedOut": "Please reopen FamCal from the chat and try again.",
+      "signedOut": "Please reopen ZeHayom from the chat and try again.",
       "signedOutBrowser": "Your sign-in has ended. Sign in again.",
       "offline": "No connection. Check your internet and try again."
     },
@@ -116,10 +116,10 @@
       "chooseCalendarsBody": "Pick the Google calendars to show here and in your summaries.",
       "reconnect": "Your Google connection expired",
       "reconnectBody": "Reconnect to see your Google calendar here again.",
-      "reconnectScopes": "FamCal needs permission to read your calendar",
+      "reconnectScopes": "ZeHayom needs permission to read your calendar",
       "reconnectScopesBody": "Reconnect Google and allow access to your calendar.",
       "reconnectAction": "Reconnect Google",
-      "openInTelegram": "Open FamCal in Telegram",
+      "openInTelegram": "Open ZeHayom in Telegram",
       "openInTelegramBody": "Reminders, voice summaries and more are waiting there.",
       "connectTelegramBody": "For reminders and briefings",
       "pushTitle": "Get reminders on this device",
@@ -729,7 +729,7 @@
       "section": "Other apps",
       "row": "API keys",
       "title": "API keys",
-      "intro": "Each of your other apps reads FamCal's Jewish times with its own key. Revoking a key stops that app at once.",
+      "intro": "Each of your other apps reads ZeHayom's Jewish times with its own key. Revoking a key stops that app at once.",
       "empty": "No keys yet",
       "newKey": "New key",
       "anyCaller": "Any caller",
@@ -1069,19 +1069,19 @@
     "reminderTimeHelp": "They arrive at this time, and so do reminders put off to tomorrow",
     "googleDisconnect": {
       "sectionTitle": "Google Calendar",
-      "sectionHint": "FamCal keeps working without Google. You can connect it again whenever you like.",
+      "sectionHint": "ZeHayom keeps working without Google. You can connect it again whenever you like.",
       "button": "Disconnect Google",
       "confirmTitle": "Disconnect Google?",
-      "confirmBody": "FamCal will stop reading your Google calendars. We’ll delete the Google sign-in we stored and revoke its access at Google. Your FamCal calendars, events and reminders stay as they are.",
-      "copiesLabel": "Also delete the FamCal copies from Google",
-      "copiesHint": "The “FamCal · …” calendars that Copy to Google made in your Google account.",
+      "confirmBody": "ZeHayom will stop reading your Google calendars. We’ll delete the Google sign-in we stored and revoke its access at Google. Your ZeHayom calendars, events and reminders stay as they are.",
+      "copiesLabel": "Also delete the ZeHayom copies from Google",
+      "copiesHint": "The “ZeHayom · …” calendars that Copy to Google made in your Google account.",
     "copiesKeptNote": "Copies you chose to keep in Google stay there, untouched.",
     "confirmShared": "If someone else in your family connected the same Google account, they will need to connect again too.",
       "cancel": "Cancel",
       "confirm": "Disconnect",
       "working": "Disconnecting…",
       "doneTitle": "Google is disconnected",
-      "doneBody": "FamCal no longer reads your Google calendars. You can connect Google again from Calendars in the menu whenever you like.",
+      "doneBody": "ZeHayom no longer reads your Google calendars. You can connect Google again from Calendars in the menu whenever you like.",
       "leftoverIntro": "We couldn’t delete these from Google. You can remove them in Google Calendar:",
       "close": "Done",
       "errorFailed": "Disconnecting didn’t finish, and Google may already have lost access. Try again to complete it.",
@@ -1092,7 +1092,7 @@
       "confirmTitle": "Delete your account?",
       "goesData": "Your calendars and events, settings, plan and sign-in ways are deleted.",
       "goesPartner": "Your partner is unlinked and loses the calendars you own and their events. Events you added to their calendars stay with them.",
-      "goesGoogle": "FamCal’s copy calendars are removed from your Google account, except those you chose to keep, and FamCal’s access to Google is revoked.",
+      "goesGoogle": "ZeHayom’s copy calendars are removed from your Google account, except those you chose to keep, and ZeHayom’s access to Google is revoked.",
       "undone": "This can’t be undone.",
       "paidMonth": "Your paid plan ends with your account. To cancel a payment, ask us before you delete (<terms>Terms, Cancelling and refunds</terms>).",
       "confirm": "Delete my account",
@@ -1118,18 +1118,18 @@
       "turningOff": "Turning off…",
       "again": "Tap again to allow",
       "dismissed": "Your browser didn’t ask. Tap again, or allow notifications in the site settings.",
-      "denied": "Notifications are blocked for FamCal in this browser. Allow them in the site settings (the icon next to the address) or in your phone’s settings for this browser, then turn them on here.",
+      "denied": "Notifications are blocked for ZeHayom in this browser. Allow them in the site settings (the icon next to the address) or in your phone’s settings for this browser, then turn them on here.",
       "refused": "This account is connected to a chat now, so its reminders come there. Reload the page.",
       "failed": "Notifications couldn’t be turned on. Try again.",
       "offFailed": "Notifications couldn’t be turned off. Try again.",
       "signInAgain": "Sign in again to turn on notifications",
       "staleNote": "For your safety, turning on notifications needs a sign-in from the last hour.",
-      "unsupported": "This browser can’t show FamCal’s notifications.",
+      "unsupported": "This browser can’t show ZeHayom’s notifications.",
       "ios": {
-        "title": "Add FamCal to the Home Screen",
-        "body": "On iPhone and iPad, notifications work only in FamCal added to the Home Screen (iOS 16.4 or later).",
+        "title": "Add ZeHayom to the Home Screen",
+        "body": "On iPhone and iPad, notifications work only in ZeHayom added to the Home Screen (iOS 16.4 or later).",
         "step1": "Tap Share, then Add to Home Screen, and keep Open as Web App on.",
-        "step2": "Open FamCal from the icon and sign in there. The installed app keeps its own sign-in.",
+        "step2": "Open ZeHayom from the icon and sign in there. The installed app keeps its own sign-in.",
         "step3": "Turn on notifications."
       },
       "noteTitle": "Turn on notifications, or connect Telegram, to get reminders and briefings",
@@ -1139,8 +1139,8 @@
     },
     "signIn": {
       "title": "Sign in on the web",
-      "hint": "Open FamCal in any browser at famcal.bot. Telegram and WhatsApp keep working as they do.",
-      "hintNoChat": "Open FamCal in any browser at famcal.bot.",
+      "hint": "Open ZeHayom in any browser at zehayom.app. Telegram and WhatsApp keep working as they do.",
+      "hintNoChat": "Open ZeHayom in any browser at zehayom.app.",
       "loading": "Loading…",
       "loadFailed": "Couldn’t load your sign-in ways.",
       "retry": "Try again",
@@ -1154,7 +1154,7 @@
       "turnOn": "Turn on",
       "turningOn": "Turning on…",
       "turnedOn": "On. This Google account now signs you in on the web.",
-      "turnOnShared": "This Google account is connected to another FamCal account too, so it can’t sign you in on its own. Use Add Google instead.",
+      "turnOnShared": "This Google account is connected to another ZeHayom account too, so it can’t sign you in on its own. Use Add Google instead.",
       "turnOnReconnect": "Your Google Calendar connection has expired. Reconnect Google, then turn this on.",
       "googleSignInAgain": "Sign in again to add Google",
       "emailSignInAgain": "Sign in again to add an email",
@@ -1183,28 +1183,28 @@
       "codeAgain": "Send a new code",
       "codeWrong": "That code is wrong or has expired.",
       "codeRestart": "That code can’t be used any more. Send a new one.",
-      "codeTaken": "This email already signs in to another FamCal account.",
+      "codeTaken": "This email already signs in to another ZeHayom account.",
       "codeLimit": "Too many wrong codes. Try again tomorrow.",
       "emailHasOne": "This account already has an email for signing in. Remove it first.",
       "added": "{kind, select, google {Google} other {Your email}} can now sign you in. We sent a notice to your chat.",
       "noticeSentEmail": "{kind, select, google {Google} other {Your email}} can now sign you in. We emailed a notice to the address you already sign in with.",
       "removeTitle": "Remove {kind, select, google {Google} other {email}} sign-in?",
-      "removeBody": "It will no longer sign you in to FamCal, and every other browser signed in to FamCal is signed out.",
-      "removeCalendarBody": "The Google account your calendar is connected from will no longer sign you in, and every other browser signed in to FamCal is signed out. Your Google Calendar stays connected.",
+      "removeBody": "It will no longer sign you in to ZeHayom, and every other browser signed in to ZeHayom is signed out.",
+      "removeCalendarBody": "The Google account your calendar is connected from will no longer sign you in, and every other browser signed in to ZeHayom is signed out. Your Google Calendar stays connected.",
       "remove": "Remove",
       "removing": "Removing…",
-      "removed": "Removed. Other browsers signed in to FamCal are signed out.",
+      "removed": "Removed. Other browsers signed in to ZeHayom are signed out.",
       "lastWay": "Your only way to sign in. Add another to remove this one.",
       "signOut": "Sign out on this device",
       "signOutAll": "Sign out on all devices",
       "signingOut": "Signing out…",
-      "signedOutAll": "Every browser signed in to FamCal is now signed out.",
+      "signedOutAll": "Every browser signed in to ZeHayom is now signed out.",
       "failed": "That didn’t go through. Try again.",
       "busy": "Too many tries. Wait a minute and try again.",
       "cancel": "Cancel",
       "join": {
         "title": "Join the two accounts?",
-        "question": "{kind, select, google {This Google account} other {This email}} has its own FamCal account, {name}, made on famcal.bot on {date}. Join it into this one?",
+        "question": "{kind, select, google {This Google account} other {This email}} has its own ZeHayom account, {name}, made on zehayom.app on {date}. Join it into this one?",
         "movesTitle": "What comes over:",
         "calendars": "Its calendars: {calendars}, with {events} events and reminders",
         "wayGoogle": "Its Google sign-in",
@@ -1287,8 +1287,8 @@
   },
   "selectCalendars": {
     "title": "Google calendars",
-    "intro": "Choose the Google calendars FamCal shows in your calendar and summaries.",
-    "show": "Show in FamCal",
+    "intro": "Choose the Google calendars ZeHayom shows in your calendar and summaries.",
+    "show": "Show in ZeHayom",
     "category": "Category",
     "noCategory": "No category",
     "mainIsYours": "The main calendar is always one of yours.",
@@ -1316,7 +1316,7 @@
     },
     "errors": {
       "save": "Couldn't save, so the change was undone.",
-      "limit": "Your plan has room for {limit, plural, one {# calendar} other {# calendars}}, FamCal and Google together.",
+      "limit": "Your plan has room for {limit, plural, one {# calendar} other {# calendars}}, ZeHayom and Google together.",
       "noneSelected": "Keep at least one calendar on. To stop using Google, disconnect it under Google account.",
       "noYours": "Keep at least one calendar marked as yours.",
       "retry": "Couldn't save. Try again."
@@ -1332,7 +1332,7 @@
     },
     "reconnectCard": {
       "title": "The connection to Google stopped working",
-      "body": "Google no longer gives FamCal access to this account. Connect again to keep seeing your calendars."
+      "body": "Google no longer gives ZeHayom access to this account. Connect again to keep seeing your calendars."
     }
   },
   "calendars": {
@@ -1351,51 +1351,51 @@
   "oauth": {
     "expired": {
       "title": "This link has expired",
-      "body": "Each Google connection needs a fresh link. Start again from FamCal."
+      "body": "Each Google connection needs a fresh link. Start again from ZeHayom."
     },
     "denied": {
       "title": "Google wasn't connected",
-      "body": "You can connect it any time from Calendars in FamCal's menu."
+      "body": "You can connect it any time from Calendars in ZeHayom's menu."
     },
     "refused": {
       "title": "Google didn't allow this connection",
-      "body": "Your Google account may be managed by a workplace or school that blocks apps like FamCal. Try another Google account, or start again from FamCal."
+      "body": "Your Google account may be managed by a workplace or school that blocks apps like ZeHayom. Try another Google account, or start again from ZeHayom."
     },
     "generic": {
       "title": "Couldn't connect Google",
-      "body": "Something went wrong on our side. Start again from FamCal in a minute."
+      "body": "Something went wrong on our side. Start again from ZeHayom in a minute."
     },
     "noRefreshToken": {
       "title": "Connect again",
-      "body": "Google didn't finish giving access. Start again from FamCal and allow access on Google's screen."
+      "body": "Google didn't finish giving access. Start again from ZeHayom and allow access on Google's screen."
     },
-    "backToFamcal": "Back to FamCal",
+    "backToFamcal": "Back to ZeHayom",
     "insufficientScopes": {
       "title": "Tick both boxes",
-      "description": "FamCal needs <b>both</b> permissions.",
+      "description": "ZeHayom needs <b>both</b> permissions.",
       "checkAll": "On Google's screen, tick every box:",
       "viewCalendar": "View calendar",
       "viewCalendarDesc": "for your summaries",
       "editEvents": "Edit events",
       "editEventsDesc": "to add events by voice",
-      "footnote": "Without both, FamCal can't show your Google calendars or add events to them.",
+      "footnote": "Without both, ZeHayom can't show your Google calendars or add events to them.",
       "tryAgain": "Try again"
     },
     "exchangeFailed": {
       "title": "Couldn't finish",
-      "message": "We couldn't finish connecting to Google. Please start again from FamCal.",
-      "tryAgain": "Back to FamCal"
+      "message": "We couldn't finish connecting to Google. Please start again from ZeHayom.",
+      "tryAgain": "Back to ZeHayom"
     }
   },
   "refreshToken": {
     "title": "Reconnect Google Calendar",
-    "subtitle": "Google stopped sharing your calendars with FamCal. Connect again to see them here and in your summaries.",
+    "subtitle": "Google stopped sharing your calendars with ZeHayom. Connect again to see them here and in your summaries.",
     "stepsTitle": "How it goes",
     "step1": "Sign in to Google",
     "step2": "Allow access to your calendar, ticking every box",
-    "step3": "Your calendars are back in FamCal",
+    "step3": "Your calendars are back in ZeHayom",
     "connectTitle": "Connect Google Calendar",
-    "connectSubtitle": "Your Google calendars will show up next to FamCal: in the app, in the summaries and in the bot.",
+    "connectSubtitle": "Your Google calendars will show up next to ZeHayom: in the app, in the summaries and in the bot.",
     "connectStep3": "Choose the calendars to show",
     "button": "Continue to Google",
     "preparing": "Getting Google ready…",
@@ -1413,12 +1413,12 @@
   "pageGate": {
     "loading": "Loading…",
     "telegramTitle": "Please open this from the bot",
-    "telegramBody": "To keep your details private, this page only opens from the FamCal bot in Telegram. Tap the button in the chat to open it again.",
-    "browserTitle": "Open this page from your FamCal chat",
-    "browserBody": "Send “settings” to FamCal on WhatsApp and we’ll send you a fresh link.",
+    "telegramBody": "To keep your details private, this page only opens from the ZeHayom bot in Telegram. Tap the button in the chat to open it again.",
+    "browserTitle": "Open this page from your ZeHayom chat",
+    "browserBody": "Send “settings” to ZeHayom on WhatsApp and we’ll send you a fresh link.",
     "browserTelegramHint": "On Telegram? Just open this page from the bot.",
     "signInTitle": "Sign in to open this page",
-    "signInBody": "This browser isn’t signed in to FamCal, or its sign-in has ended. Use FamCal on WhatsApp? You can also get a fresh link there.",
+    "signInBody": "This browser isn’t signed in to ZeHayom, or its sign-in has ended. Use ZeHayom on WhatsApp? You can also get a fresh link there.",
     "openWhatsApp": "Get a new link on WhatsApp",
     "openTelegram": "Using Telegram? Open the bot",
     "signIn": "Sign in",
@@ -1430,24 +1430,24 @@
   "oauthComplete": {
     "title": "One more tap",
     "subtitle": "Google said yes. Tap below and your calendar is connected.",
-    "owner": "This connects Google to {name}’s FamCal. Only continue if that’s you.",
-    "ownerUnnamed": "Only continue if you started this from your own FamCal.",
+    "owner": "This connects Google to {name}’s ZeHayom. Only continue if that’s you.",
+    "ownerUnnamed": "Only continue if you started this from your own ZeHayom.",
     "telegramButton": "Finish in Telegram",
     "whatsappButton": "Finish in WhatsApp",
     "whatsappText": "Finish connecting my Google Calendar: {code}",
     "whatsappHint": "WhatsApp opens with the message already written. Just send it.",
     "incompleteTitle": "This link is incomplete",
-    "incompleteBody": "Start again from the FamCal bot and connect Google from there.",
+    "incompleteBody": "Start again from the ZeHayom bot and connect Google from there.",
     "hereButton": "Finish here",
     "hereBusy": "Connecting…",
-    "hereNotOwner": "This browser is signed in to another FamCal account, so nothing was connected. Connect Google Calendar again from the account you want it on.",
-    "hereExpired": "This link was already used or has expired. Connect Google Calendar again from FamCal.",
+    "hereNotOwner": "This browser is signed in to another ZeHayom account, so nothing was connected. Connect Google Calendar again from the account you want it on.",
+    "hereExpired": "This link was already used or has expired. Connect Google Calendar again from ZeHayom.",
     "hereSignedOut": "Your sign-in on this browser has ended. Sign in again and connect Google Calendar from Settings.",
-    "hereFailed": "Something went wrong while finishing. Check Google Calendar in FamCal: if it isn't connected, connect it again.",
-    "hereNetwork": "Couldn't reach FamCal. Check your connection and try again.",
+    "hereFailed": "Something went wrong while finishing. Check Google Calendar in ZeHayom: if it isn't connected, connect it again.",
+    "hereNetwork": "Couldn't reach ZeHayom. Check your connection and try again.",
     "hereStale": "For your safety, connecting Google Calendar in a browser needs a sign-in from the last hour.",
     "signInTitle": "Sign in to finish",
-    "signInBody": "This browser isn't signed in to the FamCal account that started this. Sign in, then connect Google Calendar again.",
+    "signInBody": "This browser isn't signed in to the ZeHayom account that started this. Sign in, then connect Google Calendar again.",
     "signInButton": "Sign in",
     "staleTitle": "Sign in again first",
     "staleBody": "For your safety, connecting Google Calendar in a browser needs a sign-in from the last hour.",
@@ -1466,7 +1466,13 @@
     "lookahead": "Fetching upcoming events",
     "nextweek": "Fetching next week events"
   },
+  "botProfile": {
+    "name": "ZeHayom",
+    "shortDescription": "Your family’s day, in one place. Add events by voice, and get everyone’s day every morning.",
+    "description": "ZeHayom (זה היום) is a family calendar in Telegram.\n\nSend a voice note or a message and it’s on the calendar. Every morning, everyone’s day arrives here, with Hebrew dates, holidays, zmanim and a Shabbat pause.\n\nTap Start to begin. It’s free to start."
+  },
   "bot": {
+    "rebrandNotice": "FamCal is now called ZeHayom (זה היום). Nothing else changes: your calendars, reminders and settings stay as they are.",
     "adminProfileLink": "Tap the name to open the profile: {name}",
     "eventAlertWhen": {
       "startsAt": "Starting at {time}",
@@ -1477,13 +1483,13 @@
       "pickupOn": "Pickup {day} at {time}"
     },
     "googleSync": {
-      "calendarName": "FamCal · {name}",
-      "descriptionManaged": "FamCal keeps this calendar in step with your FamCal calendar “{name}”. It copies one way: changes made here are replaced by the next change in FamCal, and alerts come from FamCal.",
-      "descriptionKept": "FamCal no longer updates this calendar. It's yours to keep, change or delete.",
+      "calendarName": "ZeHayom · {name}",
+      "descriptionManaged": "ZeHayom keeps this calendar in step with your ZeHayom calendar “{name}”. It copies one way: changes made here are replaced by the next change in ZeHayom, and alerts come from ZeHayom.",
+      "descriptionKept": "ZeHayom no longer updates this calendar. It's yours to keep, change or delete.",
       "reconnect": {
         "title": "<b>Copies to Google are paused</b>",
-        "messageToken": "FamCal can't reach your Google Calendar right now, so your FamCal calendars aren't being copied there. Reconnect Google and the copies will catch up on their own.",
-        "messageScopes": "FamCal no longer has Google's permission to manage the calendars it made for your copies. Open your calendars to approve it again, and the copies will catch up on their own.",
+        "messageToken": "ZeHayom can't reach your Google Calendar right now, so your ZeHayom calendars aren't being copied there. Reconnect Google and the copies will catch up on their own.",
+        "messageScopes": "ZeHayom no longer has Google's permission to manage the calendars it made for your copies. Open your calendars to approve it again, and the copies will catch up on their own.",
         "buttonReconnect": "Reconnect Google",
         "buttonOpen": "Open calendars"
       },
@@ -1495,7 +1501,7 @@
       }
     },
     "start": {
-      "welcome": "👋 <b>Welcome to FamCal, {name}!</b>",
+      "welcome": "👋 <b>Welcome to ZeHayom, {name}!</b>",
       "tapButton": "Tap the button below to open your dashboard:",
       "chooseBoard": "Choose your dashboard:",
       "dashboard": "Open Dashboard",
@@ -1543,7 +1549,7 @@
     },
     "insufficientScopes": {
       "title": "⚠️ <b>Missing Permissions</b>",
-      "message": "FamCal needs both \"View calendar\" and \"Edit events\" permissions to work properly. Please reconnect and make sure to check ALL permission boxes on Google's screen.",
+      "message": "ZeHayom needs both \"View calendar\" and \"Edit events\" permissions to work properly. Please reconnect and make sure to check ALL permission boxes on Google's screen.",
       "tapToRefresh": "Tap below to reconnect:"
     },
     "weather": {},
@@ -1564,8 +1570,8 @@
     },
     "eventCopy": {
       "cardButton": "Copy to my calendar",
-      "cardHint": "To copy it: tap the button below, then Start in the FamCal chat.",
-      "linkHint": "To copy it: open the link, then tap Start in the FamCal chat.",
+      "cardHint": "To copy it: tap the button below, then Start in the ZeHayom chat.",
+      "linkHint": "To copy it: open the link, then tap Start in the ZeHayom chat.",
       "allDay": "all day",
       "open": "<b>{title}</b>\n{when}\n\nThe sender will be told you copied it, with your name.\nWhich calendar should it go to?",
       "copied": "Copied to {calendar}:\n<b>{title}</b>\n{when}",
@@ -1620,14 +1626,14 @@
         "kids": "Kids",
         "family": "Family"
       },
-      "googlePartial": "Google Calendar couldn't be read, so this is from FamCal alone.",
+      "googlePartial": "Google Calendar couldn't be read, so this is from ZeHayom alone.",
       "unavailable": "Couldn't check the calendar right now. Try again in a minute.",
       "noDate": "Which day? Reply to the message that names it, or write it after the mention, e.g. @{bot} Friday evening.",
       "tooManyDays": "I can check up to 3 days at a time. Name a day, e.g. @{bot} Friday.",
-      "noAccount": "To check your calendar here, start FamCal first.",
-      "openButton": "Open FamCal",
+      "noAccount": "To check your calendar here, start ZeHayom first.",
+      "openButton": "Open ZeHayom",
       "rateLimited": "That's a lot of questions at once. Try again in a minute.",
-      "proOnly": "Asking FamCal from another chat comes with the Pro plan.",
+      "proOnly": "Asking ZeHayom from another chat comes with the Pro plan.",
       "plansButton": "See plans"
     },
     "weatherOnly": {
@@ -1716,17 +1722,17 @@
     },
     "onboarding": {
       "langConfirm": "Language set to English ✓",
-      "valueProp": "Here's what you get:\n\n📅 *Your family calendar* — FamCal's own, ready now. No Google account needed\n🎤 *Add by voice* — send a voice note with what and when\n☀️ *A morning summary* — the family's day, the kids' pickup order and the weather\n🎧 *A voice show* — the same summary as a short radio show with two hosts",
+      "valueProp": "Here's what you get:\n\n📅 *Your family calendar* — ZeHayom's own, ready now. No Google account needed\n🎤 *Add by voice* — send a voice note with what and when\n☀️ *A morning summary* — the family's day, the kids' pickup order and the weather\n🎧 *A voice show* — the same summary as a short radio show with two hosts",
       "sampleSummary": "Here's what a morning summary looks like:\n\n━━━━━━━━━━━━━━━\n☀️ *Good morning!*\nToday — Sunday, 15 March\n\n*Your day:*\n• 09:00 – Team meeting\n• 14:00 – Client meeting\n\n*Sarah's day:*\n• 10:30 – Dentist\n\n*Kids' pickup:*\n1. 14:00 — Noah (school)\n2. 16:30 — Maya, Liam (football)\n\n💡 Sarah finishes at 12, so she can pick up Noah\n🌤️ 22°C and sunny. A light jacket for the evening.\n━━━━━━━━━━━━━━━",
       "ctaSetup": "Your calendar is ready. Open it to add your city, for the weather and zmanim. Google Calendar is optional: you can connect it any time from Calendars in the calendar's menu.",
-      "ctaButton": "🚀 Set Up FamCal",
+      "ctaButton": "🚀 Set Up ZeHayom",
       "nativeWelcome": "👋 Hi {name}, your calendar is ready in {platform}. Tell me where you live so weather and timezones work right.",
       "nativeLocationButton": "📍 Set my location",
-      "addressQuestion": "How should FamCal address you? It sets the grammar of your summaries and the voice show. You can change it in Settings.",
+      "addressQuestion": "How should ZeHayom address you? It sets the grammar of your summaries and the voice show. You can change it in Settings.",
       "addressMale": "Male",
       "addressFemale": "Female",
-      "addressSavedMale": "Saved: FamCal will use male forms for you. You can change it in Settings.",
-      "addressSavedFemale": "Saved: FamCal will use female forms for you. You can change it in Settings."
+      "addressSavedMale": "Saved: ZeHayom will use male forms for you. You can change it in Settings.",
+      "addressSavedFemale": "Saved: ZeHayom will use female forms for you. You can change it in Settings."
     },
     "setupNudge": {
       "noLocationNative": "🌤️ <b>One quick thing</b>\n\nYour calendar is ready! I just need your location so weather and timezones work right.\n\nTap below to set your city:",
@@ -1816,8 +1822,8 @@
       "updatingEvent": "⏳ Updating event...",
       "failedToUpdate": "❌ <b>Failed to update event</b>",
       "fixedDaysMove": "To move all of them to another day, delete the series and create it again.",
-      "googleNotConnected": "Google Calendar isn't connected any more. Connect it again in Settings, or choose a FamCal calendar.",
-      "googleNoHebrewRepeat": "Google Calendar can't repeat by the Hebrew date. Choose a FamCal calendar for this one.",
+      "googleNotConnected": "Google Calendar isn't connected any more. Connect it again in Settings, or choose a ZeHayom calendar.",
+      "googleNoHebrewRepeat": "Google Calendar can't repeat by the Hebrew date. Choose a ZeHayom calendar for this one.",
       "writeRetry": "That didn't go through just now. Try again in a minute.",
       "deleteConfirmTitle": "🗑️ <b>Delete this event?</b>",
       "deleteButton": "🗑️ Delete",
@@ -1866,7 +1872,7 @@
       "tooLong": "❌ Feedback must be less than 1000 characters."
     },
     "support": {
-      "terms": "<b>Terms of use</b>\n\nFamCal is a family calendar assistant on Telegram and WhatsApp, for people aged 18 or older. Every new account gets 14 days of Pro. After that you can stay on the Free plan, or choose Basic or Pro and pay with Telegram Stars. A paid plan lasts one month from the day you pay, and never renews by itself.\n\n{cancel}\n\nThe AI can make mistakes, so check anything important, and check a halachic time that matters with a reliable source. You are responsible for what you add about your family.\n\n{links}",
+      "terms": "<b>Terms of use</b>\n\nZeHayom is a family calendar assistant on Telegram and WhatsApp, for people aged 18 or older. Every new account gets 14 days of Pro. After that you can stay on the Free plan, or choose Basic or Pro and pay with Telegram Stars. A paid plan lasts one month from the day you pay, and never renews by itself.\n\n{cancel}\n\nThe AI can make mistakes, so check anything important, and check a halachic time that matters with a reliable source. You are responsible for what you add about your family.\n\n{links}",
       "help": "<b>Help</b>\n\nTo tell us something or ask a question, send /feedback followed by your message. For a payment question or a refund, send /paysupport followed by your message. We answer here in the chat.",
       "payPrompt": "<b>Payments and refunds</b>\n\nA paid plan lasts one month from the day you pay, and never renews by itself.\n\n{cancel}\n\nFor example, in the bot:\n/paysupport I was charged twice for Pro\n\nWe answer here in the chat.",
       "paySent": "Thank you, your message reached us. We'll answer here in the chat."
@@ -1890,17 +1896,17 @@
       "deepLinkMsg": "Tap below to link your WhatsApp account:",
       "sendToWhatsApp": "Send to WhatsApp",
       "web": {
-        "question": "Connect this Telegram to the FamCal account {name}, made on famcal.bot with {address}? Do it only if that account is yours.",
+        "question": "Connect this Telegram to the ZeHayom account {name}, made on zehayom.app with {address}? Do it only if that account is yours.",
         "connect": "Connect",
         "cancel": "Cancel",
-        "connected": "Telegram is connected. Reminders and briefings will come here, and you stay signed in on famcal.bot.",
+        "connected": "Telegram is connected. Reminders and briefings will come here, and you stay signed in on zehayom.app.",
         "cancelled": "Cancelled. Nothing was connected.",
-        "hasAccountGoogle": "This Telegram already has a FamCal account. To bring the account made on famcal.bot into it, open Settings here → Sign in on the web → Add Google, and choose {address}.",
-        "hasAccountEmail": "This Telegram already has a FamCal account. To bring the account made on famcal.bot into it, open Settings here → Sign in on the web → Add email, and enter {address}.",
+        "hasAccountGoogle": "This Telegram already has a ZeHayom account. To bring the account made on zehayom.app into it, open Settings here → Sign in on the web → Add Google, and choose {address}.",
+        "hasAccountEmail": "This Telegram already has a ZeHayom account. To bring the account made on zehayom.app into it, open Settings here → Sign in on the web → Add email, and enter {address}.",
         "openSettings": "Open Settings",
-        "expired": "This link has expired or was already used. To try again, get a new link in FamCal on famcal.bot.",
+        "expired": "This link has expired or was already used. To try again, get a new link in ZeHayom on zehayom.app.",
         "notYours": "This button was meant for another Telegram account, so nothing was connected.",
-        "refused": "This FamCal account can't be connected to Telegram.",
+        "refused": "This ZeHayom account can't be connected to Telegram.",
         "failed": "Something went wrong, and nothing was connected. Please try again in a minute."
       }
     },
@@ -1916,7 +1922,7 @@
       "openSettings": "Open Settings"
     },
     "whatsapp": {
-      "welcome": "Welcome to FamCal, {name}! 👋\n\nSend me a voice note about what’s coming up, and I’ll add it to your family calendar. In the morning, a short message arrives: tap it to get the family’s day and the voice show. Reminders and adding from a photo are on Telegram for now.",
+      "welcome": "Welcome to ZeHayom, {name}! 👋\n\nSend me a voice note about what’s coming up, and I’ll add it to your family calendar. In the morning, a short message arrives: tap it to get the family’s day and the voice show. Reminders and adding from a photo are on Telegram for now.",
       "linkTelegramPrompt": "Already on Telegram? Tap below to start the linking process, or send /connect in the Telegram bot.",
       "linkTelegramButton": "Link Telegram",
       "linkSuccess": "Accounts linked! Your Telegram and WhatsApp are now connected. 🎉",
@@ -1961,7 +1967,7 @@
       "deleteCancelled": "Delete cancelled.",
       "genericError": "Something went wrong. Please try again.",
       "onboardLanguageRetry": "Please reply with 1, 2, or 3:",
-      "greeting": "Hi! I'd like to try FamCal 👋",
+      "greeting": "Hi! I'd like to try ZeHayom 👋",
       "buttonLabel": "WhatsApp",
       "startOn": "Start on WhatsApp"
     },
@@ -2109,15 +2115,15 @@
       "refund": "Cancel within 14 days for a full refund.",
       "renewNote": "If you pay again before your month ends, the new month starts on the day you pay. The days left aren’t added to it.",
       "termsLink": "Terms of Use",
-      "starsNote": "You pay with Telegram Stars in your chat with FamCal.",
-      "invoiceSent": "The invoice is in your Telegram chat with FamCal. Pay there to switch plans.",
+      "starsNote": "You pay with Telegram Stars in your chat with ZeHayom.",
+      "invoiceSent": "The invoice is in your Telegram chat with ZeHayom. Pay there to switch plans.",
       "upgradeFailed": "Couldn't send the invoice. Try again.",
-      "needsTelegram": "Paying with Telegram Stars needs Telegram. Open FamCal in Telegram to change your plan.",
+      "needsTelegram": "Paying with Telegram Stars needs Telegram. Open ZeHayom in Telegram to change your plan.",
       "connectTelegram": "Plans are paid with Telegram Stars. Connect Telegram to change your plan."
     },
     "reminders": {
       "expiringSoon": {
-        "title": "🌟 Heads up! Your FamCal {plan} plan ends {days, plural, one {in # day} other {in # days}}",
+        "title": "🌟 Heads up! Your ZeHayom {plan} plan ends {days, plural, one {in # day} other {in # days}}",
         "usage": "Your family has used:",
         "textUsage": "{count, plural, one {# text summary} other {# text summaries}}",
         "voiceUsage": "{count, plural, one {# voice message} other {# voice messages}}",
@@ -2126,7 +2132,7 @@
         "button": "💫 Renew Subscription"
       },
       "lastDay": {
-        "title": "⏰ Last day to renew your FamCal subscription!",
+        "title": "⏰ Last day to renew your ZeHayom subscription!",
         "warning": "Tomorrow you'll switch to the Free plan:",
         "limitedText": "{limit} text summaries (was unlimited)",
         "limitedVoice": "{limit} voice messages (was unlimited)",
@@ -2135,7 +2141,7 @@
         "button": "💫 Renew for ⭐{price}"
       },
       "expired": {
-        "title": "📅 Your FamCal subscription has ended",
+        "title": "📅 Your ZeHayom subscription has ended",
         "body": "You're now on the Free plan. No worries - your calendars and settings are safe!",
         "cta": "Miss the unlimited features? Resubscribe anytime:",
         "button": "💫 Get {plan} - ⭐{price}/month"
@@ -2146,7 +2152,7 @@
     "paymentFallback": "Payment received. Your plan is now {plan}, until {end}. It never renews by itself. Send /terms for the Terms of Use and how to cancel.",
     "paymentError": "❌ There was an error activating your subscription. Please contact support.",
     "viewSubscription": "View Subscription",
-    "invoiceTitle": "FamCalBot {plan}",
+    "invoiceTitle": "ZeHayom {plan}",
     "invoiceDescription": "The {plan} plan, for one month from the day you pay. It never renews by itself. Seller: {seller}. By paying, you agree to the Terms of Use: {terms}. You can cancel within 14 days for a full refund: /paysupport",
     "invoiceLabel": "{plan} (1 month)",
     "textLimitReached": "📊 <b>Monthly limit reached</b>\n\nYou've used all {limit} text summaries this month.\n\nUpgrade to get unlimited summaries!",
@@ -2173,7 +2179,7 @@
       "label": "Main menu"
     },
     "header": {
-      "homeLabel": "FamCal home",
+      "homeLabel": "ZeHayom home",
       "start": "Start",
       "signIn": "Sign in"
     },
@@ -2198,8 +2204,8 @@
       "cancel": "Cancel a payment",
       "contact": "Contact",
       "madeIn": "Made in Israel",
-      "copyright": "© 2025–{year} FamCal",
-      "dataSources": "Data sources: weather from <met>MET Norway</met> (<nlod>NLOD 2.0</nlod> and <ccby>CC BY 4.0</ccby>); dust from the <cams>Copernicus Atmosphere Monitoring Service</cams>, in files from <om>Open-Meteo.com</om> (<ccby>CC BY 4.0</ccby>); time zones © <osm>OpenStreetMap</osm> contributors (<odbl>ODbL</odbl>). FamCal changes the data: units, local times and daily figures."
+      "copyright": "© 2025–{year} ZeHayom",
+      "dataSources": "Data sources: weather from <met>MET Norway</met> (<nlod>NLOD 2.0</nlod> and <ccby>CC BY 4.0</ccby>); dust from the <cams>Copernicus Atmosphere Monitoring Service</cams>, in files from <om>Open-Meteo.com</om> (<ccby>CC BY 4.0</ccby>); time zones © <osm>OpenStreetMap</osm> contributors (<odbl>ODbL</odbl>). ZeHayom changes the data: units, local times and daily figures."
     },
     "language": {
       "label": "Language",
@@ -2213,19 +2219,19 @@
     "meta": {
       "blog": {
         "title": "Blog",
-        "description": "Stories and updates from FamCal, the family calendar in Telegram and WhatsApp."
+        "description": "Stories and updates from ZeHayom, the family calendar in Telegram and WhatsApp."
       },
       "privacy": {
         "title": "Privacy policy",
-        "description": "What FamCal keeps and what it doesn’t, who processes your data, and how to ask for a copy or for deletion."
+        "description": "What ZeHayom keeps and what it doesn’t, who processes your data, and how to ask for a copy or for deletion."
       },
       "terms": {
         "title": "Terms of use",
-        "description": "The rules for using FamCal: the plans, paying with Telegram Stars, refunds, and what you’re responsible for."
+        "description": "The rules for using ZeHayom: the plans, paying with Telegram Stars, refunds, and what you’re responsible for."
       },
       "share": {
-        "title": "Share FamCal",
-        "description": "Ready-made messages and a QR code to tell other parents about FamCal."
+        "title": "Share ZeHayom",
+        "description": "Ready-made messages and a QR code to tell other parents about ZeHayom."
       },
       "keywords": "family calendar, family calendar bot, Telegram bot, WhatsApp bot, Hebrew calendar, Hebrew date, zmanim, Shabbat, Jewish holidays, voice notes, reminders, morning summary"
     },
@@ -2239,20 +2245,20 @@
     },
     "signin": {
       "metaTitle": "Sign in",
-      "metaDescription": "Sign in to FamCal on the web with Telegram, Google or a code sent to your email.",
-      "title": "Sign in to FamCal",
+      "metaDescription": "Sign in to ZeHayom on the web with Telegram, Google or a code sent to your email.",
+      "title": "Sign in to ZeHayom",
       "lead": "Open your family calendar in any browser. It’s the same calendar you use in Telegram or WhatsApp.",
       "telegram": "Continue with Telegram",
       "telegramNote": "Telegram asks you to approve the sign-in in a Telegram app, on this phone or on another device.",
-      "telegramInApp": "Open FamCal in Telegram",
-      "telegramInAppNote": "You’re in Telegram’s own browser, so FamCal opens right here in Telegram.",
+      "telegramInApp": "Open ZeHayom in Telegram",
+      "telegramInAppNote": "You’re in Telegram’s own browser, so ZeHayom opens right here in Telegram.",
       "google": "Continue with Google",
       "googleInApp": "Google doesn’t allow signing in from Telegram’s browser. To use Google, open this page in Safari or Chrome:",
       "email": "Email me a code",
       "emailLabel": "Your email address",
       "emailSend": "Send me a code",
       "emailSending": "Sending…",
-      "emailSent": "If this email is on a FamCal account, we sent a code to it. The code works for 10 minutes.",
+      "emailSent": "If this email is on a ZeHayom account, we sent a code to it. The code works for 10 minutes.",
       "codeLabel": "The 6-digit code",
       "codeSubmit": "Sign in",
       "codeChecking": "Checking the code…",
@@ -2268,55 +2274,55 @@
       "turnstileProblem": "The browser check didn’t load. Check your connection and try again.",
       "turnstileRetry": "Try again",
       "emailSentOpen": "Check your email for a 6-digit code. It works for 10 minutes. Nothing there? Look in spam, or ask for a new code in a minute.",
-      "existingOnly": "Signing in works for FamCal accounts made in Telegram or WhatsApp. New here? Start in one of them.",
-      "newAccount": "New to FamCal? Continue with {ways, select, google {Google} email {an email code} other {Google or an email code}} to create an account. Already use FamCal in Telegram or WhatsApp? Sign in to that account instead, so you don’t make a second one.",
-      "none": "Signing in on the web isn’t available yet. FamCal works in Telegram and WhatsApp.",
+      "existingOnly": "Signing in works for ZeHayom accounts made in Telegram or WhatsApp. New here? Start in one of them.",
+      "newAccount": "New to ZeHayom? Continue with {ways, select, google {Google} email {an email code} other {Google or an email code}} to create an account. Already use ZeHayom in Telegram or WhatsApp? Sign in to that account instead, so you don’t make a second one.",
+      "none": "Signing in on the web isn’t available yet. ZeHayom works in Telegram and WhatsApp.",
       "retry": "Try another way",
       "status": {
         "noAccount": {
-          "title": "No FamCal account found",
-          "body": "We couldn’t find a FamCal account for this sign-in. Your Telegram account works right away. The Google account your calendar is connected from works once it’s on in Settings → Sign in on the web, and another Google account or an email once you add it there.",
-          "whatsapp": "Use FamCal on WhatsApp? Send “settings” to FamCal there to get a link to your Settings, then add Google or email under Sign in on the web.",
+          "title": "No ZeHayom account found",
+          "body": "We couldn’t find a ZeHayom account for this sign-in. Your Telegram account works right away. The Google account your calendar is connected from works once it’s on in Settings → Sign in on the web, and another Google account or an email once you add it there.",
+          "whatsapp": "Use ZeHayom on WhatsApp? Send “settings” to ZeHayom there to get a link to your Settings, then add Google or email under Sign in on the web.",
           "whatsappButton": "Get a link on WhatsApp",
-          "newHere": "New to FamCal? Start in Telegram or WhatsApp.",
-          "newHereSignUp": "New to FamCal? Create an account with {ways, select, google {Google} email {an email code} other {Google or an email code}} on the sign-in page, or start in Telegram or WhatsApp.",
-          "webAccount": "Made your account on famcal.bot? Sign in with Google or email, then connect Telegram in Settings."
+          "newHere": "New to ZeHayom? Start in Telegram or WhatsApp.",
+          "newHereSignUp": "New to ZeHayom? Create an account with {ways, select, google {Google} email {an email code} other {Google or an email code}} on the sign-in page, or start in Telegram or WhatsApp.",
+          "webAccount": "Made your account on zehayom.app? Sign in with Google or email, then connect Telegram in Settings."
         },
         "several": {
-          "title": "This Google account is on more than one FamCal account",
-          "body": "So we can’t tell which one to open. Open FamCal in the account you want, then add Google in Settings → Sign in on the web."
+          "title": "This Google account is on more than one ZeHayom account",
+          "body": "So we can’t tell which one to open. Open ZeHayom in the account you want, then add Google in Settings → Sign in on the web."
         },
         "suspended": {
           "title": "This account is suspended",
-          "body": "Signing in is turned off for this FamCal account. To ask about it, write to <mail>{email}</mail>."
+          "body": "Signing in is turned off for this ZeHayom account. To ask about it, write to <mail>{email}</mail>."
         },
         "blocked": {
           "title": "This account can’t sign in",
-          "body": "Signing in isn’t possible for this FamCal account. To ask about it, write to <mail>{email}</mail>."
+          "body": "Signing in isn’t possible for this ZeHayom account. To ask about it, write to <mail>{email}</mail>."
         },
         "taken": {
           "title": "This Google account is already in use",
-          "body": "This Google account already signs in to another FamCal account. Remove it there first, or add a different Google account."
+          "body": "This Google account already signs in to another ZeHayom account. Remove it there first, or add a different Google account."
         },
         "hasOne": {
           "title": "This account already has a Google sign-in",
-          "body": "This FamCal account already has a Google account for signing in. Remove it in Settings → Sign in on the web first."
+          "body": "This ZeHayom account already has a Google account for signing in. Remove it in Settings → Sign in on the web first."
         },
         "restart": "The sign-in didn’t finish. It has to end in the same browser it started in, within 10 minutes. Start again below.",
         "failed": "The sign-in didn’t work. Try again, or pick another way.",
         "unavailable": "That way of signing in isn’t available right now. Pick another way.",
-        "existsEmail": "This address already signs in to FamCal with an email code. Sign in with a code sent to it, then add Google in Settings → Sign in on the web.",
-        "existsGoogle": "This address already signs in to FamCal with Google. Continue with Google, then add email in Settings → Sign in on the web.",
+        "existsEmail": "This address already signs in to ZeHayom with an email code. Sign in with a code sent to it, then add Google in Settings → Sign in on the web.",
+        "existsGoogle": "This address already signs in to ZeHayom with Google. Continue with Google, then add email in Settings → Sign in on the web.",
         "stale": "For your safety, sign in again to add a way to sign in or connect Google Calendar."
       },
       "addGoogle": {
         "metaTitle": "Add Google sign-in",
-        "title": "Add Google sign-in to {name}’s FamCal",
-        "titleNoName": "Add Google sign-in to your FamCal",
-        "body": "Next, choose the Google account you want to use. This browser is then signed in to FamCal.",
+        "title": "Add Google sign-in to {name}’s ZeHayom",
+        "titleNoName": "Add Google sign-in to your ZeHayom",
+        "body": "Next, choose the Google account you want to use. This browser is then signed in to ZeHayom.",
         "continue": "Continue with Google",
         "expiredTitle": "This link can’t be used any more",
-        "expired": "It was used already, or its 5 minutes are up. Start again in FamCal: Settings → Sign in on the web → Add Google.",
+        "expired": "It was used already, or its 5 minutes are up. Start again in ZeHayom: Settings → Sign in on the web → Add Google.",
         "failed": "Couldn’t open Google. Try again.",
         "loadFailed": "Couldn’t open this link. Try again in a moment.",
         "unavailable": "Google sign-in isn’t available right now.",
@@ -2329,25 +2335,25 @@
           "cancelled": "Nothing was joined. That account stays as it is, and this browser is signed in to yours.",
           "openCalendar": "Open your calendar",
           "expiredTitle": "This question can’t be answered any more",
-          "expired": "It was answered already, or its 10 minutes are up. To be asked again, add Google again in FamCal: Settings → Sign in on the web → Add Google.",
+          "expired": "It was answered already, or its 10 minutes are up. To be asked again, add Google again in ZeHayom: Settings → Sign in on the web → Add Google.",
           "refused": "These two accounts can’t be joined.",
           "failed": "That didn’t go through. Try again."
         }
       }
     },
     "signup": {
-      "metaTitle": "Create a FamCal account",
-      "metaDescription": "Create a FamCal account with Google or an email code.",
-      "title": "Create your FamCal account",
+      "metaTitle": "Create a ZeHayom account",
+      "metaDescription": "Create a ZeHayom account with Google or an email code.",
+      "title": "Create your ZeHayom account",
       "loading": "Loading…",
       "loadFailed": "Couldn’t load this page. Check your connection and try again.",
       "tryAgain": "Try again",
-      "lead": "No FamCal account uses <b>{address}</b> yet.",
-      "secondAccount": "Already use FamCal in Telegram or WhatsApp? Don’t make a second account. Open FamCal there, then add this way in Settings → Sign in on the web.",
+      "lead": "No ZeHayom account uses <b>{address}</b> yet.",
+      "secondAccount": "Already use ZeHayom in Telegram or WhatsApp? Don’t make a second account. Open ZeHayom there, then add this way in Settings → Sign in on the web.",
       "nameLabel": "Your name",
       "nameNote": "Your partner sees it.",
       "nameLong": "A name can be up to 60 characters.",
-      "nameInvalid": "This name has characters FamCal can’t use. Type it again.",
+      "nameInvalid": "This name has characters ZeHayom can’t use. Type it again.",
       "consent": "By creating an account, you confirm you’re 18 or older and agree to the <terms>Terms</terms> and the <privacy>Privacy Policy</privacy>.",
       "create": "Create account",
       "creating": "Creating your account…",
@@ -2356,15 +2362,15 @@
       "expiredTitle": "This sign-up has expired",
       "expired": "A sign-up waits 10 minutes, in the browser it started in. Start again with {ways, select, google {Google} email {an email code} other {Google or an email code}}.",
       "startAgain": "Start again",
-      "existsTitle": "This address already signs in to FamCal",
+      "existsTitle": "This address already signs in to ZeHayom",
       "signIn": "Sign in",
       "takenTitle": "This way to sign in is already in use",
-      "taken": "While this page was open, it was added to another FamCal account. Sign in with it instead.",
+      "taken": "While this page was open, it was added to another ZeHayom account. Sign in with it instead.",
       "addressLabel": "Address me as",
       "addressMale": "Male",
       "addressFemale": "Female",
       "addressHint": "Used for the grammar of your summaries and the voice show. You can change it in Settings.",
-      "addressMissing": "Choose how FamCal should address you."
+      "addressMissing": "Choose how ZeHayom should address you."
     }
   },
   "legal": {
@@ -2375,14 +2381,14 @@
         "who": {
           "heading": "Who we are",
           "blocks": [
-            "FamCal is a family-calendar assistant. You use it by chatting with our bot on Telegram or WhatsApp, through a web app that opens from the bot or when you sign in on our website, and on the website itself, famcal.bot. You can also create an account on famcal.bot with Google or an email address, and use FamCal only in your browser. FamCal is built and run by {sellerName} in Israel (“we”, “us”). He decides how FamCal uses your data and is responsible for it.",
+            "ZeHayom is a family-calendar assistant. You use it by chatting with our bot on Telegram or WhatsApp, through a web app that opens from the bot or when you sign in on our website, and on the website itself, zehayom.app. You can also create an account on zehayom.app with Google or an email address, and use ZeHayom only in your browser. ZeHayom is built and run by {sellerName} in Israel (“we”, “us”). He decides how ZeHayom uses your data and is responsible for it.",
             "This policy covers what we keep about you, why we keep it, who else handles it, and what you can do about it. To reach us, see Contact at the end."
           ]
         },
         "required": {
           "heading": "What you have to give us",
           "blocks": [
-            "No law requires you to give us anything. An account needs one way for you to sign in: your Telegram user id or WhatsApp number, which is also how the bot talks to you, or the Google account or email address you created it with on famcal.bot. Everything else is up to you. If you leave something out, only the feature that needs it won’t work. For example, without a place there’s no weather or zmanim, and without a Google connection we can’t show your Google events."
+            "No law requires you to give us anything. An account needs one way for you to sign in: your Telegram user id or WhatsApp number, which is also how the bot talks to you, or the Google account or email address you created it with on zehayom.app. Everything else is up to you. If you leave something out, only the feature that needs it won’t work. For example, without a place there’s no weather or zmanim, and without a Google connection we can’t show your Google events."
           ]
         },
         "keep": {
@@ -2394,9 +2400,9 @@
             [
               "On Telegram: your Telegram user id, plus the first and last name on your Telegram profile when you first started the bot. We don’t keep your @username.",
               "On WhatsApp: your phone number, the user id WhatsApp gives us, and your WhatsApp profile name from your first message to us.",
-              "If you create your account on famcal.bot: the name you give us.",
+              "If you create your account on zehayom.app: the name you give us.",
               {
-                "text": "To sign you in on famcal.bot:",
+                "text": "To sign you in on zehayom.app:",
                 "items": [
                   "if you create your account with Google, add Google sign-in, or sign in with the Google account your calendar is connected from: your Google account id and its email address;",
                   "if you create your account with an email address, or add email sign-in: that email address;",
@@ -2418,7 +2424,7 @@
                 ]
               },
               "We keep your place at the level of a town or neighbourhood. If you type a street address, we keep only its town. To work out weather and zmanim, we look up that place’s map position and height. This is the place’s position, not your device’s.",
-              "If you turn on notifications in a browser: for each phone or computer, the address its push service gave that browser for FamCal’s notifications, two keys that encrypt them so only that browser can read them, and when you turned them on there."
+              "If you turn on notifications in a browser: for each phone or computer, the address its push service gave that browser for ZeHayom’s notifications, two keys that encrypt them so only that browser can read them, and when you turned them on there."
             ],
             {
               "title": "Your calendar"
@@ -2434,18 +2440,18 @@
               "title": "Your Google connection (only if you connect Google)"
             },
             [
-              "A key that lets FamCal reach your Google Calendar (a “refresh token”), stored encrypted.",
+              "A key that lets ZeHayom reach your Google Calendar (a “refresh token”), stored encrypted.",
               "The permissions you gave, and the Google calendars you chose, with their names and the labels you gave them. A Google calendar’s id can be an email address.",
               {
                 "text": "If you turn on Copy to Google, we also keep:",
                 "items": [
-                  "which Google calendar each FamCal calendar is copied to;",
+                  "which Google calendar each ZeHayom calendar is copied to;",
                   "the ids of the copied events, but not their content;",
                   "the id of your main Google calendar, which is usually your Gmail address, so copies stay in the same Google account;",
                   "the last error Google returned."
                 ]
               },
-              "We don’t keep copies of your Google events. To show them quickly, we cache them for up to 30 minutes. If you move a Google event into FamCal, it becomes a FamCal event and we keep it like any other."
+              "We don’t keep copies of your Google events. To show them quickly, we cache them for up to 30 minutes. If you move a Google event into ZeHayom, it becomes a ZeHayom event and we keep it like any other."
             ],
             {
               "title": "Your partner link"
@@ -2483,13 +2489,13 @@
               "title": "Short-lived copies"
             },
             [
-              "To keep FamCal fast, we keep some copies in a cache. Most last a few minutes.",
+              "To keep ZeHayom fast, we keep some copies in a cache. Most last a few minutes.",
               {
                 "text": "Among the copies we keep:",
                 "items": [
                   "a briefing’s text, kept for 24 hours so you can share it;",
                   "a note that the bot already asked whether a name is one of your children, kept for 30 days;",
-                  "while you create an account on famcal.bot, the address (and Google account id) you’re signing up with, for 10 minutes;",
+                  "while you create an account on zehayom.app, the address (and Google account id) you’re signing up with, for 10 minutes;",
                   "a one-time link to connect Telegram to your account, for 10 minutes."
                 ]
               },
@@ -2499,8 +2505,8 @@
               "title": "Server logs and error reports"
             },
             [
-              "Our server logs record what happened and when. A log line carries your FamCal or Telegram id, and sometimes your name or WhatsApp number. Secret values, such as keys and passwords, are removed before anything is written. Our host deletes logs after 90 days.",
-              "When you open famcal.bot or the web app, our host receives your request, with your IP address and browser, as any website does. The request includes the page’s address: on the zmanim pages, that is the city, and any day or custom you pick there. To keep automated overuse off the site, our server counts each IP address’s requests to these pages, in memory only and for one minute. Visiting the site creates no account or profile. To stop misuse of sign-in, we also count sign-in attempts and new accounts in Upstash per IP address, per email address and, when you add an email, per account, under scrambled keys, for up to a day.",
+              "Our server logs record what happened and when. A log line carries your ZeHayom or Telegram id, and sometimes your name or WhatsApp number. Secret values, such as keys and passwords, are removed before anything is written. Our host deletes logs after 90 days.",
+              "When you open zehayom.app or the web app, our host receives your request, with your IP address and browser, as any website does. The request includes the page’s address: on the zmanim pages, that is the city, and any day or custom you pick there. To keep automated overuse off the site, our server counts each IP address’s requests to these pages, in memory only and for one minute. Visiting the site creates no account or profile. To stop misuse of sign-in, we also count sign-in attempts and new accounts in Upstash per IP address, per email address and, when you add an email, per account, under scrambled keys, for up to a day.",
               "When something breaks, an error report goes to Sentry. It carries your id, your first name and technical details, such as the features you used just before. Sometimes it also carries the content of the request that failed, which can include a message you sent or an event’s details. Sentry deletes reports after at most 90 days."
             ]
           ]
@@ -2511,7 +2517,7 @@
             [
               "**Voice notes.** We send them to the AI to understand them, then drop them. What the AI understood is held for 10 minutes while you confirm it. If the AI couldn’t make sense of a voice note, we hold the note for 5 minutes so your next message can complete it.",
               "**Photos, PDFs and forwarded messages** (Telegram only). We send them to the AI to find events, and we don’t store them.",
-              "**A message you ask about in another chat** (Telegram only). When you reply to a message in another Telegram chat and mention our bot, Telegram sends us that message, which someone else may have written, and your mention. We send both to the AI only to find the day and time you’re asking about, and whose time, and we keep neither. The bot then answers in that chat, where everyone in it can see the answer: it shows only busy and free times, from the calendars you see in FamCal: yours, your family’s, and, by name, your partner’s and your children’s. It never shows what anyone’s events are.",
+              "**A message you ask about in another chat** (Telegram only). When you reply to a message in another Telegram chat and mention our bot, Telegram sends us that message, which someone else may have written, and your mention. We send both to the AI only to find the day and time you’re asking about, and whose time, and we keep neither. The bot then answers in that chat, where everyone in it can see the answer: it shows only busy and free times, from the calendars you see in ZeHayom: yours, your family’s, and, by name, your partner’s and your children’s. It never shows what anyone’s events are.",
               "**Audio we make for you**: voice briefings, the voice show and spoken replies. Each file is deleted as soon as it’s sent.",
               "**Your device’s location.** If you tap “use my location” in Settings, your browser asks OpenStreetMap for the place name, and your device’s position never reaches our servers. We keep only the place name. On the zmanim pages, the city nearest you is found on your device, and your device’s position isn’t sent to us. We receive only the request for that city’s page.",
               "**Card or bank details.**",
@@ -2538,15 +2544,15 @@
               "To run the features you use: your calendar, reminders, briefings and the voice show, notifications in your browser, weather, Hebrew dates and zmanim, the Shabbat and Yom Tov pause, sharing with your partner, sending copies of events, and your Google connection.",
               "To understand what you send the bot: voice notes, photos, PDFs, forwarded messages, typed reminders, and the message you ask about when you mention the bot in another chat.",
               "To apply your plan’s limits, and to handle payments and refunds.",
-              "To answer you, fix problems, and keep FamCal safe from misuse."
+              "To answer you, fix problems, and keep ZeHayom safe from misuse."
             ],
-            "We don’t show ads, we don’t sell your data, and we don’t use analytics or ad trackers. FamCal makes no automated decision about you that has legal or similarly serious effects."
+            "We don’t show ads, we don’t sell your data, and we don’t use analytics or ad trackers. ZeHayom makes no automated decision about you that has legal or similarly serious effects."
           ]
         },
         "google": {
           "heading": "Google user data",
           "blocks": [
-            "If you connect Google, FamCal asks permission to read your calendars and to manage your events. If you turn on Copy to Google, it also asks permission to manage the calendars FamCal itself creates, and only those.",
+            "If you connect Google, ZeHayom asks permission to read your calendars and to manage your events. If you turn on Copy to Google, it also asks permission to manage the calendars ZeHayom itself creates, and only those.",
             [
               {
                 "text": "**Reading.** We read your Google events to:",
@@ -2557,13 +2563,13 @@
                   "find the event you ask to change."
                 ]
               },
-              "**Writing.** We write to your Google Calendar only when you ask: to add, change or delete an event, or to keep a “FamCal · <name>” copy calendar up to date. Copying goes one way, and FamCal never reads those copies back.",
-              "**Signing in.** If you sign in with Google, FamCal asks Google only for your account id and email address. If you connected Google Calendar, signing in with that same Google account signs you in to your FamCal. For this, we read your primary calendar’s id (its address) with the calendar permission you gave: when you connect Google Calendar, or turn this on in Settings, to keep its scrambled form, and when you sign in, to check it is the same account. We use these only to sign you in, to email you when a way to sign in is added if your account has no chat, and, if we ban the account, to stop it signing up again. We never share them with anyone else, and delete them when you remove Google sign-in, disconnect Google Calendar (the scrambled address) or delete your account, except what a ban keeps (see “What stays after that”).",
+              "**Writing.** We write to your Google Calendar only when you ask: to add, change or delete an event, or to keep a “ZeHayom · <name>” copy calendar up to date. Copying goes one way, and ZeHayom never reads those copies back.",
+              "**Signing in.** If you sign in with Google, ZeHayom asks Google only for your account id and email address. If you connected Google Calendar, signing in with that same Google account signs you in to your ZeHayom. For this, we read your primary calendar’s id (its address) with the calendar permission you gave: when you connect Google Calendar, or turn this on in Settings, to keep its scrambled form, and when you sign in, to check it is the same account. We use these only to sign you in, to email you when a way to sign in is added if your account has no chat, and, if we ban the account, to stop it signing up again. We never share them with anyone else, and delete them when you remove Google sign-in, disconnect Google Calendar (the scrambled address) or delete your account, except what a ban keeps (see “What stays after that”).",
               "**Sharing.** Your Google events go to our AI provider, Google Gemini, so it can write your briefings and understand what you ask. They also go to Telegram or WhatsApp inside the messages we send you. If you turn on notifications in your browser, an event’s title, time and place can be in a notification, encrypted on its way so that only your browser can read it, not the push service that carries it.",
-              "**People.** The people who run FamCal don’t look at your Google data. We look only when you ask us to, for example to fix a problem with an event, when security needs it, or when the law requires it. An error report can include a request that failed, which can hold an event’s details. We open error reports only to fix the problem.",
+              "**People.** The people who run ZeHayom don’t look at your Google data. We look only when you ask us to, for example to fix a problem with an event, when security needs it, or when the law requires it. An error report can include a request that failed, which can hold an event’s details. We open error reports only to fix the problem.",
               "**Keeping and deleting.** What we keep from your Google connection, and for how long, is under “Your Google connection” above. Disconnecting Google deletes it (see Your rights and choices). What we keep to sign you in with Google is under “Your account”, and “Signing in” above says when we delete it.",
               "We don’t use Google data for ads, we don’t sell it, and we don’t use it to train AI models.",
-              "FamCal’s use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements."
+              "ZeHayom’s use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements."
             ]
           ]
         },
@@ -2586,7 +2592,7 @@
                   "We use Gemini’s paid service. Under Google’s terms, Google doesn’t use what we send it to improve its products. It keeps that data for a limited time, only to detect misuse."
                 ]
               },
-              "**Telegram:** every message between you and the bot; the cards you send to other chats with Send a copy, with an event’s title and when it is, which everyone in that chat sees; when you mention the bot in another chat, the message you ask about, your mention and the bot’s answer there; the web app’s sign-in, signing in to famcal.bot with Telegram, and Stars payments.",
+              "**Telegram:** every message between you and the bot; the cards you send to other chats with Send a copy, with an event’s title and when it is, which everyone in that chat sees; when you mention the bot in another chat, the message you ask about, your mention and the bot’s answer there; the web app’s sign-in, signing in to zehayom.app with Telegram, and Stars payments.",
               "**Meta (WhatsApp):** your number and every message between you and the bot on WhatsApp.",
               "**Google Calendar,** if you connect it (see above).",
               "**Google,** if you sign in or create your account with Google: your Google account id and email address, to sign you in.",
@@ -2594,12 +2600,12 @@
               "**Upstash:** our cache.",
               "**Railway:** our servers and server logs.",
               "**Sentry:** error reports.",
-              "**Cloudflare:** our domain’s DNS, forwarding the mail you send to {email} to our mailbox, and Turnstile, which checks that a person, not a program, asks for an email code on famcal.bot. Turnstile reads your IP address and browser details, not what you type.",
+              "**Cloudflare:** our domain’s DNS, forwarding the mail you send to {email} to our mailbox, and Turnstile, which checks that a person, not a program, asks for an email code on zehayom.app. Turnstile reads your IP address and browser details, not what you type.",
               "**Resend:** your email address and the sign-in code or notice we email you. Resend keeps a copy of each email for up to 30 days.",
               "**OpenStreetMap (Nominatim):** the place name you type, so we can check it. Also your device’s position, sent from your browser, if you tap “use my location”. Your browser asks it directly for that, so, like any site you visit, OpenStreetMap sees your IP address and browser.",
               "**MET Norway:** your place’s map position, rounded to about 1 km, to get the weather.",
               "When you open the web app, your browser loads Telegram’s web-app script from telegram.org. When you ask for an email code, your browser loads Cloudflare’s Turnstile check from challenges.cloudflare.com. When you sign in with Telegram or Google, your browser opens that service’s sign-in page. Like any site you visit, Telegram and Google see your IP address and browser.",
-              "**Your browser’s push service,** if you turn on notifications: the push service your browser uses (its maker picks it, for example Apple’s, Google’s, Mozilla’s or Microsoft’s) delivers FamCal’s notifications to your browser. For each notification, it gets your browser’s notification address, our server’s IP address, and the notification’s time, size and delivery settings, such as how long it may wait. The content is encrypted for your browser, so the push service can’t read it. Which service it is depends on your browser, and it runs under its operator’s own privacy policy."
+              "**Your browser’s push service,** if you turn on notifications: the push service your browser uses (its maker picks it, for example Apple’s, Google’s, Mozilla’s or Microsoft’s) delivers ZeHayom’s notifications to your browser. For each notification, it gets your browser’s notification address, our server’s IP address, and the notification’s time, size and delivery settings, such as how long it may wait. The content is encrypted for your browser, so the push service can’t read it. Which service it is depends on your browser, and it runs under its operator’s own privacy policy."
             ],
             {
               "title": "Where your data goes"
@@ -2612,12 +2618,12 @@
               "OpenStreetMap and MET Norway get only what’s listed above."
             ],
             {
-              "title": "The people who run FamCal"
+              "title": "The people who run ZeHayom"
             },
             [
               "Our admin panel shows your account details, plan, usage, activity log and feedback. It doesn’t show your events.",
               "We use it to give support, handle payments and refunds, and stop misuse.",
-              "Feedback and payment questions you send also reach us as Telegram messages, with your name and your FamCal id, and your Telegram id if you have one."
+              "Feedback and payment questions you send also reach us as Telegram messages, with your name and your ZeHayom id, and your Telegram id if you have one."
             ],
             "**Your partner** (see below)."
           ]
@@ -2643,14 +2649,14 @@
               {
                 "text": "`__Host-famcal_session` keeps you signed in to the web app:",
                 "items": [
-                  "after you sign in on famcal.bot with Telegram, Google or an email code, it lasts about 30 days from your last visit to the web app;",
+                  "after you sign in on zehayom.app with Telegram, Google or an email code, it lasts about 30 days from your last visit to the web app;",
                   "after you open the web app from a WhatsApp link, it lasts 24 hours."
                 ]
               },
               "While you sign in or create an account, `famcal_signin` holds a one-time check for 10 minutes.",
               "`NEXT_LOCALE` remembers the site’s language until you close your browser."
             ],
-            "The web app also saves a few view choices in your browser, such as which tab you were on. If you turn notifications on, it also installs a small FamCal program in your browser (a service worker): it only shows FamCal’s notifications and opens the app when you tap one, and it saves no pages. Your browser then keeps the subscription its push service made for FamCal. All of these are needed for the site and the app to work. We use no ad or tracking cookies."
+            "The web app also saves a few view choices in your browser, such as which tab you were on. If you turn notifications on, it also installs a small ZeHayom program in your browser (a service worker): it only shows ZeHayom’s notifications and opens the app when you tap one, and it saves no pages. Your browser then keeps the subscription its push service made for ZeHayom. All of these are needed for the site and the app to work. We use no ad or tracking cookies."
           ]
         },
         "retention": {
@@ -2685,8 +2691,8 @@
             "**You can also, at any time:**",
             [
               "change your settings in Settings;",
-              "turn briefings and reminders off in Settings. To stop all messages, block the bot on Telegram, or block FamCal’s number on WhatsApp. To stop notifications in a browser, turn them off in Settings in that browser, or block FamCal’s notifications in your browser’s or device’s settings. You can also ask us to stop them;",
-              "disconnect Google under “Google account” on the Google calendars screen, which opens from Calendars. We revoke FamCal’s access at Google, then delete the key, your Google calendar choices and the Google data we cached. If you tick the box, we also delete the FamCal copy calendars from your Google account. You can also remove FamCal’s access at any time from your Google Account’s permissions page;",
+              "turn briefings and reminders off in Settings. To stop all messages, block the bot on Telegram, or block ZeHayom’s number on WhatsApp. To stop notifications in a browser, turn them off in Settings in that browser, or block ZeHayom’s notifications in your browser’s or device’s settings. You can also ask us to stop them;",
+              "disconnect Google under “Google account” on the Google calendars screen, which opens from Calendars. We revoke ZeHayom’s access at Google, then delete the key, your Google calendar choices and the Google data we cached. If you tick the box, we also delete the ZeHayom copy calendars from your Google account. You can also remove ZeHayom’s access at any time from your Google Account’s permissions page;",
               "remove a sign-in method in Settings, under “Sign in on the web”, except your only one;",
               "unlink your partner in the web app;",
               "delete your account in Settings. It can’t be undone: below is what we delete and what stays."
@@ -2694,7 +2700,7 @@
             "**When we delete your account**, we:",
             [
               "delete your account, settings, calendars and their events (deleted ones too), the records of copies of events you sent and your link to the ones you took, your sign-in methods, your plan, the list of devices you get notifications on, your activity log and your feedback;",
-              "remove your FamCal copy calendars from Google, except those you chose to keep, and revoke FamCal’s access to your Google account;",
+              "remove your ZeHayom copy calendars from Google, except those you chose to keep, and revoke ZeHayom’s access to your Google account;",
               "unlink your partner."
             ],
             "**What stays after that:**",
@@ -2720,9 +2726,9 @@
               "title": "Our legal grounds"
             },
             [
-              "To run FamCal for you (your account and its sign-in methods, calendar, settings, Google connection, partner sharing, sending copies of events, briefings, notifications in your browser, and reading what you send the bot): our agreement with you.",
+              "To run ZeHayom for you (your account and its sign-in methods, calendar, settings, Google connection, partner sharing, sending copies of events, briefings, notifications in your browser, and reading what you send the bot): our agreement with you.",
               "For payments and refunds: our agreement with you.",
-              "To keep FamCal working and safe (server logs, error reports, the activity log, the sign-in counters, the bot check on the email-code form (Turnstile), and the record of banned accounts): our legitimate interest in running a reliable service and stopping misuse.",
+              "To keep ZeHayom working and safe (server logs, error reports, the activity log, the sign-in counters, the bot check on the email-code form (Turnstile), and the record of banned accounts): our legitimate interest in running a reliable service and stopping misuse.",
               "For details you add or send about family members: our legitimate interest in running the family calendar you asked for.",
               "To tell the person who sent a copy of an event who copied it: our legitimate interest, and the sender’s, in knowing who took a copy that works once.",
               "For the settings that can show your religious practice (calendar culture, zmanim community and the Shabbat and Yom Tov pause): your explicit consent, which you give by turning them on and withdraw by turning them off."
@@ -2734,8 +2740,8 @@
         "children": {
           "heading": "Children",
           "blocks": [
-            "FamCal is for adults who run a family. You must be 18 or older to use the bots or the web app. Parents may add their children’s names, schedules and birthdays, but children don’t use FamCal themselves.",
-            "We don’t ask anyone’s age, except that creating an account on famcal.bot asks you to confirm you’re 18 or older. If you think someone under 18 is using FamCal, tell us and we’ll delete the account."
+            "ZeHayom is for adults who run a family. You must be 18 or older to use the bots or the web app. Parents may add their children’s names, schedules and birthdays, but children don’t use ZeHayom themselves.",
+            "We don’t ask anyone’s age, except that creating an account on zehayom.app asks you to confirm you’re 18 or older. If you think someone under 18 is using ZeHayom, tell us and we’ll delete the account."
           ]
         },
         "security": {
@@ -2744,8 +2750,8 @@
             [
               "Everything travels over encrypted connections (HTTPS/TLS).",
               "Your Google key is encrypted (AES-256-GCM) before we store it.",
-              "Our database host, Neon, encrypts stored data on its disks. FamCal doesn’t add its own encryption to the rest of your data.",
-              "The web app checks every request. On Telegram it checks Telegram’s signed sign-in. From WhatsApp it checks the sign-in link the bot sends you. On famcal.bot it checks the session cookie set when you signed in.",
+              "Our database host, Neon, encrypts stored data on its disks. ZeHayom doesn’t add its own encryption to the rest of your data.",
+              "The web app checks every request. On Telegram it checks Telegram’s signed sign-in. From WhatsApp it checks the sign-in link the bot sends you. On zehayom.app it checks the session cookie set when you signed in.",
               "Secret values are removed from our server logs.",
               "Each notification to a browser is encrypted for that browser alone, so the push service that carries it can’t read it."
             ],
@@ -2774,15 +2780,15 @@
         "about": {
           "heading": "About these terms",
           "blocks": [
-            "These terms are the agreement between you and {sellerName} (“we”, “us”) for using FamCal. They cover the Telegram bot, the WhatsApp bot, the web app and famcal.bot. By using FamCal, you accept these terms. If you don’t accept them, please don’t use FamCal.",
+            "These terms are the agreement between you and {sellerName} (“we”, “us”) for using ZeHayom. They cover the Telegram bot, the WhatsApp bot, the web app and zehayom.app. By using ZeHayom, you accept these terms. If you don’t accept them, please don’t use ZeHayom.",
             "Our [Privacy Policy](/privacy) explains how we handle your data.",
-            "We publish these terms in Hebrew, English and Russian. If a translation ever differs, the version in the language you use FamCal in applies."
+            "We publish these terms in Hebrew, English and Russian. If a translation ever differs, the version in the language you use ZeHayom in applies."
           ]
         },
         "operator": {
-          "heading": "Who runs FamCal",
+          "heading": "Who runs ZeHayom",
           "blocks": [
-            "FamCal is run by {sellerName}, in Israel.",
+            "ZeHayom is run by {sellerName}, in Israel.",
             [
               "Postal address: {postalAddress}",
               "Phone: {phone}",
@@ -2792,9 +2798,9 @@
           ]
         },
         "service": {
-          "heading": "What FamCal is",
+          "heading": "What ZeHayom is",
           "blocks": [
-            "FamCal is a family-calendar assistant. It:",
+            "ZeHayom is a family-calendar assistant. It:",
             [
               "keeps your family’s calendar;",
               "sends you briefings, in text and voice;",
@@ -2806,20 +2812,20 @@
             "Connecting Google Calendar is optional.",
             "For now, some features work only on Telegram:",
             [
-              "reminders and event alerts (an account made on famcal.bot can get them as notifications in the browser until it connects Telegram);",
+              "reminders and event alerts (an account made on zehayom.app can get them as notifications in the browser until it connects Telegram);",
               "adding events from photos, PDFs and forwarded messages;",
               "asking when you’re free from another chat;",
               "sending a copy of an event;",
               "paying for a plan."
             ],
-            "When you mention the bot in another Telegram chat, it answers in that chat, and everyone in it sees the answer: busy and free times on the day you asked about, from the calendars you see in FamCal: yours, your family’s, and, by name, your partner’s and your children’s. It never shows the events’ names. Mention it only where you’re happy for the people there to see that.",
-            "An account made on famcal.bot works in your browser without Telegram or WhatsApp. In the browser you add events yourself; FamCal’s assistant (voice notes, photos and messages) works in the bots. Reminders, event alerts, a short notification that lists the day’s events and a notice when your trial ends reach you on each phone or computer where you turn notifications on (on iPhone and iPad, after you add FamCal to the Home Screen). Once you connect Telegram, they come in Telegram instead, and the notifications stop."
+            "When you mention the bot in another Telegram chat, it answers in that chat, and everyone in it sees the answer: busy and free times on the day you asked about, from the calendars you see in ZeHayom: yours, your family’s, and, by name, your partner’s and your children’s. It never shows the events’ names. Mention it only where you’re happy for the people there to see that.",
+            "An account made on zehayom.app works in your browser without Telegram or WhatsApp. In the browser you add events yourself; ZeHayom’s assistant (voice notes, photos and messages) works in the bots. Reminders, event alerts, a short notification that lists the day’s events and a notice when your trial ends reach you on each phone or computer where you turn notifications on (on iPhone and iPad, after you add ZeHayom to the Home Screen). Once you connect Telegram, they come in Telegram instead, and the notifications stop."
           ]
         },
         "eligibility": {
-          "heading": "Who can use FamCal",
+          "heading": "Who can use ZeHayom",
           "blocks": [
-            "To use the bots or the web app, you must be 18 or older, and you need your own Telegram or WhatsApp account, or your own Google account or email address to create an account on famcal.bot. A partner you link with needs their own account, and must be 18 or older too. Anyone may use famcal.bot’s public pages, such as the zmanim pages, without an account."
+            "To use the bots or the web app, you must be 18 or older, and you need your own Telegram or WhatsApp account, or your own Google account or email address to create an account on zehayom.app. A partner you link with needs their own account, and must be 18 or older too. Anyone may use zehayom.app’s public pages, such as the zmanim pages, without an account."
           ]
         },
         "account": {
@@ -2827,10 +2833,10 @@
           "blocks": [
             [
               "You’re responsible for what you add and the copies you send, including details about your children, your partner and other family members. Add and send only what you have the right to share.",
-              "Anyone who can use your Telegram or WhatsApp account, the Google account your calendar is connected from, or a Google account or mailbox you created your account with or added for signing in, can use FamCal as you. Keep those accounts safe.",
+              "Anyone who can use your Telegram or WhatsApp account, the Google account your calendar is connected from, or a Google account or mailbox you created your account with or added for signing in, can use ZeHayom as you. Keep those accounts safe.",
               "If you lose every way you sign in, we may not be able to give the account back.",
               "A partner sees the calendars you share with them, and can send copies of their events. If you allow it, they can also change them.",
-              "What you add stays yours. You allow us to store and process it only to run FamCal for you.",
+              "What you add stays yours. You allow us to store and process it only to run ZeHayom for you.",
               "Notifications show your reminders’ and events’ titles, times and places on each device where you turn them on and, depending on its settings, on its lock screen. Anyone who can see that device can read them, so turn them off on a device others use."
             ]
           ]
@@ -2841,7 +2847,7 @@
             {
               "title": "Trial"
             },
-            "Every new account gets the Pro plan free for 14 days. The trial starts automatically the first time you use FamCal. When it ends, you’re on Free unless you pick a paid plan. Nothing is charged automatically.",
+            "Every new account gets the Pro plan free for 14 days. The trial starts automatically the first time you use ZeHayom. When it ends, you’re on Free unless you pick a paid plan. Nothing is charged automatically.",
             {
               "title": "Plans"
             },
@@ -2883,7 +2889,7 @@
               "title": "Paying"
             },
             [
-              "You pay for Basic and Pro in the Telegram bot, with Telegram Stars. You can’t pay on WhatsApp or on famcal.bot yet. An account made on famcal.bot pays after you connect Telegram.",
+              "You pay for Basic and Pro in the Telegram bot, with Telegram Stars. You can’t pay on WhatsApp or on zehayom.app yet. An account made on zehayom.app pays after you connect Telegram.",
               "Prices are in Stars. The invoice shows the plan and its price before you pay. What Stars cost in your own money is set by Telegram or your app store.",
               "Paying for a plan means you accept these terms.",
               "A paid plan lasts one month from the day you pay. It never renews by itself, so to keep it, you pay again. The bot reminds you before it ends, unless the reminder falls inside your Shabbat and Yom Tov pause.",
@@ -2923,14 +2929,14 @@
         "ai": {
           "heading": "AI and computed times can be wrong",
           "blocks": [
-            "FamCal uses AI to:",
+            "ZeHayom uses AI to:",
             [
               "understand voice notes, photos, PDFs and forwarded messages, and the day and the people you ask about in another chat;",
               "write your briefings and the voice show;",
               "read them aloud. The voices in voice briefings, the voice show and spoken replies are made by AI."
             ],
             "AI makes mistakes. It can mishear a name, get a date or a time wrong, or leave something out. Check what the bot made of your message, and check anything important against its source.",
-            "Zmanim, candle lighting, Hebrew dates, holidays and the times of the Shabbat and Yom Tov pause are all computed from your place and your community’s set. They can be off, for example when your place is set wrong. On famcal.bot’s zmanim pages, they are computed for the centre of each city, so they can differ from the times where you are. **For a halachic time that matters, check a reliable source.**",
+            "Zmanim, candle lighting, Hebrew dates, holidays and the times of the Shabbat and Yom Tov pause are all computed from your place and your community’s set. They can be off, for example when your place is set wrong. On zehayom.app’s zmanim pages, they are computed for the centre of each city, so they can differ from the times where you are. **For a halachic time that matters, check a reliable source.**",
             "Weather is a forecast."
           ]
         },
@@ -2938,8 +2944,8 @@
           "heading": "Reminders and messages can fail",
           "blocks": [
             "A reminder or a briefing can arrive late, or not at all, for example when Telegram, WhatsApp, your browser’s push service or one of our providers has a problem, or when your device is off or blocks notifications. A notification waiting for a device that’s off is dropped after a while (within a day) and isn’t sent again.",
-            "With the Shabbat and Yom Tov pause on, scheduled messages that fall inside the pause are not sent, not even afterwards. If FamCal can’t work out the pause times, it sends as usual.",
-            "Don’t rely on FamCal alone for anything critical, such as medication or safety."
+            "With the Shabbat and Yom Tov pause on, scheduled messages that fall inside the pause are not sent, not even afterwards. If ZeHayom can’t work out the pause times, it sends as usual.",
+            "Don’t rely on ZeHayom alone for anything critical, such as medication or safety."
           ]
         },
         "fairUse": {
@@ -2947,40 +2953,40 @@
           "blocks": [
             "Don’t:",
             [
-              "use FamCal for anything illegal, or to harass or harm anyone;",
+              "use ZeHayom for anything illegal, or to harass or harm anyone;",
               "add or send details about someone that you have no right to share;",
-              "try to break into FamCal, get around its limits or payments, or reach other people’s data;",
-              "overload FamCal, spam it, or use it through bots or scripts;",
-              "copy, resell or rebrand FamCal."
+              "try to break into ZeHayom, get around its limits or payments, or reach other people’s data;",
+              "overload ZeHayom, spam it, or use it through bots or scripts;",
+              "copy, resell or rebrand ZeHayom."
             ]
           ]
         },
         "suspension": {
           "heading": "Suspension and closing an account",
           "blocks": [
-            "We may suspend an account, which means the bot stops answering it and it can’t sign in on famcal.bot. We may also ban or delete an account. We do this when the account breaks these terms, puts FamCal or other people at risk, or when the law requires it. You can ask us why through the contact above.",
+            "We may suspend an account, which means the bot stops answering it and it can’t sign in on zehayom.app. We may also ban or delete an account. We do this when the account breaks these terms, puts ZeHayom or other people at risk, or when the law requires it. You can ask us why through the contact above.",
             "If, during a paid month, we suspend or close an account that didn’t break these terms, we refund that month.",
-            "You can stop using FamCal any time: block the bot if you use it, and delete your account in Settings, or ask us to delete it (see the [Privacy Policy](/privacy)). Your plan ends with the account: to cancel a payment, ask us before you delete the account (see “Cancelling and refunds” above)."
+            "You can stop using ZeHayom any time: block the bot if you use it, and delete your account in Settings, or ask us to delete it (see the [Privacy Policy](/privacy)). Your plan ends with the account: to cancel a payment, ask us before you delete the account (see “Cancelling and refunds” above)."
           ]
         },
         "changes": {
-          "heading": "Changes to FamCal and to these terms",
+          "heading": "Changes to ZeHayom and to these terms",
           "blocks": [
-            "FamCal changes as we build it. Features may be added, changed or removed.",
+            "ZeHayom changes as we build it. Features may be added, changed or removed.",
             [
               "If a change takes away something your paid plan includes, you can ask us to refund the month you’re in.",
-              "If we stop FamCal, we’ll say so on famcal.bot at least 30 days before, and refund any paid month that hasn’t ended."
+              "If we stop ZeHayom, we’ll say so on zehayom.app at least 30 days before, and refund any paid month that hasn’t ended."
             ],
-            "When we change these terms, we post the new version on this page with a new date. If you keep using FamCal after that, the new terms apply. If a change is to your disadvantage and you’re in a paid month, you can ask us to refund that month."
+            "When we change these terms, we post the new version on this page with a new date. If you keep using ZeHayom after that, the new terms apply. If a change is to your disadvantage and you’re in a paid month, you can ask us to refund that month."
           ]
         },
         "liability": {
           "heading": "Liability",
           "blocks": [
-            "FamCal is provided as it is. We don’t promise that it will always work or be free of errors. To the extent the law allows:",
+            "ZeHayom is provided as it is. We don’t promise that it will always work or be free of errors. To the extent the law allows:",
             [
               "we’re not responsible for indirect losses, such as a missed appointment, a missed time or lost data;",
-              "our total responsibility for any claim is limited to what you paid us for FamCal in the 12 months before the claim."
+              "our total responsibility for any claim is limited to what you paid us for ZeHayom in the 12 months before the claim."
             ],
             "These limits don’t apply to bodily harm, to harm we cause on purpose or through gross negligence, or to any right the law doesn’t allow to be limited, including your rights as a consumer.",
             "Telegram, WhatsApp, Google, your browser’s push service and our providers run their own services under their own terms, and we aren’t responsible for them."
@@ -2990,7 +2996,7 @@
           "heading": "Law and courts",
           "blocks": [
             "Israeli law governs these terms. A dispute goes to the Israeli court that has jurisdiction under Israeli law.",
-            "If you live outside Israel and use FamCal as a consumer, you also keep the protection that the consumer law where you live gives you, including the right to go to court there."
+            "If you live outside Israel and use ZeHayom as a consumer, you also keep the protection that the consumer law where you live gives you, including the right to go to court there."
           ]
         },
         "contact": {
@@ -2999,7 +3005,7 @@
             [
               "**Email:** {email}.",
               "**In the bot:** on Telegram, send /feedback followed by your message. For payments, send /paysupport followed by your message. On WhatsApp, send “feedback” followed by your message.",
-              "**By post or phone:** see “Who runs FamCal” above."
+              "**By post or phone:** see “Who runs ZeHayom” above."
             ]
           ]
         }
@@ -3008,10 +3014,10 @@
   },
   "landing": {
     "meta": {
-      "title": "FamCal: a family calendar in Telegram and WhatsApp",
+      "title": "ZeHayom: a family calendar in Telegram and WhatsApp",
       "description": "Add events by voice note and get the family’s day in a morning summary, with Hebrew dates, holidays, zmanim and a Shabbat pause. Free to start.",
       "ogTitle": "Your family’s day, in one place. Just say it.",
-      "ogImageAlt": "FamCal: your family’s day in one place, in Telegram and WhatsApp"
+      "ogImageAlt": "ZeHayom: your family’s day in one place, in Telegram and WhatsApp"
     },
     "hero": {
       "headline": "Your family’s day, in one place.\nJust say it.",
@@ -3021,29 +3027,29 @@
       "title": "How it works",
       "step1": {
         "title": "Start the bot",
-        "body": "Open FamCal in Telegram or WhatsApp (on WhatsApp, choose your language first) and add your city when it asks, for the weather and zmanim. Your family calendar is ready."
+        "body": "Open ZeHayom in Telegram or WhatsApp (on WhatsApp, choose your language first) and add your city when it asks, for the weather and zmanim. Your family calendar is ready."
       },
       "step2": {
         "title": "Add things by voice",
-        "body": "Send a voice note, like “Swimming for Ari every Tuesday at five”, and FamCal puts it on the calendar. On Telegram, a photo or PDF of an invitation works too. Adding by voice, photo or PDF is part of Pro, and every new account starts with {days, plural, one {# day} other {# days}} of Pro."
+        "body": "Send a voice note, like “Swimming for Ari every Tuesday at five”, and ZeHayom puts it on the calendar. On Telegram, a photo or PDF of an invitation works too. Adding by voice, photo or PDF is part of Pro, and every new account starts with {days, plural, one {# day} other {# days}} of Pro."
       },
       "step3": {
         "title": "Get the morning summary",
-        "body": "At the hour you choose, FamCal sends the family’s day: who has what, the kids’ pickup order and the weather. On Telegram, reminders come too, with Done and Snooze."
+        "body": "At the hour you choose, ZeHayom sends the family’s day: who has what, the kids’ pickup order and the weather. On Telegram, reminders come too, with Done and Snooze."
       },
-      "google": "Already use Google Calendar? Connect it, and its calendars show up next to FamCal’s. You don’t need it to start."
+      "google": "Already use Google Calendar? Connect it, and its calendars show up next to ZeHayom’s. You don’t need it to start."
     },
     "features": {
-      "title": "What FamCal does",
+      "title": "What ZeHayom does",
       "telegramTag": "On Telegram",
       "calendar": {
         "title": "Calendar",
-        "own": "FamCal’s own calendar, with repeating events and one-day changes. No Google account needed.",
+        "own": "ZeHayom’s own calendar, with repeating events and one-day changes. No Google account needed.",
         "colours": "Separate calendars for each parent, the kids and birthdays, each in its own colour.",
         "partner": "Pair with your partner to see each other’s calendars. Any calendar can be kept private.",
         "weather": "The weather for the next few days at the top of the calendar.",
-        "sendCopy": "Send a copy of an event to someone. They choose which of their FamCal calendars it goes on.",
-        "askInChat": "In any chat, ask FamCal when you or the family are free. It answers with busy and free times only, never what the events are."
+        "sendCopy": "Send a copy of an event to someone. They choose which of their ZeHayom calendars it goes on.",
+        "askInChat": "In any chat, ask ZeHayom when you or the family are free. It answers with busy and free times only, never what the events are."
       },
       "jewish": {
         "title": "Jewish calendar",
@@ -3159,7 +3165,7 @@
         "everythingInBasic": "Everything in Basic",
         "reminders": "Reminders, on Telegram",
         "voiceEvents": "Adding events by voice, and on Telegram by photo or PDF",
-        "googleCopy": "Copy to Google: your FamCal calendars in Google Calendar too",
+        "googleCopy": "Copy to Google: your ZeHayom calendars in Google Calendar too",
         "askInChat": "Asking when you’re free from another chat, on Telegram"
       },
       "allPlans": "Every plan has the calendar, Hebrew dates and holidays, the day’s zmanim, the Shabbat pause and partner sharing.",
@@ -3178,8 +3184,8 @@
     },
     "founder": {
       "title": "From the founder",
-      "quote": "My wife and I have five kids, and every morning started with “wait, who has what today?” I built FamCal so the day comes to us: we add things by voice and hear the plan over coffee.",
-      "author": "Raziel, founder of FamCal",
+      "quote": "My wife and I have five kids, and every morning started with “wait, who has what today?” I built ZeHayom so the day comes to us: we add things by voice and hear the plan over coffee.",
+      "author": "Raziel, founder of ZeHayom",
       "readMore": "Read the whole story"
     },
     "final": {
@@ -3205,20 +3211,20 @@
     "demo": {
       "label": "Example: a voice note becomes an event on the family calendar",
       "voiceNote": "Voice message",
-      "calendarFrame": "FamCal’s calendar",
+      "calendarFrame": "ZeHayom’s calendar",
       "pingCaption": "A reminder for both of you, on Telegram"
     }
   },
   "blog": {
     "pageTitle": "Blog",
     "backToBlog": "Back to blog",
-    "tryFamcal": "Try FamCal with your family",
+    "tryFamcal": "Try ZeHayom with your family",
     "ctaText": "Start in the app you already use.",
     "byline": "By {author}"
   },
   "share": {
-    "pageTitle": "Share FamCal",
-    "pageSubtitle": "Grab a ready-made message and share FamCal with parents who need it",
+    "pageTitle": "Share ZeHayom",
+    "pageSubtitle": "Grab a ready-made message and share ZeHayom with parents who need it",
     "messagesTitle": "Ready-made messages",
     "shortLabel": "Quick share (1-on-1)",
     "mediumLabel": "For parent groups",
@@ -3229,9 +3235,9 @@
     "downloadQr": "Download the QR code",
     "botLinkTitle": "Telegram link",
     "siteLinkTitle": "Website link",
-    "msgShort": "Hey, check out FamCal: a family calendar bot for Telegram and WhatsApp. You send it voice notes, and in the morning it tells you who has what today, who picks up which kid, and the weather. Free to start. famcal.bot",
-    "msgMedium": "Anyone else drowning in family schedules? I found FamCal, a bot for Telegram and WhatsApp. You tell it what’s coming up in a voice note, and in the morning it sends everyone’s day, with the kids’ pickup order and the weather. You can even listen to it as a short radio show. Free to start: famcal.bot",
-    "msgParent": "For parents juggling several kids’ schedules: FamCal is a family calendar bot for Telegram and WhatsApp. In the morning it sends a summary of who has what, the pickup order and the weather at pickup time, and it knows the Hebrew dates and holidays. Works in Hebrew, English and Russian. Free to start: famcal.bot",
+    "msgShort": "Hey, check out ZeHayom: a family calendar bot for Telegram and WhatsApp. You send it voice notes, and in the morning it tells you who has what today, who picks up which kid, and the weather. Free to start. zehayom.app",
+    "msgMedium": "Anyone else drowning in family schedules? I found ZeHayom, a bot for Telegram and WhatsApp. You tell it what’s coming up in a voice note, and in the morning it sends everyone’s day, with the kids’ pickup order and the weather. You can even listen to it as a short radio show. Free to start: zehayom.app",
+    "msgParent": "For parents juggling several kids’ schedules: ZeHayom is a family calendar bot for Telegram and WhatsApp. In the morning it sends a summary of who has what, the pickup order and the weather at pickup time, and it knows the Hebrew dates and holidays. Works in Hebrew, English and Russian. Free to start: zehayom.app",
     "whatsappLinkTitle": "WhatsApp link",
     "qrTelegram": "Telegram",
     "qrWhatsapp": "WhatsApp",
@@ -3301,8 +3307,8 @@
     "title": "Copy to Google",
     "switchLabel": "Copy “{name}” to Google Calendar",
     "notes": {
-      "oneWay": "Copies go one way: changes made in Google are replaced by the next change in FamCal.",
-      "alerts": "Alerts come from FamCal, not from the Google copy.",
+      "oneWay": "Copies go one way: changes made in Google are replaced by the next change in ZeHayom.",
+      "alerts": "Alerts come from ZeHayom, not from the Google copy.",
       "hebrew": "Events that repeat by the Hebrew date show in Google as one event per year for the next 10 Hebrew years, with the year count in the title. Copies made earlier switch to this on the next sync."
     },
     "status": {
@@ -3311,7 +3317,7 @@
       "copied": "Copied to Google",
       "unsupported": "{count, plural, one {# event can't be copied} other {# events can't be copied}}",
       "approve": "Google needs your approval to keep this copy.",
-      "waiting": "Approve in Google, then tap the link FamCal sends you.",
+      "waiting": "Approve in Google, then tap the link ZeHayom sends you.",
       "reconnect": "Needs reconnect: reconnect Google to keep copying.",
       "plan": "Copying is paused on your plan.",
       "gone": "The Google calendar was deleted.",
@@ -3331,7 +3337,7 @@
       "working": "One moment…"
     },
     "unlink": {
-      "question": "Delete the calendar “FamCal · {name}” from Google too, including anything you added to it?",
+      "question": "Delete the calendar “ZeHayom · {name}” from Google too, including anything you added to it?",
       "remove": "Remove",
       "keep": "Keep",
       "cancel": "Cancel"
@@ -3377,14 +3383,14 @@
     "signInToAccept": "Sign in or create an account to accept",
     "signInOnlyToAccept": "Sign in to accept",
     "sessionEnded": "Your sign-in has ended. Sign in again to accept.",
-    "notInApp": "Already use FamCal in Telegram or WhatsApp? Accept there:",
+    "notInApp": "Already use ZeHayom in Telegram or WhatsApp? Accept there:",
     "openTg": "Open in Telegram",
     "openWa": "Open in WhatsApp",
     "expires": "Link expires {when}",
     "errorGeneric": "Could not accept the invite. Try the bot directly.",
     "errorGenericWeb": "Could not accept the invite. Try again in a moment.",
     "someone": "Someone",
-    "metaTitle": "An invite to pair calendars on FamCal",
+    "metaTitle": "An invite to pair calendars on ZeHayom",
     "errors": {
       "notFound": "This invite link is not valid.",
       "expired": "This invite has expired.",
@@ -3403,7 +3409,7 @@
   },
   "shareStory": {
     "telegramOnlyTitle": "Open this in Telegram",
-    "telegramOnlyBody": "Sharing to a story works from your FamCal chat in Telegram.",
+    "telegramOnlyBody": "Sharing to a story works from your ZeHayom chat in Telegram.",
     "updateTelegram": "Update Telegram to share stories.",
     "loadFailed": "Couldn't prepare the image. Try again.",
     "shareFailed": "Couldn't share. Try again."
@@ -3428,7 +3434,7 @@
       "opening": "Opening {city}…",
       "near": "The nearest city we list is {city}, {km} km away. Times there can differ from yours by a few minutes.",
       "none": "We don’t list a city near you yet. Pick a city from the list.",
-      "denied": "This site isn’t allowed to see your location. To find the nearest city, allow location for famcal.bot in your browser’s site settings, or pick a city from the list.",
+      "denied": "This site isn’t allowed to see your location. To find the nearest city, allow location for zehayom.app in your browser’s site settings, or pick a city from the list.",
       "unavailable": "Your device couldn’t find its position. Pick a city from the list.",
       "unsupported": "This browser can’t share a position. Pick a city from the list.",
       "toList": "Go to the list of cities"
@@ -3475,7 +3481,7 @@
       "plain": "Times are computed for the centre of {city}. Candle lighting is 20 minutes before sunset. For a halachic time that matters, check a reliable source."
     },
     "famcal": {
-      "title": "Reminders by zman in FamCal"
+      "title": "Reminders by zman in ZeHayom"
     },
     "sources": {
       "title": "Sources",
@@ -3503,26 +3509,26 @@
   },
   "signinEmail": {
     "signin": {
-      "subject": "Your FamCal sign-in code: {code}",
-      "heading": "Sign in to FamCal",
-      "body": "Enter this code on famcal.bot to sign in:",
+      "subject": "Your ZeHayom sign-in code: {code}",
+      "heading": "Sign in to ZeHayom",
+      "body": "Enter this code on zehayom.app to sign in:",
       "ignore": "If you didn’t try to sign in, you can ignore this email. No one can sign in without the code."
     },
     "add": {
-      "subject": "Your code to add this email to FamCal: {code}",
-      "heading": "Add this email to FamCal",
-      "body": "Enter this code in FamCal, and from then on you can sign in with this email too:",
+      "subject": "Your code to add this email to ZeHayom: {code}",
+      "heading": "Add this email to ZeHayom",
+      "body": "Enter this code in ZeHayom, and from then on you can sign in with this email too:",
       "ignore": "If you didn’t ask for this, you can ignore this email. Nothing is added without the code."
     },
     "signup": {
-      "subject": "Your code to create a FamCal account: {code}",
-      "heading": "Create your FamCal account",
-      "body": "Enter this code on famcal.bot to create your account:",
+      "subject": "Your code to create a ZeHayom account: {code}",
+      "heading": "Create your ZeHayom account",
+      "body": "Enter this code on zehayom.app to create your account:",
       "ignore": "If you didn’t ask for this, you can ignore this email. No account is made without the code."
     },
     "expiry": "The code works once, for the next 10 minutes.",
-    "warning": "Don’t share it with anyone. FamCal will never ask you for it.",
-    "footer": "FamCal · famcal.bot"
+    "warning": "Don’t share it with anyone. ZeHayom will never ask you for it.",
+    "footer": "ZeHayom · zehayom.app"
   },
   "cities": {
     "jerusalem": "Jerusalem",
@@ -3662,16 +3668,16 @@
     "hong-kong": "Hong Kong"
   },
   "signinNotice": {
-    "addedGoogle": "Google {address} can now sign in to your FamCal on the web. Not you? Open Settings → Sign in on the web → Remove.",
-    "addedEmail": "The email {address} can now sign in to your FamCal on the web. Not you? Open Settings → Sign in on the web → Remove.",
-    "calendarGoogle": "You signed in to FamCal on the web with Google {address}, the account your calendar is connected from. Not you? Open Settings → Sign in on the web → Remove.",
-    "joinedGoogle": "The FamCal account made with Google {address} was joined into yours, and that Google account can now sign in to your FamCal on the web. Not you? Open Settings → Sign in on the web → Remove, and write to privacy@famcal.bot.",
-    "joinedEmail": "The FamCal account made with the email {address} was joined into yours, and that email can now sign in to your FamCal on the web. Not you? Open Settings → Sign in on the web → Remove, and write to privacy@famcal.bot.",
-    "joinedBoth": "The FamCal account with Google {google} and the email {email} was joined into yours, and both can now sign in to your FamCal on the web. Not you? Open Settings → Sign in on the web → Remove, and write to privacy@famcal.bot.",
-    "telegramConnected": "Telegram was connected to your FamCal account. Not you? Write to privacy@famcal.bot.",
-    "emailSubject": "Your FamCal account has a new way to sign in",
-    "emailSubjectTelegram": "Telegram was connected to your FamCal account",
-    "emailWhy": "We sent this to an address you already sign in to FamCal with."
+    "addedGoogle": "Google {address} can now sign in to your ZeHayom on the web. Not you? Open Settings → Sign in on the web → Remove.",
+    "addedEmail": "The email {address} can now sign in to your ZeHayom on the web. Not you? Open Settings → Sign in on the web → Remove.",
+    "calendarGoogle": "You signed in to ZeHayom on the web with Google {address}, the account your calendar is connected from. Not you? Open Settings → Sign in on the web → Remove.",
+    "joinedGoogle": "The ZeHayom account made with Google {address} was joined into yours, and that Google account can now sign in to your ZeHayom on the web. Not you? Open Settings → Sign in on the web → Remove, and write to privacy@zehayom.app.",
+    "joinedEmail": "The ZeHayom account made with the email {address} was joined into yours, and that email can now sign in to your ZeHayom on the web. Not you? Open Settings → Sign in on the web → Remove, and write to privacy@zehayom.app.",
+    "joinedBoth": "The ZeHayom account with Google {google} and the email {email} was joined into yours, and both can now sign in to your ZeHayom on the web. Not you? Open Settings → Sign in on the web → Remove, and write to privacy@zehayom.app.",
+    "telegramConnected": "Telegram was connected to your ZeHayom account. Not you? Write to privacy@zehayom.app.",
+    "emailSubject": "Your ZeHayom account has a new way to sign in",
+    "emailSubjectTelegram": "Telegram was connected to your ZeHayom account",
+    "emailWhy": "We sent this to an address you already sign in to ZeHayom with."
   },
   "telegramConnect": {
     "action": "Connect Telegram",
