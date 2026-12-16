@@ -9,6 +9,9 @@
 // Run with the fake env (never the real one), from the repo root:
 //   bash <scratchpad>/repro/run-env.sh scripts/smoke-brand-origin.ts
 
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
 let failed = 0;
 function assert(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
@@ -66,8 +69,6 @@ async function main() {
   });
 
   await check('#4 only src/config/urls.ts reads NEXT_PUBLIC_APP_URL', () => {
-    const { readdirSync, readFileSync, statSync } = require('node:fs') as typeof import('node:fs');
-    const { join } = require('node:path') as typeof import('node:path');
     const hits: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {

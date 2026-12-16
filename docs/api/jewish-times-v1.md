@@ -1,8 +1,8 @@
-# FamCal Jewish times API, v1
+# ZeHayom Jewish times API, v1
 
-FamCal's Shabbat, Yom Tov and zmanim times as JSON, for the owner's own apps. The times are the ones FamCal's bot, Mini App and public zmanim pages show: the same engine, the same rules.
+ZeHayom's Shabbat, Yom Tov and zmanim times as JSON, for the owner's own apps. The times are the ones ZeHayom's bot, Mini App and public zmanim pages show: the same engine, the same rules.
 
-Base URL: `https://famcal.bot/api/v1/`
+Base URL: `https://zehayom.app/api/v1/`
 
 ## Authentication
 
@@ -12,7 +12,7 @@ Every request is a `GET` with the app's key:
 Authorization: Bearer fcj_…
 ```
 
-Each app has its own key, made in FamCal's admin panel (API keys, New key). The key is shown once: keep it in the app's own secret store (an environment variable such as `FAMCAL_API_KEY`). A revoked key stops working at once; to restore access, a new key is made.
+Each app has its own key, made in ZeHayom's admin panel (API keys, New key). The key is shown once: keep it in the app's own secret store (an environment variable such as `FAMCAL_API_KEY`). A revoked key stops working at once; to restore access, a new key is made.
 
 A key may be locked to the web origins of an app that calls from a browser (`https://shabbat.example.com`). A browser on any other website is then refused. The lock only stops other websites from using the key in a browser: anyone who reads the key out of a browser app can call the API from a server with it.
 
@@ -165,7 +165,7 @@ For a key locked to origins, a browser on one of them may call the API: the pref
 
 ## Credits
 
-Show the `credits` of an answer wherever you show its times, as FamCal's zmanim pages do:
+Show the `credits` of an answer wherever you show its times, as ZeHayom's zmanim pages do:
 
 - `copernicus-dem`: wherever an answer gives a height (`elevationM`): the heights are derived from the Copernicus DEM.
 - `geonames`: for a city: its position and time zone come from GeoNames.
