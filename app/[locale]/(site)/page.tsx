@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     absoluteTitle: true,
     ogTitle: t('landing.meta.ogTitle'),
     description: t('landing.meta.description'),
-    imageAlt: t('landing.meta.ogImageAlt'),
+    siteName: t('common.appName'), imageAlt: t('landing.meta.ogImageAlt'),
   });
 }
 
@@ -52,7 +52,7 @@ export default async function LandingPage({ params }: Props) {
     {
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
-      name: 'FamCal',
+      name: t('common.appName'),
       applicationCategory: 'LifestyleApplication',
       operatingSystem: 'Telegram, WhatsApp',
       description: t('site.jsonLd.description'),
@@ -62,7 +62,7 @@ export default async function LandingPage({ params }: Props) {
       featureList: t.raw('site.jsonLd.features'),
       inLanguage: ['he', 'en', 'ru'],
     },
-    { '@context': 'https://schema.org', '@type': 'Organization', name: 'FamCal', url: SITE_URL, logo: `${SITE_URL}/icon.png` },
+    { '@context': 'https://schema.org', '@type': 'Organization', name: t('common.appName'), url: SITE_URL, logo: `${SITE_URL}/icon.png` },
   ];
 
   return (

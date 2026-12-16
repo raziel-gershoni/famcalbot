@@ -910,7 +910,7 @@ export async function handleWhatsAppWebhook(
     // (the notice that comes with the first request for data), as plain "label: url" lines: it is sent as plain text
     if (isNewUser) {
       const { policyLinks } = await import('../lib/plan-disclosure');
-      const welcomeMsg = `${(wa.welcome || 'Welcome to FamCal, {name}! 👋').replace('{name}', user.name)}\n\n${policyLinks(t.policy, locale, 'text')}`;
+      const welcomeMsg = `${(wa.welcome || 'Welcome to ZeHayom, {name}! 👋').replace('{name}', user.name)}\n\n${policyLinks(t.policy, locale, 'text')}`;
       await waService.sendMessage(from, welcomeMsg);
 
       const { startOnboarding } = await import('./whatsapp-onboarding');

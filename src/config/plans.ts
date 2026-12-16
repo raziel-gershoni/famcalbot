@@ -85,7 +85,7 @@ export const PLAN_CONFIGS: Record<PlanId, PlanConfig> = {
       'Unlimited calendars',
       'Event reminders',
       'Voice event creation',
-      'Ask FamCal from another chat',
+      'Ask ZeHayom from another chat',
     ],
   },
 };

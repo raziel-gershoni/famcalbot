@@ -42,6 +42,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const locale = normalizeLocale(rawLocale);
   const t = await getTranslations({ locale, namespace: 'invite' });
   const share = await getTranslations({ locale, namespace: 'landing.meta' });
+  const common = await getTranslations({ locale, namespace: 'common' });
   const title = t('metaTitle');
   const description = t('subtitle');
   const image = { url: `${SITE_URL}/og/${locale}.png`, ...OG_SIZE, alt: share('ogImageAlt') };
@@ -49,7 +50,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     title,
     description,
     robots: { index: false, follow: false },
-    openGraph: { type: 'website', siteName: 'FamCal', title, description, images: [image] },
+    openGraph: { type: 'website', siteName: common('appName'), title, description, images: [image] },
     twitter: { card: 'summary_large_image', title, description, images: [image] },
   };
 }

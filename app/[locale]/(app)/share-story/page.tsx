@@ -26,6 +26,7 @@ import { MissingParameterCard, StateCard } from '@/components/app-ui/StateCard';
 import { initDataHeaders } from '@/src/lib/read-init-data';
 import { isInTelegram, showTelegramAlert, telegramSupports } from '@/src/lib/telegram-ui';
 import { PageLoader } from '../PageGate';
+import { APP_ORIGIN, BRAND_NAME } from '@/src/config/brand';
 
 /** The first Bot API version with shareToStory. */
 const STORY_VERSION = '7.8';
@@ -72,7 +73,7 @@ export default function ShareStoryPage() {
         const data = res.ok ? await res.json() : null;
         if (data?.url) {
           tg.shareToStory(data.url, {
-            widget_link: { url: 'https://famcal.bot', name: 'FamCal' },
+            widget_link: { url: APP_ORIGIN, name: BRAND_NAME },
           });
           setTimeout(() => tg.close(), 5000);
           return;

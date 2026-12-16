@@ -75,7 +75,7 @@ export function buildAskWindowPrompt(input: AskWindowPromptInput): string {
   const weekdayToday = input.dates[0]?.weekday ?? '';
   const table = input.dates.map(d => `${d.day} ${d.weekday}`).join('\n');
   const replied = input.replied
-    ? `BEGIN MESSAGE REPLIED TO${input.replied.isOurAnswer ? " (FamCal's own earlier answer: it names the date it used)" : ''}\n${unmark(input.replied.text)}\nEND MESSAGE REPLIED TO`
+    ? `BEGIN MESSAGE REPLIED TO${input.replied.isOurAnswer ? " (ZeHayom's own earlier answer: it names the date it used)" : ''}\n${unmark(input.replied.text)}\nEND MESSAGE REPLIED TO`
     : 'BEGIN MESSAGE REPLIED TO\n(none)\nEND MESSAGE REPLIED TO';
   return `You read which day and time a chat message asks a person about, and whose time, so a calendar assistant can say who is busy or free.
 
@@ -109,7 +109,7 @@ RULES:
   - "everyone": all of them ("are you all free?", "אתם פנויים?", "вы все свободны?").
   - "person": one person by name ("is Maya free?"). "name" is the name as the messages write it, in its base form: without a Hebrew prefix letter (למאיה → מאיה) and, in Russian, in the nominative (у Маши → Маша). "spellings" is the same name written in the other two of Hebrew, Latin and Cyrillic letters, as the name is usually spelled there, in its base form (examples: "הילה" -> ["Hila", "Хила"]; "Маша" -> ["מאשה", "Masha"]; "Noa" -> ["נועה", "Ноа"]).
   - null when the messages ask about a day or a time and no one in particular ("Friday?", "what's on Friday?").
-  "name" is null and "spellings" is [] for every kind but "person". FamCal's own earlier answer lists people by name: those are its lines, not a question, so read "who" only from what is asked.
+  "name" is null and "spellings" is [] for every kind but "person". ZeHayom's own earlier answer lists people by name: those are its lines, not a question, so read "who" only from what is asked.
 - "language" is the language of the MESSAGE REPLIED TO (not of the mention), so the answer can be written in the language the other person wrote in: "he", "en", "ru", or "other" for any other language. Hebrew typed in Latin letters is "he". Ukrainian is "other". Examples: "are you free friday?" -> "en"; "ata panui be-shishi?" -> "he"; "את פנויה ביום שישי?" -> "he"; "ты сможешь меня встретить 29?" -> "ru"; "ти вільна в п'ятницю?" -> "other". null when there is no message replied to, or it has no words.
 - When the mention corrects the message replied to ("no, Saturday"), the mention wins.
 - When nothing names or implies a day, every field is null.

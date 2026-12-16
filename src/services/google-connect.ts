@@ -341,28 +341,28 @@ interface ConnectCopy {
 
 const COPY: Record<Locale, ConnectCopy> = {
   en: {
-    connected: '✅ Google Calendar is connected! Now pick which calendars FamCal should follow.',
+    connected: '✅ Google Calendar is connected! Now pick which calendars ZeHayom should follow.',
     chooseCalendars: 'Choose calendars',
-    notOwner: 'This Google connection was started from a different FamCal account, so nothing was connected. Want to connect your own calendar? Start again from your dashboard.',
+    notOwner: 'This Google connection was started from a different ZeHayom account, so nothing was connected. Want to connect your own calendar? Start again from your dashboard.',
     expired: 'This link was already used or has expired. If Google isn\'t connected on your dashboard, you can connect it again from there.',
     failed: 'Something went wrong while finishing the connection. Check your dashboard: if Google isn\'t connected there, connect it again.',
-    telegramTip: 'FamCal does even more on Telegram, reminders included: {link}',
+    telegramTip: 'ZeHayom does even more on Telegram, reminders included: {link}',
   },
   he: {
-    connected: '✅ יומן Google מחובר! נשאר רק לבחור אילו יומנים FamCal יקרא.',
+    connected: '✅ יומן Google מחובר! נשאר רק לבחור אילו יומנים ״זה היום״ יקרא.',
     chooseCalendars: 'בחירת יומנים',
-    notOwner: 'החיבור ל-Google הזה התחיל מחשבון FamCal אחר, אז לא חיברנו כלום. רוצים לחבר את היומן שלכם? אפשר להתחיל מחדש מלוח הבקרה.',
+    notOwner: 'החיבור ל-Google הזה התחיל מחשבון ״זה היום״ אחר, אז לא חיברנו כלום. רוצים לחבר את היומן שלכם? אפשר להתחיל מחדש מלוח הבקרה.',
     expired: 'הקישור הזה כבר נוצל או שפג תוקפו. אם Google לא מחובר בלוח הבקרה, אפשר לחבר אותו מחדש משם.',
     failed: 'משהו השתבש בסיום החיבור. כדאי להציץ בלוח הבקרה: אם Google לא מחובר שם, אפשר לחבר אותו מחדש.',
-    telegramTip: 'בטלגרם FamCal עושה אפילו יותר, כולל תזכורות: {link}',
+    telegramTip: 'בטלגרם ״זה היום״ עושה אפילו יותר, כולל תזכורות: {link}',
   },
   ru: {
-    connected: '✅ Google Календарь подключён! Осталось выбрать, какие календари будет читать FamCal.',
+    connected: '✅ Google Календарь подключён! Осталось выбрать, какие календари будет читать ZeHayom.',
     chooseCalendars: 'Выбрать календари',
-    notOwner: 'Это подключение Google начали из другого аккаунта FamCal, поэтому ничего не подключено. Хотите подключить свой календарь? Начните заново из панели.',
+    notOwner: 'Это подключение Google начали из другого аккаунта ZeHayom, поэтому ничего не подключено. Хотите подключить свой календарь? Начните заново из панели.',
     expired: 'Эта ссылка уже использована или устарела. Если Google в панели не подключён, подключите его заново оттуда.',
     failed: 'Что-то пошло не так при завершении подключения. Загляните в панель: если Google там не подключён, подключите его заново.',
-    telegramTip: 'В Telegram FamCal умеет ещё больше, например напоминания: {link}',
+    telegramTip: 'В Telegram ZeHayom умеет ещё больше, например напоминания: {link}',
   },
 };
 

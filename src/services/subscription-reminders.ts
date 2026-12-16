@@ -191,7 +191,7 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
       // Last day reminder
       const freeLimits = PLAN_CONFIGS.FREE.limits;
       message = [
-        t.reminders?.lastDay?.title || '\u23F0 Last day to renew your FamCal subscription!',
+        t.reminders?.lastDay?.title || '\u23F0 Last day to renew your ZeHayom subscription!',
         '',
         t.reminders?.lastDay?.warning || "Tomorrow you'll switch to the Free plan:",
         `  \u2022 ${(t.reminders?.lastDay?.limitedText || '{limit} text summaries (was unlimited)').replace('{limit}', String(freeLimits.textSummaries))}`,
@@ -334,7 +334,7 @@ async function expireSubscriptions(): Promise<void> {
     const subscriptionUrl = buildUrl(`/${locale}/subscription?user_id=${sub.user.telegramId ?? sub.userId}`);
 
     const message = [
-      t.reminders?.expired?.title || '\uD83D\uDCC5 Your FamCal subscription has ended',
+      t.reminders?.expired?.title || '\uD83D\uDCC5 Your ZeHayom subscription has ended',
       '',
       t.reminders?.expired?.body || "You're now on the Free plan. No worries - your calendars and settings are safe!",
       '',

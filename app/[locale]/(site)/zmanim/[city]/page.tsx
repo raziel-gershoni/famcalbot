@@ -35,7 +35,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!city) return {};
   const t = await getTranslations({ locale });
   const name = t(`cities.${city.slug}`);
-  return siteMetadata({ locale, path: cityPath(city.slug), title: t('zmanimSite.city.metaTitle', { city: name }), description: t('zmanimSite.city.description', { city: name }), imageAlt: t('landing.meta.ogImageAlt') });
+  return siteMetadata({ locale, path: cityPath(city.slug), title: t('zmanimSite.city.metaTitle', { city: name }), description: t('zmanimSite.city.description', { city: name }), siteName: t('common.appName'), imageAlt: t('landing.meta.ogImageAlt') });
 }
 
 export default async function CityZmanimPage({ params, searchParams }: Props) {

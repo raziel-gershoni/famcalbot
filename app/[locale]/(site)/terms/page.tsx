@@ -10,7 +10,7 @@ type Props = { params: Promise<{ locale: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale });
-  return siteMetadata({ locale, path: '/terms', title: t('site.meta.terms.title'), description: t('site.meta.terms.description'), imageAlt: t('landing.meta.ogImageAlt') });
+  return siteMetadata({ locale, path: '/terms', title: t('site.meta.terms.title'), description: t('site.meta.terms.description'), siteName: t('common.appName'), imageAlt: t('landing.meta.ogImageAlt') });
 }
 
 export default async function Page({ params }: Props) {

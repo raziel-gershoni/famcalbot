@@ -34,14 +34,14 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   const t = await getTranslations({ locale });
   return {
     metadataBase: new URL(SITE_URL),
-    title: { default: t('landing.meta.title'), template: '%s | FamCal' },
+    title: { default: t('landing.meta.title'), template: `%s | ${t('common.appName')}` },
     description: t('landing.meta.description'),
     keywords: t('site.meta.keywords'),
-    authors: [{ name: 'FamCal' }],
-    creator: 'FamCal',
+    authors: [{ name: t('common.appName') }],
+    creator: t('common.appName'),
     openGraph: {
       type: 'website',
-      siteName: 'FamCal',
+      siteName: t('common.appName'),
       locale: OG_LOCALE[locale] ?? OG_LOCALE.en,
       images: [{ url: `/og/${locale}.png`, ...OG_SIZE, alt: t('landing.meta.ogImageAlt') }],
     },

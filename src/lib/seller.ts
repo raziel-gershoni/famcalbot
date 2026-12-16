@@ -24,5 +24,5 @@ export const SELLER: Seller = {
   idNumber: null,
   postalAddress: null,
   phone: null,
-  email: 'privacy@famcal.bot',
+  email: 'privacy@zehayom.app',
 };

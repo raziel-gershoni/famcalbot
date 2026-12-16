@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { APP_TOKENS } from '@/components/app-ui/tokens';
+import { BRAND_NAME } from '@/src/config/brand';
 
 // FamCal as a web app a person can add to the Home Screen or install (web push spec 2026-11-05 §3.3): on an iPhone or iPad
 // notifications work only for an app added there, and Android and desktop browsers install it from the same file.
@@ -17,8 +18,8 @@ import { APP_TOKENS } from '@/components/app-ui/tokens';
 //   D at 48), and the browser picks the frame for its size.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'FamCal',
-    short_name: 'FamCal',
+    name: BRAND_NAME,
+    short_name: BRAND_NAME,
     start_url: '/dashboard',
     scope: '/',
     display: 'standalone',

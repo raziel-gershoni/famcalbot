@@ -15,7 +15,7 @@
 
 const ICON = '/icon-192.png';
 const HOME = '/dashboard';
-const FALLBACK_TITLE = 'FamCal';
+const FALLBACK_TITLE = 'ZeHayom'; // src/config/brand.ts's BRAND_NAME (this file is served as is and imports nothing)
 
 // The new worker does not wait for the old one's windows to close, and takes the open ones over: on an iPhone's first launch
 // the page is otherwise not controlled by the worker that subscribes it

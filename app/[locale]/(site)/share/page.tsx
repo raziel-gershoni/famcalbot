@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale });
   // Kept out of search: no canonical and no languages to index (the rest of the site's metadata stays)
-  const meta = siteMetadata({ locale, path: '/share', title: t('site.meta.share.title'), description: t('site.meta.share.description'), imageAlt: t('landing.meta.ogImageAlt') });
+  const meta = siteMetadata({ locale, path: '/share', title: t('site.meta.share.title'), description: t('site.meta.share.description'), siteName: t('common.appName'), imageAlt: t('landing.meta.ogImageAlt') });
   delete meta.alternates;
   return { ...meta, robots: { index: false, follow: false } };
 }

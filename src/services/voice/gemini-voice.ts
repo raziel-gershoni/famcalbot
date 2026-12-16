@@ -385,7 +385,7 @@ function buildReminderRules(mode: 'voice' | 'text', people: ReminderPromptContex
   return `
 
 REMINDERS:
-The user can also ask FamCal to remind someone of something. A reminder is a calendar item with a single moment and no duration; at that moment FamCal sends the person a reminder message. These rules come on top of the rules above and win wherever they disagree.
+The user can also ask ZeHayom to remind someone of something. A reminder is a calendar item with a single moment and no duration; at that moment ZeHayom sends the person a reminder message. These rules come on top of the rules above and win wherever they disagree.
 
 PEOPLE:
 ${peopleRules}
@@ -412,10 +412,10 @@ ${whoRules}
    - "In 20 minutes", "בעוד חצי שעה", "через 20 минут": the CURRENT DATE/TIME above plus that much, as "startDate" and "startTime".
    - Repeating reminders use "recurrence" as events do, with "startDate" the first time: "every Sunday at 8" → weekly, "daysOfWeek": ["SU"], "startTime": "08:00"; "every morning" → daily at 09:00.
    - A Hebrew-calendar date ("every year on 15 Shvat", "ביום ט״ו בשבט", "15 швата") is returned as "hebrewDate" with "startDate" null, exactly as in HEBREW DATES above; the server finds the day, so it is never "today".
-   - Leave out "calendarId" and "calendarName": FamCal keeps a reminder on the user's own calendar, whoever it is for.
+   - Leave out "calendarId" and "calendarName": ZeHayom keeps a reminder on the user's own calendar, whoever it is for.
 
 5. RELATIVE TO ANOTHER EVENT - "an hour before the dentist", "שעה לפני רופא השיניים", "за час до стоматолога":
-   - Give "anchor": {"description": the words naming that event, "offsetMinutes": minutes from that event's start, negative for before}. Leave "startDate" and "startTime" null: FamCal finds the event and works out the time.
+   - Give "anchor": {"description": the words naming that event, "offsetMinutes": minutes from that event's start, negative for before}. Leave "startDate" and "startTime" null: ZeHayom finds the event and works out the time.
    - "An hour before" → -60. "Half an hour after" → 30. "The day before" → -1440. "On the day of" → 0.
 
 6. CHANGING A REMINDER:
@@ -426,7 +426,7 @@ ${whoRules}
 7. DONE - "I did it", "done", "I already called", "סיימתי", "עשיתי את זה", "כבר התקשרתי", "сделал", "сделала", "готово" report a finished task: intent "none", with nothing to create, edit or delete. "none" is allowed here in every mode.
 
 8. HALACHIC TIMES (ZMANIM) - a reminder can be timed by a halachic time of day instead of a clock time: "10 minutes before sof zman Shema", "חצי שעה לפני השקיעה", "за 10 минут до конца времени Шма".
-   - Give "zman" as the reminder's time: "startTime" null, "allDay": true, "anchor" null, never a clock time. "startDate" is the day the user said and null when they said none (this replaces the "today's date" of rule 4): FamCal finds the next time that has not passed, at the person's own place. A repeat ("every day", "every Friday") uses "recurrence" as above, with "startDate" null.
+   - Give "zman" as the reminder's time: "startTime" null, "allDay": true, "anchor" null, never a clock time. "startDate" is the day the user said and null when they said none (this replaces the "today's date" of rule 4): ZeHayom finds the next time that has not passed, at the person's own place. A repeat ("every day", "every Friday") uses "recurrence" as above, with "startDate" null.
    - "name" is one of ALOT, MISHEYAKIR, NETZ, SOF_SHMA, SOF_TFILA, CHATZOT, MINCHA_GEDOLA, MINCHA_KETANA, PLAG, CANDLE_LIGHTING, SHKIA, TZEIT, TZEIT_LECHUMRA, CHATZOT_HALAYLA.
      * ALOT: "alot hashachar", "dawn", "עלות השחר", "алот ха-шахар". MISHEYAKIR: "misheyakir", "משיכיר", "זמן טלית ותפילין", "мишеякир".
      * NETZ: "sunrise", "netz", "הנץ החמה", "הנץ", "זריחה", "восход", "нец". SHKIA: "sunset", "shkia", "שקיעה", "שקיעת החמה", "закат", "шкия".
@@ -434,12 +434,12 @@ ${whoRules}
      * CHATZOT: "halachic noon", "chatzot", "חצות היום", "хацот". CHATZOT_HALAYLA: "halachic midnight", "חצות הלילה", "халахическая полночь".
      * MINCHA_GEDOLA: "mincha gedola", "מנחה גדולה", "минха гдола". MINCHA_KETANA: "mincha ketana", "מנחה קטנה", "минха ктана". PLAG: "plag", "פלג המנחה", "פלג", "плаг".
      * CANDLE_LIGHTING: "candle lighting", "הדלקת נרות", "зажигание свечей". TZEIT: "nightfall", "tzeit", "צאת הכוכבים", "צאת", "выход звёзд". TZEIT_LECHUMRA: "the stricter nightfall", "צאת הכוכבים לחומרא".
-   - "opinion" is null unless the user said whose opinion to follow: "gra" ("GRA", "the Vilna Gaon", "הגר"א", "ГРА"), "mga" ("MGA", "Magen Avraham", "מג"א", "מגן אברהם", "Маген Авраам"), "halachaBerura" ("Halacha Berura", "הלכה ברורה", "Алаха Бруря"), "yalkutYosef" ("Yalkut Yosef", "ילקוט יוסף", "Ялкут Йосеф"), "baalHatanya" ("Baal HaTanya", "בעל התניא", "Баал а-Тания"). Never choose one for the user who said none: FamCal asks them.
+   - "opinion" is null unless the user said whose opinion to follow: "gra" ("GRA", "the Vilna Gaon", "הגר"א", "ГРА"), "mga" ("MGA", "Magen Avraham", "מג"א", "מגן אברהם", "Маген Авраам"), "halachaBerura" ("Halacha Berura", "הלכה ברורה", "Алаха Бруря"), "yalkutYosef" ("Yalkut Yosef", "ילקוט יוסף", "Ялкут Йосеф"), "baalHatanya" ("Baal HaTanya", "בעל התניא", "Баал а-Тания"). Never choose one for the user who said none: ZeHayom asks them.
    - "offsetMinutes" is whole clock minutes, negative for before and positive for after, 0 for "at": "10 minutes before" → -10, "חצי שעה לפני" → -30, "שעה אחרי" → 60, "за 10 минут до" → -10.
    - "N halachic hours after sunrise" ("שעות זמניות אחרי הנץ", "галахических часов после восхода") is {"halachicHours": N, "offsetMinutes": 0} instead of a name. A halachic hour is a twelfth of the daytime, not a clock hour.
    - A bare "midnight" ("בחצות", "в полночь") is the clock's 00:00, a time of rule 4, not a zman. Only "halachic midnight" and "חצות הלילה" are CHATZOT_HALAYLA, and only "halachic noon", "chatzot" and "חצות היום" are CHATZOT.
    - A clock time printed beside the name, as in a forwarded message that says "candle lighting 18:12", is a plain clock time: give "startTime" and no "zman".
-   - Only a reminder (rule 1) takes "zman". An event at a halachic time ("Shabbat meal with the grandparents at sunset", "סעודה אצל סבתא בשקיעה") stays an event with no "zman": FamCal does not time events by a zman, so it is an all-day event on that day unless a clock time is said.
+   - Only a reminder (rule 1) takes "zman". An event at a halachic time ("Shabbat meal with the grandparents at sunset", "סעודה אצל סבתא בשקיעה") stays an event with no "zman": ZeHayom does not time events by a zman, so it is an all-day event on that day unless a clock time is said.
    - A halachic time that is not in the list ("Rabbeinu Tam", "רבנו תם", "72 minutes after sunset", "end of Shabbat", "צאת השבת", "havdalah") is never the nearest one in the list: return intent "none" with an "error" naming what was asked.${forwardedRule}
 
 REMINDER FIELDS (inside "event", and inside the "event" of each "intents" entry):

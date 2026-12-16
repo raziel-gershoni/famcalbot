@@ -9,6 +9,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { wrapAndBidi } from '../lib/bidi-lines';
+import { APP_HOST } from '../config/brand';
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
@@ -133,7 +134,7 @@ export async function generateSummaryCard(config: SummaryCardConfig): Promise<Bu
         fontSize: '22px',
         opacity: 0.5,
       }}>
-        famcal.bot
+        {APP_HOST}
       </div>
     </div>
   );

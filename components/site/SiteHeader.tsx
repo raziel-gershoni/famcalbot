@@ -20,7 +20,7 @@ export async function SiteHeader({ locale, path }: { locale: string; path: strin
       <div className="site-wrap site-header-row">
         <Link href="/" className="site-logo" aria-label={t('site.header.homeLabel')}>
           <Image src="/icon.png" alt="" width={36} height={36} priority />
-          <span>FamCal</span>
+          <span>{t('common.appName')}</span>
         </Link>
         <nav className="site-nav site-wide-only" aria-label={t('site.nav.label')}>
           <Link href={{ pathname: '/', hash: 'how' }}>{t('site.nav.howItWorks')}</Link>

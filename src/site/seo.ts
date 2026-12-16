@@ -11,7 +11,7 @@ export const OG_SIZE = { width: 1200, height: 630 } as const;
 /** Open Graph's locale for a page's language. */
 export const OG_LOCALE: Record<string, string> = { en: 'en_US', he: 'he_IL', ru: 'ru_RU' };
 
-/** A page's absolute URL in a language: English unprefixed ("https://famcal.bot/blog"), the home with no slash. */
+/** A page's absolute URL in a language: English unprefixed ("https://zehayom.app/blog"), the home with no slash. */
 export function pageUrl(locale: string, path: string): string {
   const pathname = getPathname({ locale, href: path });
   return pathname === '/' ? SITE_URL : `${SITE_URL}${pathname}`;
@@ -29,7 +29,9 @@ export function siteMetadata(a: {
   description: string;
   /** The share image's alt text: landing.meta.ogImageAlt. */
   imageAlt: string;
-  /** The landing's title stands alone (no "| FamCal"). */
+  /** The product's name in the page's language (common.appName), Open Graph's site name. */
+  siteName: string;
+  /** The landing's title stands alone (no "| ZeHayom"). */
   absoluteTitle?: boolean;
   /** Open Graph's own title, when it differs from the page's. */
   ogTitle?: string;
@@ -43,7 +45,7 @@ export function siteMetadata(a: {
     alternates: { canonical: url, languages: languageAlternates(a.path) },
     openGraph: {
       type: a.type ?? 'website',
-      siteName: 'FamCal',
+      siteName: a.siteName,
       locale: OG_LOCALE[a.locale] ?? OG_LOCALE.en,
       url,
       title: a.ogTitle ?? a.title,

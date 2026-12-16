@@ -20,7 +20,7 @@ type Props = { params: Promise<{ locale: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale });
-  return siteMetadata({ locale, path: '/zmanim', title: t('zmanimSite.index.metaTitle'), description: t('zmanimSite.index.description', { count: CITIES.length }), imageAlt: t('landing.meta.ogImageAlt') });
+  return siteMetadata({ locale, path: '/zmanim', title: t('zmanimSite.index.metaTitle'), description: t('zmanimSite.index.description', { count: CITIES.length }), siteName: t('common.appName'), imageAlt: t('landing.meta.ogImageAlt') });
 }
 
 export default async function ZmanimIndexPage({ params }: Props) {

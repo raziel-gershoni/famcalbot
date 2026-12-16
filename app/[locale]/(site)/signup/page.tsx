@@ -24,7 +24,7 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale });
-  const meta = siteMetadata({ locale, path: '/signup', title: t('site.signup.metaTitle'), description: t('site.signup.metaDescription'), imageAlt: t('landing.meta.ogImageAlt') });
+  const meta = siteMetadata({ locale, path: '/signup', title: t('site.signup.metaTitle'), description: t('site.signup.metaDescription'), siteName: t('common.appName'), imageAlt: t('landing.meta.ogImageAlt') });
   delete meta.alternates;
   return { ...meta, robots: { index: false, follow: false } };
 }

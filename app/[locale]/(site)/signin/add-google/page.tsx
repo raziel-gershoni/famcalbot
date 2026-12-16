@@ -26,7 +26,7 @@ type Props = {
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale });
-  const meta = siteMetadata({ locale, path: '/signin/add-google', title: t('site.signin.addGoogle.metaTitle'), description: t('site.signin.metaDescription'), imageAlt: t('landing.meta.ogImageAlt') });
+  const meta = siteMetadata({ locale, path: '/signin/add-google', title: t('site.signin.addGoogle.metaTitle'), description: t('site.signin.metaDescription'), siteName: t('common.appName'), imageAlt: t('landing.meta.ogImageAlt') });
   delete meta.alternates;
   return { ...meta, robots: { index: false, follow: false } };
 }

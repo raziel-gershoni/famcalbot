@@ -45,6 +45,7 @@ import { syncReminderCacheEntry } from './reminder-cache';
 import { clearGoogleTracks } from './setup-tracks';
 import { invalidateFeatureAccessCache } from './subscription-service';
 import { getUserById } from './user-service';
+import { BRAND_NAME } from '../config/brand';
 
 /** Google's token revocation endpoint (OAuth 2.0 for web server apps, "Revoking a token"). */
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
@@ -226,7 +227,7 @@ async function disconnectNow(userId: number, options: { deleteCopies: boolean })
   });
   const nameOf = async (l: LinkFacts): Promise<string> => {
     const name = l.nativeCalendar?.name ?? l.pushedName;
-    return name ? copyName(language, name) : 'FamCal';
+    return name ? copyName(language, name) : BRAND_NAME;
   };
   const linkTokens = new Map<string, string>(links.flatMap((l) => {
     const t = openToken(l.unlinkToken, { user_id: userId, link_id: l.id });

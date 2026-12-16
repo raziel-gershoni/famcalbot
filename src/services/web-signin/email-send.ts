@@ -22,10 +22,11 @@ import { escapeHtml } from '../../utils/html';
 import { normalizeLocale, type Locale } from '../../utils/locale';
 import { SafeSignInError, safeErrorSummary } from './safe-error';
 import { takeNoticeSend } from './limits';
+import { APP_HOST, BRAND_NAME } from '../../config/brand';
 
 export const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
-export const SIGNIN_FROM = 'FamCal <signin@famcal.bot>';
-export const SIGNIN_REPLY_TO = 'privacy@famcal.bot';
+export const SIGNIN_FROM = `${BRAND_NAME} <signin@${APP_HOST}>`;
+export const SIGNIN_REPLY_TO = `privacy@${APP_HOST}`;
 
 /** What a code is for: signing in, adding this address as a way to sign in (Settings), or creating an account with it. */
 export type CodePurpose = 'signin' | 'add' | 'signup';

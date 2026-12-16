@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const post = getPostBySlug(slug, locale);
   if (!post) return {};
   const t = await getTranslations({ locale });
-  return siteMetadata({ locale, path: `/blog/${slug}`, title: post.title, description: post.description, imageAlt: t('landing.meta.ogImageAlt'), type: 'article' });
+  return siteMetadata({ locale, path: `/blog/${slug}`, title: post.title, description: post.description, siteName: t('common.appName'), imageAlt: t('landing.meta.ogImageAlt'), type: 'article' });
 }
 
 export function generateStaticParams() {
