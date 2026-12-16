@@ -169,14 +169,17 @@ export function startScheduler(): void {
     }
   });
 
-  // The bot's name and descriptions per language from the catalogue, once per start (src/services/telegram/profile.ts:
-  // each field is read and set only when it differs; it never throws, so this catch only covers loading the module).
-  import('../services/telegram/profile')
-    .then(({ syncBotProfile }) => syncBotProfile())
-    .catch(error => {
-      console.error('[Scheduler] Bot profile sync failed:', error);
-      captureError(error, 'bot-profile-sync');
-    });
+  // The bot's name and descriptions per language from the catalogue, once per start in production (src/services/telegram/
+  // profile.ts: each field is read and set only when it differs; it never throws, so this catch only covers loading the
+  // module). Not in development: a local run uses the dev bot, which keeps its own name, and the smokes reach no Telegram.
+  if (process.env.NODE_ENV === 'production') {
+    import('../services/telegram/profile')
+      .then(({ syncBotProfile }) => syncBotProfile())
+      .catch(error => {
+        console.error('[Scheduler] Bot profile sync failed:', error);
+        captureError(error, 'bot-profile-sync');
+      });
+  }
 
   // Memory line — every 15 minutes, to find what fills the heap (src/services/memory-log.ts). No database or network.
   import('../services/memory-log')

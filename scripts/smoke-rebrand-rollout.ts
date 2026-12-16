@@ -3,7 +3,7 @@
 // each one who was there before it hears the new name once.
 //
 //  - #1 the first 10 minutes of uptime: nothing (no Redis, no database, no Telegram).
-//  - #2 the first run: the cutover is stamped at that run (set once), the default button is set once, and
+//  - #2 the first run: the cutover is stamped at the process's start (set once), the default button is set once, and
 //       each user gets their own button (chat = their Telegram id, their dashboard in their language with
 //       ?user_id=<telegramId>) and the notice in their language; both marks are kept.
 //  - #3 a user who joined after the cutover: no button call, no notice.
@@ -16,6 +16,12 @@
 //  - #7 only the paused are left: the next hour's runs read nothing.
 //  - #8 a run while another container holds the lock does nothing.
 //  - #9 more users than one run takes: the next run takes the ones not yet marked, then done.
+//  - #10 outside production (a local run on the dev bot): nothing at all.
+//  - #11 a run still stuck in a Telegram call when the lock runs out: the next tick in the same process does nothing.
+//  - #12 no answer from Telegram on a menu button (safe to repeat): the run stops there, that user unmarked, nothing
+//        reported; the next run sets it and sends the notice.
+//  - #13 more paused users than one page (120) before an unpaused one: the run pages past them and reaches it.
+// The other checks run as production (the rollout's own gate), so the built links are https://zehayom.app's.
 //
 // Fakes for Redis, the user list, the Bot API and the send; no network. Run with the fake env (never the real one):
 //   bash <scratchpad>/repro/run-env.sh scripts/smoke-rebrand-rollout.ts
@@ -91,7 +97,7 @@ function world(users: (RolloutUser & { createdAt: Date })[], opts: { paused?: (u
   };
   const deps: RolloutDeps = {
     redis,
-    candidates: async (at, exclude, take) => (calls.db++, users.filter((u) => u.createdAt < at && !exclude.includes(u.id)).sort((a, b) => a.id - b.id).slice(0, take)),
+    candidates: async (at, exclude, afterId, take) => (calls.db++, users.filter((u) => u.createdAt < at && !exclude.includes(u.id) && u.id > afterId).sort((a, b) => a.id - b.id).slice(0, take)),
     setMenuButton: async (p) => {
       const error = opts.menuFails?.(p.chat_id);
       if (error) throw error;
@@ -121,23 +127,30 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 async function main() {
+  await check('#10 outside production: nothing at all', async () => {
+    const w = world([user(1)]);
+    const r = await quietly(() => freshModule().runRebrandRollout({ deps: w.deps, now: START, uptimeSeconds: 900 }));
+    assert(r === null && w.calls.redis === 0 && w.calls.db === 0 && w.calls.menu.length === 0, JSON.stringify(w.calls));
+  });
+  (process.env as Record<string, string>).NODE_ENV = 'production';
+
   await check('#1 under 10 minutes of uptime: nothing at all', async () => {
     const w = world([user(1)]);
     const r = await quietly(() => freshModule().runRebrandRollout({ deps: w.deps, now: START, uptimeSeconds: 599 }));
     assert(r === null && w.calls.redis === 0 && w.calls.db === 0 && w.calls.menu.length === 0 && w.calls.sent.length === 0, JSON.stringify(w.calls));
   });
 
-  await check('#2 the first run: the cutover stamped at that run, the default button once, each user their button and the notice', async () => {
+  await check('#2 the first run: the cutover stamped at the process start, the default button once, each user their button and the notice', async () => {
     const w = world([user(1, { language: 'he' }), user(2, { language: 'en' }), user(3, { language: 'ru' })]);
     const mod = freshModule();
     await quietly(() => mod.runRebrandRollout({ deps: w.deps, now: START, uptimeSeconds: 900 }));
-    assert(w.store.get('rebrand:v1:at') === START.getTime(), `at ${String(w.store.get('rebrand:v1:at'))}`);
+    assert(w.store.get('rebrand:v1:at') === START.getTime() - 900_000, `at ${String(w.store.get('rebrand:v1:at'))}`);
     const global = w.calls.menu.filter((m) => m.chat_id === undefined);
-    assert(global.length === 1 && global[0].url === 'http://localhost:3000/en/dashboard', `global ${JSON.stringify(global)}`);
+    assert(global.length === 1 && global[0].url === 'https://zehayom.app/en/dashboard', `global ${JSON.stringify(global)}`);
     const mine = w.calls.menu.filter((m) => m.chat_id !== undefined);
     assert(mine.length === 3, `buttons ${JSON.stringify(mine)}`);
-    assert(mine.some((m) => m.chat_id === 1001 && m.url === 'http://localhost:3000/he/dashboard?user_id=1001'), 'Hebrew user 1');
-    assert(mine.some((m) => m.chat_id === 1002 && m.url === 'http://localhost:3000/en/dashboard?user_id=1002'), 'English user 2');
+    assert(mine.some((m) => m.chat_id === 1001 && m.url === 'https://zehayom.app/he/dashboard?user_id=1001'), 'Hebrew user 1');
+    assert(mine.some((m) => m.chat_id === 1002 && m.url === 'https://zehayom.app/en/dashboard?user_id=1002'), 'English user 2');
     assert(w.calls.sent.length === 3, `sent ${JSON.stringify(w.calls.sent)}`);
     assert(w.calls.sent.some((s) => s.chat === '1001' && s.text === notice('he')) && w.calls.sent.some((s) => s.chat === '1003' && s.text === notice('ru')), 'the notice per language');
     // a second run in the same process: done, nothing again
@@ -148,7 +161,7 @@ async function main() {
   });
 
   await check('#3 a user who joined after the cutover gets neither', async () => {
-    const late = user(5, { createdAt: new Date(START.getTime() + 60_000) }); // after the cutover (the first run, START)
+    const late = user(5, { createdAt: new Date(START.getTime() - 60_000) }); // after the cutover (the process start, START - 15 min)
     const w = world([user(4), late]);
     await quietly(() => freshModule().runRebrandRollout({ deps: w.deps, now: START, uptimeSeconds: 900 }));
     assert(!w.calls.menu.some((m) => m.chat_id === 1005) && !w.calls.sent.some((s) => s.chat === '1005'), JSON.stringify(w.calls));
@@ -222,6 +235,55 @@ async function main() {
     await quietly(() => freshModule().runRebrandRollout({ deps: w.deps, now: new Date(START.getTime() + 10 * MIN), uptimeSeconds: 900 }));
     assert(count(w.calls.sent) === 150 && new Set(w.calls.sent.map((x) => x.chat)).size === 150, `second run ${w.calls.sent.length}`);
     assert(w.store.get('rebrand:v1:done') !== undefined, 'not done');
+  });
+
+  await check('#11 a run stuck in a Telegram call past the lock: the next tick in the same process does nothing', async () => {
+    let release: () => void = () => undefined;
+    const stuck = new Promise<void>((r) => (release = r));
+    const w = world([user(20), user(21)]);
+    const send = w.deps.send;
+    let first = true;
+    w.deps.send = async (chat, text) => {
+      if (first) {
+        first = false;
+        await stuck;
+      }
+      return send(chat, text);
+    };
+    const mod = freshModule();
+    const running = quietly(() => mod.runRebrandRollout({ deps: w.deps, now: START, uptimeSeconds: 900 }));
+    await new Promise((r) => setTimeout(r, 20));
+    w.store.delete('rebrand:v1:lock'); // the lock ran out (5 minutes)
+    const second = await quietly(() => mod.runRebrandRollout({ deps: w.deps, now: new Date(START.getTime() + 10 * MIN), uptimeSeconds: 1500 }));
+    release();
+    await running;
+    assert(second === null, 'the second run ran');
+    assert(w.calls.sent.map((x) => x.chat).sort().join() === '1020,1021', `sent ${JSON.stringify(w.calls.sent)}`);
+  });
+
+  await check('#12 no answer on a menu button: the run stops, that user unmarked and unreported; the next run sets it and sends', async () => {
+    let down = true;
+    const noAnswer = () => Object.assign(new Error('EFETCH: socket hang up'), { code: 'EFETCH' });
+    const w = world([user(30), user(31)], { menuFails: (chat) => (chat === 1031 && down ? noAnswer() : null) });
+    await quietly(() => freshModule().runRebrandRollout({ deps: w.deps, now: START, uptimeSeconds: 900 }));
+    const menus = [...((w.store.get('rebrand:v1:menu') as Set<number>) ?? [])];
+    assert(!menus.includes(31) && w.calls.captured.length === 0 && w.calls.sent.map((x) => x.chat).join() === '1030', `menus ${menus.join()}, captured ${w.calls.captured.join()}, sent ${JSON.stringify(w.calls.sent)}`);
+    down = false;
+    await quietly(() => freshModule().runRebrandRollout({ deps: w.deps, now: new Date(START.getTime() + 10 * MIN), uptimeSeconds: 900 }));
+    assert(w.calls.menu.some((m) => m.chat_id === 1031) && w.calls.sent.some((x) => x.chat === '1031'), `after ${JSON.stringify(w.calls)}`);
+  });
+
+  await check('#13 120 paused users before an unpaused one: the next run pages past them (their buttons set) and reaches it, then waits an hour', async () => {
+    const paused = Array.from({ length: 120 }, (_, i) => user(200 + i, { pauseOnShabbat: true }));
+    const w = world([...paused, user(400)], { paused: (u) => u.pauseOnShabbat === true });
+    const mod = freshModule();
+    await quietly(() => mod.runRebrandRollout({ deps: w.deps, now: START, uptimeSeconds: 900 }));
+    assert(w.calls.menu.filter((m) => m.chat_id !== undefined).length === 100 && w.calls.sent.length === 0, `first run: menus ${w.calls.menu.length}, sent ${w.calls.sent.length}`);
+    await quietly(() => mod.runRebrandRollout({ deps: w.deps, now: new Date(START.getTime() + 10 * MIN), uptimeSeconds: 1500 }));
+    assert(count(w.calls.sent) === 1 && w.calls.sent[0].chat === '1400', `sent ${JSON.stringify(w.calls.sent)}`);
+    const db = w.calls.db;
+    await quietly(() => mod.runRebrandRollout({ deps: w.deps, now: new Date(START.getTime() + 20 * MIN), uptimeSeconds: 2100 }));
+    assert(w.calls.db === db, 'read again within the hour');
   });
 
   if (failed) {

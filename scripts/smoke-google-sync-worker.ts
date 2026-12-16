@@ -882,6 +882,24 @@ async function main() {
     assert(link('L').pushedBrand === 'zehayom', `link ${show(link('L'))}`);
   });
 
+  await check('calendars: a copy adopted by its token (made before, its old name) is renamed on the next pass, not stamped as renamed', async () => {
+    seed();
+    googleCalendar('g-lost', 'L');
+    DB.googleSyncLink.push(linkRow('L', TAL, 'home', { state: 'creating', backfilledAt: null, pushedBrand: null }));
+    await pass();
+    assert(link('L').googleCalendarId === 'g-lost' && link('L').pushedBrand === null, `link ${show(link('L'))}`);
+    await pass();
+    assert(google.calendars.get('g-lost')!.summary === 'ZeHayom · Home' && link('L').pushedBrand === 'zehayom', `calendar ${show(google.calendars.get('g-lost'))}, link ${show(link('L'))}`);
+  });
+
+  await check('calendars: a copy the pass always skips (its FamCal calendar deleted) is no work for the rebrand: no run, no Google call', async () => {
+    seedCopy({ pushedBrand: null, dirtySeq: 2, pushedSeq: 2, backfilledAt: new Date() });
+    table('nativeCalendar').find((c) => c.id === 'home')!.isDeleted = true;
+    await pass();
+    assert(google.calls.length === 0, `calls ${show(google.calls)}`);
+    assert(!logs.some((l) => l.includes('is gone or not the user')), `logged ${show(logs.filter((l) => l.startsWith('[google-sync]')))}`);
+  });
+
   await check('calendars: a new copy is stamped with the brand when it is made', async () => {
     seed();
     DB.googleSyncLink.push(linkRow('L', TAL, 'home', { state: 'creating', pushedBrand: null }));

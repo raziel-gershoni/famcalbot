@@ -67,9 +67,9 @@ export default async function SharePage({ params }: Props) {
             <QrCodes
               downloadLabel={t('share.downloadQr')}
               codes={[
-                { label: t('share.qrTelegram'), value: TELEGRAM_BOT_URL, filename: 'famcal-qr-telegram.png' },
-                { label: t('share.qrWhatsapp'), value: waUrl, filename: 'famcal-qr-whatsapp.png' },
-                { label: t('share.qrWebsite'), value: SITE_URL, filename: 'famcal-qr-website.png' },
+                { label: t('share.qrTelegram'), value: TELEGRAM_BOT_URL, filename: 'zehayom-qr-telegram.png' },
+                { label: t('share.qrWhatsapp'), value: waUrl, filename: 'zehayom-qr-whatsapp.png' },
+                { label: t('share.qrWebsite'), value: SITE_URL, filename: 'zehayom-qr-website.png' },
               ]}
             />
           </section>

@@ -236,7 +236,7 @@ export async function runGoogleSyncPass(now: Date = new Date()): Promise<SyncPas
 
   const hasWork = (l: LinkRow) =>
     !l.enabled || l.state === 'plan' || !l.googleCalendarId || !l.backfilledAt || l.dirtySeq > l.pushedSeq
-    || (l.nativeCalendar !== null && l.nativeCalendar.name !== l.pushedName) || l.pushedBrand !== COPY_BRAND || dueLinks.has(l.id);
+    || (l.nativeCalendar !== null && l.nativeCalendar.name !== l.pushedName) || (syncable(l) && l.pushedBrand !== COPY_BRAND) || dueLinks.has(l.id);
   const withWork = links.filter(hasWork);
   // A copy whose own step failed waits out its backoff (retries.ts); its time is the gate's next.
   const retries = await readLinkRetries(withWork.map((l) => l.id));
@@ -875,9 +875,15 @@ async function zoneOf(user: UserRow, token: string): Promise<string> {
   }
 }
 
+/** A copy syncLink works on: its FamCal calendar is there and the user's own (any other is skipped, never copied). */
+function syncable(link: Pick<LinkRow, 'nativeCalendarId' | 'nativeCalendar' | 'userId'>): boolean {
+  const cal = link.nativeCalendar;
+  return !!link.nativeCalendarId && !!cal && !cal.isDeleted && cal.ownerUserId === link.userId;
+}
+
 async function syncLink(run: UserRun, g: SyncGoogle, link: LinkRow, token: string): Promise<void> {
   const cal = link.nativeCalendar;
-  if (!link.nativeCalendarId || !cal || cal.isDeleted || cal.ownerUserId !== link.userId) {
+  if (!link.nativeCalendarId || !cal || !syncable(link)) {
     // Never copied: a partner's data reaches only the owner's Google (spec Review focus 4).
     console.warn(`[google-sync] link ${link.id}: its calendar is gone or not the user's own; skipped`);
     return;
@@ -901,7 +907,8 @@ async function syncLink(run: UserRun, g: SyncGoogle, link: LinkRow, token: strin
     await assertConnected(run);
     await prisma.googleSyncLink.update({
       where: { id: link.id },
-      data: { googleCalendarId: made.googleCalendarId, state: 'ok', pushedName: cal.name, pushedBrand: COPY_BRAND, pushedSeq: link.dirtySeq, lastError: null },
+      // An adopted calendar keeps the name it was made with (maybe the old brand's): the next pass renames it
+      data: { googleCalendarId: made.googleCalendarId, state: 'ok', pushedName: cal.name, pushedBrand: made.adopted ? null : COPY_BRAND, pushedSeq: link.dirtySeq, lastError: null },
     });
     await stopIfDisconnected();
     console.log(`[google-sync] link ${link.id}: Google calendar ${made.adopted ? 'adopted' : 'created'}`);

@@ -253,6 +253,8 @@ function installStubs() {
   });
   const bot = { sendMessage: async ({ chat_id: chatId, text }: { chat_id: unknown; text: string }) => { botSends.push({ chatId, text }); return { message_id: 1 }; } };
   stub('src/services/telegram/bot.ts', { getBot: () => bot });
+  // The scheduler syncs the bot's profile once at start (Telegram); its own smoke is smoke-bot-profile.ts
+  stub('src/services/telegram/profile.ts', { syncBotProfile: async () => undefined });
   stub('src/cron/handlers.ts', {
     rebuildReminderCache: async () => { rebuilds++; return 2; },
     bootReminderCache: async () => undefined,

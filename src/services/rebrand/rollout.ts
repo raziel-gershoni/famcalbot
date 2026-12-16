@@ -22,6 +22,7 @@ import type { PauseUser } from '../zmanim/pause';
 
 const GATE_UPTIME_S = 10 * 60;
 const BATCH = 100;
+const PAGE = 100;
 const LOCK_TTL_MS = 5 * 60 * 1000;
 const PAUSED_WAIT_MS = 60 * 60 * 1000;
 
@@ -36,8 +37,8 @@ export interface RolloutDeps {
     sadd(key: string, member: number): Promise<number>;
     smembers(key: string): Promise<unknown[]>;
   };
-  /** Up to `take` Telegram users made before `at`, not suspended and not in `exclude`, by id. */
-  candidates(at: Date, exclude: number[], take: number): Promise<RolloutUser[]>;
+  /** Up to `take` Telegram users made before `at`, not suspended, not in `exclude` and past `afterId`, by id. */
+  candidates(at: Date, exclude: number[], afterId: number, take: number): Promise<RolloutUser[]>;
   setMenuButton(params: { chat_id?: number; menu_button: WebAppMenuButton }): Promise<unknown>;
   send(chatId: string, text: string): Promise<unknown>;
   paused(user: RolloutUser, at: Date): Promise<boolean>;
@@ -52,8 +53,8 @@ export interface RolloutReport {
   failed: number;
 }
 
-/** This process's view: done once seen, and when the next run may read anything. */
-const state = { done: false, nextRunAt: 0 };
+/** This process's view: done once seen, when the next run may read anything, and a run in progress. */
+const state = { done: false, nextRunAt: 0, running: false };
 
 function realDeps(): RolloutDeps {
   return {
@@ -69,10 +70,10 @@ function realDeps(): RolloutDeps {
       sadd: async (key, member) => (await import('../../utils/redis')).redis.sadd(key, member),
       smembers: async (key) => (await import('../../utils/redis')).redis.smembers(key),
     },
-    candidates: async (at, exclude, take) => {
+    candidates: async (at, exclude, afterId, take) => {
       const { prisma } = await import('../../utils/prisma');
       return prisma.user.findMany({
-        where: { telegramId: { not: null }, createdAt: { lt: at }, suspendedAt: null, id: { notIn: exclude } },
+        where: { telegramId: { not: null }, createdAt: { lt: at }, suspendedAt: null, id: { notIn: exclude, gt: afterId } },
         orderBy: { id: 'asc' },
         take,
         // The Shabbat and Yom Tov pause (isPaused): the switch, and the place and community its windows are counted at
@@ -88,38 +89,48 @@ function realDeps(): RolloutDeps {
 
 type Outcome = 'ok' | 'stop' | 'unreachable' | 'failed';
 
-/** One Telegram call for one user, its failure read by kind (CLAUDE.md: never by the error's class or message). */
-async function attempt(step: 'menu' | 'notice', userId: number, deps: RolloutDeps, call: () => Promise<unknown>): Promise<Outcome> {
+/**
+ * One Telegram call, its failure read by kind (CLAUDE.md: never by the error's class or message). `userId` null is the
+ * default menu button. A 429 stops the run; so does no answer on a menu button (setting it again is harmless), while no
+ * answer on a notice is marked like any other failure (it may have arrived: a lost notice beats a doubled one).
+ */
+async function attempt(step: 'menu' | 'notice', userId: number | null, deps: RolloutDeps, call: () => Promise<unknown>): Promise<Outcome> {
+  const who = userId === null ? 'the default menu button' : `user ${userId}`;
   try {
     await call();
     return 'ok';
   } catch (error) {
     const info = telegramErrorInfo(error);
     if (info?.kind === 'refused' && info.status === 429) {
-      console.warn(`[rebrand] user ${userId}: Telegram answered 429 on the ${step} (retry after ${info.retryAfterMs ?? '?'} ms); the rest waits for the next run`);
+      console.warn(`[rebrand] ${who}: Telegram answered 429 on the ${step} (retry after ${info.retryAfterMs ?? '?'} ms); the rest waits for the next run`);
       return 'stop';
     }
-    if (isUnreachableError(error)) {
-      console.log(`[rebrand] user ${userId}: unreachable; skipped`);
+    if (step === 'menu' && info?.kind === 'no-answer') {
+      console.warn(`[rebrand] ${who}: no answer from Telegram on the menu button (${info.code}); the rest waits for the next run`);
+      return 'stop';
+    }
+    if (userId !== null && isUnreachableError(error)) {
+      console.log(`[rebrand] ${who}: unreachable; skipped`);
       return 'unreachable';
     }
-    console.error(`[rebrand] user ${userId}: the ${step} failed; marked, not retried:`, error);
-    deps.capture(error, `rebrand-${step}`, { user_id: userId });
+    console.error(`[rebrand] ${who}: the ${step} failed; marked, not retried:`, error);
+    deps.capture(error, `rebrand-${step}`, userId === null ? {} : { user_id: userId });
     return 'failed';
   }
 }
 
-async function rollout(now: Date, deps: RolloutDeps): Promise<RolloutReport> {
+async function rollout(now: Date, uptimeSeconds: number, deps: RolloutDeps): Promise<RolloutReport> {
   const { redis } = deps;
   const report: RolloutReport = { menus: 0, notices: 0, paused: 0, unreachable: 0, failed: 0 };
   const summary = () => console.log(`[rebrand] menus ${report.menus}, notices ${report.notices}, paused ${report.paused}, unreachable ${report.unreachable}, failed ${report.failed}`);
 
-  await redis.set(REDIS_KEYS.REBRAND_AT, now.getTime(), { nx: true });
+  // The cutover is this process's start: an account made after it met the new name (set once, by the first run)
+  await redis.set(REDIS_KEYS.REBRAND_AT, now.getTime() - Math.round(uptimeSeconds * 1000), { nx: true });
   const atMs = Number(await redis.get<number>(REDIS_KEYS.REBRAND_AT));
   if (!Number.isFinite(atMs)) throw new Error('[rebrand] the cutover instant is unreadable');
 
   if ((await redis.get(REDIS_KEYS.REBRAND_GLOBAL_MENU)) === null) {
-    const outcome = await attempt('menu', 0, deps, () => deps.setMenuButton({ menu_button: defaultMenuButton() }));
+    const outcome = await attempt('menu', null, deps, () => deps.setMenuButton({ menu_button: defaultMenuButton() }));
     if (outcome === 'stop') return (summary(), report);
     await redis.set(REDIS_KEYS.REBRAND_GLOBAL_MENU, 1);
     if (outcome === 'ok') console.log('[rebrand] the default menu button is set');
@@ -128,39 +139,57 @@ async function rollout(now: Date, deps: RolloutDeps): Promise<RolloutReport> {
   const [menuIds, noticeIds] = await Promise.all([redis.smembers(REDIS_KEYS.REBRAND_MENU), redis.smembers(REDIS_KEYS.REBRAND_NOTICE)]);
   const menu = new Set(menuIds.map(Number));
   const notice = new Set(noticeIds.map(Number));
-  const users = await deps.candidates(new Date(atMs), [...menu].filter((id) => notice.has(id)), BATCH);
+  const exclude = [...menu].filter((id) => notice.has(id));
 
-  for (const user of users) {
-    if (user.telegramId === null) continue;
-    const chat = Number(user.telegramId);
-    if (!menu.has(user.id)) {
-      const outcome = await attempt('menu', user.id, deps, async () => deps.setMenuButton({ chat_id: chat, menu_button: await menuButtonFor(chat, user.language) }));
-      if (outcome === 'stop') return (summary(), report);
-      if (outcome === 'unreachable') {
-        report.unreachable++;
+  // Pages by id past the users left waiting (paused): up to BATCH users reached by Telegram per run
+  let afterId = 0;
+  let reached = 0;
+  let end = false;
+  while (!end && reached < BATCH) {
+    const users = await deps.candidates(new Date(atMs), exclude, afterId, PAGE);
+    end = users.length < PAGE;
+    for (const user of users) {
+      afterId = user.id;
+      if (user.telegramId === null) continue;
+      const chat = Number(user.telegramId);
+      const before = reached;
+      if (!menu.has(user.id)) {
+        reached++;
+        const outcome = await attempt('menu', user.id, deps, async () => deps.setMenuButton({ chat_id: chat, menu_button: await menuButtonFor(chat, user.language) }));
+        if (outcome === 'stop') return (summary(), report);
+        if (outcome === 'unreachable') {
+          report.unreachable++;
+          await redis.sadd(REDIS_KEYS.REBRAND_MENU, user.id);
+          await redis.sadd(REDIS_KEYS.REBRAND_NOTICE, user.id);
+          if (reached >= BATCH) break;
+          continue;
+        }
+        if (outcome === 'ok') report.menus++;
+        else report.failed++;
         await redis.sadd(REDIS_KEYS.REBRAND_MENU, user.id);
-        await redis.sadd(REDIS_KEYS.REBRAND_NOTICE, user.id);
+      }
+      if (notice.has(user.id)) {
+        if (reached >= BATCH) break;
         continue;
       }
-      if (outcome === 'ok') report.menus++;
+      if (await deps.paused(user, now)) {
+        report.paused++;
+        if (reached >= BATCH) break;
+        continue;
+      }
+      if (reached === before) reached++;
+      const text = (await getBotMessages(user.language)).rebrandNotice as string;
+      const outcome = await attempt('notice', user.id, deps, () => deps.send(String(chat), text));
+      if (outcome === 'stop') return (summary(), report);
+      if (outcome === 'ok') report.notices++;
+      else if (outcome === 'unreachable') report.unreachable++;
       else report.failed++;
-      await redis.sadd(REDIS_KEYS.REBRAND_MENU, user.id);
+      await redis.sadd(REDIS_KEYS.REBRAND_NOTICE, user.id);
+      if (reached >= BATCH) break;
     }
-    if (notice.has(user.id)) continue;
-    if (await deps.paused(user, now)) {
-      report.paused++;
-      continue;
-    }
-    const text = (await getBotMessages(user.language)).rebrandNotice as string;
-    const outcome = await attempt('notice', user.id, deps, () => deps.send(String(chat), text));
-    if (outcome === 'stop') return (summary(), report);
-    if (outcome === 'ok') report.notices++;
-    else if (outcome === 'unreachable') report.unreachable++;
-    else report.failed++;
-    await redis.sadd(REDIS_KEYS.REBRAND_NOTICE, user.id);
   }
 
-  if (users.length < BATCH) {
+  if (end) {
     if (report.paused === 0) {
       await redis.set(REDIS_KEYS.REBRAND_DONE, 1);
       state.done = true;
@@ -177,9 +206,21 @@ async function rollout(now: Date, deps: RolloutDeps): Promise<RolloutReport> {
 export async function runRebrandRollout(opts: { now?: Date; uptimeSeconds?: number; deps?: RolloutDeps } = {}): Promise<RolloutReport | null> {
   const now = opts.now ?? new Date();
   const uptime = opts.uptimeSeconds ?? process.uptime();
-  if (uptime < GATE_UPTIME_S || state.done || now.getTime() < state.nextRunAt) return null;
+  // Production only: a local run uses the dev bot and must never stamp or mark the shared keys
+  if (process.env.NODE_ENV !== 'production') return null;
+  // A run still in a Telegram call (no timeout of ours) past the lock's 5 minutes: never a second one beside it
+  if (uptime < GATE_UPTIME_S || state.done || state.running || now.getTime() < state.nextRunAt) return null;
 
-  const deps = opts.deps ?? realDeps();
+  state.running = true;
+  try {
+    return await tick(now, uptime, opts.deps ?? realDeps());
+  } finally {
+    state.running = false;
+  }
+}
+
+/** The tick past the process's own gates: done in Redis, then the lock across containers, then the run. */
+async function tick(now: Date, uptime: number, deps: RolloutDeps): Promise<RolloutReport | null> {
   const { redis } = deps;
   if ((await redis.get(REDIS_KEYS.REBRAND_DONE)) !== null) {
     state.done = true;
@@ -188,7 +229,7 @@ export async function runRebrandRollout(opts: { now?: Date; uptimeSeconds?: numb
   const token = randomUUID();
   if ((await redis.set(REDIS_KEYS.REBRAND_LOCK, token, { nx: true, px: LOCK_TTL_MS })) !== 'OK') return null;
   try {
-    return await rollout(now, deps);
+    return await rollout(now, uptime, deps);
   } finally {
     // Only the lock this run took; it expires on its own within 5 minutes anyway
     try {

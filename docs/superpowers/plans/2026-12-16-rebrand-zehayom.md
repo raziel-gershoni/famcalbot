@@ -207,11 +207,19 @@ Out of this plan: the logo gets its own brainstorm and mockups, then lands on th
 
 ## Cutover runbook (when the logo is on the branch)
 
-Owner, before: LiveDNS name servers for zehayom.co.il (done at setup if confirmed), Name.com auto-renew for famcal.bot, Google Auth Platform (authorized domain `zehayom.app`; JavaScript origin `https://zehayom.app`; redirect URIs `https://zehayom.app/api/refresh-token`, `https://zehayom.app/api/auth/google/callback`, `https://zehayom.app/oauth-callback`, `https://zehayom.app/oauth-complete`, plus any other listed today on famcal.bot, old ones kept), then the gate test sign-in.
+Owner, before (from the merge the Privacy Policy, the Terms, the seller's email, the sign-in email's Reply-To and the push contact all say privacy@zehayom.app):
+- Cloudflare for zehayom.app: Email Routing privacy@zehayom.app → the owner's inbox (done 2026-12-16), the `www` → apex redirect rule (done 2026-12-16), Search Console verification (done 2026-12-16).
+- zehayom.co.il: the LiveDNS name-server change to Cloudflare (requested 2026-12-16; the .il registry still delegated to LiveDNS's parking servers that evening), then check `curl -sI https://zehayom.co.il` → 301 to `https://zehayom.app/he`.
+- Gmail "Send mail as" privacy@zehayom.app through Resend's SMTP (as privacy@famcal.bot today), so replies to data requests come from the new address.
+- Resend: add and verify the domain zehayom.app (its `send`, `rsend` and DKIM records in Cloudflare, DNS only) before `RESEND_API_KEY` is set; when Turnstile and Telegram sign-in are turned on, the widget's hostname and the BotFather Login redirect are zehayom.app's (README, Web sign-in).
+- Name.com auto-renew for famcal.bot.
+- Google Auth Platform (authorized domain `zehayom.app`; JavaScript origin `https://zehayom.app`; redirect URIs `https://zehayom.app/api/refresh-token`, `https://zehayom.app/api/auth/google/callback`, `https://zehayom.app/oauth-callback`, `https://zehayom.app/oauth-complete`, plus any other listed today on famcal.bot, old ones kept), then the gate test sign-in.
 
 1. On the owner's OK: `railway domain zehayom.app` and the Cloudflare CNAME `@` → the target Railway prints (DNS only) plus its `_railway-verify` TXT; wait for the certificate.
 2. Rebase the branch on main, re-run the gate and the CI mirror.
 3. Set `LEGAL_UPDATED` to the day; merge to main; push; `<scratchpad>/revamp/wait-deploy.sh <SHA>`.
 4. Post-deploy checks (spec Verification): famcal.bot/he/zmanim → zehayom.app/he/zmanim; Telegram deliveries arrive; an old Mini App button opens signed in; one Google copy calendar renamed; `[rebrand]` and `[bot-profile]` log lines.
 5. Owner: BotFather photo and Main Mini App URL `https://zehayom.app`; Meta display name request and template texts; Google branding submit; Railway's `NEXT_PUBLIC_APP_URL` may be deleted.
+Rollback: going back to the old code does not undo what the new one already did outside the app: the bot's Telegram name and descriptions (set them back in BotFather or with the old catalogue), the Google copy calendars already renamed, the menu buttons already pointed at zehayom.app (they keep working while the domain serves) and the notices already sent. The rollout's `rebrand:v1:*` keys stay in Redis, so a later cutover does not tell anyone twice.
+
 6. Seven days later: `permanent: true` commit, Search Console Change of Address; within 180 days the Telegram webhook and Meta callback to `https://zehayom.app/api/webhook`, the owner's apps to `https://zehayom.app/api/v1/`. famcal.bot renewed in January, kept 1+ year.

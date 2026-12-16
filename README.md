@@ -136,7 +136,7 @@ One-time setup:
 
 1. **Telegram:** @BotFather → the bot → Login Widget → Switch to OpenID Connect Login; redirect URI `https://zehayom.app/api/auth/telegram/callback`, trusted origin `https://zehayom.app`. Its Client ID and Client Secret go in `TELEGRAM_LOGIN_CLIENT_ID` and `TELEGRAM_LOGIN_CLIENT_SECRET`.
 2. **Google:** Google Auth Platform (the Calendar's project) → Clients → Create client → Web application "ZeHayom sign-in", redirect URI `https://zehayom.app/api/auth/google/callback`. Its ID and secret go in `GOOGLE_SIGNIN_CLIENT_ID` and `GOOGLE_SIGNIN_CLIENT_SECRET`; never the Calendar client's.
-3. **Resend:** the domain `zehayom.app` verified in region eu-west-1 with Resend Forge: Cloudflare holds `send` CNAME `send.forge.rmta.net`, `rsend` CNAME `rsend-euw1.forge.rmta.net` and the `resend._domainkey` DKIM TXT that Resend shows for the domain, all DNS only. The apex MX and SPF stay Cloudflare Email Routing's, so mail to privacy@zehayom.app keeps arriving, and Resend's Receiving stays off. An API key with sending access to zehayom.app goes in `RESEND_API_KEY` (its own key, not the one Gmail's Send mail as uses).
+3. **Resend:** the domain `zehayom.app` must be verified in region eu-west-1 with Resend Forge before `RESEND_API_KEY` is set (famcal.bot was, 2026-11-14): Cloudflare holds `send` CNAME `send.forge.rmta.net`, `rsend` CNAME `rsend-euw1.forge.rmta.net` and the `resend._domainkey` DKIM TXT that Resend shows for the domain, all DNS only. The apex MX and SPF stay Cloudflare Email Routing's, so mail to privacy@zehayom.app keeps arriving, and Resend's Receiving stays off. An API key with sending access to zehayom.app goes in `RESEND_API_KEY` (its own key, not the one Gmail's Send mail as uses).
 
 ### Web sign-up
 
