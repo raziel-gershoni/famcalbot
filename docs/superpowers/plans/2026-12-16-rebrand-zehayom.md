@@ -212,10 +212,10 @@ Owner, before (from the merge the Privacy Policy, the Terms, the seller's email,
 - zehayom.co.il: the LiveDNS name-server change to Cloudflare (done 2026-12-16; `curl -sI https://zehayom.co.il`, `www` and `http` → 301 to `https://zehayom.app/he`).
 - Gmail "Send mail as" privacy@zehayom.app through Resend's SMTP (as privacy@famcal.bot today), so replies to data requests come from the new address (done 2026-12-16, with its own Resend key "Gmail send as zehayom.app": sending only, zehayom.app only).
 - Resend: add and verify the domain zehayom.app (its `send`, `rsend` and DKIM records in Cloudflare, DNS only; done 2026-12-16, eu-west-1, Verified) before `RESEND_API_KEY` is set; when Turnstile and Telegram sign-in are turned on, the widget's hostname and the BotFather Login redirect are zehayom.app's (README, Web sign-in).
-- Name.com auto-renew for famcal.bot.
+- Name.com auto-renew for famcal.bot (done: the owner checked 2026-12-16 that it renews for one more year; the owner turns auto-renew off after that).
 - Google Auth Platform (authorized domain `zehayom.app`; JavaScript origin `https://zehayom.app`; redirect URIs `https://zehayom.app/api/refresh-token`, `https://zehayom.app/api/auth/google/callback`, `https://zehayom.app/oauth-callback`, `https://zehayom.app/oauth-complete`, plus any other listed today on famcal.bot, old ones kept), then the gate test sign-in.
 
-1. On the owner's OK: `railway domain zehayom.app` and the Cloudflare CNAME `@` → the target Railway prints (DNS only) plus its `_railway-verify` TXT; wait for the certificate.
+1. On the owner's OK: `railway domain zehayom.app` and the Cloudflare CNAME `@` → the target Railway prints (DNS only) plus its `_railway-verify` TXT; wait for the certificate. (Done 2026-12-16, domain id 4a69af4c-5aac-44d8-9144-78be0d7d9c51, port 8080: until the merge zehayom.app serves today's site, whose canonical URLs still name famcal.bot.)
 2. Rebase the branch on main, re-run the gate and the CI mirror.
 3. Set `LEGAL_UPDATED` to the day; merge to main; push; `<scratchpad>/revamp/wait-deploy.sh <SHA>`.
 4. Post-deploy checks (spec Verification): famcal.bot/he/zmanim → zehayom.app/he/zmanim; Telegram deliveries arrive; an old Mini App button opens signed in; one Google copy calendar renamed; `[rebrand]` and `[bot-profile]` log lines.
