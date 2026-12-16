@@ -209,9 +209,9 @@ Out of this plan: the logo gets its own brainstorm and mockups, then lands on th
 
 Owner, before (from the merge the Privacy Policy, the Terms, the seller's email, the sign-in email's Reply-To and the push contact all say privacy@zehayom.app):
 - Cloudflare for zehayom.app: Email Routing privacy@zehayom.app → the owner's inbox (done 2026-12-16), the `www` → apex redirect rule (done 2026-12-16), Search Console verification (done 2026-12-16).
-- zehayom.co.il: the LiveDNS name-server change to Cloudflare (requested 2026-12-16; the .il registry still delegated to LiveDNS's parking servers that evening), then check `curl -sI https://zehayom.co.il` → 301 to `https://zehayom.app/he`.
-- Gmail "Send mail as" privacy@zehayom.app through Resend's SMTP (as privacy@famcal.bot today), so replies to data requests come from the new address.
-- Resend: add and verify the domain zehayom.app (its `send`, `rsend` and DKIM records in Cloudflare, DNS only) before `RESEND_API_KEY` is set; when Turnstile and Telegram sign-in are turned on, the widget's hostname and the BotFather Login redirect are zehayom.app's (README, Web sign-in).
+- zehayom.co.il: the LiveDNS name-server change to Cloudflare (done 2026-12-16; `curl -sI https://zehayom.co.il`, `www` and `http` → 301 to `https://zehayom.app/he`).
+- Gmail "Send mail as" privacy@zehayom.app through Resend's SMTP (as privacy@famcal.bot today), so replies to data requests come from the new address (done 2026-12-16, with its own Resend key "Gmail send as zehayom.app": sending only, zehayom.app only).
+- Resend: add and verify the domain zehayom.app (its `send`, `rsend` and DKIM records in Cloudflare, DNS only; done 2026-12-16, eu-west-1, Verified) before `RESEND_API_KEY` is set; when Turnstile and Telegram sign-in are turned on, the widget's hostname and the BotFather Login redirect are zehayom.app's (README, Web sign-in).
 - Name.com auto-renew for famcal.bot.
 - Google Auth Platform (authorized domain `zehayom.app`; JavaScript origin `https://zehayom.app`; redirect URIs `https://zehayom.app/api/refresh-token`, `https://zehayom.app/api/auth/google/callback`, `https://zehayom.app/oauth-callback`, `https://zehayom.app/oauth-complete`, plus any other listed today on famcal.bot, old ones kept), then the gate test sign-in.
 
