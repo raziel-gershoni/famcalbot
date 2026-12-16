@@ -1466,12 +1466,12 @@
     "lookahead": "Fetching upcoming events",
     "nextweek": "Fetching next week events"
   },
-  "botProfile": {
-    "name": "ZeHayom",
-    "shortDescription": "Your family’s day, in one place. Add events by voice, and get everyone’s day every morning.",
-    "description": "ZeHayom (זה היום) is a family calendar in Telegram.\n\nSend a voice note or a message and it’s on the calendar. Every morning, everyone’s day arrives here, with Hebrew dates, holidays, zmanim and a Shabbat pause.\n\nTap Start to begin. It’s free to start."
-  },
   "bot": {
+    "profile": {
+      "name": "ZeHayom",
+      "shortDescription": "Your family’s day, in one place. Add events by voice, and get everyone’s day every morning.",
+      "description": "ZeHayom (זה היום) is a family calendar in Telegram.\n\nSend a voice note or a message and it’s on the calendar. Every morning, everyone’s day arrives here, with Hebrew dates, holidays, zmanim and a Shabbat pause.\n\nTap Start to begin. It’s free to start."
+    },
     "rebrandNotice": "FamCal is now called ZeHayom (זה היום). Nothing else changes: your calendars, reminders and settings stay as they are.",
     "adminProfileLink": "Tap the name to open the profile: {name}",
     "eventAlertWhen": {
