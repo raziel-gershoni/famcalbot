@@ -5,6 +5,7 @@ import { generalRateLimiter } from '@/src/lib/rate-limit';
 import { redis } from '@/src/utils/redis';
 import { appKey } from '@/src/lib/app-keys';
 import { signImageLink } from '@/src/lib/image-link';
+import { buildUrl } from '@/src/config/urls';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,10 +90,9 @@ export async function GET(request: NextRequest) {
   const sig = signImageLink({ userId: dbUserId, source, msgId, ts });
   // null if SESSION_SECRET went away while the image was built
   if (!sig) return noKeyResponse();
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || `https://${request.headers.get('host')}`;
   const sourceParam = source !== 'fresh' ? `&source=${encodeURIComponent(source)}` : '';
   const msgParam = msgId ? `&msg=${msgId}` : '';
-  const url = `${appUrl}/api/weather-image?user_id=${dbUserId}&ts=${ts}&sig=${sig}${sourceParam}${msgParam}`;
+  const url = buildUrl(`/api/weather-image?user_id=${dbUserId}&ts=${ts}&sig=${sig}${sourceParam}${msgParam}`);
 
   return NextResponse.json({ url });
 }

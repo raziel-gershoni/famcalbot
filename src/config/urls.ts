@@ -3,13 +3,16 @@
  * Centralized URL helper to avoid hardcoded domain strings
  */
 
+import { APP_ORIGIN } from './brand';
+
 /**
- * Get the base URL for the application
- * Priority:
- * 1. NEXT_PUBLIC_APP_URL (explicit configuration)
- * 2. localhost for development
+ * The base URL every link, OAuth redirect and menu button is built on.
+ * - In production: always the brand origin (https://zehayom.app, src/config/brand.ts). NEXT_PUBLIC_APP_URL is not read
+ *   there, so a Railway variable left at an old address can't send anyone to it (rebrand spec 2026-12-16).
+ * - Elsewhere (local development, the smokes): NEXT_PUBLIC_APP_URL, else http://localhost:3000.
  */
 export function getBaseUrl(): string {
+  if (process.env.NODE_ENV === 'production') return APP_ORIGIN;
   if (process.env.NEXT_PUBLIC_APP_URL) {
     return process.env.NEXT_PUBLIC_APP_URL;
   }

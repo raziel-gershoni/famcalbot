@@ -1,9 +1,11 @@
 // The public site's fixed addresses (spec 2026-10-28-public-website §6.2): one place for the site's own URL, which the
 // layout, the sitemap, robots, the JSON-LD and the share page read, and for the two start links.
-// Client-safe: no import.
+// Client-safe: its one import (the brand module) imports nothing.
 
-/** The site's own origin, with no trailing slash. */
-export const SITE_URL = 'https://famcal.bot';
+import { APP_ORIGIN } from '../config/brand';
+
+/** The site's own origin, with no trailing slash: the brand module's (rebrand spec 2026-12-16). */
+export const SITE_URL = APP_ORIGIN;
 
 /** The day the public pages' content last changed (yyyy-MM-dd): the sitemap's date for the landing, the blog and the zmanim pages. */
 export const SITE_CONTENT_UPDATED = '2026-11-01';
