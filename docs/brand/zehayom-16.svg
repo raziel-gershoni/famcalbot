@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- ZeHayom's mark drawn for 16 px (app/favicon.ico): the sun and its glow alone, as rays are under a pixel here -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD36E"/><stop offset="0.3" stop-color="#FFBE98"/><stop offset="0.62" stop-color="#EE93B5"/><stop offset="1" stop-color="#6E5BC4"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFF6EC" stop-opacity="0.85"/><stop offset="0.5" stop-color="#FFF6EC" stop-opacity="0.45"/><stop offset="1" stop-color="#FFF6EC" stop-opacity="0"/></radialGradient>
+    <clipPath id="tile"><rect width="16" height="16" rx="3.5"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+  <rect width="16" height="16" fill="url(#sky)"/>
+  <circle cx="8" cy="8" r="7" fill="url(#glow)"/>
+  <circle cx="8" cy="8" r="3.4" fill="#FFF6EC"/>
+  </g>
+</svg>

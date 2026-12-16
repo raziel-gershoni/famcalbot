@@ -11,11 +11,12 @@ import { BRAND_NAME } from '@/src/config/brand';
 //   session (a visitor with none gets the sign-in).
 // - The colours are the app's own tokens (components/app-ui/tokens.ts), the light ones: a manifest holds one. The (app)
 //   layout's viewport gives the dark one to a device in dark mode.
-// - The icons are FamCal's drawing (public/icon.png: the owner's logo without its ring, centred on the smallest circle around
-//   it, on white; owner 2026-12-08) made smaller once and committed: a maskable one with the drawing inside the safe zone, so a
-//   round or rounded crop cuts none of it. app/apple-icon.png is the Home Screen icon. The browser tab's icon is not the
-//   drawing, which turns to mush at 16-48 px: app/favicon.ico holds the simpler marks of docs/brand (A at 16 px, C at 32,
-//   D at 48), and the browser picks the frame for its size.
+// - The icons are ZeHayom's sun (docs/brand/zehayom-mark.svg: a light sun with long and short rays over a soft glow, on a
+//   sky from sunrise to sunset; owner 2026-12-16) made smaller once and committed. It fills the square, and its rays end
+//   inside the maskable safe zone, so the maskable one is the same picture and a round or rounded crop cuts none of it.
+//   app/apple-icon.png is the Home Screen icon. The browser tab's icon is not the full drawing, whose rays are under a pixel
+//   at 16-48 px: app/favicon.ico holds the simpler versions of docs/brand (zehayom-16, -32 and -48.svg), and the browser
+//   picks the frame for its size.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: BRAND_NAME,

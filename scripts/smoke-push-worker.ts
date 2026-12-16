@@ -15,8 +15,9 @@
 //   - the manifest: FamCal, start_url /dashboard, standalone, the app's own light colour, a 192, a 512 and a maskable icon that
 //     are really those PNG sizes, and the Home Screen icon is 180 square; the proxy leaves /sw.js, the manifest and the icons
 //     alone; /sw.js is served with no-cache and no-store, and only /sw.js is;
-//   - the favicon is the size ladder (owner 2026-12-08): app/favicon.ico holds mark A at 16 px, C at 32 and D at 48 (their
-//     sources are docs/brand/mark-*.svg), and app/ has no other icon file, which Next would link as the tab icon;
+//   - the favicon is the size ladder (owner 2026-12-08, ZeHayom's sun since 2026-12-16): app/favicon.ico holds a frame at
+//     16 px, 32 and 48 (their sources are docs/brand/zehayom-16/32/48.svg), and app/ has no other icon file, which Next
+//     would link as the tab icon;
 //   - the head links: the manifest, the Home Screen icon and the favicon are file conventions of app/, so all three root
 //     layouts link them, and no layout sets metadata.manifest or metadata.icons over them; the (app) layout's viewport gives
 //     the dark device its own bar colour from the app's tokens.
@@ -344,11 +345,11 @@ async function main() {
     assert(/\bno-cache\b/.test(cacheControl) && /\bno-store\b/.test(cacheControl), `Cache-Control: ${cacheControl}`);
   });
 
-  await check('the favicon is the size ladder (owner 2026-12-08): app/favicon.ico holds mark A at 16 px, C at 32 and D at 48, from their sources in docs/brand, and app/ has no other icon file, so the browser never shrinks the full drawing into a tab', () => {
+  await check('the favicon is the size ladder (owner 2026-12-08): app/favicon.ico holds frames at 16 px, 32 and 48, drawn for their size in docs/brand, and app/ has no other icon file, so the browser never shrinks the full drawing into a tab', () => {
     const frames = icoFrames(path.join(ROOT, 'app/favicon.ico'));
     assert(show(frames.map(f => f.declared)) === show([16, 32, 48]), `favicon frames: ${show(frames)}`);
     for (const f of frames) assert(f.width === f.declared && f.height === f.declared, `a ${f.declared} frame is ${f.width}x${f.height}`);
-    for (const mark of ['a', 'c', 'd']) assert(fs.existsSync(path.join(ROOT, `docs/brand/mark-${mark}.svg`)), `docs/brand/mark-${mark}.svg is missing`);
+    for (const size of [16, 32, 48]) assert(fs.existsSync(path.join(ROOT, `docs/brand/zehayom-${size}.svg`)), `docs/brand/zehayom-${size}.svg is missing`);
     const others = fs.readdirSync(path.join(ROOT, 'app')).filter(name => /^icon\d*\.(png|jpe?g|svg|ico|tsx?|jsx?)$/.test(name));
     assert(others.length === 0, `app/ has ${show(others)}: Next would link it as the tab icon`);
   });

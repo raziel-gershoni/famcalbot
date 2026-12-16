@@ -201,7 +201,7 @@
 
 ### Task 10 (after the logo brainstorm): the logo
 
-Out of this plan: the logo gets its own brainstorm and mockups, then lands on this branch (icons, favicon ladder per `docs/brand`, OG images, the site header mark). The cutover waits for it.
+Out of this plan, then done on this branch 2026-12-16: the logo had its own brainstorm and mockups (the owner's pick V: a light sun with long and short rays, fading over a soft glow, on a sky from sunrise to sunset); `docs/brand/zehayom-mark.svg` is the source of `public/icon*.png` and `app/apple-icon.png` (the site header, the share images and the summary card read `public/icon.png`), and `app/favicon.ico` holds `zehayom-16/32/48.svg`.
 
 ---
 
