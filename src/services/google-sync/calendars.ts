@@ -21,14 +21,24 @@ type GEvent = calendar_v3.Schema$Event;
 
 export { linkToken };
 
-/** A Hebrew or Arabic letter: the name is then isolated (FSI … PDI) so "FamCal · " stays put. */
-const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
+/** A Hebrew or Arabic letter. */
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
-/** The copy calendar's name in the user's language: "FamCal · <name>", the name bidi-isolated when it is right-to-left. */
+/**
+ * The brand in the copy calendar's name, as the link last sent it (GoogleSyncLink.pushedBrand). A copy whose stamp
+ * differs (null: named before the rebrand) is renamed once by the worker; change it with the catalogue's
+ * googleSync.calendarName when the name's brand changes again.
+ */
+export const COPY_BRAND = 'zehayom';
+
+/**
+ * The copy calendar's name in the user's language: "<brand> · <name>" from the catalogue. The name is bidi-isolated
+ * (FSI … PDI) when it or the language's own prefix is right to left, so the separator stays between them.
+ */
 export async function copyName(language: string, name: string): Promise<string> {
-  const t = (await getBotMessages(language)).googleSync;
-  const shown = RTL.test(name) ? `⁨${name}⁩` : name;
-  return String(t.calendarName).replace('{name}', shown);
+  const template = String((await getBotMessages(language)).googleSync.calendarName);
+  const shown = RTL.test(name) || RTL.test(template.replace('{name}', '')) ? `\u2068${name}\u2069` : name;
+  return template.replace('{name}', shown);
 }
 
 /** The description while FamCal keeps the calendar up to date, ending with the link's token. */

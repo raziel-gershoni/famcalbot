@@ -106,7 +106,7 @@ const DEFAULTS: Record<string, () => Row> = {
   nativeEventInstance: () => ({ title: null, description: null, location: null, startsAt: null, endsAt: null, allDay: null }),
   googleSyncLink: () => ({
     googleCalendarId: null, googleAccount: null, enabled: true, state: 'creating', unlinkChoice: null, unlinkToken: null, dirtySeq: 0, pushedSeq: 0,
-    pushedName: null, lastError: null, lastSyncedAt: null, backfilledAt: null,
+    pushedName: null, pushedBrand: 'zehayom', lastError: null, lastSyncedAt: null, backfilledAt: null,
   }),
   googleSyncItem: () => ({ googleEventId: null, generation: 0, masterHash: null, slotHashes: {}, dirtySeq: 0, pushedSeq: 0, attempts: 0, nextAttemptAt: null, status: 'ok', lastError: null }),
 };
@@ -852,6 +852,41 @@ async function main() {
     google.calls = [];
     await pass();
     assert(google.calls.length === 0, `an unchanged copy called Google: ${show(google.calls)}`);
+  });
+
+  await check('calendars: a copy named before the rebrand (pushedBrand null), its name and items unchanged, is renamed to ZeHayom once and stamped', async () => {
+    seedCopy({ pushedBrand: null, dirtySeq: 2, pushedSeq: 2 });
+    google.calendars.get('g-home')!.summary = 'FamCal · Home';
+    await pass();
+    const c = google.calendars.get('g-home')!;
+    assert(gcalls('calendars.patch').length === 1 && c.summary === 'ZeHayom · Home' && c.description.endsWith('[famcal:L]'), `calls ${show(google.calls)}, calendar ${show(c)}`);
+    assert(link('L').pushedBrand === 'zehayom' && link('L').pushedName === 'Home' && link('L').pushedSeq === 2, `link ${show(link('L'))}`);
+    google.calls = [];
+    await pass();
+    assert(gcalls('calendars.patch').length === 0, `renamed again: ${show(google.calls)}`);
+  });
+
+  await check('calendars: a copy already stamped with the brand is not renamed', async () => {
+    seedCopy({ pushedBrand: 'zehayom', dirtySeq: 2, pushedSeq: 2 });
+    await pass();
+    assert(gcalls('calendars.patch').length === 0, `calls ${show(google.calls)}`);
+  });
+
+  await check('calendars: a copy waiting for a reconnect (token) is not renamed; once the reconnect sets it ok, it is renamed once', async () => {
+    seedCopy({ pushedBrand: null, state: 'token', dirtySeq: 2, pushedSeq: 2 });
+    await pass();
+    assert(gcalls('calendars.patch').length === 0, `renamed while waiting: ${show(google.calls)}`);
+    link('L').state = 'ok';
+    await pass();
+    assert(gcalls('calendars.patch').length === 1 && google.calendars.get('g-home')!.summary === 'ZeHayom · Home', `after the reconnect ${show(google.calls)}`);
+    assert(link('L').pushedBrand === 'zehayom', `link ${show(link('L'))}`);
+  });
+
+  await check('calendars: a new copy is stamped with the brand when it is made', async () => {
+    seed();
+    DB.googleSyncLink.push(linkRow('L', TAL, 'home', { state: 'creating', pushedBrand: null }));
+    await pass();
+    assert(link('L').googleCalendarId && link('L').pushedBrand === 'zehayom', `link ${show(link('L'))}`);
   });
 
   /** A turned-off copy, its Remove or Keep queued (enabled false, dirtySeq past pushedSeq). */

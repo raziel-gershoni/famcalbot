@@ -178,7 +178,7 @@ export async function recreateSyncLink(userId: number, linkId: string): Promise<
     });
     await tx.googleSyncLink.update({
       where: { id: linkId },
-      data: { googleCalendarId: null, googleAccount: null, state: 'creating', backfilledAt: null, pushedName: null, lastError: null, dirtySeq: { increment: 1 } },
+      data: { googleCalendarId: null, googleAccount: null, state: 'creating', backfilledAt: null, pushedName: null, pushedBrand: null, lastError: null, dirtySeq: { increment: 1 } },
     });
     return true;
   });

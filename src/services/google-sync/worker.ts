@@ -63,7 +63,7 @@ import { classifyGoogleError, googleErrorFacts, googleRateLimitKind, isGoogleRat
 import { peekFeatureAccess } from '../subscription-service';
 import { isPaused } from '../zmanim/pause';
 import { canReachByPush, PUSH_DEVICE_COUNT, pushDeviceCountOf } from '../web-push/reach';
-import { copyName, ensureCopyCalendar, findCopyCalendarId, keepCopyCalendar, removeCopyCalendar, renameCopyCalendar, type TurnOffOutcome } from './calendars';
+import { COPY_BRAND, copyName, ensureCopyCalendar, findCopyCalendarId, keepCopyCalendar, removeCopyCalendar, renameCopyCalendar, type TurnOffOutcome } from './calendars';
 import { BudgetSpent, CALLS_PER_RUN, counted, syncGoogle, type CallBudget, type SyncGoogle } from './client';
 import { hasSinglesFlag, hebrewHorizonFrom, storedHebrewFrom } from './hebrew';
 import { markSyncDirty, markedTransaction, type UnlinkChoice } from './marks';
@@ -95,7 +95,7 @@ const WAITING = ['token', 'scopes', 'otherAccount'];
 
 const LINK_SELECT = {
   id: true, userId: true, nativeCalendarId: true, googleCalendarId: true, googleAccount: true, enabled: true, state: true,
-  unlinkChoice: true, unlinkToken: true, dirtySeq: true, pushedSeq: true, pushedName: true, backfilledAt: true, lastError: true,
+  unlinkChoice: true, unlinkToken: true, dirtySeq: true, pushedSeq: true, pushedName: true, pushedBrand: true, backfilledAt: true, lastError: true,
   nativeCalendar: { select: { name: true, ownerUserId: true, isDeleted: true } },
 } as const;
 type LinkRow = Prisma.GoogleSyncLinkGetPayload<{ select: typeof LINK_SELECT }>;
@@ -236,7 +236,7 @@ export async function runGoogleSyncPass(now: Date = new Date()): Promise<SyncPas
 
   const hasWork = (l: LinkRow) =>
     !l.enabled || l.state === 'plan' || !l.googleCalendarId || !l.backfilledAt || l.dirtySeq > l.pushedSeq
-    || (l.nativeCalendar !== null && l.nativeCalendar.name !== l.pushedName) || dueLinks.has(l.id);
+    || (l.nativeCalendar !== null && l.nativeCalendar.name !== l.pushedName) || l.pushedBrand !== COPY_BRAND || dueLinks.has(l.id);
   const withWork = links.filter(hasWork);
   // A copy whose own step failed waits out its backoff (retries.ts); its time is the gate's next.
   const retries = await readLinkRetries(withWork.map((l) => l.id));
@@ -901,12 +901,12 @@ async function syncLink(run: UserRun, g: SyncGoogle, link: LinkRow, token: strin
     await assertConnected(run);
     await prisma.googleSyncLink.update({
       where: { id: link.id },
-      data: { googleCalendarId: made.googleCalendarId, state: 'ok', pushedName: cal.name, pushedSeq: link.dirtySeq, lastError: null },
+      data: { googleCalendarId: made.googleCalendarId, state: 'ok', pushedName: cal.name, pushedBrand: COPY_BRAND, pushedSeq: link.dirtySeq, lastError: null },
     });
     await stopIfDisconnected();
     console.log(`[google-sync] link ${link.id}: Google calendar ${made.adopted ? 'adopted' : 'created'}`);
     link.googleCalendarId = made.googleCalendarId;
-  } else if (link.dirtySeq > link.pushedSeq || link.pushedName !== cal.name) {
+  } else if (link.dirtySeq > link.pushedSeq || link.pushedName !== cal.name || link.pushedBrand !== COPY_BRAND) {
     await renewLock(run);
     try {
       await renameCopyCalendar(g, run.budget, { id: link.id, googleCalendarId: link.googleCalendarId }, facts);
@@ -917,7 +917,7 @@ async function syncLink(run: UserRun, g: SyncGoogle, link: LinkRow, token: strin
       return;
     }
     await assertConnected(run);
-    await prisma.googleSyncLink.update({ where: { id: link.id }, data: { pushedName: cal.name, pushedSeq: link.dirtySeq, ...(link.state === 'creating' ? { state: 'ok' } : {}) } });
+    await prisma.googleSyncLink.update({ where: { id: link.id }, data: { pushedName: cal.name, pushedBrand: COPY_BRAND, pushedSeq: link.dirtySeq, ...(link.state === 'creating' ? { state: 'ok' } : {}) } });
     console.log(`[google-sync] link ${link.id}: Google calendar renamed`);
   }
   if (!link.backfilledAt) await backfill(run, link, link.nativeCalendarId);

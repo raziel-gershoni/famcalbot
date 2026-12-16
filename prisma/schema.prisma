@@ -392,6 +392,7 @@ model GoogleSyncLink {
   dirtySeq         Int             @default(0) // +1 on a link-level change (rename, turned off) in the write's transaction
   pushedSeq        Int             @default(0) // The dirtySeq the worker last carried out; clean when equal
   pushedName       String? // The calendar name last sent to Google
+  pushedBrand      String? // The copy name's brand last sent to Google (COPY_BRAND); null on links named before the rebrand
   lastError        String?         @db.Text
   lastSyncedAt     DateTime?
   backfilledAt     DateTime?
