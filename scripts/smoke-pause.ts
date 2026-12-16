@@ -257,6 +257,7 @@ const PAUSED: Record<string, string> = {
   'src/services/subscription-reminders.ts': 'the 3-day and last-day renewal reminders and the expiry notice',
   'src/services/subscription-service.ts': 'the trial-expired notice (in Telegram, or a browser notification for an account with no chat), sent when the first check after the trial finds it over',
   'src/services/google-sync/worker.ts': 'the copy-to-Google reconnect message',
+  'src/services/rebrand/rollout.ts': 'the rename notice after the rebrand (the menu button is no message and is not paused)',
 };
 
 /** The files that send but are not scheduled sends to a person, each with why. */

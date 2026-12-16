@@ -155,6 +155,29 @@ export function startScheduler(): void {
     }
   });
 
+  // The rebrand's rollout — every 10 minutes until done: each Telegram user's menu button to the new address and the
+  // rename notice once (it waits out Shabbat and Yom Tov). Idle for the first 10 minutes of uptime, and with no Redis or
+  // database call once done (src/services/rebrand/rollout.ts).
+  cron.schedule('*/10 * * * *', async () => {
+    try {
+      const { runRebrandRollout } = await import('../services/rebrand/rollout');
+      await runRebrandRollout();
+    } catch (error) {
+      console.error('[Scheduler] Rebrand rollout failed:', error);
+      captureError(error, 'cron-rebrand-rollout');
+      notifyAdmin('Rebrand Rollout', error);
+    }
+  });
+
+  // The bot's name and descriptions per language from the catalogue, once per start (src/services/telegram/profile.ts:
+  // each field is read and set only when it differs; it never throws, so this catch only covers loading the module).
+  import('../services/telegram/profile')
+    .then(({ syncBotProfile }) => syncBotProfile())
+    .catch(error => {
+      console.error('[Scheduler] Bot profile sync failed:', error);
+      captureError(error, 'bot-profile-sync');
+    });
+
   // Memory line — every 15 minutes, to find what fills the heap (src/services/memory-log.ts). No database or network.
   import('../services/memory-log')
     .then(({ installMemoryWatch, logMemory }) => {

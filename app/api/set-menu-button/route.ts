@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getBot } from '@/src/services/telegram';
+import { defaultMenuButton } from '@/src/services/telegram/menu-button';
 import { captureError } from '@/src/lib/error-capture';
-import { buildUrl } from '@/src/config/urls';
 import { matchesSecret } from '@/src/lib/secret-compare';
 
 export const dynamic = 'force-dynamic';
@@ -25,19 +25,13 @@ export async function GET(request: NextRequest) {
     const bot = getBot();
 
     // Set the GLOBAL default menu button (no chat_id)
-    const dashboardUrl = buildUrl('/en/dashboard');
-    await bot.setChatMenuButton({
-      menu_button: { type: 'web_app', text: 'Dashboard', web_app: { url: dashboardUrl } },
-    });
+    const menuButton = defaultMenuButton();
+    await bot.setChatMenuButton({ menu_button: menuButton });
 
     return NextResponse.json({
       success: true,
       message: '✅ Menu button configured successfully!',
-      menuButton: {
-        type: 'web_app',
-        text: 'Dashboard',
-        url: dashboardUrl
-      }
+      menuButton: { type: menuButton.type, text: menuButton.text, url: menuButton.web_app.url },
     });
   } catch (error) {
     console.error('[set-menu-button] Setting the menu button failed:', error);

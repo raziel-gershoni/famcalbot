@@ -5,6 +5,16 @@
 
 // Reminder tracking
 export const REDIS_KEYS = {
+  // The rebrand's one-time rollout (src/services/rebrand/rollout.ts): the cutover instant (epoch ms, set once), the
+  // default menu button done, the users (user.id) whose menu button was reset and who were told, the whole pass done,
+  // and one run at a time across containers
+  REBRAND_AT: 'rebrand:v1:at',
+  REBRAND_GLOBAL_MENU: 'rebrand:v1:global',
+  REBRAND_MENU: 'rebrand:v1:menu',
+  REBRAND_NOTICE: 'rebrand:v1:notice',
+  REBRAND_DONE: 'rebrand:v1:done',
+  REBRAND_LOCK: 'rebrand:v1:lock',
+
   // Event reminders: tracks which reminders have been sent
   reminder: (userId: number, eventId: string, type: string, date: string) =>
     `reminder:${userId}:${eventId}:${type}:${date}`,
