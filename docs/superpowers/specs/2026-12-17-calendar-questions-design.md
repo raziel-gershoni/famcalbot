@@ -1,0 +1,173 @@
+# Asking the bot about your calendar — design
+
+Status: draft for the owner's approval (2026-12-17).
+
+## 1. Why
+
+Owner, 2026-12-17: "why can't I talk to the bot and ask him when do I have what? sounds like a must today". A calendar bot that you can add to by voice but can't ask anything feels half-done.
+
+## 2. How it works today
+
+- **The reader.** Every voice note, forwarded message, photo, PDF and typed reminder goes through one AI reader (`src/services/voice/gemini-voice.ts`). It knows four kinds only: create, edit, delete, none. No question is ever answered.
+- **Telegram, typed text.** A message that isn't a command, a forward or an `accept <token>` goes to `routeTypedReminderText` (`src/services/webhook-handlers.ts`). It reaches the reader only when it holds a reminder keyword (`hasReminderKeyword`). Anything else gets **no reply at all**.
+- **WhatsApp, typed text.** A text that isn't a command or a button id gets the menu: Today / Tomorrow / This week / Next week / Weather / Settings.
+- **Voice, both apps.** Voice goes to the reader after the `voice_events` gate (Pro). Telegram's flow is `handleVoiceMessage` (`src/services/voice/handler.ts`); WhatsApp's is its own copy, `handleWhatsAppVoice` in `webhook-handlers.ts`.
+  - Voice mode's schema has only create, edit and delete (no `none`). A read that fails comes back as a `create` with no event, and the flow replies with "didn't understand".
+- **Typed reminders.** A typed text holding a reminder keyword goes to the reminder reader. When that reader finds nothing it replies "didn't understand" (`nativeReminders.typed.notUnderstood`).
+- **Ask in a chat** (Guest Mode, `src/services/ask-in-chat/`). This is the closest feature. A Pro-only gate runs before any model call. A small AI reader (`readAskWindow`, prompt `src/prompts/ask-in-chat.ts`) reads only the day, time and person. It uses a date table so the model never counts weekdays, accepts Hebrew dates, and has a 31-day back / 366-day ahead limit. The code then writes the answer: busy/free only, one line per person (`peopleOf`, `askedLines`).
+- **Finding "the dentist".** Voice move and delete use `findIntentTarget` → `findMatchingEvent` (`src/services/voice/event-resolution.ts`). An AI matcher picks one event among candidates from 7 days back to 14 ahead, and reports `multiple_matches` when it can't pick.
+
+## 3. What the owner decided (questionnaire, 2026-12-17; every answer was the recommended option)
+
+1. **Where.** Telegram and WhatsApp, typed and voice, in the person's own chat with the bot.
+2. **Plans.** Pro, like Ask in a chat: Pro, the trial, early adopters and the admin's grant. Everyone else gets the "comes with Pro" line.
+3. **Answer.** An exact list written by code. The AI only reads the question (and, for "when is X", matches X). It never writes a time.
+4. **Calendars.** The same calendars as the person's summary, the partner's shared ones included. Each line says whose it is. A question that names a person narrows to that person, by Ask in a chat's people rule.
+5. **How far.** A question with no date looks 1 year ahead and 3 months back. A question that names a date or range reads only that.
+6. **What counts.** What the summary shows: events, open reminders, birthdays (with age) and holidays. Shabbat and zman times are a later, separate step.
+7. **Voice.** A voice question's answer is spoken when the admin switch "Speak the result of voice commands" (`isTtsOutcomeEnabled`) is on, as for voice commands.
+
+## 4. Questions it answers
+
+- **A day or a range.** "What do I have Thursday?", "what's on next week?", "anything tomorrow evening?", "am I free Sunday at 5?", "what does Dana have this weekend?". It lists what is in that window, narrowed by time or part of day the way Ask in a chat narrows. An empty window gets one line saying nothing is on.
+- **A thing.** "When is the dentist?", "when is Noa's birthday?", "when's the next parents' meeting?". It lists the next match. Where the question asks for more ("all the dentist appointments this year"), it lists every match in the window.
+- **The last time.** "When was the last haircut?" gives the latest match in the 3 months back.
+- **Yes/no forms** ("do I have the dentist this week?") are read as a thing plus a range: the matches are listed, or the answer says there are none.
+
+The AI decides only what is asked: the window, the thing, the person, and next / last / all. The code reads the calendars and writes every date, time and title.
+
+## 5. Approaches
+
+- **A. A question reader of its own (chosen).**
+  - **The reader.** A new small prompt, built on Ask in a chat's reader (the same date table, Hebrew dates, time, part of day and `who`). It adds `isQuestion`, `what` (the thing asked about, or null) and `direction` (`next` | `last` | `all`).
+  - **Typed questions** go straight to it: one call.
+  - **Voice questions.** The voice reader gets a 5th kind, `question`, in voice mode only. It carries just the transcription, and the same question reader takes it from there: two calls.
+  - **"When is X"** uses the event finder's AI matcher in a mode that returns every match (one more call).
+- **B. Everything in the big reader.** A voice question would take one call. But every typed question would pay for the big prompt. That prompt is shared with forwards, photos, PDFs, typed reminders and Fill from text, so changing it risks all of them, and the date and people rules would live twice.
+- **C. A word match in code instead of the AI matcher.** It saves one call, but "dentist" never finds "teeth cleaning, Dr. Cohen".
+
+The owner handed over the how. A it is: it reuses what Ask in a chat and the event finder already do, and it leaves the big reader's other modes alone.
+
+## 6. The flow
+
+One function answers a question, given the account, the question's text and the platform. Every entry point calls it.
+
+1. **Entry points.**
+   - **Telegram typed text** in a private chat that is not a command, a forward or an `accept` link. Reminder-keyword texts are included: the question is read first (step 2).
+   - **WhatsApp typed text** from an existing account that matches no command, button id or `link`.
+   - **Voice on both apps**, when the voice reader returns `question`. Both `handleVoiceMessage` and `handleWhatsAppVoice` call the one answering function.
+   - **A reply to one of the bot's answers.** Answers store no `pendingReply`, so a reply to one is typed text like any other and goes through these routes.
+   - Group chats and Guest Mode are untouched.
+2. **The account, the gate and the order.**
+   - **No account:** today's behaviour.
+   - **Not allowed** (`checkFeatureAccess`): no model call, and today's routes run as now.
+     - A reminder-keyword text keeps the reminder route.
+     - Any other text on **Telegram** gets the Pro line with the plans button (Ask in a chat's `proOnly` pattern). We can't tell a question from other text without the AI, so a typed "hi" from Free or Basic gets it too, where today it gets silence.
+     - On **WhatsApp**, any other text gets today's menu. Plans can't be bought on WhatsApp.
+   - **Allowed:** the question reader runs first, on every typed text that reaches step 1, with no word or length filter in code. When it says the text is not a question, today's routes run exactly as now:
+     - the reminder route for a reminder-keyword text;
+     - otherwise silence on Telegram and the menu on WhatsApp.
+
+     So "what reminders do I have tomorrow?" is answered, and "remind me to call mom at 5" still makes a reminder.
+   - **Voice** is already behind `voice_events` (also Pro), and the answering function asks the same gate again.
+3. **The zone** comes from the person's stored zone, as the summary gets it.
+4. **The question reader.** One call with a JSON schema, validated and retried as `readAskWindow` does. Each part is checked against the date table; rejected answers are retried.
+   - **Not a question:** typed text takes today's routes (step 2). For voice, the reader never gives `question` for it, so nothing changes.
+   - **The voice reader's `question` kind** (voice mode only) carries `question`: the question's own words, as said. A note can hold actions and a question ("add the dentist Thursday, and when is Dana's recital?"). The actions go their usual way (the confirmation card or the bulk card), and the question is answered after them, from its own words only.
+5. **Read.**
+   - **Calendars:** the summary's calendars (`getCalendarsWithOwners`), narrowed to the asked person (`peopleOf`, `askedLines`).
+   - **Events, open reminders and birthdays** come through the digest reader (`readLookaheadEvents`, `DEFAULT_ON_DEMAND_READ`, as an on-demand summary reads), over the window.
+   - **Holidays** come from `holidaysInRange` (`src/services/hebrew-holidays.ts`), for Jewish culture only, as the summary adds them. They don't come from the calendar read.
+   - **Google:** when Google misses the on-demand deadline, or fails, the answer says so, like the summaries (`googleGap`). The FamCal part is still answered.
+   - **A window with no date:** 366 days ahead and 92 back for a thing. "Last" reads only the back part, "next" only the ahead part.
+   - **Series.** One rule for every repeating item (events, reminders, birthdays, holidays):
+     - Inside a named range, every occurrence counts.
+     - In a window with no date, a series counts once: its next occurrence for "next" and "all", its last one for "last".
+6. **Match** (a thing only). The event finder's matcher (`buildMatchPrompt`, `describeEventForMatching`, `src/services/voice/event-resolution.ts`), in a new "all matches" mode that returns the index of every candidate that is what the person asked about.
+   - The candidates are the window's items after the series rule, holidays included.
+   - At most 1,500 candidates go to the matcher: the ones nearest today. A cut is logged with its counts.
+   - The move/delete finder keeps its 7-back / 14-ahead window and its single-match behaviour, unchanged.
+7. **Write the answer** (code only, in the person's bot language).
+   - **The heading:** the asked window or thing.
+   - **Lines:** grouped by day, using the summaries' date header (`formatDateHeader`, with the person's calendar culture). Each line is time in 24 h, title, and whose it is when it isn't the asker's.
+   - **Birthdays:** keep the summary's "(Birthday)" and age.
+   - **All-day items:** no time.
+   - **Cap:** at most 25 lines, then "and N more" with the Open button.
+   - **Telegram:** an Open button to the first day in the Mini App (the partner notes' button pattern).
+   - **WhatsApp:** the text plus the usual Telegram promotion line that every WhatsApp message carries.
+8. **Voice.** When the switch is on, a spoken form is made from the same lines: the heading, the first 3 lines, then "and N more" when there are more. It goes through the existing spoken-result path (`speakOutcome`, widened to take a few lines). It is fire and forget, like today, and a failure is logged.
+9. **Failures.**
+   - **A calendar that couldn't be read:** say so, as the summaries do (`googleGap`).
+   - **The model giving up:** a short "couldn't read the question" line.
+   - Every caught error is logged and sent to Sentry. There is no silent drop.
+
+## 7. Rules it keeps
+
+- **Logs.** No console line or Sentry field holds the question, a transcript, a title, a name or the answer. Log `[ask-calendar] user <id>: kind=<day|thing> days=<n> found=<n> ai=<ms>` and the error kinds. `scripts/smoke-no-personal-logs.ts` covers the new files.
+- **Pause.** An answer is a reply to the person's own message, so it is not paused. The new sender is added to `NOT_PAUSED` in `scripts/smoke-pause.ts` with that reason.
+- **No timeouts or loops of our own.** Gemini calls go through `withGeminiRetry`, via the AI provider, as `readAskWindow`'s do.
+- **Strings.** Every string goes in `messages/` (bot namespace), natively written in he, en and ru, Hebrew gender-neutral. No emoji; Lucide icons don't apply in chat.
+- **Times.** Times are in the person's zone, 24 h. Wall times use the repo's resolvers only (`instantToWallTime` and friends), never local `Date` fields.
+- **Gemini settings.** The admin settings' model and thinking level, unchanged.
+
+## 8. Legal texts (the owner's word is needed; draft below, en)
+
+The Terms and the Privacy Policy name exactly what goes to the AI and what each plan includes, so this feature needs these changes, in all three languages at once, with a new `LEGAL_UPDATED` for both. The Hebrew and Russian are written to the same meaning in natural language.
+
+- **Terms, service list:** add "asking the bot what's on your calendar and when;" after "adding events from photos…".
+- **Terms, plans.**
+  - **Free and Basic:** the last item becomes "no asking the bot about your calendar, or when you're free from another chat."
+  - **Pro:** the last item becomes "asking the bot about your calendar, and when you're free from another chat."
+- **Terms, AI:** "understand voice notes, photos, PDFs and forwarded messages, the questions you ask the bot, and the day and the people you ask about in another chat;"
+- **Privacy, use:** "…forwarded messages, typed reminders and questions, and the message you ask about…"
+- **Privacy, Google Gemini receives.**
+  - Item 1: "…forwarded messages, typed reminders and questions, and a message you ask about in another chat…"
+  - Item 2: "your calendar names, your family members' names and your events (for a question, from three months back to a year ahead), so it can match what you ask;"
+- `scripts/smoke-terms-plans.ts` keeps matching the plan lines (its `askInChat` flag now covers both).
+
+## 9. Small calls made for the owner (correct any)
+
+- **The gate.** It reuses `ask_in_chat` rather than a new feature key: one "asking ZeHayom" right, so no new admin override or plan-table key. Pro's line on the plan screen becomes "Ask ZeHayom about your calendar, here or from another chat".
+- **The answer's language.** The person's bot language, like every other reply in their own chat. (Ask in a chat answers in the language of the message it replies to, because others read it there.)
+- **Each question stands alone.** There is no chat history; "and Friday?" is read on its own, as a new question.
+- **The welcome text.** The bot's welcome/help text gets one line saying you can ask about your calendar, typed or by voice. Otherwise nobody will find it.
+- **No filter in code before the reader.** A word list in three languages would be a hardcoded rule that misses questions. The reader's short prompt costs a fraction of a cent.
+- **Free and Basic on Telegram.** Any typed text that isn't a reminder gets the Pro line, where today it gets silence (step 2). Early-adopter mode is on, so nobody sees this for now.
+- **A voice note with actions and a question.** Both are handled: the actions first, then the answer.
+
+## 10. Non-goals
+
+- Shabbat and zman times (a later step).
+- Adding events by typed text on Telegram. Typed text that is an event keeps today's silence.
+- Follow-up questions and conversation memory.
+- Questions in groups or through Guest Mode. Ask in a chat stays busy/free only and names no event.
+- The Mini App, the website, and its feature list (marketing is paused).
+- Changing the big reader's forwarded, photo, PDF, typed-reminder or Fill-from-text modes.
+
+## 11. Anti-goals (a failure even if it works)
+
+- A wrong date or time in an answer. The code writes every date and time, never the model.
+- Showing someone's events that their summary wouldn't show the asker.
+- A typed "thanks" or "hi" answered with a calendar list, or with the Pro line from a Pro account.
+- A Free account's every typed message costing a Gemini call.
+
+## 12. Cost
+
+- **Every typed text from an allowed account:** 1 Gemini call (the question reader, a short prompt), even when the text turns out not to be a question. A typed reminder therefore costs one call more than today.
+- **Typed day question:** that 1 call.
+- **Typed "when is X":** 2 calls. The matcher's prompt lists up to 1,500 candidates; series counted once, a busy family's year is usually a few hundred.
+- **Voice question:** 1 more call (the voice reader). The spoken answer costs a Gemini speech call when the admin switch is on.
+- **Neon:** each question wakes the database, as any reply to a person does. Nothing is added to a timer path.
+
+## 13. Tests
+
+- **A new `scripts/smoke-ask-calendar.ts`** (fake env, model and calendars mocked) covers:
+  - the reader's parse and its rejections;
+  - not-a-question falling through, on both apps;
+  - the gate making no model call;
+  - day, thing, last and person questions;
+  - the 25-line cap;
+  - the answer's lines (24 h, the zone, birthdays, all-day items, whose);
+  - the voice branch;
+  - clean logs.
+- **Updated:** `smoke-pause`, `smoke-terms-plans`, and the voice reader's own tests for the new kind.
