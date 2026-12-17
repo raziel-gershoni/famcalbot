@@ -617,7 +617,9 @@ export async function handleTelegramWebhook(
         await sendAddressQuestion(chatId, user.id, locale);
       }
     } else {
-      await routeTypedReminderText(chatId, textUserId, text, update.message.message_id);
+      // A question about one's own calendar first (private chats, ask_in_chat plans); otherwise the reminder route as before
+      const { routeTypedTelegramText } = await import('./calendar-questions/answer');
+      await routeTypedTelegramText(chatId, textUserId, text, update.message.message_id, update.message.chat.type, { reminderStep: routeTypedReminderText });
     }
   }
 
@@ -626,8 +628,10 @@ export async function handleTelegramWebhook(
 
 /**
  * Typed text that names a reminder ("remind me…", spec §3.1) goes to the native reminders'
- * typed route, for users who have them (R3, R4). Other typed text is still ignored, and so
- * is this for everyone else. Never throws: Telegram would redeliver a failed update.
+ * typed route, for users who have them (R3, R4). Other typed text is ignored here, and so
+ * is this for everyone else. It runs after the calendar question step (routeTypedTelegramText,
+ * src/services/calendar-questions/answer.ts) found no question. Never throws: Telegram would
+ * redeliver a failed update.
  */
 async function routeTypedReminderText(chatId: number, telegramUserId: number, text: string, messageId: number): Promise<void> {
   if (text.startsWith('/')) return;
@@ -1087,7 +1091,7 @@ export async function handleWhatsAppWebhook(
       await handleWhatsAppVoiceCallback(from, text);
     } else if (!isNewUser && !lowerText.startsWith('link ')) {
       // Unknown command — show menu
-      await waService.sendMessage(from, wa.menuPrompt || 'What would you like?', {
+      const sendMenu = () => waService.sendMessage(from, wa.menuPrompt || 'What would you like?', {
         whatsappList: {
           buttonText: wa.menuButton || 'View Options',
           sections: [{
@@ -1107,6 +1111,16 @@ export async function handleWhatsAppWebhook(
           }],
         },
       });
+      if (buttonId === null) {
+        // Typed text: a question about one's own calendar first (spec 2026-12-17 §6.2); otherwise the menu as before
+        runAsync(async () => {
+          const { answerCalendarQuestion } = await import('./calendar-questions/answer');
+          const outcome = await answerCalendarQuestion({ user, text, platform: MessagingPlatform.WHATSAPP, chatId: from, source: 'typed' });
+          if (outcome !== 'answered') await sendMenu();
+        }, 'question');
+        return;
+      }
+      await sendMenu();
     }
   } catch (error) {
     console.error('[WhatsApp] Error handling command:', error);

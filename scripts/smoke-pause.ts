@@ -291,6 +291,7 @@ const NOT_PAUSED: Record<string, string> = {
   'src/services/telegram/welcome.ts': 'the welcome: the answer to /start, and to Connect Telegram\'s Connect press',
   'src/services/payment-handler.ts': 'the answer to a payment the person made',
   'src/services/ask-in-chat/handler.ts': 'the answer to the person\'s own mention in another chat (Guest Mode: ask FamCal in a chat)',
+  'src/services/calendar-questions/answer.ts': 'the answer to the person\'s own question about their calendar (typed or in a voice note), and the Pro line in reply to their own text',
   'src/services/webhook-handlers.ts': 'the answer to what the person sent the bot',
   'src/services/whatsapp-onboarding.ts': 'the answer to what the person sent the bot on WhatsApp',
   'src/services/native-reminders/actions.ts': 'the quiet note to the partner after a person marks a reminder done (their own action, sent without a sound)',

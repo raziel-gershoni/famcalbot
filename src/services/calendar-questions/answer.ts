@@ -1,0 +1,206 @@
+/**
+ * Answers a question about one's own calendar (spec docs/superpowers/specs/2026-12-17-calendar-questions-design.md §6):
+ * the one function every entry point calls (typed text on Telegram and WhatsApp, a voice note's question on both), and
+ * the Telegram typed-text route that puts it before today's reminder route.
+ *
+ * The order: the plan gate (ask_in_chat, Pro) before any model call; the person's zone; the question reader; then the
+ * find, the text and the send, and for a voice note the spoken form. It is a reply to the person's own message, so it
+ * never asks the Shabbat pause (scripts/smoke-pause.ts, NOT_PAUSED). No log line or Sentry field holds the question, a
+ * title, a name or the answer.
+ */
+
+import type { UserConfig } from '../../types';
+import { MessageFormat, MessagingPlatform, type MessageOptions } from '../messaging/types';
+import { normalizeLocale, type Locale } from '../../utils/locale';
+import { buildUrl } from '../../config/urls';
+import { getLabel, TELEGRAM_CTA_LABELS } from '../../config/labels';
+import { menuButtonLabel } from '../telegram/menu-button';
+import { AskWindowError } from '../ask-in-chat/window';
+import { leadRtl } from '../ask-in-chat/text';
+import { MatchAllError } from '../voice/match-all';
+import { readCalendarQuestion, type ReadCalendarQuestionOptions, type ReadCalendarQuestionResult } from './read';
+import { findAnswer, type FoundAnswer } from './find';
+import { answerText, wordsFor, type AnswerWords } from './text';
+import type { AskedQuestion } from './types';
+
+export type QuestionOutcome = 'answered' | 'notQuestion' | 'notAllowed';
+
+export interface AnswerInput {
+  user: UserConfig;
+  /** The typed text, or a voice note's question in its own words. */
+  text: string;
+  platform: MessagingPlatform;
+  chatId: number | string;
+  source: 'typed' | 'voice';
+}
+
+export interface AnswerDeps {
+  /** Whether the person's plan has ask_in_chat (checkFeatureAccess). */
+  access?: (user: UserConfig) => Promise<boolean>;
+  timezoneOf?: (user: UserConfig) => Promise<string>;
+  read?: (text: string, options: ReadCalendarQuestionOptions) => Promise<ReadCalendarQuestionResult>;
+  find?: (user: UserConfig, question: AskedQuestion, tz: string, locale: Locale) => Promise<FoundAnswer>;
+  words?: (locale: Locale) => Promise<Omit<AnswerWords, 'tz' | 'culture'>>;
+  send?: (platform: MessagingPlatform, chatId: number | string, html: string, options: MessageOptions) => Promise<void>;
+  /** The spoken result (speakOutcome, behind the admin switch). */
+  speak?: (chatId: number | string, spoken: string, user: UserConfig, platform: MessagingPlatform) => Promise<void>;
+  report?: (error: unknown, extra: Record<string, unknown>) => void;
+}
+
+async function defaultSend(platform: MessagingPlatform, chatId: number | string, html: string, options: MessageOptions): Promise<void> {
+  const { getMessagingService } = await import('../messaging/factory');
+  await getMessagingService(platform).sendMessage(chatId, html, options);
+}
+
+async function defaultSpeak(chatId: number | string, spoken: string, user: UserConfig, platform: MessagingPlatform): Promise<void> {
+  const [{ speakOutcome }, { getMessagingService }] = await Promise.all([import('../voice/tts-outcome'), import('../messaging/factory')]);
+  await speakOutcome(chatId, spoken, user, getMessagingService(platform));
+}
+
+const defaults: Required<AnswerDeps> = {
+  access: async user => (await (await import('../subscription-service')).checkFeatureAccess(user.id, 'ask_in_chat')).allowed,
+  timezoneOf: async user => (await import('../../lib/timezone')).resolveUserTimezone(user),
+  read: readCalendarQuestion,
+  find: (user, question, tz, locale) => findAnswer(user, question, tz, locale),
+  words: wordsFor,
+  send: defaultSend,
+  speak: defaultSpeak,
+  report: (error, extra) => {
+    void import('../../lib/error-capture').then(({ captureError }) => captureError(error, 'ask-calendar', extra));
+  },
+};
+
+/** How a send looks on the platform: Telegram's Open button to the calendar home, WhatsApp's Telegram promotion. */
+async function sendOptions(user: UserConfig, platform: MessagingPlatform, locale: Locale): Promise<MessageOptions> {
+  if (platform === MessagingPlatform.WHATSAPP) return { format: MessageFormat.HTML, telegramCta: getLabel(TELEGRAM_CTA_LABELS, locale) };
+  if (!user.telegramId) return { format: MessageFormat.HTML };
+  const open = (await (await import('../../lib/bot-messages')).getBotMessages(locale)).menuButton.open as string;
+  const url = buildUrl(`/${locale}/dashboard?user_id=${user.telegramId}`);
+  return { format: MessageFormat.HTML, replyMarkup: { inline_keyboard: [[{ text: menuButtonLabel(open), web_app: { url } }]] } };
+}
+
+/**
+ * The answer to `input`, sent. `notAllowed`: the plan has no ask_in_chat, nothing was asked of the model. `notQuestion`:
+ * the reader says the text asks nothing of the calendar, nothing was sent (today's routes run). `answered`: a reply was
+ * sent, the answer or a failure's line. Never throws.
+ */
+export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDeps = {}): Promise<QuestionOutcome> {
+  const d = { ...defaults, ...deps };
+  const { user, platform, chatId, source } = input;
+  const locale = normalizeLocale(user.language);
+  const tag = `[ask-calendar] user ${user.id}:`;
+
+  let allowed: boolean;
+  try {
+    allowed = await d.access(user);
+  } catch (error) {
+    // Not known to be a question: today's routes answer the text as they would have
+    console.warn(`${tag} source=${source} platform=${platform} the plan check failed; today's route answers`);
+    d.report(error, { user_id: user.id, stage: 'access' });
+    return 'notQuestion';
+  }
+  if (!allowed) {
+    console.log(`${tag} source=${source} platform=${platform} not on a plan with ask_in_chat`);
+    return 'notAllowed';
+  }
+
+  let words: Omit<AnswerWords, 'tz' | 'culture'> | null = null;
+  const reply = async (line: string) => {
+    words ??= await d.words(locale);
+    await d.send(platform, chatId, leadRtl(line, locale), await sendOptions(user, platform, locale));
+  };
+  let stage = 'zone';
+  try {
+    const tz = await d.timezoneOf(user);
+    stage = 'read';
+    const read = await d.read(input.text, { now: new Date(), tz, language: locale });
+    if (read.question.kind === 'notQuestion') {
+      console.log(`${tag} source=${source} platform=${platform} not a question ai=${read.aiMs}`);
+      return 'notQuestion';
+    }
+    const question = read.question;
+    stage = 'find';
+    const found = await d.find(user, question, tz, locale);
+    words = await d.words(locale);
+    const text = answerText(found, question, { ...words, tz, culture: user.culture ?? null });
+    stage = 'send';
+    await d.send(platform, chatId, text.html, await sendOptions(user, platform, locale));
+    console.log(
+      `${tag} source=${source} platform=${platform} kind=${question.what ? 'thing' : 'day'} dir=${question.direction} window=${question.window.kind} ` +
+        `who=${question.who?.kind ?? 'none'} found=${found.items.length} lines=${text.lines} cut=${found.candidatesCut} gap=${found.googleGap ? 1 : 0} ai=${read.aiMs}`
+    );
+    if (source === 'voice') {
+      d.speak(chatId, text.spoken, user, platform).catch(error => d.report(error, { user_id: user.id, stage: 'speak' }));
+    }
+    return 'answered';
+  } catch (error) {
+    const unreadable = error instanceof AskWindowError || error instanceof MatchAllError;
+    console.warn(`${tag} source=${source} platform=${platform} failed at ${stage}: ${unreadable ? 'the model answer could not be read' : 'error'}`);
+    d.report(error, { user_id: user.id, stage });
+    try {
+      words ??= await d.words(locale);
+      const bot = unreadable ? null : await (await import('../../lib/bot-messages')).getBotMessages(locale);
+      await reply(unreadable ? words.t.couldNotRead : (bot?.errors?.generic as string));
+    } catch (sendError) {
+      console.error(`${tag} the failure's reply could not be sent`);
+      d.report(sendError, { user_id: user.id, stage: 'failure-reply' });
+    }
+    return 'answered';
+  }
+}
+
+export interface RouteDeps {
+  /** Today's typed reminder route (webhook-handlers' routeTypedReminderText): it never throws. */
+  reminderStep: (chatId: number, telegramUserId: number, text: string, messageId: number) => Promise<void>;
+  userOf?: (telegramUserId: number) => Promise<UserConfig | null>;
+  hasReminderKeyword?: (text: string) => boolean;
+  answerDeps?: AnswerDeps;
+}
+
+/**
+ * A typed text in a Telegram chat that is no command, forward or invite (spec §6.1-6.2): in a private chat from an
+ * account, the question first; text that is no question, and a reminder from a plan without questions, take the
+ * reminder route as before; any other text from such a plan gets the Pro line with the plans button. A group chat and
+ * a person with no account take the reminder route alone, as before. Never throws: Telegram would redeliver the update.
+ */
+export async function routeTypedTelegramText(
+  chatId: number,
+  telegramUserId: number,
+  text: string,
+  messageId: number,
+  chatType: string,
+  deps: RouteDeps
+): Promise<void> {
+  if (text.startsWith('/')) return;
+  const today = () => deps.reminderStep(chatId, telegramUserId, text, messageId);
+  if (chatType !== 'private') return today();
+  try {
+    const userOf = deps.userOf ?? (async (id: number) => (await import('../user-service')).getUserByTelegramId(id));
+    const user = await userOf(telegramUserId);
+    if (!user) return today();
+    const outcome = await answerCalendarQuestion({ user, text, platform: MessagingPlatform.TELEGRAM, chatId, source: 'typed' }, deps.answerDeps);
+    if (outcome === 'answered') return;
+    if (outcome === 'notQuestion') return today();
+    const isReminder = deps.hasReminderKeyword ?? (await import('../native-reminders/typed-route')).hasReminderKeyword;
+    if (isReminder(text)) return today();
+    await sendProOnly(user, chatId, deps.answerDeps);
+  } catch (error) {
+    console.error(`[ask-calendar] typed route failed for Telegram user ${telegramUserId}`);
+    (deps.answerDeps?.report ?? defaults.report)(error, { stage: 'route' });
+  }
+}
+
+/** The Pro line with the plans button: the site's plans section in the person's language (Ask in a chat's link). */
+async function sendProOnly(user: UserConfig, chatId: number, deps: AnswerDeps = {}): Promise<void> {
+  const d = { ...defaults, ...deps };
+  const locale = normalizeLocale(user.language);
+  const { t } = await d.words(locale);
+  const { pageUrl } = await import('../../site/seo');
+  // The English home has no path, so it gets its slash before the fragment
+  const home = pageUrl(locale, '/').replace(/^(https?:\/\/[^/]+)$/, '$1/');
+  console.log(`[ask-calendar] user ${user.id}: source=typed platform=telegram not on a plan with ask_in_chat; the Pro line sent`);
+  await d.send(MessagingPlatform.TELEGRAM, chatId, leadRtl(t.proOnly, locale), {
+    format: MessageFormat.HTML,
+    replyMarkup: { inline_keyboard: [[{ text: t.plansButton, url: `${home}#plans` }]] },
+  });
+}

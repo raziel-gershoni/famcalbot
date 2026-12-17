@@ -1,0 +1,218 @@
+// Smoke test for answering a question about one's own calendar and the typed routes
+// (src/services/calendar-questions/answer.ts; spec docs/superpowers/specs/2026-12-17-calendar-questions-design.md §6.1-6.9):
+// the plan gate before any model call, today's routes for text that is no question, the Telegram answer with the Open
+// button, the WhatsApp one with the Telegram promotion, the spoken form for voice only, the failures, the logs that hold
+// no text, title or name, and the Telegram route's order (a group chat, a reminder, the Pro line).
+// Every dependency is a fake: no database, no model, no Telegram.
+//
+//   npx tsx scripts/smoke-calendar-question-answer.ts
+
+import type { UserConfig } from '../src/types';
+import type { MessageOptions } from '../src/services/messaging/types';
+import { MessagingPlatform, MessageFormat } from '../src/services/messaging/types';
+import { AskWindowError } from '../src/services/ask-in-chat/window';
+import type { CalendarQuestion } from '../src/services/calendar-questions/types';
+import type { FoundAnswer } from '../src/services/calendar-questions/find';
+import { answerCalendarQuestion, routeTypedTelegramText, type AnswerDeps } from '../src/services/calendar-questions/answer';
+
+type Result = { name: string; ok: boolean; reason?: string };
+const results: Result[] = [];
+async function check(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+  } catch (err) {
+    results.push({ name, ok: false, reason: err instanceof Error ? err.message : String(err) });
+  }
+}
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message);
+}
+const show = (v: unknown) => JSON.stringify(v);
+
+const user = (more: Partial<UserConfig> = {}) => ({ id: 'u1', name: 'Avi', language: 'en', culture: null, telegramId: 111, pairingId: null, ...more }) as unknown as UserConfig;
+
+const QUESTION: CalendarQuestion = { kind: 'question', window: { kind: 'days', days: ['2026-12-17'], range: { kind: 'day' } }, what: null, direction: 'next', who: null };
+const FOUND: FoundAnswer = {
+  from: '2026-12-17', to: '2026-12-17', googleGap: false, unknownPerson: false, candidatesCut: 0,
+  items: [{ day: '2026-12-17', startTime: '16:00', title: 'Gym TITLEMARK', whose: { key: 'partner', kind: 'partner', name: 'NAMEMARK', aliases: [], calendarIds: [] }, kind: 'event' }],
+};
+
+interface Sent { platform: MessagingPlatform; chatId: number | string; html: string; options: MessageOptions }
+
+/** Fake deps that record every call; `read` and `find` answer as given. */
+function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError?: Error; findError?: Error } = {}) {
+  const sent: Sent[] = [];
+  const spoken: string[] = [];
+  const reads: string[] = [];
+  const reports: unknown[] = [];
+  const deps: AnswerDeps = {
+    access: async () => more.allowed ?? true,
+    timezoneOf: async () => 'Asia/Jerusalem',
+    read: async text => {
+      reads.push(text);
+      if (more.readError) throw more.readError;
+      return { question: more.question ?? QUESTION, aiMs: 7, attempts: 1 };
+    },
+    find: async () => {
+      if (more.findError) throw more.findError;
+      return FOUND;
+    },
+    send: async (platform, chatId, html, options) => {
+      sent.push({ platform, chatId, html, options });
+    },
+    speak: async (_chatId, line) => {
+      spoken.push(line);
+    },
+    report: error => {
+      reports.push(error);
+    },
+  };
+  return { deps, sent, spoken, reads, reports };
+}
+
+/** Every console line a run writes. */
+async function capture<T>(fn: () => Promise<T>): Promise<{ value: T; lines: string[] }> {
+  const lines: string[] = [];
+  const saved = { log: console.log, warn: console.warn, error: console.error };
+  const keep = (...args: unknown[]) => {
+    lines.push(args.map(a => (a instanceof Error ? `${a.message} ${a.stack}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+  };
+  console.log = keep;
+  console.warn = keep;
+  console.error = keep;
+  try {
+    return { value: await fn(), lines };
+  } finally {
+    Object.assign(console, saved);
+  }
+}
+
+const input = (more: Partial<Parameters<typeof answerCalendarQuestion>[0]> = {}) => ({
+  user: user(), text: 'what do I have QMARKER thursday', platform: MessagingPlatform.TELEGRAM, chatId: 111, source: 'typed' as const, ...more,
+});
+
+async function main() {
+  await check('not allowed: no model call, notAllowed', async () => {
+    const f = fakes({ allowed: false });
+    const outcome = await answerCalendarQuestion(input(), f.deps);
+    assert(outcome === 'notAllowed' && f.reads.length === 0 && f.sent.length === 0, show({ outcome, reads: f.reads, sent: f.sent.length }));
+  });
+
+  await check('allowed, not a question: nothing sent, notQuestion', async () => {
+    const f = fakes({ question: { kind: 'notQuestion' } });
+    const outcome = await answerCalendarQuestion(input(), f.deps);
+    assert(outcome === 'notQuestion' && f.sent.length === 0, show({ outcome, sent: f.sent }));
+  });
+
+  await check('a question on Telegram: one HTML send with the Open button to the home', async () => {
+    const f = fakes();
+    const outcome = await answerCalendarQuestion(input(), f.deps);
+    assert(outcome === 'answered' && f.sent.length === 1, show({ outcome, sent: f.sent.length }));
+    const { html, options } = f.sent[0];
+    assert(options.format === MessageFormat.HTML && html.includes('16:00 Gym TITLEMARK'), html);
+    const markup = options.replyMarkup as { inline_keyboard: { text: string; web_app?: { url: string } }[][] };
+    const url = markup?.inline_keyboard?.[0]?.[0]?.web_app?.url ?? '';
+    assert(url.includes('/en/dashboard?user_id=111'), url);
+    assert(f.spoken.length === 0, 'typed text was spoken');
+  });
+
+  await check('a question on WhatsApp: the Telegram promotion, no Mini App button', async () => {
+    const f = fakes();
+    await answerCalendarQuestion(input({ platform: MessagingPlatform.WHATSAPP, chatId: 'wa-chat' }), f.deps);
+    const { options } = f.sent[0];
+    assert(options.telegramCta && !options.replyMarkup && options.format === MessageFormat.HTML, show(options));
+  });
+
+  await check('voice: the spoken form goes to speakOutcome', async () => {
+    const f = fakes();
+    await answerCalendarQuestion(input({ source: 'voice' }), f.deps);
+    assert(f.spoken.length === 1 && f.spoken[0].includes('16:00 Gym TITLEMARK'), show(f.spoken));
+  });
+
+  await check('the reader giving up: couldNotRead, answered', async () => {
+    const f = fakes({ readError: new AskWindowError('"date" is not a date') });
+    const outcome = await answerCalendarQuestion(input(), f.deps);
+    assert(outcome === 'answered' && f.sent.length === 1 && f.sent[0].html.includes("Couldn't make out"), show(f.sent));
+  });
+
+  await check('any other failure: reported, the generic error sent, answered', async () => {
+    const f = fakes({ findError: new Error('database down') });
+    const outcome = await answerCalendarQuestion(input(), f.deps);
+    assert(outcome === 'answered' && f.reports.length === 1 && f.sent.length === 1, show({ outcome, reports: f.reports.length, sent: f.sent }));
+  });
+
+  await check('no log line holds the question, a title or a name; one [ask-calendar] line per answer', async () => {
+    const f = fakes({ question: { ...QUESTION, what: 'QMARKER', who: { kind: 'person', name: 'NAMEMARK', spellings: [] } } as CalendarQuestion });
+    const { lines } = await capture(() => answerCalendarQuestion(input(), f.deps));
+    const errorRun = await capture(() => answerCalendarQuestion(input(), fakes({ findError: new Error('boom') }).deps));
+    const all = [...lines, ...errorRun.lines];
+    assert(!all.some(l => /QMARKER|TITLEMARK|NAMEMARK/.test(l)), show(all));
+    const done = lines.filter(l => l.startsWith('[ask-calendar] user u1:'));
+    assert(done.length === 1 && /source=typed platform=telegram kind=thing dir=next window=days who=person found=1 lines=1 cut=0 gap=0 ai=7/.test(done[0]), show(lines));
+  });
+
+  // The Telegram route
+  const routeFakes = (more: { allowed?: boolean; question?: CalendarQuestion; account?: boolean } = {}) => {
+    const f = fakes(more);
+    const reminder: string[] = [];
+    return {
+      ...f,
+      reminder,
+      route: (text: string, chatType = 'private') =>
+        routeTypedTelegramText(111, 111, text, 5, chatType, {
+          reminderStep: async (_c, _u, t) => {
+            reminder.push(t);
+          },
+          userOf: async () => (more.account === false ? null : user()),
+          hasReminderKeyword: t => /remind/i.test(t),
+          answerDeps: f.deps,
+        }),
+    };
+  };
+
+  await check('a reminder the reader calls no question takes the reminder step once', async () => {
+    const r = routeFakes({ question: { kind: 'notQuestion' } });
+    await r.route('remind me to call mom at 5');
+    assert(r.reads.length === 1 && show(r.reminder) === show(['remind me to call mom at 5']) && r.sent.length === 0, show({ reads: r.reads, reminder: r.reminder }));
+  });
+
+  await check('a question answered: no reminder step', async () => {
+    const r = routeFakes();
+    await r.route('what do I have thursday');
+    assert(r.reminder.length === 0 && r.sent.length === 1, show(r.reminder));
+  });
+
+  await check('not allowed: "hi" gets the Pro line with the plans button; a reminder keyword the reminder step', async () => {
+    const hi = routeFakes({ allowed: false });
+    await hi.route('hi');
+    assert(hi.sent.length === 1 && hi.sent[0].html.includes('Pro plan') && hi.reminder.length === 0, show(hi.sent));
+    const markup = hi.sent[0].options.replyMarkup as { inline_keyboard: { url?: string }[][] };
+    assert((markup?.inline_keyboard?.[0]?.[0]?.url ?? '').endsWith('#plans'), show(markup));
+    const remind = routeFakes({ allowed: false });
+    await remind.route('remind me to call mom');
+    assert(remind.sent.length === 0 && remind.reminder.length === 1 && remind.reads.length === 0, show(remind));
+  });
+
+  await check('a group chat: the reader is never called; the reminder step as today', async () => {
+    const r = routeFakes();
+    await r.route('what do I have thursday', 'group');
+    assert(r.reads.length === 0 && r.sent.length === 0 && r.reminder.length === 1, show(r));
+  });
+
+  await check('no account: the reminder step as today, no read', async () => {
+    const r = routeFakes({ account: false });
+    await r.route('what do I have thursday');
+    assert(r.reads.length === 0 && r.reminder.length === 1, show(r));
+  });
+
+  const failed = results.filter(r => !r.ok);
+  for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.ok ? '' : `: ${r.reason}`}`);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  if (failed.length) process.exit(1);
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exit(1);
+});
