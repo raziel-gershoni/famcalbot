@@ -1,0 +1,149 @@
+// Smoke test for the answer's text (src/services/calendar-questions/text.ts; spec
+// docs/superpowers/specs/2026-12-17-calendar-questions-design.md §6.7-6.8): day headers in order, 24 h times, whose a
+// line is, the birthday's age, the 25-line cap, the spoken form, the Hebrew direction, escaping, the Google note, the
+// empty and refused answers, and the strings in three languages. The real message catalogues; nothing else.
+//
+//   npx tsx scripts/smoke-calendar-question-text.ts
+
+import fs from 'fs';
+import path from 'path';
+import type { Person } from '../src/services/ask-in-chat/people';
+import type { AnswerItem, FoundAnswer } from '../src/services/calendar-questions/find';
+import type { AskedQuestion, QuestionWindow } from '../src/services/calendar-questions/types';
+import { answerText, wordsFor, type AnswerWords } from '../src/services/calendar-questions/text';
+import { leadRtl } from '../src/services/ask-in-chat/text';
+
+type Result = { name: string; ok: boolean; reason?: string };
+const results: Result[] = [];
+async function check(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+  } catch (err) {
+    results.push({ name, ok: false, reason: err instanceof Error ? err.message : String(err) });
+  }
+}
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message);
+}
+const show = (v: unknown) => JSON.stringify(v);
+/** A template's text before its first placeholder: what any filled copy of it holds. */
+const stem = (template: string) => template.split('{')[0].trim();
+const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (w, k: string) => values[k] ?? w);
+
+const TZ = 'Asia/Jerusalem';
+const DANA: Person = { key: 'partner', kind: 'partner', name: 'Dana', aliases: ['dana'], calendarIds: ['native:dana'] };
+const item = (day: string, startTime: string | null, title: string, more: Partial<AnswerItem> = {}): AnswerItem => ({
+  day, startTime, title, whose: null, kind: 'event', ...more,
+});
+const found = (items: AnswerItem[], more: Partial<FoundAnswer> = {}): FoundAnswer => ({
+  from: '2026-12-17', to: '2026-12-18', items, googleGap: false, unknownPerson: false, candidatesCut: 0, ...more,
+});
+const daysWindow = (days: string[]): QuestionWindow => ({ kind: 'days', days, range: { kind: 'day' } });
+const q = (window: QuestionWindow, more: Partial<AskedQuestion> = {}): AskedQuestion => ({ kind: 'question', window, what: null, direction: 'next', who: null, ...more });
+const TWO_DAYS = q(daysWindow(['2026-12-17', '2026-12-18']));
+
+async function main() {
+  const en: AnswerWords = { ...(await wordsFor('en')), tz: TZ, culture: null };
+  const he: AnswerWords = { ...(await wordsFor('he')), tz: TZ, culture: 'jewish' };
+
+  await check('two days: headers in order, 24 h times, whose on the partner\'s line only', () => {
+    const out = answerText(found([
+      item('2026-12-17', '16:00', 'Gym'),
+      item('2026-12-17', '18:00', 'Yoga', { whose: DANA }),
+      item('2026-12-18', '09:00', 'Swim'),
+    ]), TWO_DAYS, en);
+    const thursday = out.html.indexOf('Thursday, December 17');
+    const friday = out.html.indexOf('Friday, December 18');
+    assert(thursday >= 0 && friday > thursday, out.html);
+    assert(out.html.includes('16:00 Gym\n') && out.html.includes('18:00 Yoga (Dana)') && out.html.includes('09:00 Swim'), out.html);
+    assert(out.lines === 3, String(out.lines));
+  });
+
+  await check('a nameless partner is called by the language\'s word', () => {
+    const out = answerText(found([item('2026-12-17', '18:00', 'Yoga', { whose: { ...DANA, name: null } })]), TWO_DAYS, en);
+    assert(out.html.includes('18:00 Yoga (Partner)'), out.html);
+  });
+
+  await check('an all-day birthday shows the age and no time; a camp its last day', () => {
+    const out = answerText(found([
+      item('2026-12-17', null, 'Noa', { kind: 'birthday', age: 9 }),
+      item('2026-12-17', null, 'Camp', { lastDay: '2026-12-19' }),
+    ]), TWO_DAYS, en);
+    assert(out.html.includes(`Noa (${fill(en.t.birthdayAge, { age: '9' })})`), out.html);
+    assert(out.html.includes(`Camp (${fill(en.t.until, { date: '19.12' })})`), out.html);
+    assert(!/\d\d:\d\d Noa/.test(out.html), 'a time on the birthday');
+  });
+
+  await check('30 items: 25 lines, then "and 5 more"', () => {
+    const many = Array.from({ length: 30 }, (_, i) => item('2026-12-17', `${String(8 + Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`, `Item ${i}`));
+    const out = answerText(found(many), TWO_DAYS, en);
+    assert(out.lines === 25, String(out.lines));
+    assert(out.html.includes('Item 24') && !out.html.includes('Item 25'), 'not the first 25');
+    assert(out.html.includes(fill(en.t.moreLines, { count: '5' })), out.html);
+    assert(out.spoken.includes('Item 2') && !out.spoken.includes('Item 3'), out.spoken);
+    assert(out.spoken.includes(fill(en.t.moreLines, { count: '27' })), out.spoken);
+    assert(!/<[a-z/]/.test(out.spoken), `HTML in the spoken form: ${out.spoken}`);
+  });
+
+  await check('Hebrew: the text and a Latin line start in the right-to-left direction', () => {
+    const out = answerText(found([item('2026-12-20', '16:00', 'Zoom')]), q({ kind: 'open' }, { what: 'Zoom' }), he);
+    assert(out.html.startsWith('\u200F'), show(out.html.slice(0, 12)));
+    assert(out.html === leadRtl(out.html, 'he'), 'not led');
+    const line = out.html.split('\n').find(l => l.includes('Zoom') && l.includes('16:00'));
+    assert(line && line.startsWith('\u200F'), show(line));
+  });
+
+  await check('a title, a name and the thing are escaped', () => {
+    const out = answerText(found([item('2026-12-17', '10:00', '<b>x</b>', { whose: { ...DANA, name: 'A&B' } })]), q({ kind: 'open' }, { what: '<i>' }), en);
+    assert(out.html.includes('&lt;b&gt;x&lt;/b&gt;') && !out.html.includes('<b>x</b>'), out.html);
+    assert(out.html.includes('(A&amp;B)') && out.html.includes('&lt;i&gt;'), out.html);
+  });
+
+  await check('googleGap adds its note and keeps the items', () => {
+    const out = answerText(found([item('2026-12-17', '16:00', 'Gym')], { googleGap: true }), TWO_DAYS, en);
+    assert(out.html.includes(en.t.googleGap) && out.html.includes('16:00 Gym'), out.html);
+  });
+
+  await check('the empty, unknown and refused answers use their own lines', () => {
+    const nothing = answerText(found([]), TWO_DAYS, en);
+    assert(nothing.html.includes(stem(en.t.nothingOn)) && nothing.lines === 0, nothing.html);
+    const notFound = answerText(found([]), q({ kind: 'open' }, { what: 'dentist' }), en);
+    assert(notFound.html.includes(stem(en.t.notFound)) && notFound.html.includes('dentist'), notFound.html);
+    const unknown = answerText(found([], { unknownPerson: true }), q(daysWindow(['2026-12-17']), { who: { kind: 'person', name: 'Zed', spellings: [] } }), en);
+    assert(unknown.html.includes(stem(en.t.unknownPerson)) && unknown.html.includes('Zed'), unknown.html);
+    const tooMany = answerText(found([]), q({ kind: 'tooManyDays' }), en);
+    assert(tooMany.html === en.t.tooManyDays, tooMany.html);
+    const outOfRange = answerText(found([]), q({ kind: 'outOfRange' }), en);
+    assert(outOfRange.html === en.t.outOfRange, outOfRange.html);
+  });
+
+  await check('every bot.calendarQuestion key is in he, en and ru, none empty, the same placeholders', () => {
+    const ROOT = path.resolve(__dirname, '..');
+    const flat = (o: Record<string, unknown>, prefix = ''): Record<string, string> =>
+      Object.entries(o).reduce<Record<string, string>>((acc, [k, v]) => (typeof v === 'string' ? { ...acc, [prefix + k]: v } : { ...acc, ...flat(v as Record<string, unknown>, `${prefix}${k}.`) }), {});
+    const of = (lang: string) => flat(JSON.parse(fs.readFileSync(path.join(ROOT, 'messages', `${lang}.json`), 'utf8')).bot.calendarQuestion ?? {});
+    const [enKeys, heKeys, ruKeys] = ['en', 'he', 'ru'].map(of);
+    const needed = ['heading', 'headingThing', 'nothingOn', 'notFound', 'moreLines', 'googleGap', 'unknownPerson', 'tooManyDays', 'outOfRange', 'couldNotRead', 'proOnly', 'plansButton'];
+    for (const key of needed) assert(key in enKeys, `en lacks ${key}`);
+    for (const [lang, keys] of [['he', heKeys], ['ru', ruKeys]] as const) {
+      assert(show(Object.keys(keys).sort()) === show(Object.keys(enKeys).sort()), `${lang} keys differ`);
+      for (const [key, value] of Object.entries(keys)) {
+        assert(value.trim(), `${lang} ${key} empty`);
+        const holes = (s: string) => show((s.match(/\{\w+\}/g) ?? []).sort());
+        assert(holes(value) === holes(enKeys[key]), `${lang} ${key} placeholders differ`);
+      }
+    }
+    assert(enKeys.proOnly === 'Asking ZeHayom about your calendar comes with the Pro plan.', enKeys.proOnly);
+  });
+
+  const failed = results.filter(r => !r.ok);
+  for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.ok ? '' : `: ${r.reason}`}`);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  if (failed.length) process.exit(1);
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exit(1);
+});
