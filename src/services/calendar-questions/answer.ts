@@ -10,7 +10,7 @@
  */
 
 import type { UserConfig } from '../../types';
-import { MessageFormat, MessagingPlatform, type MessageOptions } from '../messaging/types';
+import { MessageFormat, MessagingPlatform, type IMessagingService, type MessageOptions } from '../messaging/types';
 import { normalizeLocale, type Locale } from '../../utils/locale';
 import { buildUrl } from '../../config/urls';
 import { getLabel, TELEGRAM_CTA_LABELS } from '../../config/labels';
@@ -46,16 +46,28 @@ export interface AnswerDeps {
   /** The spoken result (speakOutcome, behind the admin switch). */
   speak?: (chatId: number | string, spoken: string, user: UserConfig, platform: MessagingPlatform) => Promise<void>;
   report?: (error: unknown, extra: Record<string, unknown>) => void;
+  /** Telegram's typing indicator while the question is worked on (WhatsApp's runAsync and voice handler have their own); returns its stop. */
+  typing?: (chatId: number | string) => Promise<() => void>;
+}
+
+/** The platform's messaging service: Telegram's is the one getBot() client, as commands.ts takes it; the factory builds WhatsApp's. */
+async function serviceFor(platform: MessagingPlatform): Promise<IMessagingService> {
+  if (platform === MessagingPlatform.TELEGRAM) return (await import('../telegram/bot')).getMessagingService();
+  return (await import('../messaging/factory')).getMessagingService(platform);
 }
 
 async function defaultSend(platform: MessagingPlatform, chatId: number | string, html: string, options: MessageOptions): Promise<void> {
-  const { getMessagingService } = await import('../messaging/factory');
-  await getMessagingService(platform).sendMessage(chatId, html, options);
+  await (await serviceFor(platform)).sendMessage(chatId, html, options);
 }
 
 async function defaultSpeak(chatId: number | string, spoken: string, user: UserConfig, platform: MessagingPlatform): Promise<void> {
-  const [{ speakOutcome }, { getMessagingService }] = await Promise.all([import('../voice/tts-outcome'), import('../messaging/factory')]);
-  await speakOutcome(chatId, spoken, user, getMessagingService(platform));
+  const { speakOutcome } = await import('../voice/tts-outcome');
+  await speakOutcome(chatId, spoken, user, await serviceFor(platform));
+}
+
+async function defaultTyping(chatId: number | string): Promise<() => void> {
+  const [{ startTypingInterval }, service] = await Promise.all([import('../telegram/command-pipeline'), serviceFor(MessagingPlatform.TELEGRAM)]);
+  return startTypingInterval(chatId, service);
 }
 
 const defaults: Required<AnswerDeps> = {
@@ -69,6 +81,7 @@ const defaults: Required<AnswerDeps> = {
   report: (error, extra) => {
     void import('../../lib/error-capture').then(({ captureError }) => captureError(error, 'ask-calendar', extra));
   },
+  typing: defaultTyping,
 };
 
 /** How a send looks on the platform: Telegram's Open button to the calendar home, WhatsApp's Telegram promotion. */
@@ -111,7 +124,15 @@ export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDep
     await d.send(platform, chatId, leadRtl(line, locale), await sendOptions(user, platform, locale));
   };
   let stage = 'zone';
+  let stopTyping: (() => void) | null = null;
   try {
+    // The reader, a year's read and the matcher can take tens of seconds: Telegram shows the bot typing meanwhile
+    if (platform === MessagingPlatform.TELEGRAM) {
+      stopTyping = await d.typing(chatId).catch(error => {
+        d.report(error, { user_id: user.id, stage: 'typing' });
+        return null;
+      });
+    }
     const tz = await d.timezoneOf(user);
     stage = 'read';
     const read = await d.read(input.text, { now: new Date(), tz, language: locale });
@@ -125,6 +146,8 @@ export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDep
     words = await d.words(locale);
     const text = answerText(found, question, { ...words, tz, culture: user.culture ?? null });
     stage = 'send';
+    stopTyping?.();
+    stopTyping = null;
     await d.send(platform, chatId, text.html, await sendOptions(user, platform, locale));
     console.log(
       `${tag} source=${source} platform=${platform} kind=${question.what ? 'thing' : 'day'} dir=${question.direction} window=${question.window.kind} ` +
@@ -147,6 +170,8 @@ export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDep
       d.report(sendError, { user_id: user.id, stage: 'failure-reply' });
     }
     return 'answered';
+  } finally {
+    stopTyping?.();
   }
 }
 
@@ -155,7 +180,17 @@ export interface RouteDeps {
   reminderStep: (chatId: number, telegramUserId: number, text: string, messageId: number) => Promise<void>;
   userOf?: (telegramUserId: number) => Promise<UserConfig | null>;
   hasReminderKeyword?: (text: string) => boolean;
+  /**
+   * Claims a message against Telegram's redelivery: the stop of the claim's keep-alive, or null when another delivery
+   * of the same message holds it. The claim is never released: it expires, so a redelivery after the answer is skipped too.
+   */
+  claim?: (key: string) => Promise<(() => void) | null>;
   answerDeps?: AnswerDeps;
+}
+
+async function defaultClaim(key: string): Promise<(() => void) | null> {
+  const { acquireVoiceLock, keepVoiceLock } = await import('../../utils/redis-lock');
+  return (await acquireVoiceLock(key)) ? keepVoiceLock(key) : null;
 }
 
 /**
@@ -179,12 +214,23 @@ export async function routeTypedTelegramText(
     const userOf = deps.userOf ?? (async (id: number) => (await import('../user-service')).getUserByTelegramId(id));
     const user = await userOf(telegramUserId);
     if (!user) return today();
-    const outcome = await answerCalendarQuestion({ user, text, platform: MessagingPlatform.TELEGRAM, chatId, source: 'typed' }, deps.answerDeps);
-    if (outcome === 'answered') return;
-    if (outcome === 'notQuestion') return today();
-    const isReminder = deps.hasReminderKeyword ?? (await import('../native-reminders/typed-route')).hasReminderKeyword;
-    if (isReminder(text)) return today();
-    await sendProOnly(user, chatId, deps.answerDeps);
+    // Telegram redelivers an update it got no answer to, and a question can take most of a minute (the typed reminder
+    // route's lock, typed-route.ts, is the same): one delivery of a message is handled, the reminder step included.
+    const stopClaim = await (deps.claim ?? defaultClaim)(`ask:${chatId}:${messageId}`);
+    if (!stopClaim) {
+      console.log(`[ask-calendar] user ${user.id}: message ${messageId} already being handled - skipping duplicate`);
+      return;
+    }
+    try {
+      const outcome = await answerCalendarQuestion({ user, text, platform: MessagingPlatform.TELEGRAM, chatId, source: 'typed' }, deps.answerDeps);
+      if (outcome === 'answered') return;
+      if (outcome === 'notQuestion') return await today();
+      const isReminder = deps.hasReminderKeyword ?? (await import('../native-reminders/typed-route')).hasReminderKeyword;
+      if (isReminder(text)) return await today();
+      await sendProOnly(user, chatId, deps.answerDeps);
+    } finally {
+      stopClaim();
+    }
   } catch (error) {
     console.error(`[ask-calendar] typed route failed for Telegram user ${telegramUserId}`);
     (deps.answerDeps?.report ?? defaults.report)(error, { stage: 'route' });

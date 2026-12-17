@@ -1,6 +1,7 @@
 /**
  * What a question about one's own calendar asks for (spec docs/superpowers/specs/2026-12-17-calendar-questions-design.md
- * §6.5-6.6): the summary's calendars narrowed to the asked person, read by the summaries' on-demand reader over the
+ * §6.5-6.6): the summary's calendars narrowed to the asked person (for a thing: all of them, the person's own matches
+ * kept when there are any), read by the summaries' on-demand reader over the
  * window, the holidays the summary adds, a range within the day, the series rule, and the matcher for a thing. It writes
  * nothing and words nothing: text.ts does.
  */
@@ -8,7 +9,7 @@
 import type { CalendarEvent, UserConfig } from '../../types';
 import type { DayKey } from '../calendar-read/types';
 import type { Locale } from '../../utils/locale';
-import { addDaysToDate, localDate, nextDate, startOfLocalDay } from '../../utils/day-events';
+import { addDaysToDate, daySpanOf, localDate, nextDate, startOfLocalDay } from '../../utils/day-events';
 import { isAllDayEvent, isBirthdayEvent, isReminderEvent } from '../../utils/event-formatter';
 import type { Holiday } from '../hebrew-holidays';
 import { askedLines, peopleOf, type Person } from '../ask-in-chat/people';
@@ -127,11 +128,15 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
   const [{ assignments, partnerOwned }, partner] = await Promise.all([calendarsOf(user), partnerOf(user)]);
   const people = peopleOf({ assignments, partnerOwned, me: user, partner, locale });
   const asked = askedLines(question.who, people);
-  if (question.who?.kind === 'person' && asked.keys === null && asked.log === 'person-none') {
+  // A thing asked about is looked for on every calendar: a name inside it ("Noa's birthday", "Dana's recital") is no
+  // reason to read only that person's calendars, or to answer that nobody has that name. The asked people's own
+  // matches are kept when there are any (below).
+  if (!question.what && question.who?.kind === 'person' && asked.keys === null && asked.log === 'person-none') {
     return empty(plan.from, plan.to, { unknownPerson: true });
   }
   const picked = asked.keys ? people.filter(p => asked.keys!.has(p.key)) : null;
-  const ids = picked ? [...new Set(picked.flatMap(p => p.calendarIds))] : assignments.map(a => a.calendarId);
+  const narrow = question.what ? null : picked;
+  const ids = narrow ? [...new Set(narrow.flatMap(p => p.calendarIds))] : assignments.map(a => a.calendarId);
 
   const readStart = startOfLocalDay(plan.from, tz);
   const readEnd = new Date(startOfLocalDay(nextDate(plan.to), tz).getTime() - 1);
@@ -151,7 +156,7 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
 
   // The holidays the summary adds (claude.ts: Jewish culture, summaryHolidays), never one person's.
   const holidays = new Set<CalendarEvent>();
-  if (user.culture === 'jewish' && !picked) {
+  if (user.culture === 'jewish' && !narrow) {
     // Imported lazily: hebcal loads only where it is needed (the smokes inject `holidays`).
     const byDay = (deps.holidays ?? (await import('../hebrew-holidays')).summaryHolidays)(plan.from, plan.to, locale);
     for (const [day, list] of Object.entries(byDay)) {
@@ -166,8 +171,12 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
   const nowMs = now.getTime();
   let kept = events.filter(event => {
     if (!event.start) return false;
+    // What the summary shows: open reminders only (shapeDayReminders drops a done one)
+    if (isReminderEvent(event) && event.reminder?.done) return false;
     const s = instantsOf(event, tz);
     if (Number.isNaN(s.start) || !touches(s, readStart.getTime(), readEnd.getTime() + 1)) return false;
+    // Last night's tail that ends before the overnight cutoff is not on the first day, as in the summary (daySpanOf)
+    if (s.start < readStart.getTime() && event.start.includes('T') && daySpanOf(event, plan.from, tz) === null) return false;
     if (plan.fromNow && !(s.start === s.end ? s.start >= nowMs : s.end > nowMs)) return false;
     if (plan.beforeNow && s.start >= nowMs) return false;
     if (plan.ranges && !plan.ranges.some(r => touches(s, r.start, r.end))) return false;
@@ -187,7 +196,12 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
       console.warn(`[ask-calendar] user ${user.id}: ${candidates.length + candidatesCut} candidates, the ${MATCH_CANDIDATES_MAX} nearest to now go to the matcher`);
     }
     const match = deps.match ?? ((d, c, l, n, z) => matchAll(d, c, l, n, z));
-    const matched = (await match(question.what, candidates, locale, now, tz)).map(i => candidates[i]).filter(Boolean);
+    let matched = (await match(question.what, candidates, locale, now, tz)).map(i => candidates[i]).filter(Boolean);
+    if (picked) {
+      const theirs = new Set(picked.flatMap(p => p.calendarIds));
+      const own = matched.filter(e => theirs.has(e.calendarId));
+      if (own.length > 0) matched = own;
+    }
     if (question.direction === 'last') {
       const past = matched.filter(e => startOf(e) < nowMs);
       kept = past.length > 0 ? [past[past.length - 1]] : [];
@@ -199,7 +213,7 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
   }
 
   const whoseOf = (calendarId: string): Person | null => {
-    const person = (picked ?? people).find(p => p.calendarIds.includes(calendarId));
+    const person = (narrow ?? people).find(p => p.calendarIds.includes(calendarId));
     return person && person.kind !== 'me' ? person : null;
   };
   const items = kept.map((event): AnswerItem => {

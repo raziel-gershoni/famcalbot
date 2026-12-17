@@ -78,6 +78,19 @@ async function main() {
     assert(r.window.kind === 'tooManyDays', show(r.window));
   });
 
+  // Final review I4: "all the dentist appointments in the next two months" is a thing over a long range; the 31-day
+  // cap is for listing days. A thing's range is bounded by the reachable window only (92 back, 366 ahead).
+  await check('a thing over a range longer than 31 days is days; past the window it is out of range', () => {
+    const q = asked({ date: '2026-12-17', lastDate: '2027-02-17', what: 'dentist', direction: 'all' });
+    assert(q.window.kind === 'days' && q.window.days.length === 63, show(q.window.kind));
+    const whole = asked({ date: '2026-09-16', lastDate: '2027-12-18', what: 'dentist', direction: 'all' });
+    assert(whole.window.kind === 'days' && whole.window.days.length === 459, show(whole.window.kind));
+    const longer = asked({ date: '2026-09-16', lastDate: '2027-12-19', what: 'dentist', direction: 'all' });
+    assert(longer.window.kind === 'outOfRange', show(longer.window));
+    const year = asked({ date: '2026-01-01', lastDate: '2026-12-31', what: 'dentist', direction: 'all' });
+    assert(year.window.kind === 'outOfRange', show(year.window));
+  });
+
   await check('a time narrows the day as Ask in a chat does', () => {
     const q = asked({ date: '2026-12-20', time: '17:00' });
     assert(q.window.kind === 'days' && q.window.range.kind === 'at', show(q.window));
@@ -151,6 +164,8 @@ async function main() {
     assert(prompt.includes('Asia/Jerusalem'), 'no zone');
     assert(prompt.includes('BEGIN QUESTION') && prompt.split('END QUESTION').length === 2, 'the text forged a marker');
     assert(prompt.includes('what do I have tomorrow?'), 'no text');
+    // Final review I3: a name inside the thing asked about stays in "what", and "who" stays null
+    assert(/"Dana's recital"[^\n]*"who" is null/.test(prompt), 'no rule keeping a name inside the thing out of "who"');
     assert(read.question.kind === 'question' && read.attempts === 1, show(read));
   });
 

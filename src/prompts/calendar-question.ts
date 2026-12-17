@@ -69,6 +69,7 @@ RULES:
 - "direction" is "last" when the question asks about the past ("when was the last haircut?", "מתי היה הספר האחרון?", "когда я последний раз был у врача?"), "all" when it asks for every one ("all the dentist appointments this year", "which birthdays are this month?"), else "next".
 - "who" is whose calendar the question asks about:
   - null when it names no one in particular. An ordinary "I" or "we" names no one in particular: "what do I have tomorrow?", "what do we have on Friday?", "מה יש לנו מחר?".
+  - null when a name is only part of the thing asked about ("when is Noa's birthday?", "מתי יום ההולדת של נועה?", "Dana's recital"): the name stays in "what" and "who" is null.
   - "me": the person apart from the family ("what do I have myself?", "only mine", "רק שלי").
   - "partner": the person's partner, husband or wife ("what does my wife have Friday?", "מה יש לבעלי מחר?", "что у мужа в субботу?").
   - "kids": the children together ("what do the kids have?", "מה יש לילדים?", "что у детей?").

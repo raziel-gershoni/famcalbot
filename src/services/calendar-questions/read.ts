@@ -26,16 +26,20 @@ export function parseCalendarQuestion(text: string, today: DayKey): CalendarQues
   if (typeof isQuestion !== 'boolean') throw new AskWindowError('"isQuestion" is not true or false');
   if (!isQuestion) return { kind: 'notQuestion' };
 
-  const fields = parseWindowFields(raw, today, QUESTION_LIMITS);
-  const window: QuestionWindow =
-    fields.kind === 'noDate' ? { kind: 'open' }
-      : fields.kind === 'window' ? { kind: 'days', days: fields.days, range: fields.range }
-        : fields;
-
   const rawWhat = raw.what ?? null;
   if (rawWhat !== null && typeof rawWhat !== 'string') throw new AskWindowError('"what" is not text or null');
   const what = typeof rawWhat === 'string' ? rawWhat.trim() : '';
   if (what.length > WHAT_MAX_CHARS) throw new AskWindowError(`"what" is longer than ${WHAT_MAX_CHARS} characters`);
+
+  // The 31-day cap is for listing days; a thing ("all the dentist appointments in the next two months") may span the
+  // whole reachable window, and a range longer than that window cannot fit in it.
+  const limits = what ? { ...QUESTION_LIMITS, maxDays: QUESTION_LIMITS.daysBack + QUESTION_LIMITS.daysAhead + 1 } : QUESTION_LIMITS;
+  const fields = parseWindowFields(raw, today, limits);
+  const window: QuestionWindow =
+    fields.kind === 'noDate' ? { kind: 'open' }
+      : fields.kind === 'window' ? { kind: 'days', days: fields.days, range: fields.range }
+        : fields.kind === 'tooManyDays' && what ? { kind: 'outOfRange' }
+          : fields;
 
   const rawDirection = raw.direction ?? null;
   if (rawDirection !== null && !QUESTION_DIRECTIONS.includes(rawDirection as QuestionDirection)) {

@@ -118,6 +118,47 @@ async function main() {
     assert(calls.length === 0, 'the reader was called');
   });
 
+  // Final review I3: a name inside the thing asked about ("Noa's birthday") is no reason to read only that person's
+  // calendars, or to answer that nobody has that name: a birthday sits on the family's or the birthdays calendar.
+  const birthdays = (_d: string, candidates: CalendarEvent[]) => Promise.resolve(candidates.flatMap((c, i) => (/birthday|piano/i.test(c.summary) ? [i] : [])));
+  await check('a thing with a named person: every calendar is read, the person\'s own matches kept when there are any', async () => {
+    const yearOpen = q({ kind: 'open' }, { what: "Noa's birthday", who: { kind: 'person', name: 'Noa', spellings: [] } });
+    const onFamily = deps([ev("Noa's birthday", 'native:me', '2027-02-03', '2027-02-04')], { match: birthdays });
+    const found = await findAnswer(user(null), yearOpen, IL, 'en', onFamily.d);
+    assert(show(found.items.map(i => i.title)) === show(["Noa's birthday"]) && !found.unknownPerson, show(found));
+    assert(show(onFamily.calls[0].ids) === show(ASSIGNMENTS.map(a => a.calendarId)), show(onFamily.calls[0].ids));
+
+    const nobody = deps([ev("Zed's birthday", 'native:me', '2027-02-03', '2027-02-04')], { match: birthdays });
+    const zed = await findAnswer(user(null), q({ kind: 'open' }, { what: "Zed's birthday", who: { kind: 'person', name: 'Zed', spellings: [] } }), IL, 'en', nobody.d);
+    assert(!zed.unknownPerson && zed.items.length === 1, show(zed));
+
+    const both = deps([
+      ev('Piano', 'native:kid', '2026-12-20T12:00:00Z', '2026-12-20T13:00:00Z'),
+      ev('Piano', 'native:dana', '2026-12-21T12:00:00Z', '2026-12-21T13:00:00Z'),
+    ], { match: birthdays });
+    const dana = await findAnswer(user(null), q({ kind: 'open' }, { what: 'piano', direction: 'all', who: { kind: 'person', name: 'Dana', spellings: [] } }), IL, 'en', both.d);
+    assert(dana.items.length === 1 && dana.items[0].whose?.name === 'Dana', show(dana.items));
+  });
+
+  // Final review I5: the summary shows open reminders only (shapeDayReminders drops a done one)
+  await check('a done reminder is not listed; an open one is', async () => {
+    const reminder = (summary: string, done: boolean) =>
+      ev(summary, 'native:me', '2026-12-17T06:00:00Z', '2026-12-17T06:00:00Z', { eventType: 'reminder', reminder: { ownerIsViewer: true, creatorIsViewer: true, done } });
+    const { d } = deps([reminder('Call mom', true), reminder('Pay rent', false)]);
+    const found = await findAnswer(user(null), q(days(['2026-12-17'])), IL, 'en', d);
+    assert(show(found.items.map(i => i.title)) === show(['Pay rent']), show(found.items));
+  });
+
+  // Final review M1 (graded up): the summary leaves out last night's tail that ends before 06:00 (daySpanOf)
+  await check('last night\'s event that ended before 06:00 is not on today; one that runs past 06:00 is', async () => {
+    const { d } = deps([
+      ev('Party', 'native:me', '2026-12-16T20:00:00Z', '2026-12-17T00:30:00Z'), // 22:00-02:30 in Israel
+      ev('Night shift', 'native:me', '2026-12-16T20:00:00Z', '2026-12-17T05:00:00Z'), // 22:00-07:00
+    ]);
+    const found = await findAnswer(user(null), q(days(['2026-12-17'])), IL, 'en', d);
+    assert(show(found.items.map(i => i.title)) === show(['Night shift']), show(found.items));
+  });
+
   await check('a camp from yesterday to tomorrow, asked today: listed on today with its last day', async () => {
     const { d } = deps([ev('Camp', 'native:kid', '2026-12-16', '2026-12-19')]);
     const found = await findAnswer(user(null), q(days(['2026-12-17'])), IL, 'en', d);

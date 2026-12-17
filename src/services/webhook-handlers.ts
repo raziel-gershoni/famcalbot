@@ -1017,8 +1017,9 @@ export async function handleWhatsAppWebhook(
     const commandUserId = from;
     const tgId = user.telegramId;
 
-    // Helper: run command async (fire-and-forget) to avoid webhook timeout
-    const runAsync = (fn: () => Promise<void>, cmdName: string) => {
+    // Helper: run command async (fire-and-forget) to avoid webhook timeout. A linked Telegram chat is told which
+    // command ran, unless `notifyTelegram` is false (a typed question is no command: final review I2).
+    const runAsync = (fn: () => Promise<void>, cmdName: string, { notifyTelegram = true }: { notifyTelegram?: boolean } = {}) => {
       // Return 200 immediately, process command in background
       res.status(200).json({ ok: true });
 
@@ -1037,7 +1038,7 @@ export async function handleWhatsAppWebhook(
       }
 
       fn()
-        .then(() => { if (tgId) notifyTelegramAboutWhatsApp(tgId, cmdName).catch(e => captureError(e, 'wa-tg-notify', {}, 'warning')); })
+        .then(() => { if (tgId && notifyTelegram) notifyTelegramAboutWhatsApp(tgId, cmdName).catch(e => captureError(e, 'wa-tg-notify', {}, 'warning')); })
         .catch(err => console.error(`[WhatsApp] ${cmdName} command error:`, err))
         .finally(() => { if (clearWaTyping) clearWaTyping(); });
     };
@@ -1117,7 +1118,7 @@ export async function handleWhatsAppWebhook(
           const { answerCalendarQuestion } = await import('./calendar-questions/answer');
           const outcome = await answerCalendarQuestion({ user, text, platform: MessagingPlatform.WHATSAPP, chatId: from, source: 'typed' });
           if (outcome !== 'answered') await sendMenu();
-        }, 'question');
+        }, 'question', { notifyTelegram: false });
         return;
       }
       await sendMenu();

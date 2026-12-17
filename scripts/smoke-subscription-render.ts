@@ -700,7 +700,8 @@ async function main() {
     for (const locale of LOCALES) {
       const screen = messages[locale].subscription.screen as Row;
       const keys = leaves(screen);
-      assert(keys.length === 34, `${locale}: ${keys.length} keys in subscription.screen`);
+      // 35 since proAskCalendar, the Pro bullet for asking about one's own calendar (2026-12-17)
+      assert(keys.length === 35, `${locale}: ${keys.length} keys in subscription.screen`);
       // The trial's days left is the home's banner line, said once: the screen has no copy of it, and reads the home's with { count }
       assert(!('trialLeft' in screen), `${locale}: subscription.screen.trialLeft is back (the home's calendarHome.banner.trial says it)`);
       assert(typeof (messages[locale].calendarHome as Row).banner.trial === 'string' && (messages[locale].calendarHome as Row).banner.trial.includes('{count, plural'), `${locale}: calendarHome.banner.trial`);

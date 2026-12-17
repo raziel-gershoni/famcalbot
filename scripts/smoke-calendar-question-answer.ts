@@ -46,7 +46,12 @@ function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError
   const spoken: string[] = [];
   const reads: string[] = [];
   const reports: unknown[] = [];
+  const typing: string[] = [];
   const deps: AnswerDeps = {
+    typing: async chatId => {
+      typing.push(`start:${chatId}`);
+      return () => typing.push(`stop:${chatId}`);
+    },
     access: async () => more.allowed ?? true,
     timezoneOf: async () => 'Asia/Jerusalem',
     read: async text => {
@@ -68,7 +73,7 @@ function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError
       reports.push(error);
     },
   };
-  return { deps, sent, spoken, reads, reports };
+  return { deps, sent, spoken, reads, reports, typing };
 }
 
 /** Every console line a run writes. */
@@ -153,12 +158,15 @@ async function main() {
   });
 
   // The Telegram route
-  const routeFakes = (more: { allowed?: boolean; question?: CalendarQuestion; account?: boolean } = {}) => {
+  const routeFakes = (more: { allowed?: boolean; question?: CalendarQuestion; account?: boolean; held?: Set<string> } = {}) => {
     const f = fakes(more);
     const reminder: string[] = [];
+    const held = more.held ?? new Set<string>();
+    const claims: string[] = [];
     return {
       ...f,
       reminder,
+      claims,
       route: (text: string, chatType = 'private') =>
         routeTypedTelegramText(111, 111, text, 5, chatType, {
           reminderStep: async (_c, _u, t) => {
@@ -166,6 +174,12 @@ async function main() {
           },
           userOf: async () => (more.account === false ? null : user()),
           hasReminderKeyword: t => /remind/i.test(t),
+          claim: async key => {
+            claims.push(key);
+            if (held.has(key)) return null;
+            held.add(key);
+            return () => claims.push(`stopped:${key}`);
+          },
           answerDeps: f.deps,
         }),
     };
@@ -204,6 +218,65 @@ async function main() {
     const r = routeFakes({ account: false });
     await r.route('what do I have thursday');
     assert(r.reads.length === 0 && r.reminder.length === 1, show(r));
+  });
+
+  // Final review C1: the default send on Telegram is the one getBot() client (telegram/bot's getMessagingService); the
+  // factory needs a bot passed and threw on every Telegram send. The client's methods are stubbed: no Telegram call.
+  await check('the default send and the Pro line reach Telegram through the getBot() client', async () => {
+    const { getMessagingService } = await import('../src/services/telegram/bot');
+    const tg = getMessagingService() as unknown as Record<string, unknown>;
+    const got: { chatId: unknown; html: string }[] = [];
+    tg.sendMessage = async (chatId: unknown, html: string) => {
+      got.push({ chatId, html });
+      return 1;
+    };
+    tg.sendTypingIndicator = async () => {};
+    const f = fakes();
+    const { send: _send, ...noSend } = f.deps;
+    const outcome = await answerCalendarQuestion(input(), noSend);
+    assert(outcome === 'answered' && got.length === 1 && got[0].html.includes('Gym TITLEMARK') && f.reports.length === 0, show({ got, reports: f.reports.map(String) }));
+    const r = routeFakes({ allowed: false });
+    const { send: _s2, ...proNoSend } = r.deps;
+    await routeTypedTelegramText(111, 111, 'hi', 9, 'private', {
+      reminderStep: async () => {},
+      userOf: async () => user(),
+      hasReminderKeyword: () => false,
+      claim: async () => () => {},
+      answerDeps: proNoSend,
+    });
+    assert(got.slice(1).length === 1 && got[1].html.includes('Pro plan') && r.reports.length === 0, show({ got: got.length, reports: r.reports.map(String) }));
+  });
+
+  // Final review I1: Telegram redelivers an update it got no answer to; a slow question must not be answered twice
+  await check('a redelivered Telegram message is handled once (the ask: claim), its keep-alive stopped after', async () => {
+    const held = new Set<string>();
+    const first = routeFakes({ held });
+    await first.route('what do I have thursday');
+    const again = routeFakes({ held });
+    await again.route('what do I have thursday');
+    assert(first.sent.length === 1 && first.claims[0] === 'ask:111:5' && first.claims.includes('stopped:ask:111:5'), show(first.claims));
+    assert(again.reads.length === 0 && again.sent.length === 0 && again.reminder.length === 0, show({ reads: again.reads, reminder: again.reminder }));
+  });
+
+  await check('Telegram shows typing while the question is worked on; WhatsApp has its own', async () => {
+    const tg = fakes();
+    await answerCalendarQuestion(input(), tg.deps);
+    assert(show(tg.typing) === show(['start:111', 'stop:111']), show(tg.typing));
+    const notAllowed = fakes({ allowed: false });
+    await answerCalendarQuestion(input(), notAllowed.deps);
+    assert(notAllowed.typing.length === 0, show(notAllowed.typing));
+    const wa = fakes();
+    await answerCalendarQuestion(input({ platform: MessagingPlatform.WHATSAPP, chatId: 'wa-chat' }), wa.deps);
+    assert(wa.typing.length === 0, show(wa.typing));
+  });
+
+  // Final review I2: WhatsApp's runAsync tells a linked Telegram chat which command ran; a typed question is no command,
+  // and "thanks" answered by the menu sent "WhatsApp Command: /question" to Telegram
+  await check('the WhatsApp question runs without the Telegram command notice', async () => {
+    const { readFileSync } = await import('node:fs');
+    const webhook = readFileSync('src/services/webhook-handlers.ts', 'utf8');
+    assert(/runAsync\(async \(\) => \{[\s\S]{0,600}?answerCalendarQuestion[\s\S]{0,400}?\}, 'question', \{ notifyTelegram: false \}\)/.test(webhook), 'the question is run with the notice');
+    assert(/if \(tgId && notifyTelegram\)/.test(webhook), 'runAsync does not honour notifyTelegram');
   });
 
   const failed = results.filter(r => !r.ok);
