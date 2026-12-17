@@ -62,7 +62,7 @@ One function answers a question, given the account, the question's text and the 
    - **No account:** today's behaviour.
    - **Not allowed** (`checkFeatureAccess`): no model call, and today's routes run as now.
      - A reminder-keyword text keeps the reminder route.
-     - Any other text on **Telegram** gets the Pro line with the plans button (Ask in a chat's `proOnly` pattern). We can't tell a question from other text without the AI, so a typed "hi" from Free or Basic gets it too, where today it gets silence.
+     - Any other text on **Telegram** gets the Pro line with the plans button (Ask in a chat's `proOnly` pattern). We can't tell a question from other text without the AI, so a typed "hi" from Free or Basic gets it too, where today it gets silence. At most once every 6 hours a person (owner, 2026-12-17); other texts in that time get silence, as before.
      - On **WhatsApp**, any other text gets today's menu. Plans can't be bought on WhatsApp.
    - **Allowed:** the question reader runs first, on every typed text that reaches step 1, with no word or length filter in code. When it says the text is not a question, today's routes run exactly as now:
      - the reminder route for a reminder-keyword text;
@@ -132,7 +132,7 @@ The Terms and the Privacy Policy name exactly what goes to the AI and what each 
 - **Each question stands alone.** There is no chat history; "and Friday?" is read on its own, as a new question.
 - **The welcome text.** The bot's welcome/help text gets one line saying you can ask about your calendar, typed or by voice. Otherwise nobody will find it.
 - **No filter in code before the reader.** A word list in three languages would be a hardcoded rule that misses questions. The reader's short prompt costs a fraction of a cent.
-- **Free and Basic on Telegram.** Any typed text that isn't a reminder gets the Pro line, where today it gets silence (step 2). Early-adopter mode is on, so nobody sees this for now.
+- **Free and Basic on Telegram.** A typed text that isn't a reminder gets the Pro line, at most once every 6 hours, where today it gets silence (step 2). Early-adopter mode is off, so Free and Basic see it from release.
 - **A voice note with actions and a question.** Both are handled: the actions first, then the answer.
 
 ## 10. Non-goals

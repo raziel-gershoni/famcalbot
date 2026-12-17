@@ -113,6 +113,10 @@ export const REDIS_KEYS = {
   // WA typing indicator (stashed inbound message ID for voice typing)
   waLastMsg: (chatId: string) => `wa:lastmsg:${chatId}`,
 
+  // A question about one's own calendar (src/services/calendar-questions/answer.ts): set when a plan without questions
+  // was shown the Pro line for typed text, so the next comes only after PRO_LINE_GAP_S
+  askCalendarProLine: (userId: number) => `askcal:proline:${userId}`,
+
   // Calendar home, Google reader (src/services/calendar-read/google.ts): the route's range
   // cache, the per-user stamp that invalidates it after a write, the once-a-day "chosen
   // calendars are gone" warning, the per-window fresh=1 limit, and the once-an-hour admin

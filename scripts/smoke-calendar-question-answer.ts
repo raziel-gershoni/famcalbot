@@ -158,10 +158,11 @@ async function main() {
   });
 
   // The Telegram route
-  const routeFakes = (more: { allowed?: boolean; question?: CalendarQuestion; account?: boolean; held?: Set<string> } = {}) => {
+  const routeFakes = (more: { allowed?: boolean; question?: CalendarQuestion; account?: boolean; held?: Set<string>; shown?: Set<number> } = {}) => {
     const f = fakes(more);
     const reminder: string[] = [];
     const held = more.held ?? new Set<string>();
+    const shown = more.shown ?? new Set<number>();
     const claims: string[] = [];
     return {
       ...f,
@@ -179,6 +180,11 @@ async function main() {
             if (held.has(key)) return null;
             held.add(key);
             return () => claims.push(`stopped:${key}`);
+          },
+          proLine: async userId => {
+            if (shown.has(userId)) return false;
+            shown.add(userId);
+            return true;
           },
           answerDeps: f.deps,
         }),
@@ -242,6 +248,7 @@ async function main() {
       userOf: async () => user(),
       hasReminderKeyword: () => false,
       claim: async () => () => {},
+      proLine: async () => true,
       answerDeps: proNoSend,
     });
     assert(got.slice(1).length === 1 && got[1].html.includes('Pro plan') && r.reports.length === 0, show({ got: got.length, reports: r.reports.map(String) }));
@@ -277,6 +284,21 @@ async function main() {
     const webhook = readFileSync('src/services/webhook-handlers.ts', 'utf8');
     assert(/runAsync\(async \(\) => \{[\s\S]{0,600}?answerCalendarQuestion[\s\S]{0,400}?\}, 'question', \{ notifyTelegram: false \}\)/.test(webhook), 'the question is run with the notice');
     assert(/if \(tgId && notifyTelegram\)/.test(webhook), 'runAsync does not honour notifyTelegram');
+  });
+
+  // Owner 2026-12-17: the Pro line for typed text at most once every several hours (6), so chit-chat is not met with
+  // an upsell each time; a reminder still takes the reminder route
+  await check('the Pro line: once in the gap; a second "thanks" gets nothing, a reminder still takes its route', async () => {
+    const shown = new Set<number>();
+    const first = routeFakes({ allowed: false, shown });
+    await first.route('hi');
+    const second = routeFakes({ allowed: false, shown });
+    await second.route('thanks');
+    assert(first.sent.length === 1 && first.sent[0].html.includes('Pro plan'), show(first.sent));
+    assert(second.sent.length === 0 && second.reminder.length === 0, show({ sent: second.sent, reminder: second.reminder }));
+    const remind = routeFakes({ allowed: false, shown });
+    await remind.route('remind me to call mom');
+    assert(remind.reminder.length === 1 && remind.sent.length === 0, show(remind.reminder));
   });
 
   const failed = results.filter(r => !r.ok);

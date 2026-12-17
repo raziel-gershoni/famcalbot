@@ -185,7 +185,24 @@ export interface RouteDeps {
    * of the same message holds it. The claim is never released: it expires, so a redelivery after the answer is skipped too.
    */
   claim?: (key: string) => Promise<(() => void) | null>;
+  /** Whether the Pro line may go to this person now, marking it sent: once in PRO_LINE_GAP_S for typed text. */
+  proLine?: (userId: number) => Promise<boolean>;
   answerDeps?: AnswerDeps;
+}
+
+/** The Pro line for typed text at most once in this many seconds a person (owner 2026-12-17: "once every several hours"). */
+export const PRO_LINE_GAP_S = 6 * 60 * 60;
+
+async function defaultProLine(userId: number): Promise<boolean> {
+  try {
+    const [{ redis }, { REDIS_KEYS }] = await Promise.all([import('../../utils/redis'), import('../../config/redis-keys')]);
+    return (await redis.set(REDIS_KEYS.askCalendarProLine(userId), '1', { nx: true, ex: PRO_LINE_GAP_S })) === 'OK';
+  } catch (error) {
+    // Without Redis the line goes out: one more upsell costs less than none
+    console.warn(`[ask-calendar] user ${userId}: the Pro line's gap could not be checked; sending it`);
+    defaults.report(error, { user_id: userId, stage: 'pro-line-gap' });
+    return true;
+  }
 }
 
 async function defaultClaim(key: string): Promise<(() => void) | null> {
@@ -196,8 +213,9 @@ async function defaultClaim(key: string): Promise<(() => void) | null> {
 /**
  * A typed text in a Telegram chat that is no command, forward or invite (spec §6.1-6.2): in a private chat from an
  * account, the question first; text that is no question, and a reminder from a plan without questions, take the
- * reminder route as before; any other text from such a plan gets the Pro line with the plans button. A group chat and
- * a person with no account take the reminder route alone, as before. Never throws: Telegram would redeliver the update.
+ * reminder route as before; any other text from such a plan gets the Pro line with the plans button, at most once in
+ * PRO_LINE_GAP_S. A group chat and a person with no account take the reminder route alone, as before. Never throws:
+ * Telegram would redeliver the update.
  */
 export async function routeTypedTelegramText(
   chatId: number,
@@ -227,6 +245,10 @@ export async function routeTypedTelegramText(
       if (outcome === 'notQuestion') return await today();
       const isReminder = deps.hasReminderKeyword ?? (await import('../native-reminders/typed-route')).hasReminderKeyword;
       if (isReminder(text)) return await today();
+      if (!(await (deps.proLine ?? defaultProLine)(user.id))) {
+        console.log(`[ask-calendar] user ${user.id}: source=typed platform=telegram not on a plan with ask_in_chat; the Pro line went out in the last ${PRO_LINE_GAP_S / 3600} h`);
+        return;
+      }
       await sendProOnly(user, chatId, deps.answerDeps);
     } finally {
       stopClaim();
