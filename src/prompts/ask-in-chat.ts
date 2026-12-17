@@ -24,43 +24,49 @@ export interface AskWindowPromptInput {
   mention: string;
 }
 
+/** The day, time and person fields of a window answer, shared by Ask in a chat and the questions about one's own
+ * calendar (src/prompts/calendar-question.ts); parsed by parseWindowFields and parseAskWho (ask-in-chat/window.ts). */
+export const WINDOW_FIELD_PROPERTIES = {
+  date: { type: ['string', 'null'], description: 'yyyy-MM-dd' },
+  lastDate: { type: ['string', 'null'], description: 'yyyy-MM-dd, the last day of a run of days' },
+  hebrewDate: {
+    anyOf: [
+      {
+        type: 'object',
+        properties: {
+          day: { type: 'integer' },
+          month: { type: 'string', enum: [...HEBREW_MONTHS] },
+          year: { type: ['integer', 'null'] },
+        },
+        required: ['day', 'month'],
+      },
+      { type: 'null' },
+    ],
+  },
+  time: { type: ['string', 'null'], description: 'HH:mm' },
+  until: { type: ['string', 'null'], description: 'HH:mm' },
+  partOfDay: { anyOf: [{ type: 'string', enum: ['morning', 'afternoon', 'evening', 'night'] }, { type: 'null' }] },
+  who: {
+    anyOf: [
+      {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['me', 'partner', 'kids', 'family', 'everyone', 'person'] },
+          name: { type: ['string', 'null'], description: 'kind "person" only: the name as the messages write it' },
+          spellings: { type: 'array', items: { type: 'string' }, description: 'kind "person" only: the same name in the other alphabets' },
+        },
+        required: ['kind', 'name', 'spellings'],
+      },
+      { type: 'null' },
+    ],
+  },
+} as const;
+
 /** The JSON the model answers with (Gemini's responseJsonSchema). The parser checks every rule again. */
 export const ASK_WINDOW_SCHEMA = {
   type: 'object',
   properties: {
-    date: { type: ['string', 'null'], description: 'yyyy-MM-dd' },
-    lastDate: { type: ['string', 'null'], description: 'yyyy-MM-dd, the last day of a run of days' },
-    hebrewDate: {
-      anyOf: [
-        {
-          type: 'object',
-          properties: {
-            day: { type: 'integer' },
-            month: { type: 'string', enum: [...HEBREW_MONTHS] },
-            year: { type: ['integer', 'null'] },
-          },
-          required: ['day', 'month'],
-        },
-        { type: 'null' },
-      ],
-    },
-    time: { type: ['string', 'null'], description: 'HH:mm' },
-    until: { type: ['string', 'null'], description: 'HH:mm' },
-    partOfDay: { anyOf: [{ type: 'string', enum: ['morning', 'afternoon', 'evening', 'night'] }, { type: 'null' }] },
-    who: {
-      anyOf: [
-        {
-          type: 'object',
-          properties: {
-            kind: { type: 'string', enum: ['me', 'partner', 'kids', 'family', 'everyone', 'person'] },
-            name: { type: ['string', 'null'], description: 'kind "person" only: the name as the messages write it' },
-            spellings: { type: 'array', items: { type: 'string' }, description: 'kind "person" only: the same name in the other alphabets' },
-          },
-          required: ['kind', 'name', 'spellings'],
-        },
-        { type: 'null' },
-      ],
-    },
+    ...WINDOW_FIELD_PROPERTIES,
     language: { anyOf: [{ type: 'string', enum: ['he', 'en', 'ru', 'other'] }, { type: 'null' }] },
   },
   required: ['date', 'lastDate', 'hebrewDate', 'time', 'until', 'partOfDay', 'who', 'language'],

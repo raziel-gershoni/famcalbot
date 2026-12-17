@@ -77,7 +77,7 @@ type Raw = Record<string, unknown>;
 const field = (raw: Raw, key: string): unknown => (raw[key] === undefined ? null : raw[key]);
 
 /** The model's answer as a JSON object, or an AskWindowError. */
-function readObject(text: string): Raw {
+export function readObject(text: string): Raw {
   let raw: unknown;
   try {
     raw = JSON.parse(text.trim());
@@ -92,8 +92,21 @@ function readObject(text: string): Raw {
  * The model's answer, checked (spec §5.1): `today` is 'yyyy-MM-dd' in the person's zone. Throws AskWindowError for an
  * answer that breaks the schema or a rule; returns noDate for nothing usable, tooManyDays for a run over MAX_DAYS.
  */
+/** How many days a question may span, and how far back and ahead its days may be. */
+export type WindowLimits = { maxDays: number; daysBack: number; daysAhead: number };
+
 export function parseAskWindow(text: string, today: DayKey): AskWindow {
-  const r = readObject(text);
+  const window = parseWindowFields(readObject(text), today, { maxDays: MAX_DAYS, daysBack: DAYS_BACK, daysAhead: DAYS_AHEAD });
+  // Ask in a chat answers a day past its bounds, or a Hebrew date that year lacks, as it answers no day at all
+  return window.kind === 'outOfRange' ? { kind: 'noDate' } : window;
+}
+
+/**
+ * The day fields of a model's answer (date, lastDate, hebrewDate, time, until, partOfDay), shared by Ask in a chat and
+ * the questions about one's own calendar (src/services/calendar-questions/read.ts): noDate is no day given; outOfRange is a
+ * day past `limits`, or a Hebrew date with no such day within the search. Throws AskWindowError naming a field, never a value.
+ */
+export function parseWindowFields(r: Raw, today: DayKey, limits: WindowLimits): AskWindow | { kind: 'outOfRange' } {
   const date = field(r, 'date');
   const lastDate = field(r, 'lastDate');
   const hebrewDate = field(r, 'hebrewDate');
@@ -115,7 +128,7 @@ export function parseAskWindow(text: string, today: DayKey): AskWindow {
     if (!read.date) throw new AskWindowError('"hebrewDate" is not a day from 1 to 30 and a month from the list');
     first = resolveSpokenHebrewDate(read.date, today);
     // That year has no such day (30 Cheshvan in a short year), or none comes within the search: no day to check.
-    if (first === null) return { kind: 'noDate' };
+    if (first === null) return { kind: 'outOfRange' };
   }
   if (first === null) return { kind: 'noDate' };
 
@@ -123,10 +136,10 @@ export function parseAskWindow(text: string, today: DayKey): AskWindow {
   if (last < first) throw new AskWindowError('"lastDate" is before the first day');
   const days: DayKey[] = [first];
   while (days[days.length - 1] < last) {
-    if (days.length === MAX_DAYS) return { kind: 'tooManyDays' };
+    if (days.length === limits.maxDays) return { kind: 'tooManyDays' };
     days.push(nextDate(days[days.length - 1]));
   }
-  if (first < addDaysToDate(today, -DAYS_BACK) || last > addDaysToDate(today, DAYS_AHEAD)) return { kind: 'noDate' };
+  if (first < addDaysToDate(today, -limits.daysBack) || last > addDaysToDate(today, limits.daysAhead)) return { kind: 'outOfRange' };
 
   let range: AskRange = { kind: 'day' };
   if (typeof time === 'string') {
@@ -204,7 +217,7 @@ export interface ReadAskWindowResult {
 }
 
 /** The prompt's dates: today and the 20 days after it, each with its English weekday (read as the UTC day it names). */
-function nextDates(today: DayKey): { day: string; weekday: string }[] {
+export function nextDates(today: DayKey): { day: string; weekday: string }[] {
   const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
   return Array.from({ length: 21 }, (_, i) => {
     const day = addDaysToDate(today, i);
