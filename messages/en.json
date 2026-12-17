@@ -1503,6 +1503,7 @@
     "start": {
       "welcome": "👋 <b>Welcome to ZeHayom, {name}!</b>",
       "tapButton": "Tap the button below to open your dashboard:",
+      "askCalendar": "You can also ask me what’s on your calendar, typed or by voice, like “When is the dentist?” (on the Pro plan).",
       "chooseBoard": "Choose your dashboard:",
       "dashboard": "Open Dashboard",
       "userDashboard": "📱 User Dashboard",
@@ -1945,7 +1946,7 @@
       "openSettings": "Open Settings"
     },
     "whatsapp": {
-      "welcome": "Welcome to ZeHayom, {name}! 👋\n\nSend me a voice note about what’s coming up, and I’ll add it to your family calendar. In the morning, a short message arrives: tap it to get the family’s day and the voice show. Reminders and adding from a photo are on Telegram for now.",
+      "welcome": "Welcome to ZeHayom, {name}! 👋\n\nSend me a voice note about what’s coming up, and I’ll add it to your family calendar. You can also ask me what’s on it, typed or by voice, like “When is the dentist?” (on the Pro plan). In the morning, a short message arrives: tap it to get the family’s day and the voice show. Reminders and adding from a photo are on Telegram for now.",
       "linkTelegramPrompt": "Already on Telegram? Tap below to start the linking process, or send /connect in the Telegram bot.",
       "linkTelegramButton": "Link Telegram",
       "linkSuccess": "Accounts linked! Your Telegram and WhatsApp are now connected. 🎉",
@@ -2131,6 +2132,7 @@
       "proEverything": "Everything in Basic, with unlimited calendars",
       "proVoice": "Add events by voice",
       "proReminders": "Reminders and event alerts",
+      "proAskCalendar": "Asking ZeHayom about your calendar",
       "proAskInChat": "Asking when you’re free from another chat, on Telegram",
       "agreeAndPay": "I agree to the Terms, pay",
       "seller": "Sold by {name}.",
@@ -2565,7 +2567,7 @@
           "blocks": [
             [
               "To run the features you use: your calendar, reminders, briefings and the voice show, notifications in your browser, weather, Hebrew dates and zmanim, the Shabbat and Yom Tov pause, sharing with your partner, sending copies of events, and your Google connection.",
-              "To understand what you send the bot: voice notes, photos, PDFs, forwarded messages, typed reminders, and the message you ask about when you mention the bot in another chat.",
+              "To understand what you send the bot: voice notes, photos, PDFs, forwarded messages, typed reminders and questions, and the message you ask about when you mention the bot in another chat.",
               "To apply your plan’s limits, and to handle payments and refunds.",
               "To answer you, fix problems, and keep ZeHayom safe from misuse."
             ],
@@ -2606,8 +2608,8 @@
               {
                 "text": "**Google Gemini (our AI).** It receives:",
                 "items": [
-                  "your voice notes, photos, PDFs, forwarded messages and typed reminders, and a message you ask about in another chat with your mention, so it can understand them;",
-                  "your calendar names, your family members’ names and your recent events, so it can match what you ask;",
+                  "your voice notes, photos, PDFs, forwarded messages, typed reminders and questions, and a message you ask about in another chat with your mention, so it can understand them;",
+                  "your calendar names, your family members’ names and your events (for a question, from three months back to a year ahead), so it can match what you ask;",
                   "for briefings and the voice show: your name, how to address you, your family members’ names, your events, your calendar culture, your notes for the AI and the day’s weather;",
                   "the text it reads aloud."
                 ],
@@ -2837,6 +2839,7 @@
             [
               "reminders and event alerts (an account made on zehayom.app can get them as notifications in the browser until it connects Telegram);",
               "adding events from photos, PDFs and forwarded messages;",
+              "asking the bot what’s on your calendar and when;",
               "asking when you’re free from another chat;",
               "sending a copy of an event;",
               "paying for a plan."
@@ -2883,7 +2886,7 @@
                   "no reminders;",
                   "no adding events by voice, photo, PDF or forwarded message;",
                   "no Copy to Google;",
-                  "no asking when you’re free from another chat."
+                  "no asking the bot about your calendar, or when you’re free from another chat."
                 ]
               },
               {
@@ -2894,7 +2897,7 @@
                   "no reminders;",
                   "no adding events by voice, photo, PDF or forwarded message;",
                   "no Copy to Google;",
-                  "no asking when you’re free from another chat."
+                  "no asking the bot about your calendar, or when you’re free from another chat."
                 ]
               },
               {
@@ -2904,7 +2907,7 @@
                   "reminders;",
                   "adding events by voice, photo, PDF or forwarded message;",
                   "Copy to Google;",
-                  "asking when you’re free from another chat."
+                  "asking the bot about your calendar, and when you’re free from another chat."
                 ]
               }
             ],
@@ -2954,7 +2957,7 @@
           "blocks": [
             "ZeHayom uses AI to:",
             [
-              "understand voice notes, photos, PDFs and forwarded messages, and the day and the people you ask about in another chat;",
+              "understand voice notes, photos, PDFs and forwarded messages, the questions you ask the bot, and the day and the people you ask about in another chat;",
               "write your briefings and the voice show;",
               "read them aloud. The voices in voice briefings, the voice show and spoken replies are made by AI."
             ],

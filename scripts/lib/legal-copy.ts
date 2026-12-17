@@ -2,7 +2,8 @@
 // docs/superpowers/specs/2026-11-27-send-event-copy-design.md, "Privacy Policy and Terms"): the owner approved the first
 // wording on 2026-11-27 ("legal ok") and, the same day, the legal review's changes ("ok"). Where each sentence goes in
 // messages/<lang>.json and what it says; smoke-event-copy-legal holds the messages to it. The Telegram processor's string
-// is pinned whole by legal-ask.ts's A4, the use and EU/UK contract lines by legal-push.ts's P3 and P13.
+// is pinned whole by legal-ask.ts's A4, the use and EU/UK contract lines by legal-push.ts's P3 and P13. C8 sits after the calendar
+// questions' service item (legal-questions.ts Q1, 2026-12-17).
 //
 // The texts are binding, owner-approved wording (CLAUDE.md): they change only on the owner's word, in all three languages
 // at once, with a new LEGAL_UPDATED (src/site/legal.ts). Russian is written here with plain spaces (see legal-ask.ts).
@@ -19,7 +20,7 @@ export const COPY_LEGAL: Record<Locale, PushLegalOp[]> = {
     { id: 'C5', doc: 'privacy', path: 'rights.blocks.9.1', kind: 'item', shifts: "cards you sent with Send a cop", text: "copies other people made of your events, from cards you or your partner sent them, which are theirs;" },
     { id: 'C6', doc: 'terms', path: 'service.blocks.1.4', kind: 'item', shifts: "lets you share calendars with ", text: "lets you send a copy of an event to anyone on Telegram;" },
     { id: 'C7', doc: 'terms', path: 'account.blocks.0.0', kind: 'whole', text: "You’re responsible for what you add and the copies you send, including details about your children, your partner and other family members. Add and send only what you have the right to share." },
-    { id: 'C8', doc: 'terms', path: 'service.blocks.4.3', kind: 'item', shifts: "paying for a plan.", text: "sending a copy of an event;" },
+    { id: 'C8', doc: 'terms', path: 'service.blocks.4.4', kind: 'item', shifts: "paying for a plan.", text: "sending a copy of an event;" },
     { id: 'C9', doc: 'privacy', path: 'rights.blocks.9.2', kind: 'item', shifts: "feedback that already reached ", text: "cards you sent with Send a copy, and notices that named you in another person’s chat with the bot, which stay in Telegram;" },
     { id: 'C10', doc: 'privacy', path: 'retention.blocks.0.10', kind: 'item', text: "**Copies of events:** the record of each copy you send, until your account, or the account whose calendar holds the event, is deleted. If you copied one, your link to that record goes when your account is deleted." },
     { id: 'C11', doc: 'privacy', path: 'rights.blocks.7.0', kind: 'insert', before: "your sign-in methods", text: "the records of copies of events you sent and your link to the ones you took," },
@@ -38,7 +39,7 @@ export const COPY_LEGAL: Record<Locale, PushLegalOp[]> = {
     { id: 'C5', doc: 'privacy', path: 'rights.blocks.9.1', kind: 'item', shifts: "כרטיסים ששלחתם עם ״שליחת עותק״", text: "עותקים שאנשים אחרים העתיקו מהאירועים שלכם, מכרטיסים ששלחתם להם אתם או בן או בת הזוג, שהם שלהם;" },
     { id: 'C6', doc: 'terms', path: 'service.blocks.1.4', kind: 'item', shifts: "מאפשר לשתף יומנים עם בן או בת ", text: "מאפשר לשלוח עותק של אירוע לכל אחד בטלגרם;" },
     { id: 'C7', doc: 'terms', path: 'account.blocks.0.0', kind: 'whole', text: "אתם אחראים למה שאתם מוסיפים ולעותקים שאתם שולחים, כולל פרטים על הילדים שלכם, על בן או בת הזוג ועל בני משפחה אחרים. הוסיפו ושלחו רק מידע שיש לכם זכות לשתף." },
-    { id: 'C8', doc: 'terms', path: 'service.blocks.4.3', kind: 'item', shifts: "תשלום על מסלול.", text: "שליחת עותק של אירוע;" },
+    { id: 'C8', doc: 'terms', path: 'service.blocks.4.4', kind: 'item', shifts: "תשלום על מסלול.", text: "שליחת עותק של אירוע;" },
     { id: 'C9', doc: 'privacy', path: 'rights.blocks.9.2', kind: 'item', shifts: "משוב שכבר הגיע אלינו כהודעות ב", text: "כרטיסים ששלחתם עם ״שליחת עותק״, והודעות שהזכירו את השם שלכם בצ׳אט של מישהו אחר עם הבוט, שנשארים בטלגרם;" },
     { id: 'C10', doc: 'privacy', path: 'retention.blocks.0.10', kind: 'item', text: "**עותקים של אירועים:** הרישום של כל עותק ששולחים נשמר עד שהחשבון שלכם, או החשבון שביומן שלו נמצא האירוע, נמחק. אם העתקתם עותק, הקישור שלכם לרישום נמחק כשהחשבון שלכם נמחק." },
     { id: 'C11', doc: 'privacy', path: 'rights.blocks.7.0', kind: 'insert', before: "את דרכי הכניסה", text: "את הרישומים של עותקים ששלחתם ואת הקישור שלכם לעותקים שהעתקתם," },
@@ -57,7 +58,7 @@ export const COPY_LEGAL: Record<Locale, PushLegalOp[]> = {
     { id: 'C5', doc: 'privacy', path: 'rights.blocks.9.1', kind: 'item', shifts: "карточки, которые вы отправили", text: "копии ваших событий, которые сделали другие люди по карточкам от вас или вашего партнёра: это их события;" },
     { id: 'C6', doc: 'terms', path: 'service.blocks.1.4', kind: 'item', shifts: "позволяет делиться календарями", text: "позволяет отправить копию события в любой чат Telegram;" },
     { id: 'C7', doc: 'terms', path: 'account.blocks.0.0', kind: 'whole', text: "Вы отвечаете за то, что добавляете, и за копии, которые отправляете, в том числе за сведения о ваших детях, партнёре и других членах семьи. Добавляйте и отправляйте только то, чем вы вправе делиться." },
-    { id: 'C8', doc: 'terms', path: 'service.blocks.4.3', kind: 'item', shifts: "оплата тарифа.", text: "отправка копии события;" },
+    { id: 'C8', doc: 'terms', path: 'service.blocks.4.4', kind: 'item', shifts: "оплата тарифа.", text: "отправка копии события;" },
     { id: 'C9', doc: 'privacy', path: 'rights.blocks.9.2', kind: 'item', shifts: "отзывы, которые уже пришли нам", text: "карточки, которые вы отправили через «Отправить копию», и уведомления с вашим именем в чате другого человека с ботом: они остаются в Telegram;" },
     { id: 'C10', doc: 'privacy', path: 'retention.blocks.0.10', kind: 'item', text: "**Копии событий:** запись о каждой отправленной вами копии хранится, пока не будет удалён ваш аккаунт или аккаунт, в календаре которого находится событие. Если копию взяли вы, ваша связь с этой записью удаляется вместе с вашим аккаунтом." },
     { id: 'C11', doc: 'privacy', path: 'rights.blocks.7.0', kind: 'insert', before: "способы входа", text: "записи об отправленных вами копиях событий и вашу связь с копиями, которые вы взяли," },

@@ -35,7 +35,7 @@ export async function sendWelcome(
 
   if (user.isAdmin) {
     const adminUrl = buildUrl(`/${locale}/admin-panel?user_id=${user.telegramId ?? user.id}`);
-    const message = `${welcome}\n\n${t.start.chooseBoard}\n\n${links}`;
+    const message = `${welcome}\n\n${t.start.askCalendar}\n\n${t.start.chooseBoard}\n\n${links}`;
 
     await service.sendMessage(chatId, message, {
       format: MessageFormat.HTML,
@@ -69,7 +69,8 @@ export async function sendWelcome(
   }
 
   // Returning user: simple dashboard button
-  const message = `${welcome}\n\n${t.start.tapButton}\n\n${links}`;
+  // One line saying the bot answers questions about the calendar (calendar questions spec §9)
+  const message = `${welcome}\n\n${t.start.askCalendar}\n\n${t.start.tapButton}\n\n${links}`;
 
   await service.sendMessage(chatId, message, {
     format: MessageFormat.HTML,

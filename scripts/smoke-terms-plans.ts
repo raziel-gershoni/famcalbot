@@ -7,7 +7,9 @@
 //  - N2 each plan's numbers (Free, Basic, Pro, in that order): its lines hold exactly the limits that aren't unlimited,
 //    text then voice summaries then calendars (an unlimited one is words, never a number).
 //  - N3 each plan's features: its last four lines are reminders, adding events (voice, photo, PDF, a forward), Copy
-//    to Google and asking from another chat (Ask FamCal in a chat, Pro only since 2026-11-20), each one "no ..." exactly when the plan table leaves it off.
+//    to Google and asking (the askInChat flag: asking the bot about your calendar, since 2026-12-17, and asking from
+//    another chat, Pro only since 2026-11-20), each one "no ..." exactly when the plan table leaves it off; the asking
+//    line names both.
 //  - N4 the bot's copy that states the trial (the /terms reply) says TRIAL_DURATION_DAYS, and the trial's end notice
 //    lists the Free plan's limits, in each language (the final review's M-6).
 //  - N5 the refund window is one constant, REFUND_WINDOW_DAYS (src/lib/refund-eligibility.ts): every text that states it
@@ -91,6 +93,23 @@ check('N3 each plan\'s features in the Terms (reminders, adding events, Copy to 
         const off = OFF[locale].test(lines[j].trim());
         assert(off === !PLAN_CONFIGS[id].limits[flag], `${locale} ${id}: "${lines[j]}" for ${flag}, the table has it ${PLAN_CONFIGS[id].limits[flag] ? 'on' : 'off'}`);
       });
+    });
+  }
+});
+
+/** The askInChat flag's line names both of its features: a question about your calendar, and asking from another chat. */
+const ASKING: Record<Locale, [RegExp, RegExp]> = {
+  en: [/about your calendar/, /from another chat/],
+  he: [/על היומן/, /צ׳אט אחר/],
+  ru: [/о\s?вашем календаре/, /из другого чата/],
+};
+
+check('N3b each plan\'s asking line names both questions it covers (about your calendar, from another chat), in en, he and ru', () => {
+  for (const locale of LOCALES) {
+    const { plans } = termsPlans(locale);
+    ORDER.forEach((id, i) => {
+      const line = plans[i].items[plans[i].items.length - 1];
+      for (const want of ASKING[locale]) assert(want.test(line), `${locale} ${id}: "${line}" does not say ${want}`);
     });
   }
 });
