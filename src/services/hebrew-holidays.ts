@@ -272,7 +272,21 @@ export function nextHoliday(after: string, lang: string, maxDays: number = NEXT_
  */
 export async function getHolidaysForDate(date: Date, language: string, timezone: string): Promise<string[]> {
   const day = date.toLocaleDateString('en-CA', { timeZone: timezone }); // en-CA gives yyyy-MM-dd
-  return holidaysInRange(day, day, language)[day]?.filter(h => !PARASHA_KINDS.has(h.kind)).map(h => h.title) ?? [];
+  return summaryHolidays(day, day, language)[day]?.map(h => h.title) ?? [];
+}
+
+/**
+ * The holidays the summaries name, from `from` to `to` (inclusive): holidaysInRange on Israel's schedule without the
+ * weekly portion and its special Shabbat. The summaries' day (getHolidaysForDate) and the answers about one's own
+ * calendar (src/services/calendar-questions/find.ts) read it. Only days with such a holiday have a key.
+ */
+export function summaryHolidays(from: string, to: string, language: string): Record<string, Holiday[]> {
+  const days: Record<string, Holiday[]> = {};
+  for (const [day, list] of Object.entries(holidaysInRange(from, to, language))) {
+    const kept = list.filter(h => !PARASHA_KINDS.has(h.kind));
+    if (kept.length > 0) days[day] = kept;
+  }
+  return days;
 }
 
 /**

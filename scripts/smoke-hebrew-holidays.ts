@@ -42,9 +42,10 @@ type Mod = {
   holidaysInRange: (from: string, to: string, lang: string) => Record<string, Holiday[]>;
   holidayNameKey: (desc: string, locale: string) => { id: string; args: Record<string, string> };
   getHolidaysForDate: (date: Date, language: string, timezone: string) => Promise<string[]>;
+  summaryHolidays: (from: string, to: string, lang: string) => Record<string, Holiday[]>;
 };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { holidaysInRange, getHolidaysForDate, holidayNameKey } = require('../src/services/hebrew-holidays') as Mod;
+const { holidaysInRange, getHolidaysForDate, holidayNameKey, summaryHolidays } = require('../src/services/hebrew-holidays') as Mod;
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { HebrewCalendar, flags } = require('@hebcal/core') as {
   HebrewCalendar: { calendar: (options: object) => HebcalEvent[] };
@@ -373,6 +374,15 @@ async function main() {
     } finally {
       if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
     }
+  });
+
+  await check('summaryHolidays: the holidays of a range without the weekly portion or a special Shabbat', () => {
+    const range = summaryHolidays('2026-09-10', '2026-10-10', 'en');
+    assertEqual(range['2026-10-10'], undefined, 'a Shabbat with only a parasha has no key');
+    assertEqual(range['2026-09-19'], undefined, 'Shabbat Shuva is left out');
+    assertEqual(range['2026-09-12']?.map(h => h.title), ['Rosh Hashana 5787'], 'Rosh Hashana is kept');
+    const all = Object.values(range).flat();
+    assertEqual(all.filter(h => PARASHA_KINDS.includes(h.kind)).length, 0, 'no parasha kind in the range');
   });
 
   await check("getHolidaysForDate reads the user's local day: 22:30Z on the 11th is the 12th in Jerusalem", async () => {

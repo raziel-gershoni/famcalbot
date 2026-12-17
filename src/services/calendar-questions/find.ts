@@ -1,0 +1,222 @@
+/**
+ * What a question about one's own calendar asks for (spec docs/superpowers/specs/2026-12-17-calendar-questions-design.md
+ * §6.5-6.6): the summary's calendars narrowed to the asked person, read by the summaries' on-demand reader over the
+ * window, the holidays the summary adds, a range within the day, the series rule, and the matcher for a thing. It writes
+ * nothing and words nothing: text.ts does.
+ */
+
+import type { CalendarEvent, UserConfig } from '../../types';
+import type { DayKey } from '../calendar-read/types';
+import type { Locale } from '../../utils/locale';
+import { addDaysToDate, localDate, nextDate, startOfLocalDay } from '../../utils/day-events';
+import { isAllDayEvent, isBirthdayEvent, isReminderEvent } from '../../utils/event-formatter';
+import type { Holiday } from '../hebrew-holidays';
+import { askedLines, peopleOf, type Person } from '../ask-in-chat/people';
+import { windowOf, type BusyDeps } from '../ask-in-chat/busy';
+import { localSpan } from '../voice/event-lines';
+import { collapseSeries, matchAll } from '../voice/match-all';
+import { OPEN_DAYS_NO_THING, QUESTION_LIMITS, type AskedQuestion } from './types';
+
+export type AnswerKind = 'event' | 'reminder' | 'birthday' | 'holiday';
+
+export interface AnswerItem {
+  /** The item's first day inside the window. */
+  day: DayKey;
+  /** HH:mm on the person's clock; null for an all-day item and for one that began on an earlier day. */
+  startTime: string | null;
+  title: string;
+  /** Whose calendar it is on when it isn't the asker's own; null for the asker's and for a calendar that is no one's. */
+  whose: Person | null;
+  kind: AnswerKind;
+  /** A birthday's age, or a Hebrew anniversary's year count (the reader's `anniversary`). */
+  age?: number;
+  /** The last day of an item that runs past `day`. */
+  lastDay?: DayKey;
+}
+
+export interface FoundAnswer {
+  /** The days read: the asked ones, or the open window's. */
+  from: DayKey;
+  to: DayKey;
+  items: AnswerItem[];
+  /** Google could not be read in time, or at all: the answer holds the FamCal part only. */
+  googleGap: boolean;
+  /** A name was asked that no line answers: nothing was read. */
+  unknownPerson: boolean;
+  /** Candidates left out of the matcher past MATCH_CANDIDATES_MAX. */
+  candidatesCut: number;
+}
+
+/** At most this many candidates go to the matcher: those nearest to now. */
+export const MATCH_CANDIDATES_MAX = 1500;
+
+/** The summaries' holidays of a range (summaryHolidays). */
+export type HolidaysFn = (from: string, to: string, lang: string) => Record<string, Holiday[]>;
+export type MatchFn = (description: string, candidates: CalendarEvent[], language: string, now: Date, tz: string) => Promise<number[]>;
+
+export interface FindDeps extends BusyDeps {
+  holidays?: HolidaysFn;
+  match?: MatchFn;
+  now?: Date;
+}
+
+/** The failures the digest reader throws when only Google failed and no FamCal item was read. */
+const GOOGLE_FAILURES = new Set(['GOOGLE_FETCH_FAILED', 'GOOGLE_TOKEN_EXPIRED', 'GOOGLE_INSUFFICIENT_SCOPES']);
+
+interface Plan {
+  from: DayKey;
+  to: DayKey;
+  /** Keep only items still going at now (an open window ahead). */
+  fromNow?: boolean;
+  /** Keep only items that began before now (the last time). */
+  beforeNow?: boolean;
+  /** A range within each asked day. */
+  ranges?: { start: number; end: number }[];
+  /** The series rule of an open window. */
+  collapse?: 'first' | 'last';
+}
+
+function planOf(question: AskedQuestion, today: DayKey, tz: string): Plan | null {
+  const { window } = question;
+  if (window.kind === 'days') {
+    const from = window.days[0];
+    const to = window.days[window.days.length - 1];
+    return window.range.kind === 'day' ? { from, to } : { from, to, ranges: window.days.map(day => windowOf(window.range, day, tz)) };
+  }
+  if (window.kind !== 'open') return null;
+  const back = question.direction === 'last';
+  const span = question.what ? (back ? QUESTION_LIMITS.daysBack : QUESTION_LIMITS.daysAhead) : OPEN_DAYS_NO_THING - 1;
+  return back
+    ? { from: addDaysToDate(today, -span), to: today, beforeNow: true, collapse: 'last' }
+    : { from: today, to: addDaysToDate(today, span), fromNow: true, collapse: 'first' };
+}
+
+/** An item's [start, end) instants: an all-day one from its first day's start to its (exclusive) end day's start. */
+function instantsOf(event: CalendarEvent, tz: string): { start: number; end: number } {
+  if (isAllDayEvent(event)) {
+    const end = event.end && !event.end.includes('T') && event.end > event.start ? event.end : nextDate(event.start);
+    return { start: startOfLocalDay(event.start, tz).getTime(), end: startOfLocalDay(end, tz).getTime() };
+  }
+  const start = Date.parse(event.start);
+  const end = Date.parse(event.end || event.start);
+  return { start, end: Number.isNaN(end) || end < start ? start : end };
+}
+
+/** Whether [start, end) touches [from, to); an item with no length touches it when it falls inside. */
+const touches = (s: { start: number; end: number }, from: number, to: number) =>
+  s.start === s.end ? s.start >= from && s.start < to : s.start < to && s.end > from;
+
+/**
+ * The items `question` asks for in `user`'s calendars, on `tz`'s clock, the people named in `locale`. Throws as the
+ * digest reader does, except when only Google failed: then the answer is the rest, with `googleGap`. The matcher's
+ * failure (MatchAllError) is thrown.
+ */
+export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: string, locale: Locale, deps: FindDeps = {}): Promise<FoundAnswer> {
+  const now = deps.now ?? new Date();
+  const today = localDate(now, tz);
+  const plan = planOf(question, today, tz);
+  const empty = (from: DayKey, to: DayKey, more: Partial<FoundAnswer> = {}): FoundAnswer => ({
+    from, to, items: [], googleGap: false, unknownPerson: false, candidatesCut: 0, ...more,
+  });
+  if (!plan) return empty(today, today);
+
+  const reader = deps.reader ?? (await import('../calendar-read/digest'));
+  const calendarsOf = deps.calendarsOf ?? (await import('../calendar-provider')).getCalendarsWithOwners;
+  const partnerOf =
+    deps.partnerOf ?? (async (u: UserConfig) => (await import('../native-reminders/ownership')).getActivePartnerSummary(u.id, u.pairingId ?? null));
+  const [{ assignments, partnerOwned }, partner] = await Promise.all([calendarsOf(user), partnerOf(user)]);
+  const people = peopleOf({ assignments, partnerOwned, me: user, partner, locale });
+  const asked = askedLines(question.who, people);
+  if (question.who?.kind === 'person' && asked.keys === null && asked.log === 'person-none') {
+    return empty(plan.from, plan.to, { unknownPerson: true });
+  }
+  const picked = asked.keys ? people.filter(p => asked.keys!.has(p.key)) : null;
+  const ids = picked ? [...new Set(picked.flatMap(p => p.calendarIds))] : assignments.map(a => a.calendarId);
+
+  const readStart = startOfLocalDay(plan.from, tz);
+  const readEnd = new Date(startOfLocalDay(nextDate(plan.to), tz).getTime() - 1);
+  let events: CalendarEvent[];
+  let googleGap = false;
+  try {
+    const read = await reader.readLookaheadEvents(user, readStart, readEnd, tz, ids, reader.DEFAULT_ON_DEMAND_READ);
+    events = [...read];
+    googleGap = Boolean(read.googleGap);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (!GOOGLE_FAILURES.has(message)) throw error;
+    console.warn(`[ask-calendar] user ${user.id}: Google could not be read (${message}); answering without it`);
+    events = [];
+    googleGap = true;
+  }
+
+  // The holidays the summary adds (claude.ts: Jewish culture, summaryHolidays), never one person's.
+  const holidays = new Set<CalendarEvent>();
+  if (user.culture === 'jewish' && !picked) {
+    // Imported lazily: hebcal loads only where it is needed (the smokes inject `holidays`).
+    const byDay = (deps.holidays ?? (await import('../hebrew-holidays')).summaryHolidays)(plan.from, plan.to, locale);
+    for (const [day, list] of Object.entries(byDay)) {
+      for (const holiday of list) {
+        const item: CalendarEvent = { summary: holiday.title, start: day, end: nextDate(day), calendarName: '', calendarId: 'holiday' };
+        holidays.add(item);
+        events.push(item);
+      }
+    }
+  }
+
+  const nowMs = now.getTime();
+  let kept = events.filter(event => {
+    if (!event.start) return false;
+    const s = instantsOf(event, tz);
+    if (Number.isNaN(s.start) || !touches(s, readStart.getTime(), readEnd.getTime() + 1)) return false;
+    if (plan.fromNow && !(s.start === s.end ? s.start >= nowMs : s.end > nowMs)) return false;
+    if (plan.beforeNow && s.start >= nowMs) return false;
+    if (plan.ranges && !plan.ranges.some(r => touches(s, r.start, r.end))) return false;
+    return true;
+  });
+  if (plan.collapse) kept = collapseSeries(kept, plan.collapse);
+  const startOf = (event: CalendarEvent) => instantsOf(event, tz).start;
+  kept.sort((a, b) => startOf(a) - startOf(b));
+
+  let candidatesCut = 0;
+  if (question.what) {
+    let candidates = kept;
+    if (candidates.length > MATCH_CANDIDATES_MAX) {
+      const nearest = new Set([...candidates].sort((a, b) => Math.abs(startOf(a) - nowMs) - Math.abs(startOf(b) - nowMs)).slice(0, MATCH_CANDIDATES_MAX));
+      candidatesCut = candidates.length - MATCH_CANDIDATES_MAX;
+      candidates = candidates.filter(c => nearest.has(c));
+      console.warn(`[ask-calendar] user ${user.id}: ${candidates.length + candidatesCut} candidates, the ${MATCH_CANDIDATES_MAX} nearest to now go to the matcher`);
+    }
+    const match = deps.match ?? ((d, c, l, n, z) => matchAll(d, c, l, n, z));
+    const matched = (await match(question.what, candidates, locale, now, tz)).map(i => candidates[i]).filter(Boolean);
+    if (question.direction === 'last') {
+      const past = matched.filter(e => startOf(e) < nowMs);
+      kept = past.length > 0 ? [past[past.length - 1]] : [];
+    } else if (question.direction === 'next' && question.window.kind === 'open') {
+      kept = matched.slice(0, 1);
+    } else {
+      kept = matched;
+    }
+  }
+
+  const whoseOf = (calendarId: string): Person | null => {
+    const person = (picked ?? people).find(p => p.calendarIds.includes(calendarId));
+    return person && person.kind !== 'me' ? person : null;
+  };
+  const items = kept.map((event): AnswerItem => {
+    const span = localSpan(event, tz);
+    const day = span.startDate < plan.from ? plan.from : span.startDate;
+    const kind: AnswerKind = holidays.has(event) ? 'holiday' : isReminderEvent(event) ? 'reminder' : isBirthdayEvent(event) ? 'birthday' : 'event';
+    return {
+      day,
+      startTime: isAllDayEvent(event) || span.startDate !== day ? null : span.startTime,
+      title: event.summary,
+      whose: kind === 'holiday' ? null : whoseOf(event.calendarId),
+      kind,
+      ...(event.anniversary && event.anniversary >= 1 ? { age: event.anniversary } : {}),
+      ...(span.lastDay > day ? { lastDay: span.lastDay } : {}),
+    };
+  });
+  // By day, the all-day items first, then by time (a stable sort keeps the reader's order within a minute).
+  items.sort((a, b) => (a.day === b.day ? (a.startTime ?? '').localeCompare(b.startTime ?? '') : a.day < b.day ? -1 : 1));
+  return { from: plan.from, to: plan.to, items, googleGap, unknownPerson: false, candidatesCut };
+}
