@@ -16,6 +16,8 @@
 // Retaken again 2026-10-21, when the yahrzeit repeat was withdrawn: hebrewKind left the three
 // RECURRENCE DETECTION lines, the schema line and the three Hebrew examples, and the yahrzeit
 // words became the one Hebrew repeat, every year on the Hebrew date.
+// Retaken 2026-12-17 for calendar questions (spec §6.4): the voice prompt alone learned the
+// "question" field, "none" and the QUESTIONS ABOUT THE CALENDAR rules; text and image are unchanged.
 //
 // Run under both clocks; the output must not depend on the server's timezone:
 //   TZ=UTC npx tsx scripts/smoke-native-reminder-creation.ts

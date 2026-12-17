@@ -29,3 +29,12 @@ export const OPEN_DAYS_NO_THING = 7;
 
 /** A thing asked about longer than this is no thing. */
 export const WHAT_MAX_CHARS = 80;
+
+/**
+ * The voice reader's result for a note that only asks about the calendar (gemini-voice.ts, re-exported there): a
+ * `create` at low confidence with no event, so every flow that does not know it replies as to a note not understood.
+ */
+export const QUESTION_ONLY = 'question_only';
+
+/** The most of a voice note's question the reader keeps: its own words, as said. */
+export const VOICE_QUESTION_MAX_CHARS = WHAT_MAX_CHARS * 4;

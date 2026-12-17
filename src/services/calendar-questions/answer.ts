@@ -21,7 +21,8 @@ import { MatchAllError } from '../voice/match-all';
 import { readCalendarQuestion, type ReadCalendarQuestionOptions, type ReadCalendarQuestionResult } from './read';
 import { findAnswer, type FoundAnswer } from './find';
 import { answerText, wordsFor, type AnswerWords } from './text';
-import type { AskedQuestion } from './types';
+import { QUESTION_ONLY, type AskedQuestion } from './types';
+import type { VoiceIntentResult } from '../event-parser';
 
 export type QuestionOutcome = 'answered' | 'notQuestion' | 'notAllowed';
 
@@ -191,16 +192,48 @@ export async function routeTypedTelegramText(
 }
 
 /** The Pro line with the plans button: the site's plans section in the person's language (Ask in a chat's link). */
-async function sendProOnly(user: UserConfig, chatId: number, deps: AnswerDeps = {}): Promise<void> {
+async function sendProOnly(user: UserConfig, chatId: number, deps: AnswerDeps = {}, source: 'typed' | 'voice' = 'typed'): Promise<void> {
   const d = { ...defaults, ...deps };
   const locale = normalizeLocale(user.language);
   const { t } = await d.words(locale);
   const { pageUrl } = await import('../../site/seo');
   // The English home has no path, so it gets its slash before the fragment
   const home = pageUrl(locale, '/').replace(/^(https?:\/\/[^/]+)$/, '$1/');
-  console.log(`[ask-calendar] user ${user.id}: source=typed platform=telegram not on a plan with ask_in_chat; the Pro line sent`);
+  console.log(`[ask-calendar] user ${user.id}: source=${source} platform=telegram not on a plan with ask_in_chat; the Pro line sent`);
   await d.send(MessagingPlatform.TELEGRAM, chatId, leadRtl(t.proOnly, locale), {
     format: MessageFormat.HTML,
     replyMarkup: { inline_keyboard: [[{ text: t.plansButton, url: `${home}#plans` }]] },
   });
+}
+
+/** A voice note that only asks about the calendar: the reader's QUESTION_ONLY, and nothing to create, change or remove. */
+export function isQuestionOnly(intentResult: VoiceIntentResult, intentResults: VoiceIntentResult[] | undefined): boolean {
+  return intentResult.error === QUESTION_ONLY && !(intentResults ?? [intentResult]).some(r => r.event || r.eventReference);
+}
+
+/**
+ * A voice note's question (spec §6.4), from both voice handlers: alone, or after the note's actions. True when a reply
+ * was sent: the answer, a failure's line, or on Telegram the Pro line for a plan without questions. False when nothing
+ * was sent (the question reader found no question, or a WhatsApp plan without questions), so a note that only asked
+ * gets today's not-understood reply. Never throws.
+ */
+export async function answerVoiceQuestion(
+  question: string,
+  at: { user: UserConfig; platform: MessagingPlatform; chatId: number | string },
+  deps: { answerDeps?: AnswerDeps } = {}
+): Promise<boolean> {
+  const { user, platform, chatId } = at;
+  try {
+    const outcome = await answerCalendarQuestion({ user, text: question, platform, chatId, source: 'voice' }, deps.answerDeps);
+    if (outcome === 'answered') return true;
+    if (outcome === 'notAllowed' && platform === MessagingPlatform.TELEGRAM && typeof chatId === 'number') {
+      await sendProOnly(user, chatId, deps.answerDeps, 'voice');
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.error(`[ask-calendar] user ${user.id}: the voice question step failed`);
+    (deps.answerDeps?.report ?? defaults.report)(error, { user_id: user.id, stage: 'voice' });
+    return false;
+  }
 }

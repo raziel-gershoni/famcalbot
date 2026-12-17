@@ -19,6 +19,9 @@ import type { ModelZman } from '../zmanim/spec';
 import { readSpokenHebrewDate, resolveSpokenHebrewDate } from '../hebrew-date-resolve';
 import { geminiRetryVerdict, withGeminiRetry } from '../gemini-retry';
 import { calendarIdForLog } from '../../lib/log-safe';
+import { QUESTION_ONLY, VOICE_QUESTION_MAX_CHARS } from '../calendar-questions/types';
+
+export { QUESTION_ONLY };
 
 /**
  * Who a reminder can be for, as the extraction prompt names them. Each name comes as the
@@ -30,6 +33,19 @@ export interface ReminderPromptContext {
   partnerName?: string | null;
   partnerEnglishName?: string | null;
 }
+
+/**
+ * Voice mode only (calendar questions spec 2026-12-17 §6.4): a question about the calendar is passed on in its own
+ * words, never answered here; the question reader (src/services/calendar-questions/read.ts) reads it.
+ */
+const VOICE_QUESTION_RULES = `
+QUESTIONS ABOUT THE CALENDAR:
+The user may ask about their own calendar instead of changing it, or as well: "when is the dentist?", "what do I have on Thursday?", "מה יש לי מחר?", "когда у Даны концерт?".
+- Put the question in "question", in the user's own words as said, in the language said. Never answer it, and never turn it into an event, an edit or a delete.
+- A message that only asks: "intent": "none" and the "question", with no "event", "editRequest" or "eventReference".
+- A message that changes something and asks: the changes as always, and the question in "question".
+- Otherwise "question" is null. A request to change something is never a question, even when it is said as one ("can you move the dentist to 4?" is an edit).
+`;
 
 /**
  * Build the event extraction prompt (shared between voice and text modes)
@@ -139,7 +155,7 @@ INTENT DETECTION RULES:
      * English: "all future", "all following", "from now on", "going forward", "this and all future"
      * Hebrew: "מעכשיו והלאה", "כל העתידיים", "מכאן והלאה"
      * Russian: "все будущие", "с этого момента", "начиная отсюда"
-
+${mode === 'voice' ? VOICE_QUESTION_RULES : ''}
 MULTI-EVENT EXTRACTION:
 If the user clearly describes multiple distinct events or actions in one message
 (e.g. "Lunch with Anna tomorrow at 1, then dentist Friday at 9 and birthday party
@@ -149,7 +165,7 @@ events into "intents" when they are truly separate; do NOT split a single event
 that just mentions multiple attendees or dates. If unsure, return a single intent.
 
 RESPOND IN JSON FORMAT ONLY:
-{${mode === 'voice' ? '\n  "transcription": "Exact text of what the user said in the audio",' : ''}
+{${mode === 'voice' ? '\n  "transcription": "Exact text of what the user said in the audio",\n  "question": "A question about the calendar, in the user\'s own words as said" or null,' : ''}
   // Multi-event (preferred when 2+ distinct events): array of intents.
   // For single events, return the top-level fields below instead and omit "intents".
   "intents": [
@@ -163,7 +179,7 @@ RESPOND IN JSON FORMAT ONLY:
     }
   ] or null (omit for single-event input),
 
-  "intent": ${mode === 'voice' ? '"create" | "edit" | "delete"' : mode === 'image' ? '"create" | "none"' : '"create" | "edit" | "delete" | "none"'},
+  "intent": ${mode === 'voice' ? '"create" | "edit" | "delete" | "none"' : mode === 'image' ? '"create" | "none"' : '"create" | "edit" | "delete" | "none"'},
   "confidence": "high" | "medium" | "low",
   "scope": "single" | "all" | "following" (default: "single", only for edit/delete),
 
@@ -485,6 +501,28 @@ export function extractIntents(
     );
   }
   return [parseGeminiEventResponse(parsed, calendars, timezone, remindersOn, now)];
+}
+
+/**
+ * The voice reader's answer read: its actions as extractIntents reads them, and a question about the calendar
+ * (`question`, voice mode only: the words as said, trimmed, at most VOICE_QUESTION_MAX_CHARS). A note that only asks
+ * ("intent": "none" with a question) is QUESTION_ONLY, with no intents list.
+ */
+export function readVoiceAnswer(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw model JSON, read field by field
+  parsed: any,
+  calendars: CalendarAssignment[],
+  timezone: string,
+  remindersOn = false,
+  now: Date = new Date()
+): { intentResult: VoiceIntentResult; intentResults?: VoiceIntentResult[]; question: string | null } {
+  const question = typeof parsed.question === 'string' ? parsed.question.trim().slice(0, VOICE_QUESTION_MAX_CHARS) || null : null;
+  const severalIntents = Array.isArray(parsed.intents) && parsed.intents.length > 1;
+  if (question && parsed.intent === 'none' && !severalIntents) {
+    return { intentResult: { intent: 'create', confidence: 'low', error: QUESTION_ONLY }, question };
+  }
+  const intentResults = extractIntents(parsed, calendars, timezone, remindersOn, now);
+  return { intentResult: intentResults[0], intentResults, question };
 }
 
 /**
@@ -914,7 +952,7 @@ export async function processVoiceWithGemini(
   priorAudioBuffer?: Buffer,
   // Given only for users who have reminders: the prompt learns them and the parser reads them.
   reminders?: ReminderPromptContext
-): Promise<{ intentResult: VoiceIntentResult; intentResults?: VoiceIntentResult[]; transcription: string; metrics: VoiceProcessingMetrics }> {
+): Promise<{ intentResult: VoiceIntentResult; intentResults?: VoiceIntentResult[]; transcription: string; question: string | null; metrics: VoiceProcessingMetrics }> {
   const startTime = Date.now();
   let attempt = 0;
 
@@ -928,6 +966,7 @@ export async function processVoiceWithGemini(
       intentResult,
       intentResults: [intentResult],
       transcription: '',
+      question: null,
       metrics: { model: AI_MODEL_ID, inputTokens: 0, outputTokens: 0, durationMs: Date.now() - startTime },
     };
   };
@@ -1013,8 +1052,8 @@ export async function processVoiceWithGemini(
         throw new Error('Empty transcription - could not understand audio');
       }
 
-      const intentResults = extractIntents(parsed, calendars, timezone, !!reminders);
-      const intentResult = intentResults[0];
+      // A note that only asks has no intents list (QUESTION_ONLY); the addressed check below sees its one result
+      const { intentResult, intentResults, question } = readVoiceAnswer(parsed, calendars, timezone, !!reminders);
 
       // The extraction prompt fabricates commands for non-speech, so its answer only
       // counts if the context-free check agrees there was speech at all.
@@ -1028,14 +1067,15 @@ export async function processVoiceWithGemini(
       // a teacher's) is real speech not addressed to the device, and losing a real
       // command is worse than showing a card for TV. A wrong NO costs one tap, and
       // background speech can never create or change anything unseen.
-      const actionable = intentResults.filter(r => r.event || r.eventReference);
+      const actionable = (intentResults ?? [intentResult]).filter(r => r.event || r.eventReference);
       if (actionable.length > 0 && !(await addressedCheck)) {
         console.log(`[Voice Gemini] Speech not addressed to the device; ${actionable.length} action(s) held for confirmation`);
-        const flagged = intentResults.map(r => ({ ...r, notAddressed: true as const }));
-        return { intentResult: flagged[0], intentResults: flagged, transcription, metrics };
+        const flagged = (intentResults ?? [intentResult]).map(r => ({ ...r, notAddressed: true as const }));
+        return { intentResult: flagged[0], intentResults: flagged, transcription, question, metrics };
       }
 
-      return { intentResult, intentResults, transcription, metrics };
+      if (question) console.log(`[Voice Gemini] the note asks about the calendar (${question.length} chars)${intentResult.error === QUESTION_ONLY ? ', and nothing else' : ''}`);
+      return { intentResult, intentResults, transcription, question, metrics };
     }, {
       // A failed parse of audio already judged speechless is not worth a retry.
       retryable: error => (speechVerdict === false ? { retry: false } : geminiRetryVerdict(error)),

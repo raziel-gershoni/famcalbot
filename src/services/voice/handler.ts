@@ -5,7 +5,7 @@
 
 import { getBot, getMessagingService } from '../telegram';
 import { getUserByTelegramId } from '../user-service';
-import { MessageFormat } from '../messaging/types';
+import { MessageFormat, MessagingPlatform } from '../messaging/types';
 import { VoiceIntentResult } from '../event-parser';
 import { notAddressedTelemetry, processVoiceWithGemini } from './gemini-voice';
 import { resolveUserTimezone } from '../../lib/timezone';
@@ -23,6 +23,7 @@ import type { ReminderFailure } from '../native-reminders/resolve';
 import { NO_SPEECH } from './speech-presence';
 import { captureError } from '../../lib/error-capture';
 import { startTypingInterval } from '../telegram/command-pipeline';
+import { answerVoiceQuestion, isQuestionOnly } from '../calendar-questions/answer';
 
 interface TelegramVoice {
   file_id: string;
@@ -143,6 +144,8 @@ export async function handleVoiceMessage(
   let user: Awaited<ReturnType<typeof getUserByTelegramId>> | null = null;
   let stopTyping: (() => void) | null = null;
   let audioBuffer: Buffer | null = null;
+  // A question asked alongside actions, answered after them (calendar questions spec §6.4)
+  let askAfter: { question: string; user: UserConfig } | null = null;
 
   setUserContext(userId);
 
@@ -259,8 +262,15 @@ export async function handleVoiceMessage(
       priorAudio ?? undefined,
       support.supported ? await reminderPromptContext(user) : undefined
     );
-    const { transcription, metrics } = extraction;
+    const { transcription, metrics, question } = extraction;
     let { intentResult, intentResults } = extraction;
+    if (question && isQuestionOnly(intentResult, intentResults)) {
+      // A note that only asks: its answer; today's reply when the question reader finds no question in it
+      stopTyping();
+      if (await answerVoiceQuestion(question, { user, platform: MessagingPlatform.TELEGRAM, chatId })) return;
+    } else if (question) {
+      askAfter = { question, user };
+    }
     // How often the addressed check holds back what may be a real command
     const unaddressed = notAddressedTelemetry(intentResults ?? [intentResult]);
     if (unaddressed) trackActivityAsync(user.id, 'voice_not_addressed', unaddressed);
@@ -400,5 +410,8 @@ export async function handleVoiceMessage(
     }
     const retryHint = errorMessages.voice?.retryHint || ' (You can also send a short clarification — I\'ll combine it with what I heard.)';
     await messagingService.sendMessage(chatId, errorMessages.voice.geminiError + retryHint, { format: MessageFormat.PLAIN });
+  } finally {
+    // The note's actions went their way above, whatever their end; its question is answered after them (never throws)
+    if (askAfter) await answerVoiceQuestion(askAfter.question, { user: askAfter.user, platform: MessagingPlatform.TELEGRAM, chatId });
   }
 }

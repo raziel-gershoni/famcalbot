@@ -1147,6 +1147,8 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
   const { getBotMessages } = await import('../lib/bot-messages');
   const t = await getBotMessages(user.language || 'en');
   const wa = t.whatsapp || {};
+  // A question asked alongside actions, answered after them (calendar questions spec §6.4)
+  let askAfter: string | null = null;
 
   try {
 
@@ -1206,8 +1208,15 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
       undefined,
       support.supported ? await reminderPromptContext(user) : undefined
     );
-    const { transcription } = extraction;
+    const { transcription, question } = extraction;
     let { intentResult, intentResults } = extraction;
+    const { answerVoiceQuestion, isQuestionOnly } = await import('./calendar-questions/answer');
+    if (question && isQuestionOnly(intentResult, intentResults)) {
+      // A note that only asks: its answer; today's reply when the question reader finds no question in it
+      if (await answerVoiceQuestion(question, { user, platform: MessagingPlatform.WHATSAPP, chatId: phone })) return;
+    } else if (question) {
+      askAfter = question;
+    }
     // How often the addressed check holds back what may be a real command
     const unaddressed = notAddressedTelemetry(intentResults ?? [intentResult]);
     if (unaddressed) {
@@ -1494,6 +1503,12 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
   } catch (error) {
     console.error('[WhatsApp Voice] Error:', error);
     await waService.sendMessage(phone, wa.voiceError || 'Sorry, could not process your voice message.').catch(e => captureError(e, 'wa-voice-error-send', { user_id: user.id }, 'warning'));
+  } finally {
+    // The note's actions went their way above, whatever their end; its question is answered after them (never throws)
+    if (askAfter) {
+      const { answerVoiceQuestion } = await import('./calendar-questions/answer');
+      await answerVoiceQuestion(askAfter, { user, platform: MessagingPlatform.WHATSAPP, chatId: phone });
+    }
   }
 }
 
