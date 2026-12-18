@@ -166,6 +166,9 @@ async function main() {
     assert(prompt.includes('what do I have tomorrow?'), 'no text');
     // Final review I3: a name inside the thing asked about stays in "what", and "who" stays null
     assert(/"Dana's recital"[^\n]*"who" is null/.test(prompt), 'no rule keeping a name inside the thing out of "who"');
+    const whatRule = prompt.split('\n').find(line => line.startsWith('- "what"')) ?? '';
+    assert(/when they start or end/.test(whatRule) && /whether the person is free/.test(whatRule), 'no rule that a question about the items of some days has no "what"');
+    assert(whatRule.includes('"when do the kids finish today?"') && whatRule.includes('"מתי הילדים מסיימים היום?"'), 'no end-time examples in the "what" rule');
     assert(read.question.kind === 'question' && read.attempts === 1, show(read));
   });
 
