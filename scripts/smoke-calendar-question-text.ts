@@ -34,7 +34,7 @@ const fill = (template: string, values: Record<string, string>) => template.repl
 const TZ = 'Asia/Jerusalem';
 const DANA: Person = { key: 'partner', kind: 'partner', name: 'Dana', aliases: ['dana'], calendarIds: ['native:dana'] };
 const item = (day: string, startTime: string | null, title: string, more: Partial<AnswerItem> = {}): AnswerItem => ({
-  day, startTime, title, whose: null, kind: 'event', ...more,
+  day, startTime, endTime: null, place: null, title, whose: null, kind: 'event', ...more,
 });
 const found = (items: AnswerItem[], more: Partial<FoundAnswer> = {}): FoundAnswer => ({
   from: '2026-12-17', to: '2026-12-18', items, googleGap: false, unknownPerson: false, candidatesCut: 0, ...more,

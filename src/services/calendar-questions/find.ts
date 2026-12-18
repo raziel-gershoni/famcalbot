@@ -25,6 +25,10 @@ export interface AnswerItem {
   day: DayKey;
   /** HH:mm on the person's clock; null for an all-day item and for one that began on an earlier day. */
   startTime: string | null;
+  /** Its end, HH:mm on the person's clock (on `lastDay` when it runs past `day`); null for an all-day item, a reminder and one with no length. */
+  endTime: string | null;
+  /** Where it is, as written on the event; null when nothing is. */
+  place: string | null;
   title: string;
   /** Whose calendar it is on when it isn't the asker's own; null for the asker's and for a calendar that is no one's. */
   whose: Person | null;
@@ -220,9 +224,13 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
     const span = localSpan(event, tz);
     const day = span.startDate < plan.from ? plan.from : span.startDate;
     const kind: AnswerKind = holidays.has(event) ? 'holiday' : isReminderEvent(event) ? 'reminder' : isBirthdayEvent(event) ? 'birthday' : 'event';
+    const instants = instantsOf(event, tz);
+    const timed = !isAllDayEvent(event) && kind !== 'reminder' && instants.end > instants.start;
     return {
       day,
       startTime: isAllDayEvent(event) || span.startDate !== day ? null : span.startTime,
+      endTime: timed ? span.endTime : null,
+      place: event.location?.trim() || null,
       title: event.summary,
       whose: kind === 'holiday' ? null : whoseOf(event.calendarId),
       kind,

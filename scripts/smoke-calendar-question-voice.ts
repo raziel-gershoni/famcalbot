@@ -113,7 +113,7 @@ async function main() {
         reads.push(text);
         return { question: more.question ?? { kind: 'question', window: { kind: 'open' }, what: 'dentist', direction: 'next', who: null }, aiMs: 1, attempts: 1 };
       },
-      find: async () => ({ from: '2026-12-17', to: '2027-12-18', items: [{ day: '2027-01-05', startTime: '10:00', title: 'Dentist', whose: null, kind: 'event' }], googleGap: false, unknownPerson: false, candidatesCut: 0 }),
+      find: async () => ({ from: '2026-12-17', to: '2027-12-18', items: [{ day: '2027-01-05', startTime: '10:00', endTime: null, place: null, title: 'Dentist', whose: null, kind: 'event' }], googleGap: false, unknownPerson: false, candidatesCut: 0 }),
       send: async (_p, _c, html, options) => {
         sent.push({ html, options });
       },

@@ -293,6 +293,25 @@ async function main() {
     assert(byTitle['Call mom']?.kind === 'reminder' && byTitle['Call mom'].startTime === '17:00', show(byTitle['Call mom']));
   });
 
+  await check('each item carries its end (null for all-day, reminders and no length) and its place', async () => {
+    const { d } = deps([
+      ev('School', 'native:kid', '2026-12-17T05:30:00Z', '2026-12-17T11:00:00Z', { location: ' Main St ' }),
+      ev('Noa', 'native:kid', '2026-12-17', '2026-12-18', { eventType: 'birthday', anniversary: 9 }),
+      ev('Call mom', 'native:me', '2026-12-17T15:00:00Z', '2026-12-17T16:00:00Z', { eventType: 'reminder' }),
+      ev('Pin', 'native:me', '2026-12-17T09:00:00Z', '2026-12-17T09:00:00Z'),
+      ev('Camp', 'native:kid', '2026-12-16T06:00:00Z', '2026-12-17T11:00:00Z'),
+      ev('Party', 'native:dana', '2026-12-17T20:00:00Z', '2026-12-18T00:00:00Z'),
+    ]);
+    const found = await findAnswer(user(null), q(days(['2026-12-17'])), IL, 'en', d);
+    const byTitle = Object.fromEntries(found.items.map(i => [i.title, i]));
+    assert(byTitle.School?.startTime === '07:30' && byTitle.School.endTime === '13:00' && byTitle.School.place === 'Main St', show(byTitle.School));
+    assert(byTitle.Noa?.endTime === null && byTitle.Noa.place === null, show(byTitle.Noa));
+    assert(byTitle['Call mom']?.endTime === null, show(byTitle['Call mom']));
+    assert(byTitle.Pin?.endTime === null, show(byTitle.Pin));
+    assert(byTitle.Camp?.startTime === null && byTitle.Camp.endTime === '13:00', show(byTitle.Camp));
+    assert(byTitle.Party?.startTime === '22:00' && byTitle.Party.endTime === '02:00', show(byTitle.Party));
+  });
+
   const failed = results.filter(r => !r.ok);
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.ok ? '' : `: ${r.reason}`}`);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);

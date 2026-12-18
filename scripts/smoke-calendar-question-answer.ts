@@ -35,7 +35,7 @@ const user = (more: Partial<UserConfig> = {}) => ({ id: 'u1', name: 'Avi', langu
 const QUESTION: CalendarQuestion = { kind: 'question', window: { kind: 'days', days: ['2026-12-17'], range: { kind: 'day' } }, what: null, direction: 'next', who: null };
 const FOUND: FoundAnswer = {
   from: '2026-12-17', to: '2026-12-17', googleGap: false, unknownPerson: false, candidatesCut: 0,
-  items: [{ day: '2026-12-17', startTime: '16:00', title: 'Gym TITLEMARK', whose: { key: 'partner', kind: 'partner', name: 'NAMEMARK', aliases: [], calendarIds: [] }, kind: 'event' }],
+  items: [{ day: '2026-12-17', startTime: '16:00', endTime: '17:00', place: 'PLACEMARK', title: 'Gym TITLEMARK', whose: { key: 'partner', kind: 'partner', name: 'NAMEMARK', aliases: [], calendarIds: [] }, kind: 'event' }],
 };
 
 interface Sent { platform: MessagingPlatform; chatId: number | string; html: string; options: MessageOptions }
