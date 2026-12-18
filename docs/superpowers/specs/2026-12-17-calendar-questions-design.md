@@ -1,6 +1,6 @@
 # Asking the bot about your calendar — design
 
-Status: approved 2026-12-17, shipped (f1fb830a). Changed 2026-12-18: the model writes the answer (§14), draft for the owner's approval.
+Status: approved 2026-12-17, shipped (f1fb830a). Changed 2026-12-18: the model writes the answer (§14), approved by the owner the same day ("go").
 
 ## 1. Why
 
@@ -206,7 +206,7 @@ Steps 1–6 of §6 are unchanged, except:
 6. **The text** (`answerText`, still the only writer):
    - the answer, tokens filled, in bold as the heading: `{start:n}` and `{end:n}` as 24 h times (LTR-isolated in Hebrew), `{day:n}` as Ask in a chat's "Thursday 17.12";
    - then the `show` items as today's lines, with a day line wherever the listed items change day when they fall on more than one day;
-   - in span mode, an item that began on an earlier day shows "until 13:00" (a new key, `untilTime`, he/en/ru);
+   - in span mode, an item that began on an earlier day shows "until 13:00" (the existing `until` key, whose words fit a time as well as a date in he/en/ru);
    - 25 lines, then "and N more"; the Google note as today.
 7. **Voice:** the spoken form is the answer, then the first 3 listed lines and "and N more".
 8. **The log line** gains `answer=model|fallback|none` and `ai2=<ms>`. It still holds no text, title or name.
