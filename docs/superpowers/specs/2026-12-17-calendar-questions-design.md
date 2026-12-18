@@ -1,6 +1,6 @@
 # Asking the bot about your calendar — design
 
-Status: draft for the owner's approval (2026-12-17).
+Status: approved 2026-12-17, shipped (f1fb830a). Changed 2026-12-18: the model writes the answer (§14), draft for the owner's approval.
 
 ## 1. Why
 
@@ -21,7 +21,7 @@ Owner, 2026-12-17: "why can't I talk to the bot and ask him when do I have what?
 
 1. **Where.** Telegram and WhatsApp, typed and voice, in the person's own chat with the bot.
 2. **Plans.** Pro, like Ask in a chat: Pro, the trial, early adopters and the admin's grant. Everyone else gets the "comes with Pro" line.
-3. **Answer.** An exact list written by code. The AI only reads the question (and, for "when is X", matches X). It never writes a time.
+3. **Answer.** An exact list written by code. The AI only reads the question (and, for "when is X", matches X). It never writes a time. *(Changed 2026-12-18, §14: the model words the answer and picks the list; code still writes every time and date.)*
 4. **Calendars.** The same calendars as the person's summary, the partner's shared ones included. Each line says whose it is. A question that names a person narrows to that person, by Ask in a chat's people rule.
 5. **How far.** A question with no date looks 1 year ahead and 3 months back. A question that names a date or range reads only that.
 6. **What counts.** What the summary shows: events, open reminders, birthdays (with age) and holidays. Shabbat and zman times are a later, separate step.
@@ -146,7 +146,7 @@ The Terms and the Privacy Policy name exactly what goes to the AI and what each 
 
 ## 11. Anti-goals (a failure even if it works)
 
-- A wrong date or time in an answer. The code writes every date and time, never the model.
+- A wrong date or time in an answer. The code writes every clock time and date, never the model (§14.5 checks the model's answer for one).
 - Showing someone's events that their summary wouldn't show the asker.
 - A typed "thanks" or "hi" answered with a calendar list, or with the Pro line from a Pro account.
 - A Free account's every typed message costing a Gemini call.
@@ -171,3 +171,78 @@ The Terms and the Privacy Policy name exactly what goes to the AI and what each 
   - the voice branch;
   - clean logs.
 - **Updated:** `smoke-pause`, `smoke-terms-plans`, and the voice reader's own tests for the new kind.
+
+## 14. Change, 2026-12-18: the model writes the answer
+
+Owner, 2026-12-18, after "when do the kids finish today?" got "not found" and "end time of the kids today?" got start times: "why not use llm to understand every type of question without writing code for every possible way of asking?" Chosen: option 1. The model words the answer from the items the code found, and the code puts in every clock time and date. This replaces §3 item 3 and §6.7's line rule; the rest of the spec stands.
+
+### 14.1 Why the first version failed
+
+- The reader's form has fields for the days, whose, a thing, and next / last / all only. "Finish" fit none, so it went into `what`, and the matcher looked for an event called "finish" (prod log: `kind=thing found=0`).
+- The writer prints start times only: an item carries no end.
+- So every new kind of question (end times, lengths, "what's first", "how many", "am I free") would need a new field and new code.
+
+### 14.2 The flow
+
+Steps 1–6 of §6 are unchanged, except:
+
+1. **The reader** (prompt only): `what` is an event or a kind of event to look for. A question about the items of some days (when they start or end, how long they are, which comes first, whether the person is free) has `what` null. "When do the kids finish today?" reads as the kids' items today.
+2. **The finder:** each item also carries its end (`endTime`, HH:mm on the person's clock; null for an all-day item, a reminder and an item with no length) and its place (`location`, or null).
+3. **Nothing to show** (no item, an unknown name, too many days, out of range): the code's one line, as today, with no second call.
+4. **The answer call** (new: `src/services/calendar-questions/reply.ts`, prompt `src/prompts/calendar-answer.ts`). One call with a JSON schema through the AI provider (the admin model and thinking level, `withGeminiRetry`).
+   - **It gets:** the question and NOW (date, weekday, time, zone) and the person's bot language; the items, numbered, each with its day and weekday, start–end (or all day, or until a later date), title, kind (birthday with age, reminder, holiday), place and whose. The question and the items are marked as data, never instructions.
+   - **At most 200 items** (`ANSWER_ITEMS_MAX`). A bigger answer gets the code's list with no call.
+   - **It answers** `{"answer": "...", "show": [n, ...], "times": "start" | "span"}`:
+     - `answer`: one or two short sentences that answer the question, in the person's language (Hebrew gender-neutral, Russian formal "вы"). Every clock time and date is a token, `{start:n}`, `{end:n}` or `{day:n}`. Words like "today" and "tomorrow" are allowed; a weekday, a date or a clock time typed out is not.
+     - `show`: the items to list under the answer, in the order that answers it best (by end time for "when do they finish"); empty when the answer says it all.
+     - `times`: `span` lists each item as 07:30–13:00; `start` lists the start only, as today.
+5. **The check** (code, before anything is sent):
+   - JSON with those three fields, `times` one of the two values;
+   - the answer 1–400 characters, with no clock time or numeric date typed by the model (a digit pair joined by `:`, `.`, `/` or `-` outside a token);
+   - every token names an item that exists and has that time (no `{end:n}` for an all-day item);
+   - every `show` number names an item, once.
+
+   A rejected answer is asked again once, with the reason, as the reader does. A second rejection, or a model failure after its retries, falls back to the code's list as today (logged `answer=fallback`, the failure sent to Sentry). The person never gets an error line for it.
+6. **The text** (`answerText`, still the only writer):
+   - the answer, tokens filled, in bold as the heading: `{start:n}` and `{end:n}` as 24 h times (LTR-isolated in Hebrew), `{day:n}` as Ask in a chat's "Thursday 17.12";
+   - then the `show` items as today's lines, with a day line wherever the listed items change day when they fall on more than one day;
+   - in span mode, an item that began on an earlier day shows "until 13:00" (a new key, `untilTime`, he/en/ru);
+   - 25 lines, then "and N more"; the Google note as today.
+7. **Voice:** the spoken form is the answer, then the first 3 listed lines and "and N more".
+8. **The log line** gains `answer=model|fallback|none` and `ai2=<ms>`. It still holds no text, title or name.
+
+What the reply to 2026-12-18's question looks like (made-up names):
+
+```
+The kids finish by 14:30 today; Noa is last.
+
+07:30–13:00 Kindergarten (Avi)
+08:00–13:30 School (Dana)
+08:15–14:30 School (Noa)
+```
+
+### 14.3 Cost
+
+One more Gemini call for every answered question that has items: a few seconds, and about half a US cent at the price table in `src/config/ai-models.ts`. A typed day question makes 2 calls, a "when is X" question 3 (reader, matcher, answer).
+
+### 14.4 Privacy
+
+The model already receives these events (titles, places, names) for the summaries, so the answer sends it nothing new. No log line or Sentry field holds the question, the answer, a title, a place or a name.
+
+### 14.5 What stays exact, and the limit
+
+Every clock time and date in a reply is written by code: in the list, and in the answer through its tokens, and a model answer that types one is refused. The limit: a length ("about 5 hours"), a count ("3 times") and words like "tomorrow" are the model's own.
+
+### 14.6 Legal texts (the owner's word is needed; en draft, he and ru to the same meaning, a new `LEGAL_UPDATED` for both)
+
+- **Terms, AI:** "write your briefings, the voice show and the bot's answers to your questions;"
+- **Privacy, Google Gemini receives, item 2:** "…so it can find what you ask about and write the answer;"
+
+### 14.7 Tests
+
+- **New `scripts/smoke-calendar-question-reply.ts`:** the prompt marks the question and the items as data; the check accepts a good answer and rejects each broken one (a typed time, a typed date, a token to a missing item or a missing time, a bad `show` number, a bad `times`); the second try; the fallback after two rejections and after a model failure; no call over 200 items.
+- **`smoke-calendar-question-text.ts`:** tokens filled in he/en/ru, span lines, "until 13:00", day lines for items across days, the cap, the spoken form.
+- **`smoke-calendar-question-find.ts`:** end times (timed, all-day, reminder, began on an earlier day, overnight) and the place.
+- **`smoke-calendar-question-answer.ts`:** no answer call when there is nothing to show; the fallback path; the log fields; no personal data in the logs.
+- **`smoke-calendar-question-read.ts`:** the prompt's new `what` rule.
+- **A paid live check, with the owner's OK:** about 10 made-up questions in the three languages (the two from 2026-12-18 among them) on made-up events, through the real reader and answer prompts. About 20 calls, under 20 US cents.
