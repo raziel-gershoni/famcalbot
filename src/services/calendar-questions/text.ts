@@ -14,6 +14,7 @@ import { leadLtr, leadRtl, type AskTexts } from '../ask-in-chat/text';
 import type { Person } from '../ask-in-chat/people';
 import type { AskRange } from '../ask-in-chat/window';
 import type { AnswerItem, FoundAnswer } from './find';
+import { REPLY_TOKEN, type ModelReply, type ReplyTimes } from './reply';
 import type { AskedQuestion } from './types';
 
 /** bot.calendarQuestion in messages/<locale>.json. */
@@ -134,17 +135,26 @@ function windowLabel(question: AskedQuestion, w: AnswerWords): string {
 }
 
 /** The person's name, or the language's word for a line with no name (Ask in a chat's nameOf). */
-const nameOf = (person: Person, w: AnswerWords): string => person.name ?? w.ask.people[person.kind === 'kid' ? 'kids' : person.kind];
+export const personWord = (person: Person, w: AnswerWords): string => person.name ?? w.ask.people[person.kind === 'kid' ? 'kids' : person.kind];
 
-/** One item, plain: "16:00 Yoga (Dana)", "Noa (birthday, turns 9)", "Camp (until 19.12)". */
-function itemLine(item: AnswerItem, w: AnswerWords): string {
+/** An item's time on its line: its start; in span mode its start–end, or "until 13:00" for one that began on an earlier day. */
+function timeOf(item: AnswerItem, w: AnswerWords, times: ReplyTimes): string {
+  if (times === 'span' && item.startTime && item.endTime) return clock(`${item.startTime}–${item.endTime}`, w);
+  if (item.startTime) return clock(item.startTime, w);
+  if (times === 'span' && item.endTime) return fill(w.t.until, { date: clock(item.endTime, w) });
+  return '';
+}
+
+/** One item, plain: "16:00 Yoga (Dana)", "Noa (birthday, turns 9)", "Camp (until 19.12)", in span mode "07:30–13:00 School". */
+function itemLine(item: AnswerItem, w: AnswerWords, times: ReplyTimes = 'start'): string {
   const tags: string[] = [];
   if (item.kind === 'birthday') tags.push(item.age ? fill(w.t.birthdayAge, { age: String(item.age) }) : w.t.birthday);
   else if (item.age) tags.push(fill(w.t.yearCount, { n: String(item.age) }));
   if (item.kind === 'reminder') tags.push(w.t.reminder);
   if (item.lastDay) tags.push(fill(w.t.until, { date: ddmm(item.lastDay, w) }));
-  if (item.whose) tags.push(nameOf(item.whose, w));
-  const time = item.startTime ? `${clock(item.startTime, w)} ` : '';
+  if (item.whose) tags.push(personWord(item.whose, w));
+  const at = timeOf(item, w, times);
+  const time = at ? `${at} ` : '';
   return `${time}${item.title}${tags.length > 0 ? ` (${tags.join(', ')})` : ''}`;
 }
 
@@ -154,7 +164,54 @@ function single(text: string, w: AnswerWords, note?: string): AnswerText {
   return { html: parts.map(p => lead(escapeHtml(p), w.locale)).join('\n\n'), spoken: parts.join(' '), lines: 0 };
 }
 
-export function answerText(found: FoundAnswer, question: AskedQuestion, w: AnswerWords): AnswerText {
+/** The model's answer with its tokens filled from `items`: 24 h times (isolated in Hebrew), Ask in a chat's short day. */
+function fillTokens(answer: string, items: AnswerItem[], w: AnswerWords): string {
+  return answer.replace(REPLY_TOKEN, (_whole, field: string, number: string) => {
+    const item = items[Number(number) - 1];
+    // reply.ts checked every token against the items: a miss here is a caller's bug, shown as nothing rather than a guess
+    if (!item) return '';
+    if (field === 'day') return shortDay(item.day, w);
+    const time = field === 'start' ? item.startTime : item.endTime;
+    return time ? clock(time, w) : '';
+  });
+}
+
+/** The items under a heading, with a day line at every change of day when they fall on more than one; html and spoken. */
+function listOf(heading: string, spokenHeading: string, items: AnswerItem[], dayHeads: boolean, w: AnswerWords, note: string | undefined, times: ReplyTimes): AnswerText {
+  const shown = items.slice(0, MAX_LINES);
+  const more = items.length - shown.length;
+
+  const html: string[] = [`<b>${heading}</b>`];
+  if (shown.length > 0 && !dayHeads) html.push('');
+  let day = '';
+  for (const item of shown) {
+    if (dayHeads && item.day !== day) {
+      day = item.day;
+      html.push('', `<b>${escapeHtml(dayLine(day, w))}</b>`);
+    }
+    html.push(escapeHtml(itemLine(item, w, times)));
+  }
+  if (more > 0) html.push('', escapeHtml(fill(w.t.moreLines, { count: String(more) })));
+  if (note) html.push('', escapeHtml(note));
+
+  const spoken: string[] = [spokenHeading];
+  let spokenDay = '';
+  for (const item of items.slice(0, SPOKEN_LINES)) {
+    const head = dayHeads && item.day !== spokenDay ? `${dayLine(item.day, w)}: ` : '';
+    spokenDay = item.day;
+    spoken.push(`${head}${itemLine(item, w, times)}`);
+  }
+  if (items.length > SPOKEN_LINES) spoken.push(fill(w.t.moreLines, { count: String(items.length - SPOKEN_LINES) }));
+  if (note) spoken.push(note);
+
+  return { html: html.map(line => (line ? lead(line, w.locale) : line)).join('\n'), spoken: spoken.join('\n'), lines: shown.length };
+}
+
+/**
+ * The answer: with the model's `reply` (reply.ts, checked), its words as the heading and the items it chose under it;
+ * without one, the code's own heading and every item, as before.
+ */
+export function answerText(found: FoundAnswer, question: AskedQuestion, w: AnswerWords, reply?: ModelReply | null): AnswerText {
   const { t } = w;
   const window = question.window;
   if (window.kind === 'tooManyDays') return single(t.tooManyDays, w);
@@ -168,34 +225,13 @@ export function answerText(found: FoundAnswer, question: AskedQuestion, w: Answe
     return single(empty, w, note);
   }
 
+  if (reply) {
+    const listed = reply.show.map(i => found.items[i]).filter((item): item is AnswerItem => Boolean(item));
+    const words = fillTokens(reply.answer, found.items, w);
+    return listOf(fillTokens(escapeHtml(reply.answer), found.items, w), words, listed, new Set(listed.map(i => i.day)).size > 1, w, note, reply.times);
+  }
   const heading = question.what ? fill(t.headingThing, { thing: question.what }) : fill(t.heading, { window: capitalise(label, w.locale) });
   // One named day is the heading itself; any other answer heads each day with its line.
   const dayHeads = !(window.kind === 'days' && window.days.length === 1);
-  const shown = found.items.slice(0, MAX_LINES);
-  const more = found.items.length - shown.length;
-
-  const html: string[] = [`<b>${escapeHtml(heading)}</b>`];
-  if (!dayHeads) html.push('');
-  let day = '';
-  for (const item of shown) {
-    if (dayHeads && item.day !== day) {
-      day = item.day;
-      html.push('', `<b>${escapeHtml(dayLine(day, w))}</b>`);
-    }
-    html.push(escapeHtml(itemLine(item, w)));
-  }
-  if (more > 0) html.push('', escapeHtml(fill(t.moreLines, { count: String(more) })));
-  if (note) html.push('', escapeHtml(note));
-
-  const spoken: string[] = [heading];
-  let spokenDay = '';
-  for (const item of found.items.slice(0, SPOKEN_LINES)) {
-    const head = dayHeads && item.day !== spokenDay ? `${dayLine(item.day, w)}: ` : '';
-    spokenDay = item.day;
-    spoken.push(`${head}${itemLine(item, w)}`);
-  }
-  if (found.items.length > SPOKEN_LINES) spoken.push(fill(t.moreLines, { count: String(found.items.length - SPOKEN_LINES) }));
-  if (note) spoken.push(note);
-
-  return { html: html.map(line => (line ? lead(line, w.locale) : line)).join('\n'), spoken: spoken.join('\n'), lines: shown.length };
+  return listOf(escapeHtml(heading), heading, found.items, dayHeads, w, note, 'start');
 }

@@ -12,6 +12,8 @@ import type { AnswerItem, FoundAnswer } from '../src/services/calendar-questions
 import type { AskedQuestion, QuestionWindow } from '../src/services/calendar-questions/types';
 import { answerText, wordsFor, type AnswerWords } from '../src/services/calendar-questions/text';
 import { leadRtl } from '../src/services/ask-in-chat/text';
+import { isolateLtr } from '../src/lib/bidi-isolate';
+import type { ModelReply } from '../src/services/calendar-questions/reply';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -135,6 +137,78 @@ async function main() {
       }
     }
     assert(enKeys.proOnly === 'Asking ZeHayom about your calendar comes with the Pro plan.', enKeys.proOnly);
+  });
+
+  // The model's answer (spec §14.2 step 6)
+  const NOA: Person = { key: 'kid:noa', kind: 'kid', name: 'Noa', aliases: ['noa'], calendarIds: ['native:kid'] };
+  const AVI: Person = { key: 'kid:avi', kind: 'kid', name: 'Avi', aliases: ['avi'], calendarIds: ['native:avi'] };
+  const KIDS = [
+    item('2026-12-18', '08:15', 'School', { endTime: '14:30', whose: NOA }),
+    item('2026-12-18', '07:30', 'Kindergarten', { endTime: '13:00', whose: AVI }),
+    item('2026-12-18', null, 'Camp', { endTime: '12:00', lastDay: '2026-12-19' }),
+    item('2026-12-18', null, 'Hanukkah', { kind: 'holiday' }),
+  ];
+  const FRIDAY = q(daysWindow(['2026-12-18']));
+  const reply = (answer: string, show: number[], times: ModelReply['times'] = 'span'): ModelReply => ({ answer, show, times });
+
+  await check('a reply: the answer bold with its tokens filled, then the shown items in its order, span times', () => {
+    const out = answerText(found(KIDS), FRIDAY, en, reply('The kids finish by {end:1} on {day:1}; Noa is last.', [1, 0, 2]));
+    const lines = out.html.split('\n');
+    assert(lines[0] === '<b>The kids finish by 14:30 on Friday 18.12; Noa is last.</b>', show(lines[0]));
+    assert(lines[1] === '', show(lines));
+    assert(lines[2] === '07:30–13:00 Kindergarten (Avi)' && lines[3] === '08:15–14:30 School (Noa)', show(lines));
+    assert(lines[4] === 'until 12:00 Camp (until 19.12)', show(lines[4]));
+    assert(!out.html.includes('Hanukkah') && out.lines === 3, out.html);
+  });
+
+  await check('a reply with start times lists the starts as before; no show is the answer alone', () => {
+    const starts = answerText(found(KIDS), FRIDAY, en, reply('Two schools today.', [1, 0], 'start'));
+    assert(starts.html.includes('\n07:30 Kindergarten (Avi)') && starts.html.includes('\n08:15 School (Noa)'), starts.html);
+    const alone = answerText(found(KIDS), FRIDAY, en, reply('Noa finishes last, at {end:1}.', []));
+    assert(alone.html === '<b>Noa finishes last, at 14:30.</b>' && alone.lines === 0, alone.html);
+    assert(alone.spoken === 'Noa finishes last, at 14:30.', alone.spoken);
+  });
+
+  await check('a reply in Hebrew: times isolated left to right, every line led right to left', () => {
+    const out = answerText(found(KIDS), FRIDAY, he, reply('הילדים מסיימים עד {end:1}.', [1, 0]));
+    assert(out.html.includes(`עד ${isolateLtr('14:30')}`), show(out.html));
+    assert(out.html.includes(isolateLtr('07:30–13:00')), show(out.html));
+    for (const line of out.html.split('\n').filter(Boolean)) assert(line.startsWith('‏'), show(line));
+  });
+
+  await check('a reply in Russian fills {day:N} with Ask in a chat\'s short day', async () => {
+    const ru: AnswerWords = { ...(await wordsFor('ru')), tz: TZ, culture: null };
+    const out = answerText(found(KIDS), FRIDAY, ru, reply('Всё закончится к {end:1}, {day:1}.', [0]));
+    assert(out.html.startsWith('<b>Всё закончится к 14:30, пятница, 18.12.</b>'), show(out.html.split('\n')[0]));
+  });
+
+  await check('a reply whose items fall on several days: a day line at every change of day, in the model\'s order', () => {
+    const items = [
+      item('2026-12-17', '16:00', 'Gym', { endTime: '17:00' }),
+      item('2026-12-18', '09:00', 'Swim', { endTime: '10:00' }),
+      item('2026-12-17', '18:00', 'Yoga', { endTime: '19:00' }),
+    ];
+    const out = answerText(found(items), TWO_DAYS, en, reply('Here is when each ends.', [0, 1, 2]));
+    const heads = out.html.split('\n').filter(l => /^<b>(Thursday|Friday)/.test(l));
+    assert(show(heads) === show(['<b>Thursday, December 17</b>', '<b>Friday, December 18</b>', '<b>Thursday, December 17</b>']), show(heads));
+    const oneDay = answerText(found(items), TWO_DAYS, en, reply('Thursday only.', [0, 2]));
+    assert(!/<b>Thursday, December 17<\/b>/.test(oneDay.html), oneDay.html);
+  });
+
+  await check('a reply: escaped, 25 lines then "and N more", the spoken form, the Google note', () => {
+    const many = Array.from({ length: 30 }, (_, i) => item('2026-12-18', `${String(8 + Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`, `Item ${i}`));
+    const out = answerText(found(many, { googleGap: true }), FRIDAY, en, reply('<i>All</i> & more', many.map((_, i) => i), 'start'));
+    assert(out.html.startsWith('<b>&lt;i&gt;All&lt;/i&gt; &amp; more</b>'), out.html.slice(0, 60));
+    assert(out.lines === 25 && out.html.includes(fill(en.t.moreLines, { count: '5' })) && out.html.endsWith(en.t.googleGap), out.html.slice(-120));
+    const spoken = out.spoken.split('\n');
+    assert(spoken[0] === '<i>All</i> & more' && spoken[1] === '08:00 Item 0' && spoken.length === 6, show(spoken));
+    assert(spoken[4] === fill(en.t.moreLines, { count: '27' }) && spoken[5] === en.t.googleGap, show(spoken));
+  });
+
+  await check('no reply: the same text as before', () => {
+    const items = [item('2026-12-18', '07:30', 'Kindergarten', { endTime: '13:00', whose: AVI })];
+    assert(show(answerText(found(items), FRIDAY, en)) === show(answerText(found(items), FRIDAY, en, null)), 'differs');
+    assert(answerText(found(items), FRIDAY, en).html.includes('\n07:30 Kindergarten (Avi)'), 'no start line');
   });
 
   const failed = results.filter(r => !r.ok);
