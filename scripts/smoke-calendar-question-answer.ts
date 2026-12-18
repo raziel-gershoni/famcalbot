@@ -12,7 +12,8 @@ import type { MessageOptions } from '../src/services/messaging/types';
 import { MessagingPlatform, MessageFormat } from '../src/services/messaging/types';
 import { AskWindowError } from '../src/services/ask-in-chat/window';
 import type { CalendarQuestion } from '../src/services/calendar-questions/types';
-import type { FoundAnswer } from '../src/services/calendar-questions/find';
+import type { AnswerItem, FoundAnswer } from '../src/services/calendar-questions/find';
+import type { ModelReply } from '../src/services/calendar-questions/reply';
 import { answerCalendarQuestion, routeTypedTelegramText, type AnswerDeps } from '../src/services/calendar-questions/answer';
 
 type Result = { name: string; ok: boolean; reason?: string };
@@ -41,7 +42,8 @@ const FOUND: FoundAnswer = {
 interface Sent { platform: MessagingPlatform; chatId: number | string; html: string; options: MessageOptions }
 
 /** Fake deps that record every call; `read` and `find` answer as given. */
-function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError?: Error; findError?: Error } = {}) {
+function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError?: Error; findError?: Error; found?: FoundAnswer; reply?: ModelReply | null | Error } = {}) {
+  const replyCalls: { text: string; items: AnswerItem[]; tz: string }[] = [];
   const sent: Sent[] = [];
   const spoken: string[] = [];
   const reads: string[] = [];
@@ -61,7 +63,13 @@ function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError
     },
     find: async () => {
       if (more.findError) throw more.findError;
-      return FOUND;
+      return more.found ?? FOUND;
+    },
+    // No smoke reaches the model: the default is "no model answer" (the code's list)
+    reply: async (text, items, ctx) => {
+      replyCalls.push({ text, items, tz: ctx.tz });
+      if (more.reply instanceof Error) throw more.reply;
+      return { reply: more.reply ?? null, attempts: more.reply ? 1 : 0 };
     },
     send: async (platform, chatId, html, options) => {
       sent.push({ platform, chatId, html, options });
@@ -73,7 +81,7 @@ function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError
       reports.push(error);
     },
   };
-  return { deps, sent, spoken, reads, reports, typing };
+  return { deps, sent, spoken, reads, reports, typing, replyCalls };
 }
 
 /** Every console line a run writes. */
@@ -155,6 +163,52 @@ async function main() {
     assert(!all.some(l => /QMARKER|TITLEMARK|NAMEMARK/.test(l)), show(all));
     const done = lines.filter(l => l.startsWith('[ask-calendar] user u1:'));
     assert(done.length === 1 && /source=typed platform=telegram kind=thing dir=next window=days who=person found=1 lines=1 cut=0 gap=0 ai=7/.test(done[0]), show(lines));
+  });
+
+  // The model's answer (spec §14)
+  const MODEL: ModelReply = { answer: 'ANSWERMARK Gym ends at {end:1}.', show: [0], times: 'span' };
+
+  await check('the model is asked with the question and the items; its answer is sent and spoken', async () => {
+    const f = fakes({ reply: MODEL });
+    await answerCalendarQuestion(input({ source: 'voice' }), f.deps);
+    assert(f.replyCalls.length === 1 && f.replyCalls[0].text === input().text && f.replyCalls[0].items === FOUND.items && f.replyCalls[0].tz === 'Asia/Jerusalem', show(f.replyCalls));
+    const html = f.sent[0]?.html ?? '';
+    assert(html.includes('<b>ANSWERMARK Gym ends at 17:00.</b>') && html.includes('16:00–17:00 Gym TITLEMARK (NAMEMARK)'), html);
+    assert(f.spoken.length === 1 && f.spoken[0].startsWith('ANSWERMARK Gym ends at 17:00.'), show(f.spoken));
+  });
+
+  await check('no model call when there is nothing to show: no item, an unknown name, too many days', async () => {
+    const none = fakes({ found: { ...FOUND, items: [] }, reply: MODEL });
+    await answerCalendarQuestion(input(), none.deps);
+    const unknown = fakes({ found: { ...FOUND, items: [], unknownPerson: true }, reply: MODEL });
+    await answerCalendarQuestion(input(), unknown.deps);
+    const tooMany = fakes({ question: { ...QUESTION, window: { kind: 'tooManyDays' } } as CalendarQuestion, reply: MODEL });
+    await answerCalendarQuestion(input(), tooMany.deps);
+    assert(none.replyCalls.length + unknown.replyCalls.length + tooMany.replyCalls.length === 0, 'the model was asked');
+    assert(none.sent.length === 1 && unknown.sent.length === 1 && tooMany.sent.length === 1, 'no single line sent');
+  });
+
+  await check('the model failing: today\'s list goes out, the failure reported at stage reply; no answer: the list', async () => {
+    const failing = fakes({ reply: new Error('gemini 503') });
+    const run = await capture(() => answerCalendarQuestion(input(), failing.deps));
+    assert(run.value === 'answered' && failing.sent.length === 1 && failing.sent[0].html.includes('\n16:00 Gym TITLEMARK (NAMEMARK)'), show(failing.sent));
+    assert(failing.reports.length === 1, show(failing.reports));
+    assert(run.lines.some(l => /answer=fallback/.test(l)) && !run.lines.some(l => /gemini 503/.test(l) && !/^\[ask-calendar\]/.test(l)), show(run.lines));
+    const capped = fakes({ reply: null });
+    const cappedRun = await capture(() => answerCalendarQuestion(input(), capped.deps));
+    assert(capped.sent[0]?.html.includes('\n16:00 Gym TITLEMARK') && cappedRun.lines.some(l => /answer=fallback/.test(l)), show(cappedRun.lines));
+  });
+
+  await check('the log line says how the answer was made; no line holds the answer, a title, a place or a name', async () => {
+    const model = await capture(() => answerCalendarQuestion(input(), fakes({ reply: MODEL }).deps));
+    const none = await capture(() => answerCalendarQuestion(input(), fakes({ found: { ...FOUND, items: [] } }).deps));
+    const failed = await capture(() => answerCalendarQuestion(input(), fakes({ reply: new Error('ANSWERMARK TITLEMARK') }).deps));
+    const done = (lines: string[]) => lines.find(l => l.startsWith('[ask-calendar] user u1: source=')) ?? '';
+    assert(/ ai=7 answer=model ai2=\d+$/.test(done(model.lines)), done(model.lines));
+    assert(/ ai=7 answer=none ai2=0$/.test(done(none.lines)), done(none.lines));
+    assert(/ ai=7 answer=fallback ai2=\d+$/.test(done(failed.lines)), done(failed.lines));
+    const all = [...model.lines, ...none.lines, ...failed.lines];
+    assert(!all.some(l => /ANSWERMARK|TITLEMARK|NAMEMARK|PLACEMARK|QMARKER/.test(l)), show(all));
   });
 
   // The Telegram route

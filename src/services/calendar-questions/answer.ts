@@ -4,7 +4,8 @@
  * the Telegram typed-text route that puts it before today's reminder route.
  *
  * The order: the plan gate (ask_in_chat, Pro) before any model call; the person's zone; the question reader; then the
- * find, the text and the send, and for a voice note the spoken form. It is a reply to the person's own message, so it
+ * find, the model's words for the answer (reply.ts, §14; the code's list when it fails), the text and the send, and for
+ * a voice note the spoken form. It is a reply to the person's own message, so it
  * never asks the Shabbat pause (scripts/smoke-pause.ts, NOT_PAUSED). No log line or Sentry field holds the question, a
  * title, a name or the answer.
  */
@@ -19,8 +20,9 @@ import { AskWindowError } from '../ask-in-chat/window';
 import { leadRtl } from '../ask-in-chat/text';
 import { MatchAllError } from '../voice/match-all';
 import { readCalendarQuestion, type ReadCalendarQuestionOptions, type ReadCalendarQuestionResult } from './read';
-import { findAnswer, type FoundAnswer } from './find';
-import { answerText, wordsFor, type AnswerWords } from './text';
+import { findAnswer, type AnswerItem, type FoundAnswer } from './find';
+import { ModelReplyError, writeReply, type ModelReply, type WriteReplyResult } from './reply';
+import { answerText, personWord, wordsFor, type AnswerWords } from './text';
 import { QUESTION_ONLY, type AskedQuestion } from './types';
 import type { VoiceIntentResult } from '../event-parser';
 
@@ -41,6 +43,8 @@ export interface AnswerDeps {
   timezoneOf?: (user: UserConfig) => Promise<string>;
   read?: (text: string, options: ReadCalendarQuestionOptions) => Promise<ReadCalendarQuestionResult>;
   find?: (user: UserConfig, question: AskedQuestion, tz: string, locale: Locale) => Promise<FoundAnswer>;
+  /** The model's words for the answer (writeReply): a null reply when it was not asked. Throws when it failed. */
+  reply?: (text: string, items: AnswerItem[], ctx: { now: Date; tz: string; words: AnswerWords }) => Promise<WriteReplyResult>;
   words?: (locale: Locale) => Promise<Omit<AnswerWords, 'tz' | 'culture'>>;
   send?: (platform: MessagingPlatform, chatId: number | string, html: string, options: MessageOptions) => Promise<void>;
   /** The spoken result (speakOutcome, behind the admin switch). */
@@ -75,6 +79,7 @@ const defaults: Required<AnswerDeps> = {
   timezoneOf: async user => (await import('../../lib/timezone')).resolveUserTimezone(user),
   read: readCalendarQuestion,
   find: (user, question, tz, locale) => findAnswer(user, question, tz, locale),
+  reply: (text, items, ctx) => writeReply(text, items, { now: ctx.now, tz: ctx.tz, language: ctx.words.locale, whoseWord: p => personWord(p, ctx.words) }),
   words: wordsFor,
   send: defaultSend,
   speak: defaultSpeak,
@@ -135,7 +140,8 @@ export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDep
     }
     const tz = await d.timezoneOf(user);
     stage = 'read';
-    const read = await d.read(input.text, { now: new Date(), tz, language: locale });
+    const now = new Date();
+    const read = await d.read(input.text, { now, tz, language: locale });
     if (read.question.kind === 'notQuestion') {
       console.log(`${tag} source=${source} platform=${platform} not a question ai=${read.aiMs}`);
       return 'notQuestion';
@@ -144,14 +150,35 @@ export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDep
     stage = 'find';
     const found = await d.find(user, question, tz, locale);
     words = await d.words(locale);
-    const text = answerText(found, question, { ...words, tz, culture: user.culture ?? null });
+    const answerWords: AnswerWords = { ...words, tz, culture: user.culture ?? null };
+    // The model words an answer that has items; nothing to show keeps the code's one line, with no call (§14.2 step 3)
+    let reply: ModelReply | null = null;
+    let made: 'model' | 'fallback' | 'none' = 'none';
+    let replyMs = 0;
+    if (found.items.length > 0 && !found.unknownPerson && (question.window.kind === 'days' || question.window.kind === 'open')) {
+      stage = 'reply';
+      const startedAt = Date.now();
+      try {
+        reply = (await d.reply(input.text, found.items, { now, tz, words: answerWords })).reply;
+        // A null reply is more than ANSWER_ITEMS_MAX items: the log line's found= and answer=fallback say so
+        made = reply ? 'model' : 'fallback';
+      } catch (error) {
+        made = 'fallback';
+        const why = error instanceof ModelReplyError ? 'it broke a rule twice' : 'the call failed';
+        console.warn(`${tag} the model's answer could not be used (${why}); the list goes out`);
+        d.report(error, { user_id: user.id, stage: 'reply' });
+      }
+      replyMs = Date.now() - startedAt;
+    }
+    const text = answerText(found, question, answerWords, reply);
     stage = 'send';
     stopTyping?.();
     stopTyping = null;
     await d.send(platform, chatId, text.html, await sendOptions(user, platform, locale));
     console.log(
       `${tag} source=${source} platform=${platform} kind=${question.what ? 'thing' : 'day'} dir=${question.direction} window=${question.window.kind} ` +
-        `who=${question.who?.kind ?? 'none'} found=${found.items.length} lines=${text.lines} cut=${found.candidatesCut} gap=${found.googleGap ? 1 : 0} ai=${read.aiMs}`
+        `who=${question.who?.kind ?? 'none'} found=${found.items.length} lines=${text.lines} cut=${found.candidatesCut} gap=${found.googleGap ? 1 : 0} ai=${read.aiMs} ` +
+        `answer=${made} ai2=${replyMs}`
     );
     if (source === 'voice') {
       d.speak(chatId, text.spoken, user, platform).catch(error => d.report(error, { user_id: user.id, stage: 'speak' }));

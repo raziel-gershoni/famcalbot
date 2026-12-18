@@ -114,6 +114,8 @@ async function main() {
         return { question: more.question ?? { kind: 'question', window: { kind: 'open' }, what: 'dentist', direction: 'next', who: null }, aiMs: 1, attempts: 1 };
       },
       find: async () => ({ from: '2026-12-17', to: '2027-12-18', items: [{ day: '2027-01-05', startTime: '10:00', endTime: null, place: null, title: 'Dentist', whose: null, kind: 'event' }], googleGap: false, unknownPerson: false, candidatesCut: 0 }),
+      // No smoke reaches the model: no model answer, the code's list
+      reply: async () => ({ reply: null, attempts: 0 }),
       send: async (_p, _c, html, options) => {
         sent.push({ html, options });
       },
