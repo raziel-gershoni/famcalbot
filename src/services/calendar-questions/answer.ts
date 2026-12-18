@@ -42,9 +42,10 @@ export interface AnswerDeps {
   access?: (user: UserConfig) => Promise<boolean>;
   timezoneOf?: (user: UserConfig) => Promise<string>;
   read?: (text: string, options: ReadCalendarQuestionOptions) => Promise<ReadCalendarQuestionResult>;
-  find?: (user: UserConfig, question: AskedQuestion, tz: string, locale: Locale) => Promise<FoundAnswer>;
+  /** `now` is the reader's, so the days found are the days the question was read on. */
+  find?: (user: UserConfig, question: AskedQuestion, tz: string, locale: Locale, now: Date) => Promise<FoundAnswer>;
   /** The model's words for the answer (writeReply): a null reply when it was not asked. Throws when it failed. */
-  reply?: (text: string, items: AnswerItem[], ctx: { now: Date; tz: string; words: AnswerWords }) => Promise<WriteReplyResult>;
+  reply?: (text: string, items: AnswerItem[], ctx: { now: Date; tz: string; words: AnswerWords; googleGap: boolean; tag: string }) => Promise<WriteReplyResult>;
   words?: (locale: Locale) => Promise<Omit<AnswerWords, 'tz' | 'culture'>>;
   send?: (platform: MessagingPlatform, chatId: number | string, html: string, options: MessageOptions) => Promise<void>;
   /** The spoken result (speakOutcome, behind the admin switch). */
@@ -78,8 +79,16 @@ const defaults: Required<AnswerDeps> = {
   access: async user => (await (await import('../subscription-service')).checkFeatureAccess(user.id, 'ask_in_chat')).allowed,
   timezoneOf: async user => (await import('../../lib/timezone')).resolveUserTimezone(user),
   read: readCalendarQuestion,
-  find: (user, question, tz, locale) => findAnswer(user, question, tz, locale),
-  reply: (text, items, ctx) => writeReply(text, items, { now: ctx.now, tz: ctx.tz, language: ctx.words.locale, whoseWord: p => personWord(p, ctx.words) }),
+  find: (user, question, tz, locale, now) => findAnswer(user, question, tz, locale, { now }),
+  reply: (text, items, ctx) =>
+    writeReply(text, items, {
+      now: ctx.now,
+      tz: ctx.tz,
+      language: ctx.words.locale,
+      whoseWord: p => personWord(p, ctx.words),
+      googleGap: ctx.googleGap,
+      logTag: ctx.tag,
+    }),
   words: wordsFor,
   send: defaultSend,
   speak: defaultSpeak,
@@ -148,7 +157,7 @@ export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDep
     }
     const question = read.question;
     stage = 'find';
-    const found = await d.find(user, question, tz, locale);
+    const found = await d.find(user, question, tz, locale, now);
     words = await d.words(locale);
     const answerWords: AnswerWords = { ...words, tz, culture: user.culture ?? null };
     // The model words an answer that has items; nothing to show keeps the code's one line, with no call (§14.2 step 3)
@@ -159,7 +168,7 @@ export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDep
       stage = 'reply';
       const startedAt = Date.now();
       try {
-        reply = (await d.reply(input.text, found.items, { now, tz, words: answerWords })).reply;
+        reply = (await d.reply(input.text, found.items, { now, tz, words: answerWords, googleGap: found.googleGap, tag })).reply;
         // A null reply is more than ANSWER_ITEMS_MAX items: the log line's found= and answer=fallback say so
         made = reply ? 'model' : 'fallback';
       } catch (error) {

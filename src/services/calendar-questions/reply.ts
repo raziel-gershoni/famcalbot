@@ -41,30 +41,58 @@ const REPLY_ATTEMPTS = 2;
 
 /** A token the code fills in: {start:N}, {end:N}, {day:N}. */
 export const REPLY_TOKEN = /\{(start|end|day):(\d+)\}/g;
-/** A clock time or a date typed out: two digits joined by ":", ".", "/" or "-". */
-const TYPED_TIME_OR_DATE = /\d\s*[:./-]\s*\d/;
+/** A clock time or a date typed out: two digits joined by ":", ".", "/" or "-", or an hour with am/pm. */
+const TYPED_TIME = /\d\s*[:./-]\s*\d|\d\s*(?:a\.?m\.?|p\.?m\.?)(?!\p{L})/iu;
+/** A link, a web address or an @name. */
+const LINK = /:\/\/|(?<![\p{L}\p{N}])www\.|(?<![\p{L}\p{N}])t\.me\/|(?<![\p{L}\p{N}_])@[\p{L}\p{N}_]{3,}|(?<![\p{L}\p{N}])[a-z0-9-]+\.(?:com|net|org|io|app|me|co|il|ru|bot|xyz|info|link|ly|us|to|ai|dev)(?![\p{L}\p{N}])/iu;
 
-const oneLine = (text: string) => unmarkAnswerData(text).replace(/\s+/g, ' ').trim();
+let monthNames: RegExp | null = null;
+/**
+ * A month's name in English (long and short, capitalised), Hebrew (with its prefix letters) or Russian (any case
+ * ending), from Intl, never a list of our own.
+ */
+function monthName(): RegExp {
+  if (monthNames) return monthNames;
+  const months = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, 15, 12)));
+  const name = (locale: string, options: Intl.DateTimeFormatOptions) => months.map(d => new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(d));
+  const english = [...name('en-US', { month: 'long' }), ...name('en-US', { month: 'short' })];
+  const hebrew = name('he-IL', { month: 'long' });
+  // The nominative less its soft ending ("декабр", "ма"): "декабрь", "декабря", "декабре", "мая", "мае"
+  const russian = name('ru-RU', { month: 'long' }).map(m => m.toLowerCase().replace(/[ьй]$/, ''));
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const en = `(?<!\\p{L})(?:${english.map(escape).join('|')})(?!\\p{L})`;
+  const he = `(?<!\\p{L})[בלמוהשכ]{0,3}-?(?:${hebrew.map(escape).join('|')})(?!\\p{L})`;
+  const ru = `(?<!\\p{L})(?:${russian.map(escape).join('|')})(?:ь|я|е|ю|а|й|и)?(?!\\p{L})`;
+  monthNames = new RegExp(`${en}|${he}|(?i:${ru})`, 'u');
+  return monthNames;
+}
+
+/** Item data as the model reads it: one line, no marker, no field separator. */
+const oneLine = (text: string) => unmarkAnswerData(text.replace(/\s+/g, ' ').replace(/\|/g, '/')).replace(/\s+/g, ' ').trim();
 
 /** One item as the model reads it: "1. Thursday 2026-12-17 | 07:30-13:00 | School | place: Main St | whose: Noa". */
 export function itemForModel(item: AnswerItem, n: number, whoseWord: (p: Person) => string): string {
-  const time =
-    item.startTime && item.endTime ? `${item.startTime}-${item.endTime}`
-      : item.startTime ? item.startTime
-        : item.endTime ? `began earlier, ends ${item.endTime}`
-          : 'all day';
+  const start = item.startTime ?? (item.endTime ? 'began earlier' : 'all day');
+  // An item that runs past its day ends on its last day: the model reads that day with the end
+  const time = item.lastDay
+    ? item.endTime ? `${start}, ends ${withWeekday(item.lastDay)} ${item.endTime}` : `${start}, until ${withWeekday(item.lastDay)}`
+    : item.startTime && item.endTime ? `${item.startTime}-${item.endTime}`
+      : item.endTime ? `began earlier, ends ${item.endTime}`
+        : start;
   const tags: string[] = [];
   if (item.kind === 'birthday') tags.push(item.age ? `birthday, turns ${item.age}` : 'birthday');
   else if (item.age) tags.push(`year ${item.age}`);
   if (item.kind === 'reminder' || item.kind === 'holiday') tags.push(item.kind);
-  if (item.lastDay) tags.push(`until ${item.lastDay}`);
   if (item.place) tags.push(`place: ${oneLine(item.place)}`);
   if (item.whose) tags.push(`whose: ${oneLine(whoseWord(item.whose))}`);
   return [`${n}. ${withWeekday(item.day)}`, time, oneLine(item.title), ...tags].join(' | ');
 }
 
-/** The model's answer as a reply for `items`, or ModelReplyError naming the broken rule. */
-export function parseModelReply(text: string, items: AnswerItem[]): ModelReply {
+/**
+ * The model's answer as a reply for `items`, or ModelReplyError naming the broken rule. `quotes` (and every item's title
+ * and place) may be quoted as they are, digits and links included: only what the model typed itself is checked.
+ */
+export function parseModelReply(text: string, items: AnswerItem[], quotes: readonly string[] = []): ModelReply {
   let raw: unknown;
   try {
     raw = JSON.parse(text.trim());
@@ -80,7 +108,16 @@ export function parseModelReply(text: string, items: AnswerItem[]): ModelReply {
   if (answer.length > ANSWER_MAX_CHARS) throw new ModelReplyError(`"answer" is longer than ${ANSWER_MAX_CHARS} characters`);
   const untokened = answer.replace(REPLY_TOKEN, ' ');
   if (/[{}]/.test(untokened)) throw new ModelReplyError('"answer" has a token that is not {start:N}, {end:N} or {day:N}');
-  if (TYPED_TIME_OR_DATE.test(untokened)) throw new ModelReplyError('"answer" types a clock time or a date instead of a token');
+  // The data as the model read it, longest first so a title inside a place goes with the place
+  const data = [...items.flatMap(i => [i.title, i.place ?? '']), ...quotes]
+    .flatMap(q => [q.trim(), oneLine(q)])
+    .filter(q => q.length > 0)
+    .sort((a, b) => b.length - a.length);
+  const typed = data.reduce((rest, q) => rest.split(q).join(' '), untokened);
+  if (TYPED_TIME.test(typed) || monthName().test(typed)) {
+    throw new ModelReplyError('"answer" types a clock time or a date (digits joined by : . / or -, an am/pm hour, or a month\'s name): write every time and date as a token, and a length in words');
+  }
+  if (LINK.test(typed)) throw new ModelReplyError('"answer" has a link, a web address or an @name that no item has');
   for (const [, field, number] of answer.matchAll(REPLY_TOKEN)) {
     const item = items[Number(number) - 1];
     if (!item) throw new ModelReplyError(`a token names item ${number}, and there are ${items.length}`);
@@ -106,6 +143,10 @@ export interface WriteReplyOptions {
   language: Locale;
   /** The word for whose an item is (text.ts's personWord): the name, or the language's word for a line with none. */
   whoseWord: (p: Person) => string;
+  /** Google Calendar could not be read: the model is told the items may lack its events. */
+  googleGap?: boolean;
+  /** The caller's log prefix ("[ask-calendar] user <id>:"), for the rejection line. */
+  logTag?: string;
   /** Defaults to generateAICompletion. Tests inject a fake. */
   complete?: CompletionFn;
 }
@@ -134,7 +175,10 @@ export async function writeReply(question: string, items: AnswerItem[], options:
     language: options.language,
     question,
     items: items.map((item, i) => itemForModel(item, i + 1, options.whoseWord)),
+    googleGap: options.googleGap,
   });
+  const names = items.flatMap(item => (item.whose ? [options.whoseWord(item.whose)] : []));
+  const tag = options.logTag ?? '[ask-calendar]';
   let rejection: ModelReplyError | null = null;
   for (let attempt = 1; attempt <= REPLY_ATTEMPTS; attempt++) {
     const request = rejection
@@ -142,10 +186,10 @@ export async function writeReply(question: string, items: AnswerItem[], options:
       : prompt;
     const completion = await complete(request, undefined, { responseJsonSchema: CALENDAR_ANSWER_SCHEMA });
     try {
-      return { reply: parseModelReply(completion.text, items), attempts: attempt };
+      return { reply: parseModelReply(completion.text, items, names), attempts: attempt };
     } catch (error) {
       if (!(error instanceof ModelReplyError)) throw error;
-      console.warn(`[ask-calendar] answer rejected (attempt ${attempt}/${REPLY_ATTEMPTS}): ${error.message}`);
+      console.warn(`${tag} answer rejected (attempt ${attempt}/${REPLY_ATTEMPTS}): ${error.message}`);
       rejection = error;
     }
   }

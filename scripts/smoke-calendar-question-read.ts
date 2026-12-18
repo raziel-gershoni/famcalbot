@@ -169,6 +169,7 @@ async function main() {
     const whatRule = prompt.split('\n').find(line => line.startsWith('- "what"')) ?? '';
     assert(/when they start or end/.test(whatRule) && /whether the person is free/.test(whatRule), 'no rule that a question about the items of some days has no "what"');
     assert(whatRule.includes('"when do the kids finish today?"') && whatRule.includes('"מתי הילדים מסיימים היום?"'), 'no end-time examples in the "what" rule');
+    assert(/a name that holds such a word is the thing/.test(whatRule) && whatRule.includes('"מסיבת סוף השנה"') && whatRule.includes('"the first day of school"'), 'no rule keeping an event named with such a word');
     assert(read.question.kind === 'question' && read.attempts === 1, show(read));
   });
 

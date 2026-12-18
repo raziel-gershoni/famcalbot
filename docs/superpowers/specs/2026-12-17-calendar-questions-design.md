@@ -231,7 +231,7 @@ The model already receives these events (titles, places, names) for the summarie
 
 ### 14.5 What stays exact, and the limit
 
-Every clock time and date in a reply is written by code: in the list, and in the answer through its tokens, and a model answer that types one is refused. The limit: a length ("about 5 hours"), a count ("3 times") and words like "tomorrow" are the model's own.
+The clock times and dates in a reply come from code: in the list, and in the answer through its tokens. The check refuses one the model types in digits, with am/pm or by a month's name (§14.8). The limit: a weekday word, a Hebrew date in words, a length ("about 5 hours"), a count ("3 times") and words like "tomorrow" are the model's own, held by its prompt only.
 
 ### 14.6 Legal texts (the owner's word is needed; en draft, he and ru to the same meaning, a new `LEGAL_UPDATED` for both)
 
@@ -246,3 +246,14 @@ Every clock time and date in a reply is written by code: in the list, and in the
 - **`smoke-calendar-question-answer.ts`:** no answer call when there is nothing to show; the fallback path; the log fields; no personal data in the logs.
 - **`smoke-calendar-question-read.ts`:** the prompt's new `what` rule.
 - **A paid live check, with the owner's OK:** about 10 made-up questions in the three languages (the two from 2026-12-18 among them) on made-up events, through the real reader and answer prompts. About 20 calls, under 20 US cents.
+
+### 14.8 After the final review (2026-12-18)
+
+- **An item that runs past its day** (a conference Monday to Wednesday, a party past midnight): the model reads "09:00, ends Wednesday 2026-12-23 17:00"; `{end:N}` writes that day and time; a span line shows the start and "(until 23.12 17:00)".
+- **The check** strips what the items themselves say (titles, places, the names of whose they are) before it looks, so "Herzl 12/3" or "Grade 3-4 meeting" can be quoted. It also refuses an am/pm hour, a month's name in en/he/ru (from `Intl`), and a link, web address or @name no item has. A rejection says what to write instead, never the answer.
+- **Markers** are removed however they are spaced or cased, again until none is left; a `|` in the data becomes `/`, so a title can't fake a field.
+- **Day lines:** with the model's answer, the day of what is listed shows unless one named day is the whole question.
+- **The heading** is led inside the bold (an English answer that starts with a Hebrew title reads left to right) and starts with a capital (a Russian answer that starts with `{day:N}`).
+- **The Google gap** is told to the model, so it never says the items are all there is. The rejection log line carries `user <id>`. The reader, the finder and the answer share one `now`.
+- **The reader's rule:** a word asking about the items' end, length or order is never the thing; a name holding such a word is ("the end-of-year party", "מסיבת סוף השנה").
+- **The one re-ask after a rejection** stays: the same pattern as the question reader, and it carries the rejection's reason, which `withGeminiRetry`'s generic re-ask can't.

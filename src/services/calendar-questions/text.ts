@@ -137,8 +137,12 @@ function windowLabel(question: AskedQuestion, w: AnswerWords): string {
 /** The person's name, or the language's word for a line with no name (Ask in a chat's nameOf). */
 export const personWord = (person: Person, w: AnswerWords): string => person.name ?? w.ask.people[person.kind === 'kid' ? 'kids' : person.kind];
 
-/** An item's time on its line: its start; in span mode its start–end, or "until 13:00" for one that began on an earlier day. */
+/**
+ * An item's time on its line: its start; in span mode its start–end, or "until 13:00" for one that began on an earlier
+ * day. One that runs past its day shows its start only: its end is on its last day, in its until tag (itemLine).
+ */
 function timeOf(item: AnswerItem, w: AnswerWords, times: ReplyTimes): string {
+  if (times === 'span' && item.lastDay) return item.startTime ? clock(item.startTime, w) : '';
   if (times === 'span' && item.startTime && item.endTime) return clock(`${item.startTime}–${item.endTime}`, w);
   if (item.startTime) return clock(item.startTime, w);
   if (times === 'span' && item.endTime) return fill(w.t.until, { date: clock(item.endTime, w) });
@@ -151,7 +155,10 @@ function itemLine(item: AnswerItem, w: AnswerWords, times: ReplyTimes = 'start')
   if (item.kind === 'birthday') tags.push(item.age ? fill(w.t.birthdayAge, { age: String(item.age) }) : w.t.birthday);
   else if (item.age) tags.push(fill(w.t.yearCount, { n: String(item.age) }));
   if (item.kind === 'reminder') tags.push(w.t.reminder);
-  if (item.lastDay) tags.push(fill(w.t.until, { date: ddmm(item.lastDay, w) }));
+  if (item.lastDay) {
+    const end = times === 'span' && item.endTime ? ` ${clock(item.endTime, w)}` : '';
+    tags.push(fill(w.t.until, { date: ddmm(item.lastDay, w) + end }));
+  }
   if (item.whose) tags.push(personWord(item.whose, w));
   const at = timeOf(item, w, times);
   const time = at ? `${at} ` : '';
@@ -172,7 +179,9 @@ function fillTokens(answer: string, items: AnswerItem[], w: AnswerWords): string
     if (!item) return '';
     if (field === 'day') return shortDay(item.day, w);
     const time = field === 'start' ? item.startTime : item.endTime;
-    return time ? clock(time, w) : '';
+    if (!time) return '';
+    // An item that runs past its day ends on its last day: its end names that day
+    return field === 'end' && item.lastDay ? `${shortDay(item.lastDay, w)} ${clock(time, w)}` : clock(time, w);
   });
 }
 
@@ -181,7 +190,8 @@ function listOf(heading: string, spokenHeading: string, items: AnswerItem[], day
   const shown = items.slice(0, MAX_LINES);
   const more = items.length - shown.length;
 
-  const html: string[] = [`<b>${heading}</b>`];
+  // Led inside the bold: the tag's Latin letter would otherwise decide the line's direction
+  const html: string[] = [`<b>${lead(heading, w.locale)}</b>`];
   if (shown.length > 0 && !dayHeads) html.push('');
   let day = '';
   for (const item of shown) {
@@ -225,13 +235,15 @@ export function answerText(found: FoundAnswer, question: AskedQuestion, w: Answe
     return single(empty, w, note);
   }
 
+  const oneNamedDay = window.kind === 'days' && window.days.length === 1;
   if (reply) {
     const listed = reply.show.map(i => found.items[i]).filter((item): item is AnswerItem => Boolean(item));
-    const words = fillTokens(reply.answer, found.items, w);
-    return listOf(fillTokens(escapeHtml(reply.answer), found.items, w), words, listed, new Set(listed.map(i => i.day)).size > 1, w, note, reply.times);
+    const words = capitalise(fillTokens(reply.answer, found.items, w), w.locale);
+    // The day of what is listed shows unless one named day is the whole question: the answer may not say it
+    const dayHeads = !oneNamedDay || new Set(listed.map(i => i.day)).size > 1;
+    return listOf(capitalise(fillTokens(escapeHtml(reply.answer), found.items, w), w.locale), words, listed, dayHeads, w, note, reply.times);
   }
   const heading = question.what ? fill(t.headingThing, { thing: question.what }) : fill(t.heading, { window: capitalise(label, w.locale) });
   // One named day is the heading itself; any other answer heads each day with its line.
-  const dayHeads = !(window.kind === 'days' && window.days.length === 1);
-  return listOf(escapeHtml(heading), heading, found.items, dayHeads, w, note, 'start');
+  return listOf(escapeHtml(heading), heading, found.items, !oneNamedDay, w, note, 'start');
 }

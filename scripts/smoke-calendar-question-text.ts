@@ -157,7 +157,7 @@ async function main() {
     assert(lines[0] === '<b>The kids finish by 14:30 on Friday 18.12; Noa is last.</b>', show(lines[0]));
     assert(lines[1] === '', show(lines));
     assert(lines[2] === '07:30–13:00 Kindergarten (Avi)' && lines[3] === '08:15–14:30 School (Noa)', show(lines));
-    assert(lines[4] === 'until 12:00 Camp (until 19.12)', show(lines[4]));
+    assert(lines[4] === 'Camp (until 19.12 12:00)', show(lines[4]));
     assert(!out.html.includes('Hanukkah') && out.lines === 3, out.html);
   });
 
@@ -191,8 +191,9 @@ async function main() {
     const out = answerText(found(items), TWO_DAYS, en, reply('Here is when each ends.', [0, 1, 2]));
     const heads = out.html.split('\n').filter(l => /^<b>(Thursday|Friday)/.test(l));
     assert(show(heads) === show(['<b>Thursday, December 17</b>', '<b>Friday, December 18</b>', '<b>Thursday, December 17</b>']), show(heads));
+    // Items of one day in a two-day question: that day's line once, so the answer shows which day
     const oneDay = answerText(found(items), TWO_DAYS, en, reply('Thursday only.', [0, 2]));
-    assert(!/<b>Thursday, December 17<\/b>/.test(oneDay.html), oneDay.html);
+    assert(oneDay.html.split('<b>Thursday, December 17</b>').length === 2 && !oneDay.html.includes('Friday'), oneDay.html);
   });
 
   await check('a reply: escaped, 25 lines then "and N more", the spoken form, the Google note', () => {
@@ -209,6 +210,37 @@ async function main() {
     const items = [item('2026-12-18', '07:30', 'Kindergarten', { endTime: '13:00', whose: AVI })];
     assert(show(answerText(found(items), FRIDAY, en)) === show(answerText(found(items), FRIDAY, en, null)), 'differs');
     assert(answerText(found(items), FRIDAY, en).html.includes('\n07:30 Kindergarten (Avi)'), 'no start line');
+  });
+
+  await check('an item that runs past its day: {end:N} names its last day; span lines carry the end in the until tag', () => {
+    const items = [
+      item('2026-12-21', '09:00', 'Conference', { endTime: '17:00', lastDay: '2026-12-23' }),
+      item('2026-12-21', null, 'Retreat', { endTime: '10:00', lastDay: '2026-12-22' }),
+      item('2026-12-21', null, 'Camp', { endTime: '13:00' }),
+    ];
+    const out = answerText(found(items), q(daysWindow(['2026-12-21'])), en, reply('The conference ends {end:1}.', [0, 1, 2]));
+    const lines = out.html.split('\n');
+    assert(lines[0] === '<b>The conference ends Wednesday 23.12 17:00.</b>', show(lines[0]));
+    assert(lines[2] === '09:00 Conference (until 23.12 17:00)' && lines[3] === 'Retreat (until 22.12 10:00)' && lines[4] === 'until 13:00 Camp', show(lines));
+  });
+
+  await check('a reply outside one named day always shows the day of what it lists', () => {
+    const items = [item('2026-12-21', '10:00', 'Meeting', { endTime: '11:00' })];
+    const open = answerText(found(items), q({ kind: 'open' }, { what: 'meeting' }), en, reply('Your next meeting is at {start:1}.', [0]));
+    assert(open.html.includes('<b>Monday, December 21</b>'), open.html);
+    const named = answerText(found(items), q(daysWindow(['2026-12-21'])), en, reply('At {start:1}.', [0]));
+    assert(!named.html.includes('<b>Monday, December 21</b>'), named.html);
+  });
+
+  await check('an English heading that starts in Hebrew is led left to right inside the bold', () => {
+    const out = answerText(found(KIDS), FRIDAY, en, reply('חוג ציור is at {start:1}.', []));
+    assert(out.html.startsWith('<b>‎חוג ציור'), show(out.html.slice(0, 12)));
+  });
+
+  await check('a Russian answer that starts with a token starts with a capital', async () => {
+    const ru: AnswerWords = { ...(await wordsFor('ru')), tz: TZ, culture: null };
+    const out = answerText(found(KIDS), FRIDAY, ru, reply('{day:1} у вас школа.', []));
+    assert(out.html.startsWith('<b>Пятница, 18.12 у вас школа.</b>') && out.spoken.startsWith('Пятница, 18.12'), show(out.html));
   });
 
   const failed = results.filter(r => !r.ok);

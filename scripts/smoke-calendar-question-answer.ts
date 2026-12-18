@@ -43,7 +43,8 @@ interface Sent { platform: MessagingPlatform; chatId: number | string; html: str
 
 /** Fake deps that record every call; `read` and `find` answer as given. */
 function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError?: Error; findError?: Error; found?: FoundAnswer; reply?: ModelReply | null | Error } = {}) {
-  const replyCalls: { text: string; items: AnswerItem[]; tz: string }[] = [];
+  const replyCalls: { text: string; items: AnswerItem[]; tz: string; googleGap: boolean; tag: string }[] = [];
+  const nows: { read?: Date; find?: Date } = {};
   const sent: Sent[] = [];
   const spoken: string[] = [];
   const reads: string[] = [];
@@ -56,18 +57,20 @@ function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError
     },
     access: async () => more.allowed ?? true,
     timezoneOf: async () => 'Asia/Jerusalem',
-    read: async text => {
+    read: async (text, options) => {
+      nows.read = options.now;
       reads.push(text);
       if (more.readError) throw more.readError;
       return { question: more.question ?? QUESTION, aiMs: 7, attempts: 1 };
     },
-    find: async () => {
+    find: async (_user, _question, _tz, _locale, now) => {
+      nows.find = now;
       if (more.findError) throw more.findError;
       return more.found ?? FOUND;
     },
     // No smoke reaches the model: the default is "no model answer" (the code's list)
     reply: async (text, items, ctx) => {
-      replyCalls.push({ text, items, tz: ctx.tz });
+      replyCalls.push({ text, items, tz: ctx.tz, googleGap: ctx.googleGap, tag: ctx.tag });
       if (more.reply instanceof Error) throw more.reply;
       return { reply: more.reply ?? null, attempts: more.reply ? 1 : 0 };
     },
@@ -81,7 +84,7 @@ function fakes(more: { allowed?: boolean; question?: CalendarQuestion; readError
       reports.push(error);
     },
   };
-  return { deps, sent, spoken, reads, reports, typing, replyCalls };
+  return { deps, sent, spoken, reads, reports, typing, replyCalls, nows };
 }
 
 /** Every console line a run writes. */
@@ -209,6 +212,13 @@ async function main() {
     assert(/ ai=7 answer=fallback ai2=\d+$/.test(done(failed.lines)), done(failed.lines));
     const all = [...model.lines, ...none.lines, ...failed.lines];
     assert(!all.some(l => /ANSWERMARK|TITLEMARK|NAMEMARK|PLACEMARK|QMARKER/.test(l)), show(all));
+  });
+
+  await check('one now for the reader, the finder and the answer; the gap and the log tag reach the model call', async () => {
+    const f = fakes({ found: { ...FOUND, googleGap: true }, reply: MODEL });
+    await answerCalendarQuestion(input(), f.deps);
+    assert(f.nows.read instanceof Date && f.nows.find === f.nows.read, show(f.nows));
+    assert(f.replyCalls[0]?.googleGap === true && f.replyCalls[0].tag === '[ask-calendar] user u1:', show(f.replyCalls));
   });
 
   // The Telegram route
