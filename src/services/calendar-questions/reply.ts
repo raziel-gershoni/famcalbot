@@ -83,6 +83,7 @@ export function itemForModel(item: AnswerItem, n: number, whoseWord: (p: Person)
   if (item.kind === 'birthday') tags.push(item.age ? `birthday, turns ${item.age}` : 'birthday');
   else if (item.age) tags.push(`year ${item.age}`);
   if (item.kind === 'reminder' || item.kind === 'holiday') tags.push(item.kind);
+  if (item.repeats) tags.push('repeats');
   if (item.place) tags.push(`place: ${oneLine(item.place)}`);
   if (item.whose) tags.push(`whose: ${oneLine(whoseWord(item.whose))}`);
   return [`${n}. ${withWeekday(item.day)}`, time, oneLine(item.title), ...tags].join(' | ');

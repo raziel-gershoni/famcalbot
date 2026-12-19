@@ -365,7 +365,7 @@ function unlessUnread(user: UserConfig, result: MatchResult, failed: SplitFetch[
  * since Monday") until it is done, so it must stay reachable by voice after the search's
  * week back. Only the built-in calendar has reminders. A failed lookup costs only these.
  */
-async function openReminderCandidates(user: UserConfig, now: Date, timezone: string): Promise<CalendarEvent[]> {
+export async function openReminderCandidates(user: UserConfig, now: Date, timezone: string): Promise<CalendarEvent[]> {
   try {
     const ctx = await loadViewerContext({ id: user.id, pairingId: user.pairingId ?? null });
     const { events } = await fetchOpenReminders(user, ctx, now, timezone, Infinity);
@@ -462,15 +462,30 @@ async function matchInRange(
   day: string | undefined,
   extras: MatchExtras,
 ): Promise<{ result: MatchResult; failed: SplitFetch['failed'] }> {
-  const { startDate, endDate } = matchSearchRange(reference, now, timezone);
-
-  // Fetch events from all calendars, split by calendar id (spec §4 Providers)
-  const { events: fetched, failed } = await fetchEventsInRange(user, calendarIds, startDate, endDate);
-  const merged = withOpenReminders(fetched, extras.open);
-  const events = collapseReminderSeries(extras.eligible ? extras.eligible(merged) : merged, now, timezone);
-
+  const range = matchSearchRange(reference, now, timezone);
+  const { events, failed } = await candidateEvents(user, calendarIds, range, now, timezone, extras.open, extras.eligible);
   const result = await matchAmong(events, reference, language, now, timezone, day, extras);
   return { result, failed };
+}
+
+/**
+ * The items an edit or a delete may name in `range`: every calendar's events (split by calendar id, spec §4
+ * Providers), the open reminders `open` the range did not bring ahead of them, and one item per reminder series. The
+ * matcher's candidates and the reader's calendar list (calendar-list.ts) are both this, so a number in the list names
+ * the object the description search would find.
+ */
+export async function candidateEvents(
+  user: UserConfig,
+  calendarIds: string[],
+  range: { startDate: Date; endDate: Date },
+  now: Date,
+  timezone: string,
+  open: CalendarEvent[],
+  eligible?: MatchOptions['eligible'],
+): Promise<{ events: CalendarEvent[]; failed: SplitFetch['failed'] }> {
+  const { events: fetched, failed } = await fetchEventsInRange(user, calendarIds, range.startDate, range.endDate);
+  const merged = withOpenReminders(fetched, open);
+  return { events: collapseReminderSeries(eligible ? eligible(merged) : merged, now, timezone), failed };
 }
 
 /** The match among `events`, its own day's events tried first. */

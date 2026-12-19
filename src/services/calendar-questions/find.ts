@@ -37,6 +37,8 @@ export interface AnswerItem {
   age?: number;
   /** The last day of an item that runs past `day`. */
   lastDay?: DayKey;
+  /** One occurrence of a repeating event or reminder. */
+  repeats?: true;
 }
 
 export interface FoundAnswer {
@@ -94,6 +96,30 @@ function planOf(question: AskedQuestion, today: DayKey, tz: string): Plan | null
   return back
     ? { from: addDaysToDate(today, -span), to: today, beforeNow: true, collapse: 'last' }
     : { from: today, to: addDaysToDate(today, span), fromNow: true, collapse: 'first' };
+}
+
+/**
+ * `event` as an item of a window that starts on `fromDay` on `tz`'s clock: one that began earlier is on `fromDay` with no
+ * start time. The calendar questions' items and the reader's calendar list (src/services/voice/calendar-list.ts).
+ */
+export function answerItemOf(event: CalendarEvent, tz: string, fromDay: DayKey, whose: Person | null, holiday = false): AnswerItem {
+  const span = localSpan(event, tz);
+  const day = span.startDate < fromDay ? fromDay : span.startDate;
+  const kind: AnswerKind = holiday ? 'holiday' : isReminderEvent(event) ? 'reminder' : isBirthdayEvent(event) ? 'birthday' : 'event';
+  const instants = instantsOf(event, tz);
+  const timed = !isAllDayEvent(event) && kind !== 'reminder' && instants.end > instants.start;
+  return {
+    day,
+    startTime: isAllDayEvent(event) || span.startDate !== day ? null : span.startTime,
+    endTime: timed ? span.endTime : null,
+    place: event.location?.trim() || null,
+    title: event.summary,
+    whose: holiday ? null : whose,
+    kind,
+    ...(event.anniversary && event.anniversary >= 1 ? { age: event.anniversary } : {}),
+    ...(span.lastDay > day ? { lastDay: span.lastDay } : {}),
+    ...(event.recurringEventId && (kind === 'event' || kind === 'reminder') ? { repeats: true as const } : {}),
+  };
 }
 
 /** An item's [start, end) instants: an all-day one from its first day's start to its (exclusive) end day's start. */
@@ -220,24 +246,7 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
     const person = (narrow ?? people).find(p => p.calendarIds.includes(calendarId));
     return person && person.kind !== 'me' ? person : null;
   };
-  const items = kept.map((event): AnswerItem => {
-    const span = localSpan(event, tz);
-    const day = span.startDate < plan.from ? plan.from : span.startDate;
-    const kind: AnswerKind = holidays.has(event) ? 'holiday' : isReminderEvent(event) ? 'reminder' : isBirthdayEvent(event) ? 'birthday' : 'event';
-    const instants = instantsOf(event, tz);
-    const timed = !isAllDayEvent(event) && kind !== 'reminder' && instants.end > instants.start;
-    return {
-      day,
-      startTime: isAllDayEvent(event) || span.startDate !== day ? null : span.startTime,
-      endTime: timed ? span.endTime : null,
-      place: event.location?.trim() || null,
-      title: event.summary,
-      whose: kind === 'holiday' ? null : whoseOf(event.calendarId),
-      kind,
-      ...(event.anniversary && event.anniversary >= 1 ? { age: event.anniversary } : {}),
-      ...(span.lastDay > day ? { lastDay: span.lastDay } : {}),
-    };
-  });
+  const items = kept.map(event => answerItemOf(event, tz, plan.from, holidays.has(event) ? null : whoseOf(event.calendarId), holidays.has(event)));
   // By day, the all-day items first, then by time (a stable sort keeps the reader's order within a minute).
   items.sort((a, b) => (a.day === b.day ? (a.startTime ?? '').localeCompare(b.startTime ?? '') : a.day < b.day ? -1 : 1));
   return { from: plan.from, to: plan.to, items, googleGap, unknownPerson: false, candidatesCut };
