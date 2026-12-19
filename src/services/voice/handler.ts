@@ -231,6 +231,11 @@ export async function handleVoiceMessage(
     console.log(`[Voice] Starting typing indicator for chat ${chatId}`);
     stopTyping = startTypingInterval(chatId, messagingService);
 
+    const timezone = await resolveUserTimezone(user);
+    // The person's next days, read while the note downloads: the reader names the item a change is about (never throws)
+    const { readCalendarList } = await import('./calendar-list');
+    const listRead = readCalendarList(user, userCalendars.map(c => c.calendarId), new Date(), timezone);
+
     console.log(`[Voice] Downloading voice file for user ${userId}, file_id: ${voice.file_id}, duration: ${voice.duration}s`);
     audioBuffer = await downloadVoiceFile(voice.file_id);
     console.log(`[Voice] Downloaded ${audioBuffer.length} bytes`);
@@ -250,7 +255,6 @@ export async function handleVoiceMessage(
       file_size: audioBuffer.length,
     }, 'voice');
 
-    const timezone = await resolveUserTimezone(user);
     // Recent-events context: best-effort lookup; empty if Redis is missing/cold.
     const { getRecentEvents, formatRecentEventsBlock } = await import('./recent-events-store');
     const recentEvents = await getRecentEvents(user.id);
@@ -258,6 +262,7 @@ export async function handleVoiceMessage(
     // Native reminders (spec R3), checked once per message. Without support the prompt
     // has no reminder rules and everything below runs as before.
     const support = await getReminderSupport(user);
+    const itemList = await listRead;
     const extraction = await processVoiceWithGemini(
       audioBuffer,
       user.language || 'en',
@@ -265,7 +270,8 @@ export async function handleVoiceMessage(
       timezone,
       recentBlock,
       priorAudio ?? undefined,
-      support.supported ? await reminderPromptContext(user) : undefined
+      support.supported ? await reminderPromptContext(user) : undefined,
+      itemList
     );
     const { transcription, metrics, question } = extraction;
     let { intentResult, intentResults } = extraction;
@@ -388,10 +394,10 @@ export async function handleVoiceMessage(
       await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService);
 
     } else if (intentResult.intent === 'edit') {
-      await handleEditIntent(chatId, undefined, intentResult, transcription, user, t, adminFooter);
+      await handleEditIntent(chatId, undefined, intentResult, transcription, user, t, adminFooter, itemList);
 
     } else if (intentResult.intent === 'delete') {
-      await handleDeleteIntent(chatId, undefined, intentResult, transcription, user, t, adminFooter);
+      await handleDeleteIntent(chatId, undefined, intentResult, transcription, user, t, adminFooter, itemList);
     }
 
   } catch (error) {

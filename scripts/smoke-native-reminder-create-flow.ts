@@ -200,6 +200,13 @@ async function fakeVoiceExtraction(...args: unknown[]) {
     metrics: { model: 'fake', inputTokens: 0, outputTokens: 0, durationMs: 0 },
   };
 }
+/** The reader's calendar list the fake read gives, and the reads asked. */
+let readerList: { events: CalendarEvent[]; lines: string[]; lastDay: string; cut: boolean } | null = null;
+let listReads: unknown[][] = [];
+async function fakeReadCalendarList(...args: unknown[]) {
+  listReads.push(args);
+  return readerList;
+}
 let textCalls: unknown[][] = [];
 async function fakeTextExtraction(...args: unknown[]) {
   textCalls.push(args);
@@ -222,6 +229,8 @@ function reset() {
   extracted = [];
   voiceCalls = [];
   textCalls = [];
+  readerList = null;
+  listReads = [];
   flags.autoCreate = false;
   support = { supported: true };
   partner = raziel;
@@ -276,6 +285,7 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
   [`${SRC}/lib/user-moderation.ts`]: real => fakeOver(real, { isIdentifierBlocked: async () => false }),
   [`${SRC}/services/voice/gemini-voice.ts`]: real => fakeOver(real, { processVoiceWithGemini: fakeVoiceExtraction }),
   [`${SRC}/services/voice/event-resolution.ts`]: real => fakeOver(real, { downloadVoiceFile: async () => Buffer.from('OggS') }),
+  [`${SRC}/services/voice/calendar-list.ts`]: real => fakeOver(real, { readCalendarList: fakeReadCalendarList }),
 };
 
 const ModuleInternals = Module as unknown as {
@@ -963,7 +973,7 @@ async function main() {
     const event: ParsedEvent = { title: 'Dentist', startTime: at('2026-10-15 10:00'), endTime: at('2026-10-15 11:00'), allDay: false, calendarId: 'native:main-1', calendarName: 'Dana', confidence: 'medium' };
     extracted = [createIntent(event)];
     await handleVoiceMessage(555, 1001, voice);
-    assert(voiceCalls[0].length === 7 && voiceCalls[0][6] === undefined, `args ${voiceCalls[0].length}: ${JSON.stringify(voiceCalls[0][6])}`);
+    assert(voiceCalls[0].length === 8 && voiceCalls[0][6] === undefined, `args ${voiceCalls[0].length}: ${JSON.stringify(voiceCalls[0][6])}`);
     assert(lastBot()?.text.startsWith(t.voice.confirmTitle), JSON.stringify(botCalls));
   });
 
@@ -1107,6 +1117,22 @@ async function main() {
     extracted = [edit, createIntent(parsedReminder({ title: 'Buy milk' }))];
     await handleVoiceMessage(555, 1001, voice);
     assert(!botCalls.some(b => b.text.includes('Buy milk')) && created.length === 0, JSON.stringify(botCalls));
+  });
+
+  await check('voice: the reader gets the calendar list, and an edit naming its item 2 gets the card for that item', async () => {
+    const kinder = calendarEvent('Kindergarten', iso('2026-10-15 08:00'), iso('2026-10-15 14:00'), { eventId: 'k1', calendarId: 'native:main-1' });
+    readerList = { events: [calendarEvent('Dentist', iso('2026-10-15 10:00'), iso('2026-10-15 11:00'), { eventId: 'd1' }), kinder], lines: ['1', '2'], lastDay: '2026-10-27', cut: false };
+    extracted = [{ intent: 'edit', confidence: 'high', eventReference: { type: 'by_description', description: 'Noa', timeHint: 'tomorrow', item: 2 }, editRequest: { newEndTime: '12:00' } }];
+    await handleVoiceMessage(555, 1001, voice);
+    assert(listReads.length === 1 && voiceCalls[0][7] === readerList, `list reads ${listReads.length}; reader's 8th argument ${JSON.stringify(voiceCalls[0]?.[7])}`);
+    const edit = storedEntry('voice:pending:edit:');
+    assert(edit.raw.includes('"k1"') && !edit.raw.includes('"d1"'), edit.raw.slice(0, 300));
+  });
+
+  await check('voice: no list read (null) runs the reader as before', async () => {
+    extracted = [createIntent(parsedReminder({ title: 'Buy milk' }))];
+    await handleVoiceMessage(555, 1001, voice);
+    assert(listReads.length === 1 && voiceCalls[0][7] === null && lastBot()?.text.includes('Buy milk'), JSON.stringify(voiceCalls[0]?.[7]));
   });
 
   for (const order of ['failed first', 'valid first'] as const) {
