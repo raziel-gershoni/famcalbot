@@ -16,6 +16,7 @@ import { trackActivityAsync, addBreadcrumb, setUserContext } from '../analytics-
 import { checkFeatureAccess } from '../subscription-service';
 import { downloadVoiceFile, convertEditRequestToUpdates, UNAVAILABLE } from './event-resolution';
 import { findIntentTarget, type IntentTargetError } from './intent-target';
+import type { CalendarList } from './calendar-list';
 import { sendAnchorQuestions, showEventConfirmation, showEditConfirmation, showDeleteConfirmation, zmanParseQuestion } from './confirmations';
 import { getReminderSupport } from '../native-reminders/support';
 import { primaryIntent, reminderPromptContext, resolveReminderIntents } from '../native-reminders/resolve';
@@ -63,7 +64,9 @@ export async function handleEditIntent(
   user: UserConfig,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   t: any,
-  adminFooter?: string
+  adminFooter?: string,
+  // The reader's calendar list (calendar-list.ts), when it had one: an item number in it names the event
+  list?: CalendarList | null
 ): Promise<void> {
   const messagingService = getMessagingService();
 
@@ -74,7 +77,7 @@ export async function handleEditIntent(
   }
   const userCalendars = await getCalendarAssignmentsForUser(user);
 
-  const target = await findIntentTarget(user, intentResult, transcription, userCalendars.map(c => c.calendarId));
+  const target = await findIntentTarget(user, intentResult, transcription, userCalendars.map(c => c.calendarId), list);
   if ('error' in target) {
     await messagingService.sendMessage(chatId, targetErrorText(target.error, t, 'edit'), { format: MessageFormat.HTML });
     return;
@@ -111,7 +114,9 @@ export async function handleDeleteIntent(
   user: UserConfig,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   t: any,
-  adminFooter?: string
+  adminFooter?: string,
+  // The reader's calendar list (calendar-list.ts), when it had one: an item number in it names the event
+  list?: CalendarList | null
 ): Promise<void> {
   const messagingService = getMessagingService();
 
@@ -122,7 +127,7 @@ export async function handleDeleteIntent(
   }
   const userCalendars = await getCalendarAssignmentsForUser(user);
 
-  const target = await findIntentTarget(user, intentResult, transcription, userCalendars.map(c => c.calendarId));
+  const target = await findIntentTarget(user, intentResult, transcription, userCalendars.map(c => c.calendarId), list);
   if ('error' in target) {
     await messagingService.sendMessage(chatId, targetErrorText(target.error, t, 'cancel'), { format: MessageFormat.HTML });
     return;

@@ -10,6 +10,8 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import Module from 'module';
 import type * as GeminiVoice from '../src/services/voice/gemini-voice';
+import type * as IntentTargetModule from '../src/services/voice/intent-target';
+import type { VoiceIntentResult } from '../src/services/event-parser';
 import type { CalendarEvent } from '../src/types';
 import type { Person } from '../src/services/ask-in-chat/people';
 import type { UserConfig } from '../src/types';
@@ -209,6 +211,53 @@ async function main() {
     assert(del.eventReference?.item === 1, 'delete lost its item');
     const many = voice.extractIntents({ intents: [edit(1), edit(0)] }, CALS, TZ);
     assert(many[0].eventReference?.item === 1 && many[1].eventReference?.item === undefined, show(many.map(m => m.eventReference)));
+  });
+
+  // ---- Task 3: the number gives the event ----
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { findIntentTarget } = require('../src/services/voice/intent-target') as typeof IntentTargetModule;
+  const kinder = event('Kindergarten', '2026-12-20T08:00:00+02:00', '2026-12-20T14:00:00+02:00', { calendarId: 'native:kid', calendarName: 'Noa' });
+  const vitamins = event('Vitamins', '2026-12-19T09:00:00+02:00', '2026-12-19T09:00:00+02:00', { eventType: 'reminder', recurringEventId: 'rs-1' });
+  const lesson = event('Lesson', '2026-12-22T17:00:00+02:00', '2026-12-22T18:00:00+02:00', { recurringEventId: 'series-1' });
+  const THREE = { events: [vitamins, kinder, lesson], lines: ['1', '2', '3'], lastDay: '2027-01-01', cut: false };
+  const editOf = (reference: VoiceIntentResult['eventReference']): VoiceIntentResult => ({ intent: 'edit', confidence: 'high', eventReference: reference, editRequest: { newEndTime: '12:00' } } as VoiceIntentResult);
+  const searchSpy = () => {
+    const calls: unknown[] = [];
+    const search = (async (...args: unknown[]) => { calls.push(args); return { event: lesson, calendarId: lesson.calendarId }; }) as unknown as NonNullable<Parameters<typeof findIntentTarget>[5]>['search'];
+    return { calls, search };
+  };
+
+  await check('a valid number gives its event and calendar with no search', async () => {
+    const { calls, search } = searchSpy();
+    const run = await quietly(() => findIntentTarget(USER, editOf({ type: 'by_description', description: 'kindergarten', item: 2 }), 'Noa finishes at 12 tomorrow', ['native:kid'], THREE, { search }));
+    assert(!('error' in run.value) && run.value.event === kinder && run.value.calendarId === 'native:kid', show(run.value));
+    assert(calls.length === 0, 'searched');
+    const ours = run.lines.filter(l => l.startsWith('[voice-target] user 7:'));
+    assert(ours.length === 1 && ours[0].includes('target=item') && !run.lines.some(l => l.includes('Kindergarten') || l.includes('Noa')), show(run.lines));
+  });
+
+  await check('a reminder series item and a repeating occurrence come back as the same objects', async () => {
+    const { search } = searchSpy();
+    for (const [n, want] of [[1, vitamins], [3, lesson]] as const) {
+      const got = await quietly(() => findIntentTarget(USER, editOf({ type: 'by_description', description: 'x', item: n }), 'x', ['native:me'], THREE, { search }));
+      assert(!('error' in got.value) && got.value.event === want && got.value.calendarId === want.calendarId, `${n}: ${show(got.value)}`);
+    }
+  });
+
+  await check('a bad number, no list or a last-created reference searches as today', async () => {
+    for (const [reference, list, tag] of [
+      [{ type: 'by_description', description: 'lesson', item: 99 }, THREE, 'target=search'],
+      [{ type: 'by_description', description: 'lesson', item: 2 }, null, null],
+    ] as const) {
+      const { calls, search } = searchSpy();
+      const run = await quietly(() => findIntentTarget(USER, editOf(reference), 'move the lesson', ['native:me'], list, { search }));
+      assert(calls.length === 1 && !('error' in run.value) && run.value.event === lesson, `${show(reference)}: ${show(run.value)}`);
+      const ours = run.lines.filter(l => l.startsWith('[voice-target]'));
+      assert(tag ? ours.length === 1 && ours[0].includes(tag) : ours.length === 0, show(ours));
+    }
+    const { calls, search } = searchSpy();
+    const last = await quietly(() => findIntentTarget(USER, editOf({ type: 'last_created', item: 2 }), 'change it', ['native:me'], THREE, { search }));
+    assert(calls.length === 0 && 'error' in last.value && last.value.error === 'no_last', show(last.value));
   });
 
   const failed = results.filter(r => !r.ok);

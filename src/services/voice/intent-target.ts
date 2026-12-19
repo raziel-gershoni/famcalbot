@@ -10,6 +10,7 @@ import type { CalendarEvent } from '../calendar';
 import type { UserConfig } from '../../types';
 import { fetchEventsInRange } from '../calendar-provider';
 import { findMatchingEvent, getLastCreatedEvent, isLastCreatedEvent, UNAVAILABLE } from './event-resolution';
+import type { CalendarList } from './calendar-list';
 
 /** Why no event was found: no last one, nothing in the range, several, none matched, or a calendar couldn't be read. */
 export type IntentTargetError = 'no_last' | 'no_events_found' | 'multiple_matches' | 'not_found' | (typeof UNAVAILABLE)[keyof typeof UNAVAILABLE];
@@ -18,11 +19,24 @@ export type IntentTarget = { event: CalendarEvent; calendarId: string } | { erro
 
 const UNAVAILABLE_ERRORS: readonly string[] = [UNAVAILABLE.google, UNAVAILABLE.famcal];
 
+export interface IntentTargetDeps {
+  search?: typeof findMatchingEvent;
+}
+
 /**
  * Find the event `intentResult` names, among `calendarIds` (the person's assignments). `request` is the person's own
- * words, which let a reminder named in them win a tie with an event.
+ * words, which let a reminder named in them win a tie with an event. With the reader's calendar list (calendar-list.ts),
+ * an item number in it gives its event directly (the same object the search would find, spec
+ * docs/superpowers/specs/2026-12-19-calendar-aware-reader-design.md §2.3); any other number searches by the description.
  */
-export async function findIntentTarget(user: UserConfig, intentResult: VoiceIntentResult, request: string, calendarIds: string[]): Promise<IntentTarget> {
+export async function findIntentTarget(
+  user: UserConfig,
+  intentResult: VoiceIntentResult,
+  request: string,
+  calendarIds: string[],
+  list?: CalendarList | null,
+  deps: IntentTargetDeps = {},
+): Promise<IntentTarget> {
   const reference = intentResult.eventReference;
   if (reference?.type === 'last_created') {
     // Kept per Telegram id: an account with no Telegram has no last one.
@@ -36,7 +50,13 @@ export async function findIntentTarget(user: UserConfig, intentResult: VoiceInte
     return { error: 'not_found' };
   }
   if (reference?.type === 'by_description') {
-    const match = await findMatchingEvent(user, calendarIds, reference, user.language || 'en', undefined, { request, openReminders: true });
+    const item = reference.item;
+    if (list) {
+      const listed = item !== undefined && Number.isInteger(item) && item >= 1 && item <= list.events.length ? list.events[item - 1] : null;
+      console.log(`[voice-target] user ${user.id}: target=${listed ? 'item' : 'search'}${item !== undefined && !listed ? ' (item out of the list)' : ''}`);
+      if (listed) return { event: listed, calendarId: listed.calendarId };
+    }
+    const match = await (deps.search ?? findMatchingEvent)(user, calendarIds, reference, user.language || 'en', undefined, { request, openReminders: true });
     if (!('error' in match)) return { event: match.event, calendarId: match.calendarId };
     if (match.error === 'no_events_found' || match.error === 'multiple_matches' || UNAVAILABLE_ERRORS.includes(match.error)) return { error: match.error as IntentTargetError };
     return { error: 'not_found' };
