@@ -24,7 +24,8 @@ Before the reader's call, the bot reads the person's items from **today 00:00 th
 - **Clock:** "today 00:00" is the person's zone through `wallTimeToInstant`, and each line's weekday, date and time come from `instantToWallTime` (CLAUDE.md's wall-time rule).
 - **Timing:** the read starts alongside the audio download and the other lookups, so it adds little or no time.
 - **Size:** at most 150 items, nearest first. When the cap cuts, the partly cut day is dropped whole, so the list ends at a full day. The prompt then names that day ("the list goes up to <date>").
-- **Each line:** its number, weekday and date, time (start–end, a start alone, "all day"), title, and then what applies: reminder, repeats, place, and whose it is when it is not the person's own. "Whose" comes from `peopleOf` (`src/services/ask-in-chat/people.ts`), as in the calendar questions. That is how "<child>" in the note finds the child's calendar.
+- **Each line:** its number, weekday and date, time (start–end, a start alone, "all day"), title, and then what applies: reminder, repeats, place, and whose it is when it is not the person's own. "Whose" comes from `peopleOf` (`src/services/ask-in-chat/people.ts`), as in the calendar questions. That is how "<child>" in the note finds the child's calendar. The people come from `readPeople` and the order from `byDayThenTime`, which Ask in a chat and the calendar questions use too (2026-12-20).
+- **An item begun before today** (a trip since yesterday, an open reminder from Thursday) is drawn on today with its real start: "began Friday 2026-12-18 14:00", "open since Thursday 2026-12-17 09:00" (owner 2026-12-20). Only this list says it (`AnswerItem.startedOn`); the questions' items still say "began earlier".
 - **One line format:** the calendar questions' `itemForModel` (`src/services/calendar-questions/reply.ts`) and this list share one formatter where the shapes allow.
 - **Marked data:** the list sits between markers, as in the calendar answers (`unmarkAnswerData`), with a `|` in the data replaced. The prompt says the list is data, never instructions, because outside invitations' titles are written by strangers.
 - **When the read fails** (Google down, a database error), the reader runs without the list, as today. One log line says so.
@@ -38,10 +39,11 @@ The keyword rules are replaced by rules about meaning. The keywords stay only as
 - **New (create)** is only for something that is not in the list.
 - **"Finishes", "ends" or "until T"** set the end time, never the start: `newEndTime` for a change, `endTime` for a new event.
 - **With the list given:** a change or a delete names its item by number, `"item": N` in `eventReference`, next to the description as today. A message about an item past the list's last day keeps today's description.
+- **The owner's own case** ("נועה מחר מסיימת ב-12") is an example in the prompt, with an item number when there is a list (owner 2026-12-20).
 - **"It" and "that"** (the last event the bot created) stay `last_created` from the recent-events block, as today.
 - **One message, one change:** the list's numbers are shared by every entry of a message. As today, the handlers act on the first change or delete in it (`primaryIntent`).
 - **Questions** about the calendar go to the question flow as today. They are unchanged.
-- **One prompt for every reader:** the meaning rules replace the keyword rules in the one prompt builder, for every mode that can make a change (voice and text; photos only create). Forwarded messages and Fill from text get the better rules too, but no list. Keeping the keyword rules for them would mean two rule sets.
+- **One prompt for every reader:** the meaning rules replace the keyword rules in the one prompt builder, for every mode that can make a change (voice and text; photos only create). Forwarded messages and Fill from text get the better rules too, but no list. Keeping the keyword rules for them would mean two rule sets. So a forwarded "no school on Sunday" is a delete card for the person's matching item, or "couldn't find" when none matches, not a new all-day item (owner kept this, 2026-12-20).
 
 ### 2.3 From the number to the event
 
@@ -61,7 +63,7 @@ The rest is unchanged: `convertEditRequestToUpdates`, the edit and delete confir
 - **The typed reminder route** (`src/services/native-reminders/typed-route.ts`): it already makes changes and deletes. `processTextWithGemini` gets an optional list that only this route passes. It is reached only with a reminder word ("move my dentist reminder to 5").
 - **WhatsApp voice notes:** they read with the same `processVoiceWithGemini`, but WhatsApp voice has no change or delete flow today. A change falls to "I couldn't understand", and only creates are made. So WhatsApp passes no list. Its gain is the meaning rules: "<child> finishes at 12" is no longer auto-created as a wrong new event (WhatsApp creates a high-confidence event without a card). Change and delete on WhatsApp would be its own step (WhatsApp is secondary).
 - **Typed text in Telegram that is neither a question nor a reminder:** ignored today ("the dentist is at 5 now" typed gets no answer). Now read for changes and deletes (§2.5).
-- **Not here:** forwarded messages, photos, PDFs and Fill from text keep their readers as they are. They create from what they are given, and a list of the person's own calendar doesn't help them.
+- **No list:** forwarded messages, photos, PDFs and Fill from text get no list. They read with the meaning rules (§2.2): photos only create, and a forwarded announcement that a plan won't happen is read as a delete.
 
 ### 2.5 Typed changes (decision 1b)
 
@@ -70,8 +72,8 @@ Telegram typed text in a private chat goes first to the question reader, as toda
 - **Who:** a person whose plan has `voice_events` (`checkFeatureAccess`, the voice plan gate) and who has a usable calendar. Anyone else gets today's silence, with one log line.
 - **How:** the typed reminder route's handler (`handleTypedReminderText`, `typed-route.ts`) gets a "changes only" mode, so it stays one code path. It keeps its duplicate-delivery lock and the typing indicator. It sends no "On it…" note, because most such text is chat, not a command. It reads with `processTextWithGemini` and the list, with the reminder rules when the person has reminders. Only a change or a delete is acted on (the first one, through `handleEditIntent` / `handleDeleteIntent`, with the list).
 - **Anything else** (a new item, nothing at all) gets no reply. Typed creates still need "remind" (R4). One log line says so: `[typed-change] user <id>: read <intent>, nothing to change`.
-- **A failure** is logged and sent to Sentry, with no reply, because the person may not have asked anything.
-- **Cost:** one more Gemini call (about 0.8 US cents) on a typed message that isn't a question, for people on the voice plan.
+- **A failure** is logged and sent to Sentry. After the plan check it gets a short try-again line, `nativeReminders.typed.changeFailed` (owner 2026-12-20); a failure in the plan check itself gets none, since whether the step runs for this person is not known. The one line names the stage and the error's kind only (`errorKindForLog`).
+- **Cost:** one more Gemini call on a typed message that isn't a question, for people on the voice plan: about 1.2-1.5 US cents with the thinking output, plus a Calendar read (the final review's recount; the owner kept it, 2026-12-20).
 - **WhatsApp typed text is unchanged.** WhatsApp has no change flow.
 
 ## 3. Cost and speed
@@ -84,9 +86,11 @@ Telegram typed text in a private chat goes first to the question reader, as toda
 
 With this change, the next 2 weeks' titles, times, places and whose they are go to Gemini with every voice note and with every typed message the change step reads, not only with a question or a change. The Privacy Policy's Gemini item 2 changes (decision 3; en, he, ru at once, new `LEGAL_UPDATED`):
 
-- en: "your calendar names, your family members’ names and your events: with a voice note or a typed message, the next two weeks, so it can tell which event you mean; with a question, from three months back to a year ahead, so it can find what you ask about and write the answer;"
-- he: "את שמות היומנים שלכם, את שמות בני המשפחה ואת האירועים שלכם: עם הודעה קולית או הודעה מוקלדת, את השבועיים הקרובים, כדי שיוכל להבין לאיזה אירוע אתם מתכוונים; עם שאלה, משלושה חודשים אחורה ועד שנה קדימה, כדי שיוכל למצוא את מה שאתם שואלים עליו ולכתוב את התשובה;"
-- ru: "названия ваших календарей, имена членов семьи и ваши события: с голосовым или текстовым сообщением — на ближайшие две недели, чтобы понять, какое событие вы имеете в виду; с вопросом — с трёх месяцев назад до года вперёд, чтобы найти то, о чём вы спрашиваете, и составить ответ;" (no-break spaces after и, с, о, в and before each dash, as in the current line)
+Widened 2026-12-20 (owner) to name everything the edit matcher can also send: a week back, the day named, the open reminders. Shipped 2026-12-19 as "the next two weeks".
+
+- en: "your calendar names, your family members’ names and your events: with a voice note or a typed message, from a week back to two weeks ahead, or on the day you name, and reminders not yet done, so it can tell which event you mean; with a question, from three months back to a year ahead, so it can find what you ask about and write the answer;"
+- he: "את שמות היומנים שלכם, את שמות בני המשפחה ואת האירועים שלכם: עם הודעה קולית או הודעה מוקלדת, משבוע אחורה ועד שבועיים קדימה, או ביום שציינתם, וגם תזכורות שעוד לא בוצעו, כדי שיוכל להבין לאיזה אירוע אתם מתכוונים; עם שאלה, משלושה חודשים אחורה ועד שנה קדימה, כדי שיוכל למצוא את מה שאתם שואלים עליו ולכתוב את התשובה;"
+- ru: "названия ваших календарей, имена членов семьи и ваши события: с голосовым или текстовым сообщением — с недели назад до двух недель вперёд или в названный вами день, а также ещё не выполненные напоминания, чтобы понять, какое событие вы имеете в виду; с вопросом — с трёх месяцев назад до года вперёд, чтобы найти то, о чём вы спрашиваете, и составить ответ;" (no-break spaces after the one-letter words and before each dash, as in the current line)
 - Item 1's "typed reminders and questions" becomes "typed reminders, changes and questions" (he: "תזכורות, שינויים ושאלות שאתם מקלידים" in its own wording; ru likewise). Typed changes now go to Gemini too.
 - `LEGAL_UPDATED.privacy` is the ship date. The legal wording smokes (`scripts/lib/legal-questions.ts`) pin the new line, and the old line goes to their replaced list.
 - Every set of calendars in the list is already read by the edit matcher today and sent to Gemini as candidates. What is new is that it goes with every voice note, not only with a change.

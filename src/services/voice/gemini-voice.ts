@@ -272,8 +272,8 @@ Output: {"transcription": "Move the lesson from tomorrow 15:00 to today 20:00", 
 Input audio: "Extend the dentist until 17:00"
 Output: {"transcription": "Extend the dentist until 17:00", "intent": "edit", "confidence": "high", "eventReference": {"type": "by_description", "description": "dentist"}, "editRequest": {"newEndTime": "17:00"}}
 
-Input audio: "נועה מחר מסיימת ב-12"
-Output: {"transcription": "נועה מחר מסיימת ב-12", "intent": "edit", "confidence": "high", "eventReference": {"type": "by_description", "description": "נועה", "timeHint": "tomorrow"}, "editRequest": {"newEndTime": "12:00"}}
+Input audio: "נועה מחר מסיימת ב-12"${itemList ? ' (THE USER\'S CALENDAR lists tomorrow\'s Kindergarten, whose: Noa, as item 4)' : ''}
+Output: {"transcription": "נועה מחר מסיימת ב-12", "intent": "edit", "confidence": "high", "eventReference": ${itemList ? '{"type": "by_description", "item": 4, "description": "Kindergarten", "timeHint": "tomorrow"}' : '{"type": "by_description", "description": "נועה", "timeHint": "tomorrow"}'}, "editRequest": {"newEndTime": "12:00"}}
 
 Input audio: "Change the title of tomorrow's lunch to Lunch with Sarah"
 Output: {"transcription": "Change the title of tomorrow's lunch to Lunch with Sarah", "intent": "edit", "confidence": "high", "eventReference": {"type": "by_description", "description": "lunch", "timeHint": "tomorrow"}, "editRequest": {"newTitle": "Lunch with Sarah"}}` + (mode === 'text' ? `

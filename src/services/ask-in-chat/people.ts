@@ -9,7 +9,8 @@
  * names: it says who was asked as a kind, and a person's name as the messages write it, and the name is matched here.
  */
 
-import type { CalendarAssignment } from '../../types';
+import type { CalendarAssignment, UserConfig } from '../../types';
+import type { CalendarsWithOwners } from '../calendar-provider/user-calendars';
 import type { Locale } from '../../utils/locale';
 import type { AskGroup, AskWho } from './window';
 
@@ -42,6 +43,31 @@ export interface PeopleInput {
   /** The ACTIVE partner, or null. */
   partner: NamedUser | null;
   locale: Locale;
+}
+
+export interface PeopleDeps {
+  /** The summary's calendars with the partner's FamCal ones by id; getCalendarsWithOwners by default. */
+  calendarsOf?: (user: UserConfig) => Promise<CalendarsWithOwners>;
+  /** The ACTIVE partner's names, or null; getActivePartnerSummary by default. */
+  partnerOf?: (user: UserConfig) => Promise<NamedUser | null>;
+}
+
+/**
+ * `user`'s summary calendars and the people on them, named in `locale`: the one read Ask in a chat, the calendar
+ * questions and the reader's calendar list share, so they split calendars by person alike.
+ */
+export async function readPeople(user: UserConfig, locale: Locale, deps: PeopleDeps = {}): Promise<{ assignments: CalendarsWithOwners['assignments']; people: Person[] }> {
+  const calendarsOf = deps.calendarsOf ?? (await import('../calendar-provider')).getCalendarsWithOwners;
+  const partnerOf =
+    deps.partnerOf ?? (async (u: UserConfig) => (await import('../native-reminders/ownership')).getActivePartnerSummary(u.id, u.pairingId ?? null));
+  const [{ assignments, partnerOwned }, partner] = await Promise.all([calendarsOf(user), partnerOf(user)]);
+  return { assignments, people: peopleOf({ assignments, partnerOwned, me: user, partner, locale }) };
+}
+
+/** Whose `calendarId` is when it isn't the person's own: null for their own and for a calendar that is no one's. */
+export function whoseOf(people: readonly Person[], calendarId: string): Person | null {
+  const person = people.find(p => p.calendarIds.includes(calendarId));
+  return person && person.kind !== 'me' ? person : null;
 }
 
 /** A kid's calendars, linked by the names they carry. */

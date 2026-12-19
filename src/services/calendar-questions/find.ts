@@ -12,7 +12,7 @@ import type { Locale } from '../../utils/locale';
 import { addDaysToDate, daySpanOf, localDate, nextDate, startOfLocalDay } from '../../utils/day-events';
 import { isAllDayEvent, isBirthdayEvent, isReminderEvent } from '../../utils/event-formatter';
 import type { Holiday } from '../hebrew-holidays';
-import { askedLines, peopleOf, type Person } from '../ask-in-chat/people';
+import { askedLines, readPeople, whoseOf, type Person } from '../ask-in-chat/people';
 import { windowOf, type BusyDeps } from '../ask-in-chat/busy';
 import { localSpan } from '../voice/event-lines';
 import { collapseSeries, matchAll } from '../voice/match-all';
@@ -39,7 +39,16 @@ export interface AnswerItem {
   lastDay?: DayKey;
   /** One occurrence of a repeating event or reminder. */
   repeats?: true;
+  /**
+   * Set only by the reader's calendar list (src/services/voice/calendar-list.ts): the real start of an item that began
+   * before `day`, an open reminder's included, its time null for an all-day or date-only one.
+   */
+  startedOn?: { day: DayKey; time: string | null };
 }
+
+/** By day, the all-day items first, then by time; a stable sort keeps the read's order within a minute. */
+export const byDayThenTime = (a: AnswerItem, b: AnswerItem): number =>
+  a.day === b.day ? (a.startTime ?? '').localeCompare(b.startTime ?? '') : a.day < b.day ? -1 : 1;
 
 export interface FoundAnswer {
   /** The days read: the asked ones, or the open window's. */
@@ -152,11 +161,7 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
   if (!plan) return empty(today, today);
 
   const reader = deps.reader ?? (await import('../calendar-read/digest'));
-  const calendarsOf = deps.calendarsOf ?? (await import('../calendar-provider')).getCalendarsWithOwners;
-  const partnerOf =
-    deps.partnerOf ?? (async (u: UserConfig) => (await import('../native-reminders/ownership')).getActivePartnerSummary(u.id, u.pairingId ?? null));
-  const [{ assignments, partnerOwned }, partner] = await Promise.all([calendarsOf(user), partnerOf(user)]);
-  const people = peopleOf({ assignments, partnerOwned, me: user, partner, locale });
+  const { assignments, people } = await readPeople(user, locale, deps);
   const asked = askedLines(question.who, people);
   // A thing asked about is looked for on every calendar: a name inside it ("Noa's birthday", "Dana's recital") is no
   // reason to read only that person's calendars, or to answer that nobody has that name. The asked people's own
@@ -242,12 +247,7 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
     }
   }
 
-  const whoseOf = (calendarId: string): Person | null => {
-    const person = (narrow ?? people).find(p => p.calendarIds.includes(calendarId));
-    return person && person.kind !== 'me' ? person : null;
-  };
-  const items = kept.map(event => answerItemOf(event, tz, plan.from, holidays.has(event) ? null : whoseOf(event.calendarId), holidays.has(event)));
-  // By day, the all-day items first, then by time (a stable sort keeps the reader's order within a minute).
-  items.sort((a, b) => (a.day === b.day ? (a.startTime ?? '').localeCompare(b.startTime ?? '') : a.day < b.day ? -1 : 1));
+  const items = kept.map(event => answerItemOf(event, tz, plan.from, holidays.has(event) ? null : whoseOf(narrow ?? people, event.calendarId), holidays.has(event)));
+  items.sort(byDayThenTime);
   return { from: plan.from, to: plan.to, items, googleGap, unknownPerson: false, candidatesCut };
 }

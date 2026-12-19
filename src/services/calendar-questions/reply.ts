@@ -72,12 +72,14 @@ const oneLine = (text: string) => unmarkAnswerData(text.replace(/\s+/g, ' ').rep
 
 /** One item as the model reads it: "1. Thursday 2026-12-17 | 07:30-13:00 | School | place: Main St | whose: Noa". */
 export function itemForModel(item: AnswerItem, n: number, whoseWord: (p: Person) => string): string {
-  const start = item.startTime ?? (item.endTime ? 'began earlier' : 'all day');
+  // The reader's list knows when an item that began before its day started (startedOn); the questions' items do not
+  const since = item.startedOn ? `${withWeekday(item.startedOn.day)}${item.startedOn.time ? ` ${item.startedOn.time}` : ''}` : null;
+  const start = item.startTime ?? (since ? `${item.kind === 'reminder' ? 'open since' : 'began'} ${since}` : item.endTime ? 'began earlier' : 'all day');
   // An item that runs past its day ends on its last day: the model reads that day with the end
   const time = item.lastDay
     ? item.endTime ? `${start}, ends ${withWeekday(item.lastDay)} ${item.endTime}` : `${start}, until ${withWeekday(item.lastDay)}`
     : item.startTime && item.endTime ? `${item.startTime}-${item.endTime}`
-      : item.endTime ? `began earlier, ends ${item.endTime}`
+      : item.endTime ? `${start}, ends ${item.endTime}`
         : start;
   const tags: string[] = [];
   if (item.kind === 'birthday') tags.push(item.age ? `birthday, turns ${item.age}` : 'birthday');

@@ -12,7 +12,8 @@
  * chat that the question reader called no question and that names no reminder comes here in the 'change' mode, for a
  * person with voice events and a usable calendar. It acts only on a change to something in the calendar (the first
  * edit or delete, with the calendar list) and otherwise says nothing: no "On it…" note, no "not understood", since
- * most such text is ordinary chat. Both modes give the reader the person's next days (calendar-list.ts).
+ * most such text is ordinary chat; a failure gets the short try-again line (owner 2026-12-20). Both modes give the reader
+ * the person's next days (calendar-list.ts).
  */
 
 import { getMessagingService } from '../telegram';
@@ -21,6 +22,7 @@ import type { IMessagingService } from '../messaging/types';
 import { getBotMessages } from '../../lib/bot-messages';
 import { resolveUserTimezone } from '../../lib/timezone';
 import { captureError } from '../../lib/error-capture';
+import { errorKindForLog } from '../../lib/log-safe';
 import { acquireVoiceLock } from '../../utils/redis-lock';
 import { addBreadcrumb } from '../analytics-service';
 import { startTypingInterval } from '../telegram/command-pipeline';
@@ -135,17 +137,21 @@ async function voiceEventsAllowed(user: UserConfig): Promise<boolean> {
 
 /**
  * Typed text that is no question and names no reminder: acted on only when the reader finds a change to something in
- * the calendar; anything else is left unanswered, with one line. Never throws, and never replies on a failure.
+ * the calendar; anything else is left unanswered, with one line. A failure after the plan check is answered with the
+ * try-again line; one in the plan check is not (whether the step runs for this person is not known, as the question
+ * step's own plan check falls back to today's route). Either is logged with its stage and its kind only. Never throws.
  */
 async function handleTypedChange(user: UserConfig, chatId: number, text: string, deps: TypedDeps): Promise<void> {
   const tag = `[typed-change] user ${user.id}:`;
   const service = getMessagingService();
   let stopTyping: (() => void) | null = null;
+  let stage = 'plan';
   try {
     if (!(await (deps.voiceEvents ?? voiceEventsAllowed)(user))) {
       console.log(`${tag} no voice events on the plan; not read`);
       return;
     }
+    stage = 'calendar';
     const { hasUsableCalendar, getCalendarAssignmentsForUser } = await import('../calendar-provider');
     if (!(await hasUsableCalendar(user))) {
       console.log(`${tag} no usable calendar; not read`);
@@ -154,6 +160,7 @@ async function handleTypedChange(user: UserConfig, chatId: number, text: string,
     stopTyping = startTypingInterval(chatId, service);
     const calendars = await getCalendarAssignmentsForUser(user);
     const timezone = await resolveUserTimezone(user);
+    stage = 'read';
     const [list, support] = await Promise.all([
       readCalendarList(user, calendars.map(c => c.calendarId), new Date(), timezone),
       getReminderSupport(user),
@@ -173,10 +180,24 @@ async function handleTypedChange(user: UserConfig, chatId: number, text: string,
       ? `\n\n<i>📊 ${metrics.model} | ${metrics.inputTokens}→${metrics.outputTokens} tok | ${(metrics.durationMs / 1000).toFixed(1)}s</i>`
       : undefined;
     console.log(`${tag} read ${change.intent}${list ? ` with a list of ${list.events.length}` : ' with no list'}`);
+    stage = 'change';
     await routeChange({ chatId, user, text, timezone, service, t, adminFooter, list }, change);
   } catch (error) {
-    console.error(`${tag} the typed change step failed; no reply`);
-    captureError(error, 'typed-change', { user_id: user.id });
+    stopTyping?.();
+    stopTyping = null;
+    captureError(error, 'typed-change', { user_id: user.id, stage });
+    if (stage === 'plan') {
+      console.error(`${tag} failed at plan (${errorKindForLog(error)}); no reply, the plan is not known`);
+      return;
+    }
+    console.error(`${tag} failed at ${stage} (${errorKindForLog(error)}); answered with the try-again line`);
+    try {
+      const t = await getBotMessages(user.language || 'en');
+      await service.sendMessage(chatId, t.nativeReminders.typed.changeFailed, { format: MessageFormat.PLAIN });
+    } catch (sendError) {
+      console.error(`${tag} the try-again line could not be sent (${errorKindForLog(sendError)})`);
+      captureError(sendError, 'typed-change', { user_id: user.id, stage: 'failure-reply' });
+    }
   } finally {
     stopTyping?.();
   }

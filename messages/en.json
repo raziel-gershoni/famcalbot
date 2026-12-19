@@ -2058,7 +2058,8 @@
       },
       "typed": {
         "processing": "⏰ On it…",
-        "notUnderstood": "I couldn't find a reminder in that. Try: “remind me to call mom tomorrow at 5”."
+        "notUnderstood": "I couldn't find a reminder in that. Try: “remind me to call mom tomorrow at 5”.",
+        "changeFailed": "Couldn't read that right now. Try again in a minute."
       },
       "anchor": {
         "notFound": "I couldn't find “{description}” in your calendar. Send it again with a time, like “remind me at 16:00 to …”.",
@@ -2609,7 +2610,7 @@
                 "text": "**Google Gemini (our AI).** It receives:",
                 "items": [
                   "your voice notes, photos, PDFs, forwarded messages, typed reminders, changes and questions, and a message you ask about in another chat with your mention, so it can understand them;",
-                  "your calendar names, your family members’ names and your events: with a voice note or a typed message, the next two weeks, so it can tell which event you mean; with a question, from three months back to a year ahead, so it can find what you ask about and write the answer;",
+                  "your calendar names, your family members’ names and your events: with a voice note or a typed message, from a week back to two weeks ahead, or on the day you name, and reminders not yet done, so it can tell which event you mean; with a question, from three months back to a year ahead, so it can find what you ask about and write the answer;",
                   "for briefings and the voice show: your name, how to address you, your family members’ names, your events, your calendar culture, your notes for the AI and the day’s weather;",
                   "the text it reads aloud."
                 ],

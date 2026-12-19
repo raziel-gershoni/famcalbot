@@ -16,13 +16,12 @@
 import type { CalendarAssignment, CalendarEvent, UserConfig } from '../../types';
 import type { DayKey } from '../calendar-read/types';
 import type { DigestEvents, DigestRead, GoogleGap } from '../calendar-read/digest';
-import type { CalendarsWithOwners } from '../calendar-provider/user-calendars';
 import { getCalendarsByLabel } from '../../utils/calendar-helpers';
 import { nextDate, startOfLocalDay } from '../../utils/day-events';
 import { isBirthdayEvent, isReminderEvent } from '../../utils/event-formatter';
 import type { Locale } from '../../utils/locale';
 import { wallTimeToInstant } from '../../utils/wall-time';
-import { HOLIDAY_CALENDAR, peopleOf, type NamedUser, type Person } from './people';
+import { HOLIDAY_CALENDAR, readPeople, type PeopleDeps, type Person } from './people';
 import type { AskRange, PartOfDay } from './window';
 
 /** A busy stretch of one day, clipped to it. `start === end` is an instant (an event with no length). */
@@ -168,12 +167,8 @@ export interface BusyReader {
   DEFAULT_ON_DEMAND_READ: DigestRead;
 }
 
-export interface BusyDeps {
+export interface BusyDeps extends PeopleDeps {
   reader?: BusyReader;
-  /** The summary's calendars with the partner's FamCal ones by id; getCalendarsWithOwners by default. */
-  calendarsOf?: (user: UserConfig) => Promise<CalendarsWithOwners>;
-  /** The ACTIVE partner's names, or null; getActivePartnerSummary by default. */
-  partnerOf?: (user: UserConfig) => Promise<NamedUser | null>;
 }
 
 /**
@@ -183,11 +178,7 @@ export interface BusyDeps {
  */
 export async function readBusyDays(user: UserConfig, days: readonly DayKey[], tz: string, locale: Locale, deps: BusyDeps = {}): Promise<BusyRead> {
   const reader = deps.reader ?? (await import('../calendar-read/digest'));
-  const calendarsOf = deps.calendarsOf ?? (await import('../calendar-provider')).getCalendarsWithOwners;
-  const partnerOf =
-    deps.partnerOf ?? (async (u: UserConfig) => (await import('../native-reminders/ownership')).getActivePartnerSummary(u.id, u.pairingId ?? null));
-  const [{ assignments, partnerOwned }, partner] = await Promise.all([calendarsOf(user), partnerOf(user)]);
-  const people = peopleOf({ assignments, partnerOwned, me: user, partner, locale });
+  const { assignments, people } = await readPeople(user, locale, deps);
   const ids = assignments.map(a => a.calendarId);
   const first = days[0];
   const last = days[days.length - 1];

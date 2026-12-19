@@ -55,8 +55,8 @@ async function main() {
   });
 
   await check('formatDateSpan: same month, across months, one day; en, he, ru', () => {
-    // Intl's range joiner carries thin spaces that vary with the ICU version: compare with the spaces around the dash folded out.
-    const norm = (s: string) => s.replace(/\s*[–-]\s*/g, '–').replace(/\s+/g, ' ');
+    // Intl's range joiner varies with the ICU version (thin spaces; Node 26's Russian joins with an em dash): compare with the dash and its spaces folded.
+    const norm = (s: string) => s.replace(/\s*[–—-]\s*/g, '–').replace(/\s+/g, ' ');
     assertEq(norm(formatDateSpan('2026-10-19', '2026-10-24', 'en')), '19–24 Oct', 'en same month');
     assertEq(norm(formatDateSpan('2026-10-31', '2026-11-06', 'en')), '31 Oct–6 Nov', 'en across months');
     assertEq(norm(formatDateSpan('2026-10-24', '2026-10-24', 'en')), '24 Oct', 'en one day');

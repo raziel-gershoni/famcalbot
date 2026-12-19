@@ -35,7 +35,7 @@ const MESSAGES: Record<Locale, { legal: Record<string, { sections: unknown }> }>
 const LOCALES: Locale[] = ['en', 'he', 'ru'];
 /** The day the owner approved the latest wording ("go", 2026-12-18: the model writes the answers, spec §14.6). */
 /** The day each text last changed here: the Privacy Policy's Q6-Q8 on 2026-12-19 (typed changes), the Terms' on 2026-12-18. */
-const QUESTIONS_WORDING_DAY = { privacy: '2026-12-19', terms: '2026-12-18' };
+const QUESTIONS_WORDING_DAY = { privacy: '2026-12-20', terms: '2026-12-18' };
 
 const strings = (node: unknown): string[] =>
   typeof node === 'string' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(strings) : [];

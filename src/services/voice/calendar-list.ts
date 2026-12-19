@@ -7,14 +7,15 @@
  * question's item (`answerItemOf`, `itemForModel`). No log line or Sentry field holds the list.
  */
 
-import type { CalendarAssignment, CalendarEvent, UserConfig } from '../../types';
-import { peopleOf, type Person } from '../ask-in-chat/people';
-import { answerItemOf } from '../calendar-questions/find';
+import type { CalendarEvent, UserConfig } from '../../types';
+import { readPeople, whoseOf, type Person } from '../ask-in-chat/people';
+import { answerItemOf, byDayThenTime, type AnswerItem } from '../calendar-questions/find';
 import { itemForModel } from '../calendar-questions/reply';
 import { addDaysToDate, localDate, startOfLocalDay } from '../../utils/day-events';
+import { isAllDayEvent } from '../../utils/event-formatter';
 import { normalizeLocale } from '../../utils/locale';
 import { captureError } from '../../lib/error-capture';
-import { withWeekday } from './event-lines';
+import { localSpan, withWeekday } from './event-lines';
 
 /** The days the list covers, today included. */
 export const CALENDAR_LIST_DAYS = 14;
@@ -46,12 +47,12 @@ export interface CalendarListDeps {
 export const whoseWordForModel = (p: Person): string => p.name ?? ({ me: 'me', partner: 'partner', kid: 'kids', family: 'family' } as const)[p.kind];
 
 /** The people on the person's calendars, as the calendar questions name them. */
-async function peopleOfUser(user: UserConfig): Promise<Person[]> {
-  const { getCalendarsWithOwners } = await import('../calendar-provider');
-  const { getActivePartnerSummary } = await import('../native-reminders/ownership');
-  const [owners, partner] = await Promise.all([getCalendarsWithOwners(user), getActivePartnerSummary(user.id, user.pairingId ?? null)]);
-  const assignments: readonly CalendarAssignment[] = owners.assignments;
-  return peopleOf({ assignments, partnerOwned: owners.partnerOwned, me: user, partner, locale: normalizeLocale(user.language) });
+const peopleOfUser = async (user: UserConfig): Promise<Person[]> => (await readPeople(user, normalizeLocale(user.language))).people;
+
+/** An item's real start when it began before `today` (an open reminder's too), for its line; undefined otherwise. */
+function startedOnOf(event: CalendarEvent, tz: string, today: string): AnswerItem['startedOn'] {
+  const span = localSpan(event, tz);
+  return span.startDate < today ? { day: span.startDate, time: isAllDayEvent(event) ? null : span.startTime } : undefined;
 }
 
 /**
@@ -74,15 +75,14 @@ export async function readCalendarList(user: UserConfig, calendarIds: string[], 
       return null;
     }
 
-    const whoseOf = (calendarId: string): Person | null => {
-      const person = people.find(p => p.calendarIds.includes(calendarId));
-      return person && person.kind !== 'me' ? person : null;
-    };
     const pairs = events
       .filter(event => event.start)
-      .map(event => ({ event, item: answerItemOf(event, tz, today, whoseOf(event.calendarId)) }));
-    // By day, the all-day items first, then by time; a stable sort keeps the read's order within a minute
-    pairs.sort((a, b) => (a.item.day === b.item.day ? (a.item.startTime ?? '').localeCompare(b.item.startTime ?? '') : a.item.day < b.item.day ? -1 : 1));
+      .map(event => {
+        const item = answerItemOf(event, tz, today, whoseOf(people, event.calendarId));
+        const startedOn = startedOnOf(event, tz, today);
+        return { event, item: startedOn ? { ...item, startedOn } : item };
+      });
+    pairs.sort((a, b) => byDayThenTime(a.item, b.item));
 
     let kept = pairs;
     const cut = pairs.length > CALENDAR_LIST_MAX;

@@ -106,7 +106,29 @@ async function main() {
     const line = (title: string) => list.lines.find(l => l.includes(`| ${title}`)) ?? '';
     assert(/\| Lesson \| repeats$/.test(line('Lesson')), line('Lesson'));
     assert(/\| Call mom \| reminder$/.test(line('Call mom')), line('Call mom'));
-    assert(line('Trip').startsWith('1. Saturday 2026-12-19 | all day, until Monday 2026-12-21 | Trip'), line('Trip'));
+    assert(line('Trip').startsWith('1. Saturday 2026-12-19 | began Friday 2026-12-18, until Monday 2026-12-21 | Trip'), line('Trip'));
+  });
+
+  await check('an item begun before today and an open reminder from before today give their real day and time', async () => {
+    const { d } = deps([
+      event('Vitamins', '2026-12-17T09:00:00+02:00', '2026-12-17T09:00:00+02:00', { eventType: 'reminder' }),
+      event('Night shift', '2026-12-18T22:00:00+02:00', '2026-12-19T06:00:00+02:00'),
+      event('Conference', '2026-12-18T14:00:00+02:00', '2026-12-20T10:00:00+02:00'),
+      event('Dentist', '2026-12-19T23:00:00+02:00', '2026-12-19T23:30:00+02:00'),
+    ]);
+    const list = await readCalendarList(USER, ['native:me'], NOW, TZ, d);
+    assert(list, 'no list');
+    const line = (title: string) => list.lines.find(l => l.includes(`| ${title}`)) ?? '';
+    assert(/^\d+\. Saturday 2026-12-19 \| open since Thursday 2026-12-17 09:00 \| Vitamins \| reminder$/.test(line('Vitamins')), line('Vitamins'));
+    assert(/^\d+\. Saturday 2026-12-19 \| began Friday 2026-12-18 22:00, ends 06:00 \| Night shift$/.test(line('Night shift')), line('Night shift'));
+    assert(/^\d+\. Saturday 2026-12-19 \| began Friday 2026-12-18 14:00, ends Sunday 2026-12-20 10:00 \| Conference$/.test(line('Conference')), line('Conference'));
+    assert(/^\d+\. Saturday 2026-12-19 \| 23:00-23:30 \| Dentist$/.test(line('Dentist')), line('Dentist'));
+  });
+
+  await check('the list and the calendar questions share whose an item is, the order and the people read', () => {
+    const src = readFileSync(path.join(__dirname, '../src/services/voice/calendar-list.ts'), 'utf8');
+    for (const shared of ['whoseOf(', 'byDayThenTime', 'readPeople(']) assert(src.includes(shared), `calendar-list.ts does not use ${shared}`);
+    for (const own of ['peopleOf(', 'getCalendarsWithOwners', '.localeCompare(']) assert(!src.includes(own), `calendar-list.ts has its own ${own}`);
   });
 
   await check('over the cap: the last partial day is dropped and the list says up to which day', async () => {
@@ -213,6 +235,14 @@ async function main() {
     assert(!prompt.includes('next 14 days'), 'the header still counts 14 days after today');
     assert(prompt.includes('The list covers Saturday 2026-12-19 to Friday 2027-01-01.'), 'no covered days');
     assert(prompt.includes('on a day the list does not cover, earlier or later, is described as always, with no "item"'), 'no rule for an earlier or later day');
+  });
+
+  await check('the owner\'s example shows the item number only when there is a list', () => {
+    const example = (prompt: string) => prompt.split('\n').find(l => l.startsWith('Output: {"transcription": "נועה מחר מסיימת ב-12"')) ?? '';
+    const withList = example(voice.buildEventExtractionPrompt('he', CALS, TZ, 'voice', undefined, undefined, LIST));
+    const without = example(voice.buildEventExtractionPrompt('he', CALS, TZ, 'voice'));
+    assert(withList.includes('"eventReference": {"type": "by_description", "item": 4, "description": "Kindergarten", "timeHint": "tomorrow"}'), withList);
+    assert(without.includes('"eventReference": {"type": "by_description", "description": "נועה", "timeHint": "tomorrow"}') && !without.includes('"item"'), without);
   });
 
   await check('without a list: no ITEMS block and no item rule (forwarded text, photos, a failed read)', () => {

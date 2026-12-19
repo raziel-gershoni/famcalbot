@@ -692,12 +692,17 @@ async function main() {
   const { handleTypedReminderText } = await import('../src/services/native-reminders/typed-route');
   let typedMessageId = 5000;
   /** Runs the changes-only step for Raziel, the console's lines kept. */
-  const changeStep = async (text: string, voiceEvents = true) => {
+  const changeStep = async (text: string, voiceEvents: boolean | Error = true) => {
     const lines: string[] = [];
     const { log, warn, error } = console;
     console.log = console.warn = console.error = (...args: unknown[]) => lines.push(args.map(String).join(' '));
     try {
-      await handleTypedReminderText(USERS[RAZIEL], RAZIEL, text, typedMessageId++, 'change', { voiceEvents: async () => voiceEvents });
+      await handleTypedReminderText(USERS[RAZIEL], RAZIEL, text, typedMessageId++, 'change', {
+        voiceEvents: async () => {
+          if (voiceEvents instanceof Error) throw voiceEvents;
+          return voiceEvents;
+        },
+      });
     } finally {
       Object.assign(console, { log, warn, error });
     }
@@ -739,12 +744,21 @@ async function main() {
     assert(noPlan.length === 1 && noCalendar.length === 1, JSON.stringify({ noPlan, noCalendar }));
   });
 
-  await check('change: a reader failure is logged and captured, with no reply', async () => {
+  await check('change: a reader failure is captured, answered with the try-again line, and logged with its stage and kind only', async () => {
     reset();
     geminiAnswers = [new Error('503 overloaded'), new Error('503 overloaded')];
     const lines = await changeStep('the dentist is at 5 now');
-    assert(sent.length === 0 && captured.includes('typed-change') && lines.length === 1, JSON.stringify({ sent: sent.length, captured, lines }));
+    assert(sent.length === 1 && sent[0].text === (await copy('en', 'typed.changeFailed')) && captured.includes('typed-change'), JSON.stringify({ sent: sent.map(m => m.text), captured }));
+    assert(lines.length === 1 && /^\[typed-change\] user 1: failed at read \(Error\); answered with the try-again line$/.test(lines[0]), JSON.stringify(lines));
+    assert(!lines[0].includes('dentist') && !lines[0].includes('overloaded'), 'the line holds the text or the error message');
     assert(liveIntervals.size === 0, `${liveIntervals.size} typing interval(s) still running`);
+  });
+
+  await check('change: a plan check that failed gets no reply (whether the step runs is not known), one line with its kind', async () => {
+    reset();
+    const lines = await changeStep('hello there', new Error('the database was read (subscription)'));
+    assert(sent.length === 0 && geminiPrompts.length === 0 && captured.includes('typed-change'), JSON.stringify({ sent: sent.map(m => m.text), prompts: geminiPrompts.length, captured }));
+    assert(lines.length === 1 && /^\[typed-change\] user 1: failed at plan \(Error\); no reply, the plan is not known$/.test(lines[0]), JSON.stringify(lines));
   });
 
   await check('reminder mode reads the list too and gives it to the edit flow', async () => {
