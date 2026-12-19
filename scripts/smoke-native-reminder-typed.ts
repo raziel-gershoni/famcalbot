@@ -135,7 +135,7 @@ let cards: Card[] = [];
 let bulkCards: Array<{ chatId: number | string; intents: VoiceIntentResult[]; transcription: string }> = [];
 let changeFlows: Array<{ kind: 'edit' | 'delete'; chatId: number; messageId: number | undefined; result: VoiceIntentResult; transcription: string; list?: unknown }> = [];
 /** The reader's calendar list the fake read gives (calendar-list.ts), the reads asked, and whether a calendar is usable. */
-const TYPED_LIST = { events: [], lines: ['1. Sunday 2026-12-20 | 08:00-14:00 | Kindergarten LISTMARK'], lastDay: '2027-01-01', cut: false };
+const TYPED_LIST = { events: [], lines: ['1. Sunday 2026-12-20 | 08:00-14:00 | Kindergarten LISTMARK'], firstDay: '2026-12-19', lastDay: '2027-01-01', cut: false };
 let listReads = 0;
 let usable = true;
 let pairAccepts: string[] = [];

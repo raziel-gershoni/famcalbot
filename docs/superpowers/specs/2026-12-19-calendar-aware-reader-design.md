@@ -49,6 +49,7 @@ The keyword rules are replaced by rules about meaning. The keywords stay only as
 
 - **A valid number** gives the item's event and calendar directly. That skips the second search and its Gemini matcher call, so a change is also faster.
 - **A missing or out-of-range number** (not a whole number from 1 to the list's length) falls back to today's description search.
+- **A repeating reminder's number with a day named** ("skip tomorrow's vitamins", a `timeHint` or `originalDate`) also searches by the description: the list holds a reminder series once, at its nearest time, so the number alone would name today's (final review, 2026-12-19).
 - **A number and a description that disagree:** a valid number wins. Code never guesses whether a title "fits" the description. The safety net is today's confirmation card: it shows the item's own title, day and time before anything is saved. Nothing is stored on the card that isn't there today, and the save path is unchanged.
 - **One log line** names the path, with no titles: `target=item` or `target=search`.
 

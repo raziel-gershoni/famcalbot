@@ -126,9 +126,9 @@ async function main() {
     assert(list, 'no list');
     assert(CALENDAR_LIST_MAX === 150, `cap ${CALENDAR_LIST_MAX}`);
     assert(list.events.length === 120 && list.lines.length === 120 && list.cut && list.lastDay === '2026-12-21', show({ n: list.events.length, cut: list.cut, last: list.lastDay }));
-    assert(calendarListBlock(list).includes('The list goes up to Monday 2026-12-21; later items are not listed.'), 'no "up to" line');
+    assert(calendarListBlock(list).includes('The list covers Saturday 2026-12-19 to Monday 2026-12-21; later items are not listed.'), calendarListBlock(list).slice(-120));
     const whole = await readCalendarList(USER, ['native:me'], NOW, TZ, deps(many.slice(0, 120)).d);
-    assert(whole && !whole.cut && !calendarListBlock(whole).includes('goes up to'), 'an uncut list says "up to"');
+    assert(whole && !whole.cut && calendarListBlock(whole).endsWith('END ITEMS\nThe list covers Saturday 2026-12-19 to Friday 2027-01-01.'), `an uncut list: ${calendarListBlock(whole!).slice(-90)}`);
   });
 
   await check('a failed calendar or a throw gives no list, with one line holding no title', async () => {
@@ -168,7 +168,7 @@ async function main() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const voice = require('../src/services/voice/gemini-voice') as typeof GeminiVoice;
   const CALS = [{ calendarId: 'native:kid', name: 'Noa', labels: ['kids'] }] as unknown as Parameters<typeof voice.buildEventExtractionPrompt>[1];
-  const LIST = { events: [], lines: ['1. Sunday 2026-12-20 | 08:00-14:00 | Kindergarten | whose: Noa'], lastDay: '2027-01-01', cut: false };
+  const LIST = { events: [], lines: ['1. Sunday 2026-12-20 | 08:00-14:00 | Kindergarten | whose: Noa'], firstDay: '2026-12-19', lastDay: '2027-01-01', cut: false };
 
   await check('the intent rules are by meaning: no keyword default', () => {
     for (const mode of ['voice', 'text'] as const) {
@@ -195,6 +195,26 @@ async function main() {
     }
   });
 
+  await check('with a list: a change or cancel names its item; a reminder timed by an item stays a create; a done report stays none', () => {
+    const prompt = voice.buildEventExtractionPrompt('en', CALS, TZ, 'text', undefined, undefined, LIST);
+    assert(!prompt.includes('never a new event'), 'the list rule still forbids every create');
+    for (const needle of ['changes or cancels an item of this list', 'A new reminder timed by an item ("an hour before Noa\'s class") is still a create', 'A report that something is done ("I took the vitamins") stays "none"']) {
+      assert(prompt.includes(needle), `no ${needle}`);
+    }
+  });
+
+  await check('finishing words: an item\'s own end only, never "postpone until" or "before"', () => {
+    const rule = voice.buildEventExtractionPrompt('en', CALS, TZ, 'voice').split('\n').find(l => l.startsWith('FINISHING WORDS')) ?? '';
+    for (const needle of ['"postpone the dentist until Thursday"', '"отложи встречу до пятницы"', '"דחה את הפגישה עד יום חמישי"', 'a new start', '"an hour before"', '"за час до"', '"שעה לפני"']) assert(rule.includes(needle), `no ${needle}: ${rule}`);
+  });
+
+  await check('the list says the days it covers, and a day it does not cover is described with no item', () => {
+    const prompt = voice.buildEventExtractionPrompt('en', CALS, TZ, 'voice', undefined, undefined, LIST);
+    assert(!prompt.includes('next 14 days'), 'the header still counts 14 days after today');
+    assert(prompt.includes('The list covers Saturday 2026-12-19 to Friday 2027-01-01.'), 'no covered days');
+    assert(prompt.includes('on a day the list does not cover, earlier or later, is described as always, with no "item"'), 'no rule for an earlier or later day');
+  });
+
   await check('without a list: no ITEMS block and no item rule (forwarded text, photos, a failed read)', () => {
     for (const mode of ['voice', 'text', 'image'] as const) {
       const prompt = voice.buildEventExtractionPrompt('en', CALS, TZ, mode, undefined, undefined, null);
@@ -219,7 +239,7 @@ async function main() {
   const kinder = event('Kindergarten', '2026-12-20T08:00:00+02:00', '2026-12-20T14:00:00+02:00', { calendarId: 'native:kid', calendarName: 'Noa' });
   const vitamins = event('Vitamins', '2026-12-19T09:00:00+02:00', '2026-12-19T09:00:00+02:00', { eventType: 'reminder', recurringEventId: 'rs-1' });
   const lesson = event('Lesson', '2026-12-22T17:00:00+02:00', '2026-12-22T18:00:00+02:00', { recurringEventId: 'series-1' });
-  const THREE = { events: [vitamins, kinder, lesson], lines: ['1', '2', '3'], lastDay: '2027-01-01', cut: false };
+  const THREE = { events: [vitamins, kinder, lesson], lines: ['1', '2', '3'], firstDay: '2026-12-19', lastDay: '2027-01-01', cut: false };
   const editOf = (reference: VoiceIntentResult['eventReference']): VoiceIntentResult => ({ intent: 'edit', confidence: 'high', eventReference: reference, editRequest: { newEndTime: '12:00' } } as VoiceIntentResult);
   const searchSpy = () => {
     const calls: unknown[] = [];
@@ -242,6 +262,19 @@ async function main() {
       const got = await quietly(() => findIntentTarget(USER, editOf({ type: 'by_description', description: 'x', item: n }), 'x', ['native:me'], THREE, { search }));
       assert(!('error' in got.value) && got.value.event === want && got.value.calendarId === want.calendarId, `${n}: ${show(got.value)}`);
     }
+  });
+
+  await check('a reminder series item with a named day searches for that day\'s occurrence', async () => {
+    for (const day of [{ timeHint: 'tomorrow' }, { originalDate: '2026-12-21' }]) {
+      const { calls, search } = searchSpy();
+      const run = await quietly(() => findIntentTarget(USER, editOf({ type: 'by_description', description: 'Vitamins', item: 1, ...day }), 'move tomorrow\'s vitamins to 10', ['native:me'], THREE, { search }));
+      assert(calls.length === 1 && !('error' in run.value) && run.value.event === lesson, `${show(day)}: searched ${calls.length}`);
+      assert(run.lines.some(l => l.startsWith('[voice-target] user 7:') && l.includes('target=search')), show(run.lines));
+    }
+    // A repeating event's occurrence is its own item, so a named day still takes the number
+    const { calls, search } = searchSpy();
+    const own = await quietly(() => findIntentTarget(USER, editOf({ type: 'by_description', description: 'Lesson', item: 3, timeHint: 'tuesday' }), 'move tuesday\'s lesson', ['native:me'], THREE, { search }));
+    assert(calls.length === 0 && !('error' in own.value) && own.value.event === lesson, show(own.value));
   });
 
   await check('a bad number, no list or a last-created reference searches as today', async () => {

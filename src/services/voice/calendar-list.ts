@@ -26,6 +26,8 @@ export interface CalendarList {
   events: CalendarEvent[];
   /** "1. Sunday 2026-12-20 | 08:00-14:00 | Kindergarten | whose: Noa", one per event. */
   lines: string[];
+  /** Today on the person's clock, the list's first day (yyyy-MM-dd). */
+  firstDay: string;
   /** The last day the list holds whole (yyyy-MM-dd). */
   lastDay: string;
   /** The cap left items out: the list ends at lastDay. */
@@ -95,6 +97,7 @@ export async function readCalendarList(user: UserConfig, calendarIds: string[], 
     return {
       events: kept.map(p => p.event),
       lines: kept.map((p, i) => itemForModel(p.item, i + 1, whoseWordForModel)),
+      firstDay: today,
       lastDay,
       cut,
     };
@@ -105,8 +108,8 @@ export async function readCalendarList(user: UserConfig, calendarIds: string[], 
   }
 }
 
-/** The list as the reader's prompt holds it: between its markers, the day it ends at when the cap cut it. */
+/** The list as the reader's prompt holds it: between its markers, then the days it covers (to the cut day when the cap cut it). */
 export function calendarListBlock(list: CalendarList): string {
-  const end = list.cut ? `\nThe list goes up to ${withWeekday(list.lastDay)}; later items are not listed.` : '';
-  return `BEGIN ITEMS\n${list.lines.length > 0 ? list.lines.join('\n') : '(no items)'}\nEND ITEMS${end}`;
+  const covers = `The list covers ${withWeekday(list.firstDay)} to ${withWeekday(list.lastDay)}${list.cut ? '; later items are not listed' : ''}.`;
+  return `BEGIN ITEMS\n${list.lines.length > 0 ? list.lines.join('\n') : '(no items)'}\nEND ITEMS\n${covers}`;
 }

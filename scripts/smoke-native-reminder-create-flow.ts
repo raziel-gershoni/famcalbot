@@ -201,7 +201,7 @@ async function fakeVoiceExtraction(...args: unknown[]) {
   };
 }
 /** The reader's calendar list the fake read gives, and the reads asked. */
-let readerList: { events: CalendarEvent[]; lines: string[]; lastDay: string; cut: boolean } | null = null;
+let readerList: { events: CalendarEvent[]; lines: string[]; firstDay: string; lastDay: string; cut: boolean } | null = null;
 let listReads: unknown[][] = [];
 async function fakeReadCalendarList(...args: unknown[]) {
   listReads.push(args);
@@ -1121,7 +1121,7 @@ async function main() {
 
   await check('voice: the reader gets the calendar list, and an edit naming its item 2 gets the card for that item', async () => {
     const kinder = calendarEvent('Kindergarten', iso('2026-10-15 08:00'), iso('2026-10-15 14:00'), { eventId: 'k1', calendarId: 'native:main-1' });
-    readerList = { events: [calendarEvent('Dentist', iso('2026-10-15 10:00'), iso('2026-10-15 11:00'), { eventId: 'd1' }), kinder], lines: ['1', '2'], lastDay: '2026-10-27', cut: false };
+    readerList = { events: [calendarEvent('Dentist', iso('2026-10-15 10:00'), iso('2026-10-15 11:00'), { eventId: 'd1' }), kinder], lines: ['1', '2'], firstDay: '2026-10-14', lastDay: '2026-10-27', cut: false };
     extracted = [{ intent: 'edit', confidence: 'high', eventReference: { type: 'by_description', description: 'Noa', timeHint: 'tomorrow', item: 2 }, editRequest: { newEndTime: '12:00' } }];
     await handleVoiceMessage(555, 1001, voice);
     assert(listReads.length === 1 && voiceCalls[0][7] === readerList, `list reads ${listReads.length}; reader's 8th argument ${JSON.stringify(voiceCalls[0]?.[7])}`);

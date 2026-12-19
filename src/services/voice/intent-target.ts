@@ -11,6 +11,7 @@ import type { UserConfig } from '../../types';
 import { fetchEventsInRange } from '../calendar-provider';
 import { findMatchingEvent, getLastCreatedEvent, isLastCreatedEvent, UNAVAILABLE } from './event-resolution';
 import type { CalendarList } from './calendar-list';
+import { isReminderEvent } from '../../utils/event-formatter';
 
 /** Why no event was found: no last one, nothing in the range, several, none matched, or a calendar couldn't be read. */
 export type IntentTargetError = 'no_last' | 'no_events_found' | 'multiple_matches' | 'not_found' | (typeof UNAVAILABLE)[keyof typeof UNAVAILABLE];
@@ -28,6 +29,8 @@ export interface IntentTargetDeps {
  * words, which let a reminder named in them win a tie with an event. With the reader's calendar list (calendar-list.ts),
  * an item number in it gives its event directly (the same object the search would find, spec
  * docs/superpowers/specs/2026-12-19-calendar-aware-reader-design.md §2.3); any other number searches by the description.
+ * A repeating reminder is one item in the list (its nearest time), so with a day named ("skip tomorrow's vitamins") the
+ * search finds that day's occurrence instead.
  */
 export async function findIntentTarget(
   user: UserConfig,
@@ -53,8 +56,10 @@ export async function findIntentTarget(
     const item = reference.item;
     if (list) {
       const listed = item !== undefined && Number.isInteger(item) && item >= 1 && item <= list.events.length ? list.events[item - 1] : null;
-      console.log(`[voice-target] user ${user.id}: target=${listed ? 'item' : 'search'}${item !== undefined && !listed ? ' (item out of the list)' : ''}`);
-      if (listed) return { event: listed, calendarId: listed.calendarId };
+      const seriesOnADay = !!listed && isReminderEvent(listed) && !!listed.recurringEventId && !!(reference.timeHint || reference.originalDate);
+      const why = item === undefined ? '' : !listed ? ' (item out of the list)' : seriesOnADay ? ' (a repeating reminder on a named day)' : '';
+      console.log(`[voice-target] user ${user.id}: target=${listed && !seriesOnADay ? 'item' : 'search'}${why}`);
+      if (listed && !seriesOnADay) return { event: listed, calendarId: listed.calendarId };
     }
     const match = await (deps.search ?? findMatchingEvent)(user, calendarIds, reference, user.language || 'en', undefined, { request, openReminders: true });
     if (!('error' in match)) return { event: match.event, calendarId: match.calendarId };
