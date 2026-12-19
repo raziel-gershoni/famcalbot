@@ -271,6 +271,24 @@ async function main() {
     }
   });
 
+  await check('#8 errorKindForLog: an error\'s class name, with a short library code or an HTTP status, never its message or a number that could be a phone', async () => {
+    const { errorKindForLog } = (await import(path.join(ROOT, 'src/lib/log-safe.ts'))) as { errorKindForLog: (e: unknown) => string };
+    const coded = (name: string, more: Record<string, unknown>) => Object.assign(Object.assign(new Error('Noa +972501234567 said hi'), { name }), more);
+    const want: [unknown, string][] = [
+      [new Error('Noa said hi'), 'Error'],
+      [coded('PrismaClientKnownRequestError', { code: 'P2002' }), 'PrismaClientKnownRequestError P2002'],
+      [coded('Error', { code: 'ECONNRESET' }), 'Error ECONNRESET'],
+      [coded('ApiError', { status: 503 }), 'ApiError 503'],
+      [coded('GaxiosError', { code: '403' }), 'GaxiosError 403'],
+      [coded('Error', { code: '972501234567' }), 'Error'],
+      [coded('Error', { status: 972501234567 }), 'Error'],
+      [coded('Error', { code: 'noa@example.com' }), 'Error'],
+      [coded('Error', { code: 'Noa' }), 'Error'],
+      ['a string thrown', 'string'],
+    ];
+    for (const [error, expected] of want) assert(errorKindForLog(error) === expected, `${errorKindForLog(error)}, wanted ${expected}`);
+  });
+
   let failed = 0;
   for (const r of results) {
     console.log(`${r.ok ? 'OK' : 'FAIL'}  ${r.name}${r.ok ? '' : ` — ${r.reason}`}`);

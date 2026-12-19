@@ -1,11 +1,14 @@
 /**
- * An error's kind for a log line: its class name, and its status or code when it has a short one (a Prisma, Node or HTTP
- * code). Never its message, which can hold a person's data.
+ * An error's kind for a log line: its class name, and its status or code when it is an HTTP status (three digits) or a
+ * library's code (a short word with a letter: P2002, ECONNRESET). Never its message, and never a longer number or an
+ * address, either of which can be a person's data.
  */
 export function errorKindForLog(error: unknown): string {
   if (!(error instanceof Error)) return typeof error;
   const { status, code } = error as { status?: unknown; code?: unknown };
-  const tag = [status, code].find(v => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(v)));
+  const tag = [status, code].find(
+    v => (typeof v === 'number' && Number.isInteger(v) && v >= 100 && v <= 599) || (typeof v === 'string' && (/^[1-5]\d\d$/.test(v) || /^[A-Z][A-Z0-9_]{1,39}$/.test(v))),
+  );
   return tag === undefined ? error.name : `${error.name} ${String(tag)}`;
 }
 
