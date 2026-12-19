@@ -2567,7 +2567,7 @@
           "blocks": [
             [
               "To run the features you use: your calendar, reminders, briefings and the voice show, notifications in your browser, weather, Hebrew dates and zmanim, the Shabbat and Yom Tov pause, sharing with your partner, sending copies of events, and your Google connection.",
-              "To understand what you send the bot: voice notes, photos, PDFs, forwarded messages, typed reminders and questions, and the message you ask about when you mention the bot in another chat.",
+              "To understand what you send the bot: voice notes, photos, PDFs, forwarded messages, typed reminders, changes and questions, and the message you ask about when you mention the bot in another chat.",
               "To apply your plan’s limits, and to handle payments and refunds.",
               "To answer you, fix problems, and keep ZeHayom safe from misuse."
             ],
@@ -2608,8 +2608,8 @@
               {
                 "text": "**Google Gemini (our AI).** It receives:",
                 "items": [
-                  "your voice notes, photos, PDFs, forwarded messages, typed reminders and questions, and a message you ask about in another chat with your mention, so it can understand them;",
-                  "your calendar names, your family members’ names and your events (for a question, from three months back to a year ahead), so it can find what you ask about and write the answer;",
+                  "your voice notes, photos, PDFs, forwarded messages, typed reminders, changes and questions, and a message you ask about in another chat with your mention, so it can understand them;",
+                  "your calendar names, your family members’ names and your events: with a voice note or a typed message, the next two weeks, so it can tell which event you mean; with a question, from three months back to a year ahead, so it can find what you ask about and write the answer;",
                   "for briefings and the voice show: your name, how to address you, your family members’ names, your events, your calendar culture, your notes for the AI and the day’s weather;",
                   "the text it reads aloud."
                 ],

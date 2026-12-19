@@ -34,7 +34,8 @@ const show = (v: unknown) => JSON.stringify(v);
 const MESSAGES: Record<Locale, { legal: Record<string, { sections: unknown }> }> = { en, he, ru } as never;
 const LOCALES: Locale[] = ['en', 'he', 'ru'];
 /** The day the owner approved the latest wording ("go", 2026-12-18: the model writes the answers, spec §14.6). */
-const QUESTIONS_WORDING_DAY = '2026-12-18';
+/** The day each text last changed here: the Privacy Policy's Q6-Q8 on 2026-12-19 (typed changes), the Terms' on 2026-12-18. */
+const QUESTIONS_WORDING_DAY = { privacy: '2026-12-19', terms: '2026-12-18' };
 
 const strings = (node: unknown): string[] =>
   typeof node === 'string' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(strings) : [];
@@ -63,7 +64,7 @@ async function main() {
 
   await check('L3 LEGAL_UPDATED is the day of the change or later for both texts, and not in the future', async () => {
     const { LEGAL_UPDATED } = (await import(path.join(__dirname, '../src/site/legal.ts'))) as { LEGAL_UPDATED: { privacy: string; terms: string } };
-    assert(LEGAL_UPDATED.privacy >= QUESTIONS_WORDING_DAY && LEGAL_UPDATED.terms >= QUESTIONS_WORDING_DAY, show(LEGAL_UPDATED));
+    assert(LEGAL_UPDATED.privacy >= QUESTIONS_WORDING_DAY.privacy && LEGAL_UPDATED.terms >= QUESTIONS_WORDING_DAY.terms, show(LEGAL_UPDATED));
     const today = new Date().toISOString().slice(0, 10);
     const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
     assert(LEGAL_UPDATED.privacy <= tomorrow && LEGAL_UPDATED.terms <= tomorrow, `in the future: ${show(LEGAL_UPDATED)}`);

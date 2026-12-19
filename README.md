@@ -25,7 +25,7 @@ ZeHayom is a multi-platform, multilingual calendar assistant for individuals and
 
 - **AI daily briefings** — natural-language morning summaries and optional evening "tomorrow" previews, personalized per user with time-of-day greetings, conflict warnings, and grouped drop-off/pickup times.
 - **Week-ahead and next-week previews** — culture-aware week boundaries (e.g., Sunday-start weeks) rendered as AI prose on demand.
-- **Voice-note to event** — send a voice message; Gemini transcribes and parses it into a structured event, with confidence-gated auto-create and quick inline corrections.
+- **Voice-note to event** — send a voice message; Gemini transcribes and parses it into a structured event, with confidence-gated auto-create and quick inline corrections. The reader sees the next two weeks of your calendar, so a change said in plain words ("Noa finishes at 12 tomorrow", "no school on Sunday"), spoken or typed, gets a card for the item it means instead of a new event.
 - **Photo-to-event** — forward or snap a photo of an invitation or flyer and the bot extracts the event details into your calendar.
 - **Fill from text** — on the calendar home (website and Mini App), the new-item editor's first row reads a pasted message, an email, photos or PDFs with the bot's own reader and fills in the event; several found are a list with "Add all", and "move the dentist to Thursday" opens that event with the change filled in. Pro, the trial and early adopters.
 - **Natural voice replies** — optional spoken summaries via Gemini TTS in the user's language: a short two-host radio show, or one calm presenter reading the same summary, chosen in Settings.
