@@ -20,6 +20,8 @@ export interface EventReference {
   timeHint?: string;     // "tomorrow", "next week" - raw text for date range
   originalTime?: string; // "15:00" - the start time of the event being referenced (for disambiguation)
   originalDate?: string; // "YYYY-MM-DD" - explicit date if mentioned (more specific than timeHint)
+  /** The number of the item in the reader's calendar list (calendar-list.ts), a whole number from 1; read only by findIntentTarget. */
+  item?: number;
 }
 
 /**

@@ -8,6 +8,7 @@ import { VoiceIntentResult } from '../event-parser';
 import { CalendarAssignment } from '../../types';
 import { AI_MODEL_ID } from '../../config/ai-models';
 import { buildEventExtractionPrompt, extractIntents, ReminderPromptContext } from '../voice/gemini-voice';
+import type { CalendarList } from '../voice/calendar-list';
 import { withGeminiRetry } from '../gemini-retry';
 
 export interface TextProcessingMetrics {
@@ -41,7 +42,9 @@ export async function processTextWithGemini(
   calendars: CalendarAssignment[],
   timezone: string,
   reminders?: ReminderPromptContext,
-  source: TextSource = 'forwarded'
+  source: TextSource = 'forwarded',
+  /** The person's next days (calendar-list.ts): the typed route only. */
+  itemList?: CalendarList | null
 ): Promise<{ intentResult: VoiceIntentResult; intentResults: VoiceIntentResult[]; metrics: TextProcessingMetrics }> {
   const startTime = Date.now();
   let attempt = 0;
@@ -50,7 +53,7 @@ export async function processTextWithGemini(
   try {
     return await withGeminiRetry('[Forward Gemini]', async () => {
       attempt++;
-      const promptText = buildEventExtractionPrompt(language, calendars, timezone, 'text', undefined, reminders);
+      const promptText = buildEventExtractionPrompt(language, calendars, timezone, 'text', undefined, reminders, itemList);
 
       const response = await getGemini().models.generateContent({
         model: AI_MODEL_ID,
