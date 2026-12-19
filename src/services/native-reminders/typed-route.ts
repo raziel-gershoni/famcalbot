@@ -7,6 +7,12 @@
  * the card (typed text never auto-creates); edits and deletes take the existing chat flows.
  * The webhook sends text here only for users who have native reminders, so nobody else
  * sees a change.
+ *
+ * Typed changes (docs/superpowers/specs/2026-12-19-calendar-aware-reader-design.md §2.5): text in a private Telegram
+ * chat that the question reader called no question and that names no reminder comes here in the 'change' mode, for a
+ * person with voice events and a usable calendar. It acts only on a change to something in the calendar (the first
+ * edit or delete, with the calendar list) and otherwise says nothing: no "On it…" note, no "not understood", since
+ * most such text is ordinary chat. Both modes give the reader the person's next days (calendar-list.ts).
  */
 
 import { getMessagingService } from '../telegram';
@@ -25,6 +31,8 @@ import { showBulkConfirmation } from '../voice/bulk-confirmations';
 import type { ParsedEvent, VoiceIntentResult } from '../event-parser';
 import type { UserConfig } from '../../types';
 import { reminderPromptContext, resolveReminderIntents } from './resolve';
+import { getReminderSupport } from './support';
+import { readCalendarList, type CalendarList } from '../voice/calendar-list';
 
 /**
  * Words that send typed text to extraction, matched as case-insensitive substrings
@@ -66,6 +74,16 @@ interface TypedContext {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the bot message tree, as getBotMessages returns it
   t: any;
   adminFooter?: string;
+  /** The reader's calendar list, when it could be read. */
+  list: CalendarList | null;
+}
+
+/** 'reminder': text that names a reminder (today's route). 'change': other typed text, read for a change only. */
+export type TypedMode = 'reminder' | 'change';
+
+export interface TypedDeps {
+  /** Whether the person's plan has voice events (checkFeatureAccess 'voice_events'), asked in the 'change' mode. */
+  voiceEvents?: (user: UserConfig) => Promise<boolean>;
 }
 
 /**
@@ -92,10 +110,8 @@ async function routeTypedIntents(ctx: TypedContext, results: VoiceIntentResult[]
   }
 
   const change = intents.find(r => r.intent === 'edit' || r.intent === 'delete');
-  if (change?.intent === 'edit') {
-    await handleEditIntent(ctx.chatId, undefined, change, ctx.text, ctx.user, ctx.t, ctx.adminFooter);
-  } else if (change?.intent === 'delete') {
-    await handleDeleteIntent(ctx.chatId, undefined, change, ctx.text, ctx.user, ctx.t, ctx.adminFooter);
+  if (change) {
+    await routeChange(ctx, change);
   } else {
     // A reminder by zman the parser refused (a clock time with it, an anchor, an event): one line saying what to change
     const zmanQuestion = await zmanParseQuestion(intents, ctx.user.language || 'en');
@@ -103,17 +119,89 @@ async function routeTypedIntents(ctx: TypedContext, results: VoiceIntentResult[]
   }
 }
 
+/** An edit or a delete: the chat's flow, given the list so an item number names its event. */
+async function routeChange(ctx: TypedContext, change: VoiceIntentResult): Promise<void> {
+  if (change.intent === 'edit') {
+    await handleEditIntent(ctx.chatId, undefined, change, ctx.text, ctx.user, ctx.t, ctx.adminFooter, ctx.list);
+  } else {
+    await handleDeleteIntent(ctx.chatId, undefined, change, ctx.text, ctx.user, ctx.t, ctx.adminFooter, ctx.list);
+  }
+}
+
+async function voiceEventsAllowed(user: UserConfig): Promise<boolean> {
+  const { checkFeatureAccess } = await import('../subscription-service');
+  return (await checkFeatureAccess(user.id, 'voice_events')).allowed;
+}
+
 /**
- * Handles one typed message that has a reminder keyword, for a user with native reminders.
+ * Typed text that is no question and names no reminder: acted on only when the reader finds a change to something in
+ * the calendar; anything else is left unanswered, with one line. Never throws, and never replies on a failure.
+ */
+async function handleTypedChange(user: UserConfig, chatId: number, text: string, deps: TypedDeps): Promise<void> {
+  const tag = `[typed-change] user ${user.id}:`;
+  const service = getMessagingService();
+  let stopTyping: (() => void) | null = null;
+  try {
+    if (!(await (deps.voiceEvents ?? voiceEventsAllowed)(user))) {
+      console.log(`${tag} no voice events on the plan; not read`);
+      return;
+    }
+    const { hasUsableCalendar, getCalendarAssignmentsForUser } = await import('../calendar-provider');
+    if (!(await hasUsableCalendar(user))) {
+      console.log(`${tag} no usable calendar; not read`);
+      return;
+    }
+    stopTyping = startTypingInterval(chatId, service);
+    const calendars = await getCalendarAssignmentsForUser(user);
+    const timezone = await resolveUserTimezone(user);
+    const [list, support] = await Promise.all([
+      readCalendarList(user, calendars.map(c => c.calendarId), new Date(), timezone),
+      getReminderSupport(user),
+    ]);
+    // Reminder rules only for a person who has reminders, as the voice reader does
+    const reminders = support.supported ? await reminderPromptContext(user) : undefined;
+    const { intentResults, metrics } = await processTextWithGemini(text, user.language || 'en', calendars, timezone, reminders, 'typed', list);
+    stopTyping();
+    stopTyping = null;
+    const change = intentResults.find(r => r.intent === 'edit' || r.intent === 'delete');
+    if (!change) {
+      console.log(`${tag} read ${intentResults.map(r => r.intent).join(',') || 'none'}, nothing to change`);
+      return;
+    }
+    const t = await getBotMessages(user.language || 'en');
+    const adminFooter = user.isAdmin
+      ? `\n\n<i>📊 ${metrics.model} | ${metrics.inputTokens}→${metrics.outputTokens} tok | ${(metrics.durationMs / 1000).toFixed(1)}s</i>`
+      : undefined;
+    console.log(`${tag} read ${change.intent}${list ? ` with a list of ${list.events.length}` : ' with no list'}`);
+    await routeChange({ chatId, user, text, timezone, service, t, adminFooter, list }, change);
+  } catch (error) {
+    console.error(`${tag} the typed change step failed; no reply`);
+    captureError(error, 'typed-change', { user_id: user.id });
+  } finally {
+    stopTyping?.();
+  }
+}
+
+/**
+ * Handles one typed message: in the 'reminder' mode one that has a reminder keyword, for a user with native
+ * reminders; in the 'change' mode one that is no question and names no reminder (handleTypedChange).
  * `messageId` is the user's message, which keys the duplicate-delivery lock. Never throws.
  */
-export async function handleTypedReminderText(user: UserConfig, chatId: number, text: string, messageId: number): Promise<void> {
+export async function handleTypedReminderText(
+  user: UserConfig,
+  chatId: number,
+  text: string,
+  messageId: number,
+  mode: TypedMode = 'reminder',
+  deps: TypedDeps = {},
+): Promise<void> {
   // Telegram redelivers an update it got no answer to, and extraction plus a match can take
   // most of a minute, so the same message would otherwise run twice. The lock expires.
   if (!(await acquireVoiceLock(`typed:${chatId}:${messageId}`))) {
     console.log(`[NativeReminders] Typed message ${chatId}:${messageId} already being handled - skipping duplicate`);
     return;
   }
+  if (mode === 'change') return handleTypedChange(user, chatId, text, deps);
 
   const service = getMessagingService();
   const t = await getBotMessages(user.language || 'en');
@@ -144,10 +232,13 @@ export async function handleTypedReminderText(user: UserConfig, chatId: number, 
     }
     const calendars = await getCalendarAssignmentsForUser(user);
     const timezone = await resolveUserTimezone(user);
-    const reminders = await reminderPromptContext(user); // the user's and the ACTIVE partner's names
+    const [reminders, list] = await Promise.all([
+      reminderPromptContext(user), // the user's and the ACTIVE partner's names
+      readCalendarList(user, calendars.map(c => c.calendarId), new Date(), timezone),
+    ]);
 
     const { intentResults, metrics } = await processTextWithGemini(
-      text, user.language || 'en', calendars, timezone, reminders, 'typed'
+      text, user.language || 'en', calendars, timezone, reminders, 'typed', list
     );
     const adminFooter = user.isAdmin
       ? `\n\n<i>📊 ${metrics.model} | ${metrics.inputTokens}→${metrics.outputTokens} tok | ${(metrics.durationMs / 1000).toFixed(1)}s</i>`
@@ -155,7 +246,7 @@ export async function handleTypedReminderText(user: UserConfig, chatId: number, 
     addBreadcrumb('typed_reminder_extracted', { intents: intentResults.map(r => r.intent).join(',') }, 'native_reminders');
 
     await clearProcessing();
-    await routeTypedIntents({ chatId, user, text, timezone, service, t, adminFooter }, intentResults.map(asTypedReminder));
+    await routeTypedIntents({ chatId, user, text, timezone, service, t, adminFooter, list }, intentResults.map(asTypedReminder));
   } catch (error) {
     await clearProcessing();
     console.error('[NativeReminders] Typed reminder failed:', error);

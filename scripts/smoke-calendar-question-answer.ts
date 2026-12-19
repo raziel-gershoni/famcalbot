@@ -225,17 +225,22 @@ async function main() {
   const routeFakes = (more: { allowed?: boolean; question?: CalendarQuestion; account?: boolean; held?: Set<string>; shown?: Set<number> } = {}) => {
     const f = fakes(more);
     const reminder: string[] = [];
+    const changes: string[] = [];
     const held = more.held ?? new Set<string>();
     const shown = more.shown ?? new Set<number>();
     const claims: string[] = [];
     return {
       ...f,
       reminder,
+      changes,
       claims,
       route: (text: string, chatType = 'private') =>
         routeTypedTelegramText(111, 111, text, 5, chatType, {
           reminderStep: async (_c, _u, t) => {
             reminder.push(t);
+          },
+          changeStep: async (u, chatId, t, messageId) => {
+            changes.push(`${u.id}:${chatId}:${messageId}:${t}`);
           },
           userOf: async () => (more.account === false ? null : user()),
           hasReminderKeyword: t => /remind/i.test(t),
@@ -259,6 +264,24 @@ async function main() {
     const r = routeFakes({ question: { kind: 'notQuestion' } });
     await r.route('remind me to call mom at 5');
     assert(r.reads.length === 1 && show(r.reminder) === show(['remind me to call mom at 5']) && r.sent.length === 0, show({ reads: r.reads, reminder: r.reminder }));
+  });
+
+  await check('typed: no question and no reminder word goes to the change step, not the reminder step', async () => {
+    const r = routeFakes({ question: { kind: 'notQuestion' } });
+    await r.route('Noa finishes at 12 tomorrow');
+    assert(show(r.changes) === show([`${user().id}:111:5:Noa finishes at 12 tomorrow`]) && r.reminder.length === 0 && r.sent.length === 0, show({ changes: r.changes, reminder: r.reminder }));
+  });
+
+  await check('a reminder word still goes to the reminder step, not the change step', async () => {
+    const r = routeFakes({ question: { kind: 'notQuestion' } });
+    await r.route('remind me to call mom at 5');
+    assert(r.changes.length === 0 && r.reminder.length === 1, show(r.changes));
+  });
+
+  await check('not allowed is unchanged: the Pro line, no change step', async () => {
+    const r = routeFakes({ allowed: false });
+    await r.route('the dentist is at 5 now');
+    assert(r.changes.length === 0 && r.sent.length === 1 && r.sent[0].html.includes('Pro plan'), show({ changes: r.changes, sent: r.sent.length }));
   });
 
   await check('a question answered: no reminder step', async () => {

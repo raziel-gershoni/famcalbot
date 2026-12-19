@@ -133,7 +133,11 @@ const fakeService = {
 type Card = { chatId: number; messageId: number | undefined; event: ParsedEvent; transcription: string; user: UserConfig; inputModality: string };
 let cards: Card[] = [];
 let bulkCards: Array<{ chatId: number | string; intents: VoiceIntentResult[]; transcription: string }> = [];
-let changeFlows: Array<{ kind: 'edit' | 'delete'; chatId: number; messageId: number | undefined; result: VoiceIntentResult; transcription: string }> = [];
+let changeFlows: Array<{ kind: 'edit' | 'delete'; chatId: number; messageId: number | undefined; result: VoiceIntentResult; transcription: string; list?: unknown }> = [];
+/** The reader's calendar list the fake read gives (calendar-list.ts), the reads asked, and whether a calendar is usable. */
+const TYPED_LIST = { events: [], lines: ['1. Sunday 2026-12-20 | 08:00-14:00 | Kindergarten LISTMARK'], lastDay: '2027-01-01', cut: false };
+let listReads = 0;
+let usable = true;
 let pairAccepts: string[] = [];
 let commands: string[] = [];
 let supportChecks: number[] = [];
@@ -249,11 +253,11 @@ const stubs: Record<string, object> = {
     handleEventCallback: asyncNoop,
     handleEditCallback: asyncNoop,
     handleDeleteCallback: asyncNoop,
-    handleEditIntent: async (chatId: number, messageId: number | undefined, result: VoiceIntentResult, transcription: string) => {
-      changeFlows.push({ kind: 'edit', chatId, messageId, result, transcription });
+    handleEditIntent: async (chatId: number, messageId: number | undefined, result: VoiceIntentResult, transcription: string, ...rest: unknown[]) => {
+      changeFlows.push({ kind: 'edit', chatId, messageId, result, transcription, list: rest[3] });
     },
-    handleDeleteIntent: async (chatId: number, messageId: number | undefined, result: VoiceIntentResult, transcription: string) => {
-      changeFlows.push({ kind: 'delete', chatId, messageId, result, transcription });
+    handleDeleteIntent: async (chatId: number, messageId: number | undefined, result: VoiceIntentResult, transcription: string, ...rest: unknown[]) => {
+      changeFlows.push({ kind: 'delete', chatId, messageId, result, transcription, list: rest[3] });
     },
   },
   [`${SRC}/services/voice/quick-correction.ts`]: { getQuickCorrection: async () => null, clearQuickCorrection: asyncNoop, extractFieldPatch: async () => null },
@@ -273,8 +277,13 @@ const stubs: Record<string, object> = {
       return 'bulk:1';
     },
   },
+  [`${SRC}/services/voice/calendar-list.ts`]: {
+    readCalendarList: async () => { listReads++; return TYPED_LIST; },
+    calendarListBlock: (list: typeof TYPED_LIST) => `BEGIN ITEMS\n${list.lines.join('\n')}\nEND ITEMS`,
+    CALENDAR_LIST_DAYS: 14,
+  },
   [`${SRC}/services/calendar-provider/index.ts`]: {
-    hasUsableCalendar: async () => true,
+    hasUsableCalendar: async () => usable,
     getCalendarAssignmentsForUser: async () => CALENDARS,
   },
   [`${SRC}/services/native-reminders/support.ts`]: {
@@ -336,6 +345,8 @@ function reset() {
   resolveOptions = [];
   anchorCalls = [];
   captured = [];
+  listReads = 0;
+  usable = true;
 }
 
 /** Every reminder the route asked about, across its sendAnchorQuestions calls. */
@@ -675,6 +686,72 @@ async function main() {
     assert(captured.includes('native-reminders-typed'), `captured ${JSON.stringify(captured)}`);
     assert(deleted.length === 1, 'the "On it…" message stayed');
     assert(liveIntervals.size === 0, `${liveIntervals.size} typing interval(s) still running`);
+  });
+
+  // ---- Typed changes (spec docs/superpowers/specs/2026-12-19-calendar-aware-reader-design.md §2.5) ----
+  const { handleTypedReminderText } = await import('../src/services/native-reminders/typed-route');
+  let typedMessageId = 5000;
+  /** Runs the changes-only step for Raziel, the console's lines kept. */
+  const changeStep = async (text: string, voiceEvents = true) => {
+    const lines: string[] = [];
+    const { log, warn, error } = console;
+    console.log = console.warn = console.error = (...args: unknown[]) => lines.push(args.map(String).join(' '));
+    try {
+      await handleTypedReminderText(USERS[RAZIEL], RAZIEL, text, typedMessageId++, 'change', { voiceEvents: async () => voiceEvents });
+    } finally {
+      Object.assign(console, { log, warn, error });
+    }
+    return lines.filter(l => l.startsWith('[typed-change]'));
+  };
+
+  await check('change: an edit gets its card with the list, and the reader saw the list', async () => {
+    reset();
+    geminiAnswers = [{ intent: 'edit', confidence: 'high', eventReference: { type: 'by_description', description: 'kindergarten', item: 1 }, editRequest: { newEndTime: '12:00' } }];
+    await changeStep('Noa finishes at 12 tomorrow');
+    assert(listReads === 1 && geminiPrompts.length === 1 && geminiPrompts[0].includes('Kindergarten LISTMARK'), `list reads ${listReads}; prompts ${geminiPrompts.length}`);
+    assert(changeFlows.length === 1 && changeFlows[0].kind === 'edit' && changeFlows[0].list === TYPED_LIST && changeFlows[0].result.eventReference?.item === 1, JSON.stringify(changeFlows.map(f => [f.kind, !!f.list])));
+  });
+
+  await check('change: no "On it…" note and no other message when an edit is found', async () => {
+    reset();
+    geminiAnswers = [{ intent: 'delete', confidence: 'high', eventReference: { type: 'by_description', description: 'school' } }];
+    await changeStep('no school on Sunday');
+    assert(sent.length === 0 && changeFlows.length === 1 && changeFlows[0].kind === 'delete', `sent ${JSON.stringify(sent.map(m => m.text))}`);
+    assert(liveIntervals.size === 0, `${liveIntervals.size} typing interval(s) still running`);
+  });
+
+  await check('change: a create or nothing gets no reply, no card and one [typed-change] line with no text', async () => {
+    for (const answer of [createAnswer({ title: 'Lunch', startDate: '2026-12-20', startTime: '13:00', endDate: '2026-12-20', endTime: '14:00' }), { intent: 'none', confidence: 'low' }]) {
+      reset();
+      geminiAnswers = [answer];
+      const lines = await changeStep('thanks, see you at lunch');
+      assert(sent.length === 0 && cards.length === 0 && bulkCards.length === 0 && changeFlows.length === 0 && anchorCalls.length === 0, `sent ${sent.length}, cards ${cards.length}`);
+      assert(lines.length === 1 && /^\[typed-change\] user 1: read (create|none), nothing to change$/.test(lines[0]), JSON.stringify(lines));
+    }
+  });
+
+  await check('change: no voice_events or no usable calendar: no reader call, no reply, one line', async () => {
+    reset();
+    const noPlan = await changeStep('the dentist is at 5 now', false);
+    usable = false;
+    const noCalendar = await changeStep('the dentist is at 5 now');
+    assert(geminiPrompts.length === 0 && listReads === 0 && sent.length === 0, `prompts ${geminiPrompts.length}, sent ${sent.length}`);
+    assert(noPlan.length === 1 && noCalendar.length === 1, JSON.stringify({ noPlan, noCalendar }));
+  });
+
+  await check('change: a reader failure is logged and captured, with no reply', async () => {
+    reset();
+    geminiAnswers = [new Error('503 overloaded'), new Error('503 overloaded')];
+    const lines = await changeStep('the dentist is at 5 now');
+    assert(sent.length === 0 && captured.includes('typed-change') && lines.length === 1, JSON.stringify({ sent: sent.length, captured, lines }));
+    assert(liveIntervals.size === 0, `${liveIntervals.size} typing interval(s) still running`);
+  });
+
+  await check('reminder mode reads the list too and gives it to the edit flow', async () => {
+    reset();
+    geminiAnswers = [{ intent: 'edit', confidence: 'high', eventReference: { type: 'by_description', description: 'call mom', item: 1 }, editRequest: { newStartTime: '18:00' } }];
+    await deliver(textUpdate(RAZIEL, 'move the call mom reminder to 18:00'));
+    assert(listReads === 1 && geminiPrompts[0]?.includes('Kindergarten LISTMARK') && changeFlows[0]?.list === TYPED_LIST, `list reads ${listReads}; flows ${changeFlows.length}`);
   });
 
   await check('typed: a Hebrew user gets Hebrew copy and a card', async () => {

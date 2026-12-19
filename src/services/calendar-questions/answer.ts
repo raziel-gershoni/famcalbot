@@ -214,6 +214,11 @@ export async function answerCalendarQuestion(input: AnswerInput, deps: AnswerDep
 export interface RouteDeps {
   /** Today's typed reminder route (webhook-handlers' routeTypedReminderText): it never throws. */
   reminderStep: (chatId: number, telegramUserId: number, text: string, messageId: number) => Promise<void>;
+  /**
+   * Typed text that is no question and names no reminder: read for a change to the calendar (typed-route.ts, the
+   * 'change' mode; spec docs/superpowers/specs/2026-12-19-calendar-aware-reader-design.md §2.5). It never throws.
+   */
+  changeStep?: (user: UserConfig, chatId: number, text: string, messageId: number) => Promise<void>;
   userOf?: (telegramUserId: number) => Promise<UserConfig | null>;
   hasReminderKeyword?: (text: string) => boolean;
   /**
@@ -224,6 +229,11 @@ export interface RouteDeps {
   /** Whether the Pro line may go to this person now, marking it sent: once in PRO_LINE_GAP_S for typed text. */
   proLine?: (userId: number) => Promise<boolean>;
   answerDeps?: AnswerDeps;
+}
+
+async function defaultChangeStep(user: UserConfig, chatId: number, text: string, messageId: number): Promise<void> {
+  const { handleTypedReminderText } = await import('../native-reminders/typed-route');
+  await handleTypedReminderText(user, chatId, text, messageId, 'change');
 }
 
 /** The Pro line for typed text at most once in this many seconds a person (owner 2026-12-17: "once every several hours"). */
@@ -278,9 +288,9 @@ export async function routeTypedTelegramText(
     try {
       const outcome = await answerCalendarQuestion({ user, text, platform: MessagingPlatform.TELEGRAM, chatId, source: 'typed' }, deps.answerDeps);
       if (outcome === 'answered') return;
-      if (outcome === 'notQuestion') return await today();
       const isReminder = deps.hasReminderKeyword ?? (await import('../native-reminders/typed-route')).hasReminderKeyword;
       if (isReminder(text)) return await today();
+      if (outcome === 'notQuestion') return await (deps.changeStep ?? defaultChangeStep)(user, chatId, text, messageId);
       if (!(await (deps.proLine ?? defaultProLine)(user.id))) {
         console.log(`[ask-calendar] user ${user.id}: source=typed platform=telegram not on a plan with ask_in_chat; the Pro line went out in the last ${PRO_LINE_GAP_S / 3600} h`);
         return;
