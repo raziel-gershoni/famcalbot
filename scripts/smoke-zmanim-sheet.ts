@@ -709,7 +709,7 @@ async function runChecks(): Promise<void> {
       const unmarked = renderToString(createElement(ZmanimRows, { list: plain, locale, t })).replace(/<!-- -->/g, '');
       assert(!/ch-zl-fast|is-fast/.test(unmarked), `${locale}: an unmarked list drew a fast`);
 
-      const head = renderToString(inIntl(locale, createElement(HomeHeader, { today: day, hebrewDates: true, zone: null, sendOpen: false, menuOpen: false, onSend: noop, onMenu: noop, onZmanim: noop, zmanWindow: { last: { row: row(day, 'TZEIT', '16:53'), tz: TZ, when: 'today' }, next: { row: ends, tz: TZ, when: 'today' } } })));
+      const head = renderToString(inIntl(locale, createElement(HomeHeader, { today: day, hebrewDates: true, zone: null, sendOpen: false, menuOpen: false, onSend: noop, onMenu: noop, onZmanim: noop, zmanWindow: { last: { row: { key: 'TZEIT', opinion: null, at: il(day, '16:53') }, tz: TZ, when: 'today' }, next: { row: { ...ends, at: il(day, '16:58') }, tz: TZ, when: 'today' } } })));
       assert(head.includes(`class="ch-head-zman-row is-next is-key" aria-hidden="true"><span class="ch-head-zman-name">${FAST[locale].ends}</span>`), `${locale}: the header's next line: ${head}`);
       assert(/aria-label="[^"]*"/.exec(head)?.[0].includes(FAST[locale].ends), `${locale}: the header's label names the fast`);
     }
