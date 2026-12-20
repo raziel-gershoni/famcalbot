@@ -960,6 +960,40 @@ async function fix7() {
   });
 }
 
+// ---- The WhatsApp window (docs/superpowers/specs/2026-12-20-whatsapp-window-sending-design.md) ----
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const sentSeconds = () => Math.floor(Date.now() / 1000) - 60;
+
+async function windowRecording() {
+  await check('window: a typed WhatsApp message stores its timestamp + 24 h for the person', async () => {
+    const ts = sentSeconds();
+    await whatsappMessage(WA_HE, { type: 'text', text: { body: 'hello' }, timestamp: String(ts) });
+    assertSame(redisStore.get('wa:window:5'), String(ts * 1000 + DAY_MS), 'the window');
+  });
+
+  await check('window: a tap on a template button stores it too', async () => {
+    const ts = sentSeconds();
+    await whatsappMessage(WA_RU, { type: 'button', button: { payload: 'summary', text: 'View' }, timestamp: String(ts) });
+    assertSame(redisStore.get('wa:window:4'), String(ts * 1000 + DAY_MS), 'the window');
+  });
+
+  await check('window: a voice note stores it too', async () => {
+    const ts = sentSeconds();
+    voiceIntents = [{ intent: 'unknown', confidence: 'low', error: 'not_an_event' }];
+    await whatsappMessage(WA_BOTH, { type: 'audio', audio: { id: `media-${++seq}` }, timestamp: String(ts) });
+    assertSame(redisStore.get('wa:window:6'), String(ts * 1000 + DAY_MS), 'the window');
+  });
+
+  await check('window: a first message from a new number stores it for the new account', async () => {
+    const ts = sentSeconds();
+    await whatsappMessage(WA_NEW, { type: 'text', text: { body: 'שלום' }, timestamp: String(ts) });
+    const created = DB.user.find(u => u.whatsappPhone === WA_NEW);
+    assert(created, 'no account was made');
+    assertSame(redisStore.get(`wa:window:${created.id}`), String(ts * 1000 + DAY_MS), 'the window');
+  });
+}
+
 async function main() {
   disclosure = await import('../src/lib/plan-disclosure');
   const original = { log: console.log, warn: console.warn, error: console.error, info: console.info };
@@ -973,6 +1007,7 @@ async function main() {
     await fix5();
     await fix6();
     await fix7();
+    await windowRecording();
   } finally {
     Object.assign(console, original);
   }

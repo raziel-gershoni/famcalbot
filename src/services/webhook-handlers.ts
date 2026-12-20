@@ -794,6 +794,8 @@ export async function handleWhatsAppWebhook(
         const { getUserByWhatsAppId } = await import('./user-service');
         const user = await getUserByWhatsAppId(fromId);
         if (user) {
+          const { noteWhatsAppWindow } = await import('./messaging/whatsapp-window');
+          await noteWhatsAppWindow(user.id, message.timestamp);
           if (user.unreachableSince) {
             const { clearUserUnreachable } = await import('../lib/user-reachability');
             await clearUserUnreachable(user.id);
@@ -875,6 +877,12 @@ export async function handleWhatsAppWebhook(
     console.log(`[Moderation] Dropped WhatsApp message from suspended user ${user.id}`);
     res.status(200).json({ ok: true });
     return;
+  }
+
+  // Their message opens WhatsApp's 24-hour window: scheduled sends go directly while it is open (whatsapp-window.ts)
+  if (user) {
+    const { noteWhatsAppWindow } = await import('./messaging/whatsapp-window');
+    await noteWhatsAppWindow(user.id, message.timestamp);
   }
 
   // Hearing from them proves WhatsApp reaches them again, so lift any unreachable flag

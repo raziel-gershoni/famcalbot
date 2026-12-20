@@ -92,6 +92,8 @@ export const REDIS_KEYS = {
 
   // WhatsApp message dedup (prevents webhook retry from re-processing)
   waDedup: (messageId: string) => `wa:dedup:${messageId}`,
+  // A person's WhatsApp window (src/services/messaging/whatsapp-window.ts): open-until epoch ms, expiring with it
+  waWindow: (userId: number) => `wa:window:${userId}`,
 
   // Setup reminder tracking (multi-attempt, prevents duplicate sends)
   setupReminder: (userId: number, type: string, attempt: number) =>
