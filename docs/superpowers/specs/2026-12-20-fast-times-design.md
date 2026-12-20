@@ -112,6 +112,9 @@ From hebcal's flags on the place's schedule (`il` by the zone, as `isYomTovAt`):
   Harish's highest ground (270 m, the height Zmanei Yosef's city mode also used in October), where the nightfalls come 1 to
   2 minutes later: the height, not the formulas. The town's own synagogue board counts from sea level by another method
   (its fast ends 16:53), so it differs from both by method; Zmanei Yosef stays the Sephardi baseline.
+- Abroad, the Sephardi fast ends at the same 20 halachic minutes: Zmanei Yosef with New York chosen gives "צאת תענית"
+  16:48 on 2026-12-20 (owner), with New York at 11 m. The app counts abroad from sea level (heights are Israel's map
+  only): 16:46:45, shown 16:47. The minute is the height, not the rule; `scripts/smoke-fast-times.ts` pins 16:47.
 
 ## Approaches
 

@@ -193,7 +193,10 @@ async function taskOne(): Promise<void> {
   await check('abroad (New York, 2026-12-20, Sephardi): marked on the set\'s rows', () => {
     const ny = list(NEW_YORK, 'sephardi', '2026-12-20');
     assertSame(marked(ny), [{ key: 'ALOT', fast: 'begins' }, { key: 'TZEIT_LECHUMRA', fast: 'ends' }], 'marks');
-    assert(row(ny, 'ALOT').at !== null && row(ny, 'TZEIT_LECHUMRA').at !== null, 'times');
+    assert(row(ny, 'ALOT').at !== null, 'begins');
+    // 20 halachic minutes after sunset abroad too: Zmanei Yosef with New York chosen gives צאת תענית 16:48 (owner 2026-12-20).
+    // Its minute later is New York's 11 m height (sunset ~40 s later); abroad the app counts from sea level: 16:46:45, shown 16:47.
+    assertSame(hhmm(row(ny, 'TZEIT_LECHUMRA').at, 'America/New_York'), '16:47', 'ends 20 halachic minutes after the sea-level sunset');
   });
 
   await check('fastOn: the kind and the set\'s zmanim, what the marks and the summary both read; null on another day', () => {
