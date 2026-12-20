@@ -102,7 +102,7 @@ async function main() {
     assert(!read({ community: 'ashkenazi' }, ny).communityFromParam && read({ community: 'sephardi' }, ny).community === 'sephardi' && read({ community: 'sephardi' }, ny).communityFromParam, 'New York\'s');
   });
 
-  await check('V3 Jerusalem, Sephardi: the list is zmanDayForPlace\'s for the city\'s point and height; the height counts and is named only for Sephardi in Israel', () => {
+  await check('V3 Jerusalem, Sephardi: the list is zmanDayForPlace\'s for the city\'s point and height; the height counts and is named only for Sephardi, in Israel and abroad (spec 2026-12-20-heights-abroad), and not for a city at or below sea level', () => {
     const jlm = city('jerusalem');
     assert(Number.isInteger(jlm.elevationM) && jlm.elevationM > 100, `Jerusalem's height ${jlm.elevationM}`);
     const view = build('jerusalem', { date: '2026-10-28' });
@@ -112,7 +112,10 @@ async function main() {
     const sea = zmanDayForPlace({ ...v.cityPlace(jlm), elevationM: 0 }, 'sephardi', '2026-10-28', { memo: new Map(), quiet: true });
     assert(row(view, 'SHKIA')?.at !== sea.rows.find((r: Row) => r.key === 'SHKIA')?.at, 'the height does not count');
     assert(build('jerusalem', { date: '2026-10-28', community: 'chabad' }).heightM === null && build('jerusalem', { date: '2026-10-28', community: 'ashkenazi' }).heightM === null, 'a height named for a set that does not use it');
-    assert(build('london', { date: '2026-10-28', community: 'sephardi' }).heightM === null, 'a height named abroad');
+    const london = city('london');
+    assert(london.elevationM > 0 && build('london', { date: '2026-10-28', community: 'sephardi' }).heightM === london.elevationM, 'London\'s Sephardi height not named');
+    assert(build('london', { date: '2026-10-28', community: 'ashkenazi' }).heightM === null, 'a height named for London\'s Ashkenazi list');
+    assert(city('amsterdam').elevationM <= 0 && build('amsterdam', { date: '2026-10-28', community: 'sephardi' }).heightM === null, 'a height named below sea level');
   });
 
   await check('V4 a Friday: candle lighting in the day; the coming Shabbat named by its parasha, its rows the day lists\' own', () => {
