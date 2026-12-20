@@ -226,6 +226,9 @@ async function main() {
     assert(show(eve?.fast.map((r: Row) => [r.key, r.fast])) === show([['SHKIA', 'begins']]), `the eve: ${show(eve?.fast)}`);
     assert(eve && eve.shabbat?.rows.length > 0 && eve.shabbat.rows.every((r: Row) => !('fast' in r)), `the Shabbat's rows: ${show(eve?.shabbat)}`);
     assert(show(entry(aug, '2025-08-03')?.fast.map((r: Row) => [r.key, r.fast])) === show([['TZEIT_LECHUMRA', 'ends']]), 'the day');
+    assert(show(v.entryRows(eve).map((r: Row) => r.key)) === show(['CANDLE_LIGHTING', 'SHKIA', 'SHABBAT_ENDS']), `the eve's rows in the order of time: ${show(v.entryRows?.(eve))}`);
+    assert(show(v.entryRows(asara).map((r: Row) => r.key)) === show(['ALOT', 'TZEIT_LECHUMRA']), 'a fast with no Shabbat');
+    assert(show(v.entryRows(entry(dec, '2026-12-26')).map((r: Row) => r.key)) === show(['CANDLE_LIGHTING', 'SHABBAT_ENDS']), 'a Shabbat with no fast');
   });
 
   await check('V11 the names follow the page\'s language', () => {

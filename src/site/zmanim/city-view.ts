@@ -137,6 +137,16 @@ export function readCityParams(city: City, search: Record<string, string | strin
 const weekdayOf = (day: string): number => new Date(`${day}T00:00:00Z`).getUTCDay();
 
 /** Rows a list component draws, for one day's window rows (the hours line stays off: hours []). */
+/**
+ * A month list entry's rows in the order of time: the Shabbat's (the Friday's candles, the Saturday's end) and the fast's
+ * (spec 2026-12-20-fast-times), so a Saturday Erev Tisha B'Av lists the fast's start (sunset) before Shabbat's end. A row
+ * with no time keeps its place after those that have one.
+ */
+export function entryRows(entry: MonthEntry): ZmanimListRow[] {
+  const time = (row: ZmanimListRow): number => (row.at === null ? Number.POSITIVE_INFINITY : Date.parse(row.at));
+  return [...(entry.shabbat?.rows ?? []), ...entry.fast].sort((a, b) => time(a) - time(b) || 0);
+}
+
 export function windowList(view: CityView, day: string, rows: ZmanimListRow[]): ZmanDayList {
   return { day, tz: view.city.timeZone, community: view.community, rows, hours: [] };
 }

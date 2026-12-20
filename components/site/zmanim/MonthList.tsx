@@ -2,7 +2,7 @@ import { ZmanimRows } from '@/components/app-ui/ZmanimRows';
 import { formatDayShort } from '@/src/lib/calendar-view/format';
 import { hebrewDayLabel } from '@/src/lib/calendar-view/hebrew-date';
 import { joinTitles } from '@/src/lib/join-titles';
-import { windowList } from '@/src/site/zmanim/city-view';
+import { entryRows, windowList } from '@/src/site/zmanim/city-view';
 import { genitiveOf, type CityViewProps } from './words';
 
 // The month's list, under the grid (spec §4.2.4): every holiday, fast and Rosh Chodesh, and every Shabbat with its
@@ -12,7 +12,7 @@ export function MonthList({ view, locale, t, tc }: CityViewProps) {
   const entries = view.month.entries;
   if (!entries || entries.length === 0) return null;
   const genitive = genitiveOf(tc, locale);
-  const dashed = entries.some((e) => e.shabbat?.rows.some((r) => r.at === null) || e.fast.some((r) => r.at === null));
+  const dashed = entries.some((e) => entryRows(e).some((r) => r.at === null));
   return (
     <section className="site-zm-sub" aria-labelledby="month-list-title">
       <h3 id="month-list-title" className="site-h3">
@@ -21,6 +21,7 @@ export function MonthList({ view, locale, t, tc }: CityViewProps) {
       <ul className="site-zm-mlist">
         {entries.map((entry) => {
           const names = joinTitles([...(entry.shabbat?.parasha ? [entry.shabbat.parasha.title] : []), ...entry.holidays.map((h) => h.title)]);
+          const rows = entryRows(entry);
           return (
             <li key={entry.day} className="site-zm-entry">
               <p className="site-zm-entry-date">
@@ -28,8 +29,7 @@ export function MonthList({ view, locale, t, tc }: CityViewProps) {
                 <span className="site-zm-entry-hebrew">{hebrewDayLabel(entry.day, locale, genitive)}</span>
               </p>
               {names ? <p className="site-zm-entry-names">{names}</p> : null}
-              {entry.shabbat && entry.shabbat.rows.length > 0 ? <ZmanimRows list={windowList(view, entry.day, entry.shabbat.rows)} locale={locale} t={tc} /> : null}
-              {entry.fast.length > 0 ? <ZmanimRows list={windowList(view, entry.day, entry.fast)} locale={locale} t={tc} fastOnly /> : null}
+              {rows.length > 0 ? <ZmanimRows list={windowList(view, entry.day, rows)} locale={locale} t={tc} fastOnly /> : null}
             </li>
           );
         })}
