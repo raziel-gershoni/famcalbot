@@ -116,7 +116,6 @@ type Compute = {
   zmanInstant: (date: string, spec: { zman: string; offsetMin: number }, place: Place, community: Community) => Date | null;
   halachicHourMs: (date: string, place: Place, community: Community) => { day: number | null; mga: number | null };
   isYomTovAt: (day: string, place: Place) => boolean;
-  fastKindOn: (day: string, place: Place) => string | null;
   restDayBlocks: (range: Range, place: Place, community: Community) => Block[];
   shabbatYomTovWindows: (range: Range, place: Place, community: Community, options?: { quiet?: boolean }) => Array<[Date, Date]>;
   inIsrael: (zone: string) => boolean;
@@ -288,14 +287,17 @@ async function runChecks(): Promise<void> {
 
   for (const [label, place] of [['Harish', HARISH], ['New York', NEW_YORK]] as const) {
     // A fast day's mark (`fast` on the rows it begins and ends at, spec 2026-12-20-fast-times) is the one thing added since:
-    // it is taken off before the comparison, and only fast days may carry it (scripts/smoke-fast-times.ts pins which rows).
+    // it is taken off before the comparison, and exactly the fast days in these 400 days carry it (a list of their own, not
+    // compute.ts's answer: Tzom Gedaliah, Asara B'Tevet, Ta'anit Esther, 17 Tammuz, Tisha B'Av's eve and day, Tzom Gedaliah;
+    // never the Fast of the Firstborn, a BeHaB day or a Yom Kippur Katan). scripts/smoke-fast-times.ts pins which rows.
+    const FAST_DAYS = ['2026-09-14', '2026-12-20', '2027-03-22', '2027-07-22', '2027-08-11', '2027-08-12', '2027-10-04'];
     await check(`the day list is what the sun sheet gave before, row for row, over 400 days from 2026-09-01 in ${label}, in the three sets (a fast day's mark aside)`, () => {
       for (const community of COMMUNITIES) {
         for (let n = 0; n < 400; n++) {
           const day = dayFrom(n);
           const list = dayList.zmanDayForPlace(place, community, day, { memo: new Map() });
           const marks = list.rows.filter((row) => 'fast' in row).length;
-          assert(marks === 0 || compute.fastKindOn(day, place) !== null, `${community} ${day}: a mark on a day with no fast`);
+          assert((marks > 0) === FAST_DAYS.includes(day), `${community} ${day}: ${marks} marks`);
           const unmarked = { ...list, rows: list.rows.map(({ fast: _fast, ...row }) => row) };
           assertSame(unmarked, legacyList(place, community, day), `${community} ${day}`);
         }

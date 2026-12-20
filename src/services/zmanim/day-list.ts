@@ -7,7 +7,6 @@
  *   instantAt         a reminder's rule as an instant at a place on a day, through the memo (the one way a list reads a zman)
  *   zmanRows          a set's zmanim on a day as list rows, each from instantAt
  *   lightsCandles     whether a day lights candles by the rest-day blocks (the eve of one, or a Friday inside one)
- *   fastTimesAt       a fast's begin and end on its day: the set's own zmanim (sets.ts fastZmanim), through instantAt
  *
  * An answer is remembered (keyed by the place, the community that counts it, the day and the rule) in a memo: the
  * process's own by default (on globalThis: Next 16 gives the scheduler and the routes separate module instances), so a
@@ -17,8 +16,8 @@
  * Pure: no database, Redis, network or React (smoke-zmanim pins its imports). Server only, as compute.ts is.
  */
 
-import { fastKindOn, halachicHourMs, isYomTovAt, restDayBlocks, zmanInstant, type Place, type RestDayBlock } from './compute';
-import { ZMAN_KEYS, communityCounting, fastZmanim, zmanimOfSet, zmanimSet, type FastKind, type ZmanKey, type ZmanimCommunity } from './sets';
+import { fastOn, halachicHourMs, isYomTovAt, restDayBlocks, zmanInstant, type Place, type RestDayBlock } from './compute';
+import { ZMAN_KEYS, communityCounting, zmanimOfSet, zmanimSet, type FastKind, type ZmanKey, type ZmanimCommunity } from './sets';
 import { asZmanSpec } from './spec';
 import type { ZmanSpecValue } from '../../lib/calendar-view/zman-spec';
 import type { ZmanimListResponse, ZmanimListRow } from '../../lib/calendar-view/zmanim-list';
@@ -95,20 +94,6 @@ export function zmanRows(place: Place | null, community: ZmanimCommunity, day: s
 /** A fast on its day: its kind and the instants it begins and ends at (null for a half the day does not hold, or the sun does not make). */
 export type FastTimes = { kind: FastKind; begins: Date | null; ends: Date | null };
 
-/**
- * The fast `day` holds at the place, with its times under the community's set (spec
- * docs/superpowers/specs/2026-12-20-fast-times-design.md): each is a zman of the set (fastZmanim) read through instantAt, so
- * it is the same instant its row shows. Null on a day with no fast. The day list marks the rows from it; the summary reads
- * the same times through the person's clock (reminder-clock.ts fastTimesFor).
- */
-export function fastTimesAt(place: Place, community: ZmanimCommunity, day: string, options: ZmanListOptions = {}): FastTimes | null {
-  const kind = fastKindOn(day, place);
-  if (!kind) return null;
-  const { begins, ends } = fastZmanim(community, kind);
-  const instant = (zman: ZmanKey | null): Date | null => (zman ? instantAt(place, community, day, { zman, offsetMin: 0 }, withOwnMemo(options)) : null);
-  return { kind, begins: instant(begins), ends: instant(ends) };
-}
-
 /** The weekday of a civil date (0 = Sunday), the same on a server in any zone. */
 const weekdayOf = (day: string): number => new Date(`${day}T00:00:00Z`).getUTCDay();
 
@@ -170,16 +155,13 @@ export function zmanDayForPlace(place: Place, community: ZmanimCommunity, day: s
   }
   rows.sort((a, b) => orderOf(a.key) - orderOf(b.key));
 
-  const fast = fastKindOn(day, place);
-  if (fast) {
-    const zmanim = fastZmanim(community, fast);
-    for (const mark of ['begins', 'ends'] as const) {
-      const zman = zmanim[mark];
-      if (!zman) continue;
-      const target = rows.find((row) => row.key === zman);
-      if (target) target.fast = mark;
-      else console.warn(`[zmanim] the ${community} list has no ${zman} row for a fast that ${mark} at it (${day}): no mark`);
-    }
+  const fast = fastOn(day, place, community);
+  for (const mark of ['begins', 'ends'] as const) {
+    const zman = fast?.[mark];
+    if (!zman) continue;
+    const target = rows.find((row) => row.key === zman);
+    if (target) target.fast = mark;
+    else if (!options.quiet) console.warn(`[zmanim] the ${community} list has no ${zman} row for a fast that ${mark} at it (${day}): no mark`);
   }
 
   const hour = halachicHourMs(day, place, community);

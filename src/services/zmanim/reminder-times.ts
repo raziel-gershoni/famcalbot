@@ -6,7 +6,7 @@
  *   zmanEditorInfo    what the editor offers: the community's zmanim and today's time of each
  *   candleLightingDays  the days a person lights candles, from the rest-day blocks (day-list.ts lightsCandles)
  *   zmanDayList       the home's sun sheet: day-list.ts zmanDayForPlace at the person's place, with the place's label
- *   buildFastTimes    a fast's times on a day for the summary: the set's fast zmanim (sets.ts fastZmanim) on the person's clock
+ *   buildFastTimes    a fast's times on a day for the summary: compute.ts fastOn's zmanim on the person's clock
  *
  * The one function that turns a zman rule into an instant is compute.ts zmanInstant; everything here only finds the
  * place to count it at: the person's own (saved coordinates, filled once from a place name), else their zone's main
@@ -24,8 +24,8 @@
 
 import { ensureUserCoordinates, placeWithHeightRetry, type PlaceUser } from './place';
 import { mainCityPlace } from './pause-windows';
-import { fastKindOn, restDayBlocks, type Place } from './compute';
-import { communityCounting, fastZmanim, isZmanKey, zmanimSet } from './sets';
+import { fastOn, restDayBlocks, type Place } from './compute';
+import { communityCounting, isZmanKey, zmanimSet } from './sets';
 import { communityOfUser, reminderZmanim } from './spec';
 import { instantAt, lightsCandles, zmanDayForPlace, zmanRows, type FastTimes } from './day-list';
 import type { ZmanClock, ZmanSpecValue, ZmanimInfo } from '../../lib/calendar-view/zman-spec';
@@ -145,17 +145,16 @@ export async function zmanDayList(user: ZmanUser, zone: string, day: string): Pr
  * the same instants the day list marks; null on a day with no fast, or (logged) where there is no place to count from.
  */
 export async function buildFastTimes(user: ZmanUser, zone: string, day: string): Promise<FastTimes | null> {
-  const kind = fastKindOn(day, { timeZone: zone });
-  if (!kind) return null;
+  const fast = fastOn(day, { timeZone: zone }, communityOfUser(user));
+  if (!fast) return null;
   const clock = await buildZmanClock(user, zone);
   if (!clock) {
     console.log(`[fast-times] user ${user.id}: no place; the summary names the fast without times`);
     return null;
   }
-  const { begins, ends } = fastZmanim(communityOfUser(user), kind);
   return {
-    kind,
-    begins: begins ? clock.instant(day, { zman: begins, offsetMin: 0 }) : null,
-    ends: ends ? clock.instant(day, { zman: ends, offsetMin: 0 }) : null,
+    kind: fast.kind,
+    begins: fast.begins ? clock.instant(day, { zman: fast.begins, offsetMin: 0 }) : null,
+    ends: fast.ends ? clock.instant(day, { zman: fast.ends, offsetMin: 0 }) : null,
   };
 }

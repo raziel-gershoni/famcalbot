@@ -1,7 +1,7 @@
 // Smoke test for fast times (spec docs/superpowers/specs/2026-12-20-fast-times-design.md, plan
 // docs/superpowers/plans/2026-12-20-fast-times.md): a fast's begin and end are zmanim of the person's set (the set's `fast`
 // pointer in src/services/zmanim/sets.ts), marked on their own row of the day's list (one row, one time: owner 2026-12-20),
-// on the days hebcal calls fasts (compute.ts fastKindOn), and named by the fast wherever a row is drawn.
+// on the days of the fasts that get times (compute.ts fastKindOn, by hebcal's names), and named by the fast wherever a row is drawn.
 //
 // What it pins:
 //   - which days are fasts, and of which kind: the four daytime fasts (not the Fast of the Firstborn), Tisha B'Av's eve and
@@ -81,11 +81,13 @@ type FastKind = 'daytime' | 'tishaBavEve' | 'tishaBav';
 type FastTimes = { kind: FastKind; begins: Date | null; ends: Date | null };
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const compute = require('../src/services/zmanim/compute') as { fastKindOn?: (day: string, place: { timeZone: string }) => FastKind | null };
+const compute = require('../src/services/zmanim/compute') as {
+  fastKindOn?: (day: string, place: { timeZone: string }) => FastKind | null;
+  fastOn?: (day: string, place: { timeZone: string }, community: Community) => { kind: FastKind; begins: string | null; ends: string | null } | null;
+};
 const sets = require('../src/services/zmanim/sets') as { fastZmanim?: (community: Community, kind: FastKind) => { begins: string | null; ends: string | null } };
 const dayList = require('../src/services/zmanim/day-list') as {
   zmanDayForPlace: (place: Place, community: Community, day: string, options?: { quiet?: boolean }) => DayList;
-  fastTimesAt?: (place: Place, community: Community, day: string, options?: { quiet?: boolean }) => FastTimes | null;
 };
 const listModule = require('../src/lib/calendar-view/zmanim-list') as { isZmanimList: (value: unknown) => boolean };
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -121,6 +123,10 @@ async function taskOne(): Promise<void> {
       '2015-07-25': 'tishaBavEve', // 9 Av on Shabbat: the fast moves to Sunday
       '2015-07-26': 'tishaBav',
       '2026-12-21': null,
+      '2025-05-05': null, // Ta'anit BeHaB (hebcal's MINOR_FAST | BEHAB): a custom, not one of the four
+      '2026-10-19': null, // BeHaB
+      '2027-05-24': null, // BeHaB
+      '2025-01-29': null, // Yom Kippur Katan (MINOR_FAST | YOM_KIPPUR_KATAN)
     };
     for (const [day, kind] of Object.entries(want)) assertSame(compute.fastKindOn(day, HARISH), kind, day);
     assertSame(compute.fastKindOn('2026-12-20', NEW_YORK), 'daytime', 'abroad');
@@ -190,18 +196,12 @@ async function taskOne(): Promise<void> {
     assert(row(ny, 'ALOT').at !== null && row(ny, 'TZEIT_LECHUMRA').at !== null, 'times');
   });
 
-  await check('fastTimesAt: the marked rows\' instants; null on another day', () => {
-    assert(dayList.fastTimesAt, 'fastTimesAt is not exported');
-    const times = dayList.fastTimesAt(at(270), 'sephardi', '2026-12-20', { quiet: true });
-    const l = list(at(270), 'sephardi', '2026-12-20');
-    assertSame(
-      times && { kind: times.kind, begins: times.begins?.toISOString() ?? null, ends: times.ends?.toISOString() ?? null },
-      { kind: 'daytime', begins: row(l, 'ALOT').at, ends: row(l, 'TZEIT_LECHUMRA').at },
-      'times'
-    );
-    const eve = dayList.fastTimesAt(at(270), 'sephardi', '2025-08-02', { quiet: true });
-    assertSame(eve && { kind: eve.kind, begins: eve.begins?.toISOString() ?? null, ends: eve.ends }, { kind: 'tishaBavEve', begins: row(list(at(270), 'sephardi', '2025-08-02'), 'SHKIA').at, ends: null }, 'eve');
-    assertSame(dayList.fastTimesAt(at(270), 'sephardi', '2026-12-21', { quiet: true }), null, 'no fast');
+  await check('fastOn: the kind and the set\'s zmanim, what the marks and the summary both read; null on another day', () => {
+    assert(compute.fastOn, 'fastOn is not exported');
+    assertSame(compute.fastOn('2026-12-20', HARISH, 'sephardi'), { kind: 'daytime', begins: 'ALOT', ends: 'TZEIT_LECHUMRA' }, 'Asara B\'Tevet');
+    assertSame(compute.fastOn('2025-08-02', HARISH, 'chabad'), { kind: 'tishaBavEve', begins: 'SHKIA', ends: null }, 'the eve');
+    assertSame(compute.fastOn('2025-08-03', HARISH, 'ashkenazi'), { kind: 'tishaBav', begins: null, ends: 'TZEIT' }, 'the day');
+    assertSame(compute.fastOn('2026-12-21', HARISH, 'sephardi'), null, 'no fast');
   });
 
   await check('isZmanimList: a marked row passes, a mark it does not know fails', () => {

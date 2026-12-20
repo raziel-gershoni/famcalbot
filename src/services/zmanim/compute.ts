@@ -22,7 +22,7 @@
 import { GeoLocation, HDate, HebrewCalendar, Zmanim, flags } from '@hebcal/core';
 import { addDaysToDate, localDate } from '../../utils/day-events';
 import { inIsrael } from '../../utils/locale-rules';
-import { zmanimOfSet, zmanimSet, type FastKind, type Frame, type Round, type Rule, type ZmanKey, type ZmanimCommunity, type ZmanimSet } from './sets';
+import { fastZmanim, zmanimOfSet, zmanimSet, type FastKind, type Frame, type Round, type Rule, type ZmanKey, type ZmanimCommunity, type ZmanimSet } from './sets';
 
 /** Where a person is. `elevationM` null = not known: read as sea level. `timeZone` is their IANA zone. */
 export interface Place {
@@ -337,18 +337,36 @@ function isRestDay(day: string, il: boolean): boolean {
 }
 
 /**
- * The fast `day` (a civil date) holds at the place, by its times that day (sets.ts FastKind), from hebcal's flags on the
- * place's schedule: a minor fast is a daytime one, except the Fast of the Firstborn (no times, owner 2026-12-20) and a Yom
- * Kippur Katan; Tisha B'Av's eve and day by MAJOR_FAST with and without EREV (also when the fast moves off Shabbat); Yom
- * Kippur (a Yom Tov) has none. Null on any other day.
+ * The fasts that get times, by hebcal's own names (the same when a fast moves off Shabbat): the four daytime fasts, and
+ * Tisha B'Av's eve and day. A list, not hebcal's fast flags, which also mark customs with no times here: the Fast of the
+ * Firstborn (owner 2026-12-20), BeHaB and Yom Kippur Katan. Yom Kippur is a Yom Tov block.
  */
+const FAST_KINDS: Readonly<Record<string, FastKind>> = {
+  'Tzom Gedaliah': 'daytime',
+  "Asara B'Tevet": 'daytime',
+  "Ta'anit Esther": 'daytime',
+  'Tzom Tammuz': 'daytime',
+  "Erev Tish'a B'Av": 'tishaBavEve',
+  "Tish'a B'Av": 'tishaBav',
+  "Tish'a B'Av (observed)": 'tishaBav',
+};
+
+/** The fast `day` (a civil date) holds at the place, by its times that day (sets.ts FastKind), on the place's schedule; null on any other day. */
 export function fastKindOn(day: string, place: Pick<Place, 'timeZone'>): FastKind | null {
   for (const event of HebrewCalendar.getHolidaysOnDate(hdateOf(day), inIsrael(place.timeZone)) ?? []) {
-    const f = event.getFlags();
-    if (f & flags.MINOR_FAST && !(f & flags.YOM_KIPPUR_KATAN) && event.getDesc() !== "Ta'anit Bechorot") return 'daytime';
-    if (f & flags.MAJOR_FAST && !(f & flags.CHAG)) return f & flags.EREV ? 'tishaBavEve' : 'tishaBav';
+    const kind = FAST_KINDS[event.getDesc()];
+    if (kind) return kind;
   }
   return null;
+}
+
+/**
+ * The fast `day` holds and the zmanim of the community's set it begins and ends at (sets.ts fastZmanim): the one answer the
+ * day list's marks and the summary's times (reminder-times.ts buildFastTimes) both read. Null on a day with no fast.
+ */
+export function fastOn(day: string, place: Pick<Place, 'timeZone'>, community: ZmanimCommunity): { kind: FastKind; begins: ZmanKey | null; ends: ZmanKey | null } | null {
+  const kind = fastKindOn(day, place);
+  return kind ? { kind, ...fastZmanim(community, kind) } : null;
 }
 
 /**
