@@ -20,7 +20,7 @@ import { isDayKey } from '@/src/lib/calendar-view/picker-model';
 import type { WeekStart } from '@/src/lib/calendar-view/types';
 import { WINDOW_ROW_KEYS, type ZmanimListRow } from '@/src/lib/calendar-view/zmanim-list';
 import { holidaysInRange, type Holiday } from '@/src/services/hebrew-holidays';
-import { inIsrael, type Place } from '@/src/services/zmanim/compute';
+import { fastKindOn, inIsrael, type Place } from '@/src/services/zmanim/compute';
 import { zmanDayForPlace, type ZmanDayList, type ZmanMemo } from '@/src/services/zmanim/day-list';
 import { daysFrom, restBlocksBetween, type RestBlockDay, type RestBlockView } from '@/src/services/zmanim/rest-blocks-view';
 import { isCommunity, type ZmanimCommunity } from '@/src/services/zmanim/sets';
@@ -41,7 +41,8 @@ export type AheadWindow = RestBlockView;
 
 export type MonthCell = { day: string; inMonth: boolean; inRange: boolean; holidays: Holiday[]; yomTov: boolean; isToday: boolean; isShown: boolean };
 
-export type MonthEntry = { day: string; holidays: Holiday[]; shabbat: { parasha: Holiday | null; rows: ZmanimListRow[] } | null };
+/** `fast`: the day list's rows a fast begins and ends at that day (spec 2026-12-20-fast-times), empty on any other day. */
+export type MonthEntry = { day: string; holidays: Holiday[]; shabbat: { parasha: Holiday | null; rows: ZmanimListRow[] } | null; fast: ZmanimListRow[] };
 
 export type MonthView = {
   key: string;
@@ -194,6 +195,8 @@ export function buildCityView(city: City, params: CityParams, locale: string): C
         holidays: named,
         // The Shabbat's own rows: the Friday's candles, and the Saturday's end (or its "not before", into a Yom Tov)
         shabbat: saturday ? { parasha: (holidays[d] ?? []).find((h) => h.kind === 'parasha') ?? null, rows: [...windowRows(addDaysToDate(d, -1)), ...windowRows(d)] } : null,
+        // A fast's own times: the day list's marked rows (its list is read only on a fast day).
+        fast: fastKindOn(d, place) ? listOf(d).rows.filter((row) => row.fast) : [],
       });
     }
     return { weeks, entries };

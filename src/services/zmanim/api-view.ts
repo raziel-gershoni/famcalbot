@@ -20,7 +20,7 @@ import type { ApiLang } from '../../lib/api-v1/params';
 import type { ApiPlace } from '../../lib/api-v1/place';
 import { hebrewDateOf, hebrewFullDate } from '../../lib/calendar-view/hebrew-date';
 import type { ZmanOpinion } from '../../lib/calendar-view/zman-spec';
-import { zmanRowName, type ZmanWordsT } from '../../lib/calendar-view/zman-words';
+import { fastName, zmanRowName, type ZmanWordsT } from '../../lib/calendar-view/zman-words';
 import { formatHalachicHour, type ZmanimListRow } from '../../lib/calendar-view/zmanim-list';
 import { instantToWallTime } from '../../utils/wall-time';
 import { holidaysInRange, type Holiday } from '../hebrew-holidays';
@@ -29,7 +29,8 @@ import { restBlocksBetween, type RestBlockView } from './rest-blocks-view';
 import type { ZmanimCommunity } from './sets';
 
 export type ApiTime = { at: string | null; local: string | null };
-export type ApiRow = { key: string; opinion: ZmanOpinion | null; name: string } & ApiTime;
+/** `fast` and `fastName`: on a fast day, the fast begins or ends at this row's zman (spec 2026-12-20-fast-times); absent otherwise. */
+export type ApiRow = { key: string; opinion: ZmanOpinion | null; name: string; fast?: 'begins' | 'ends'; fastName?: string } & ApiTime;
 export type ApiHoliday = { title: string; brief: string; kind: Holiday['kind']; chag: boolean };
 export type ApiPlaceJson =
   | { city: string; timeZone: string; inIsrael: boolean; elevationM: number | null }
@@ -104,7 +105,13 @@ function placeJson(place: ApiPlace): ApiPlaceJson {
   return place.source === 'city' && place.slug !== null ? { city: place.slug, ...common } : { latitude: place.place.latitude, longitude: place.place.longitude, ...common };
 }
 
-const rowJson = (t: ZmanWordsT, row: ZmanimListRow, zone: string): ApiRow => ({ key: row.key, opinion: row.opinion, name: zmanRowName(t, row), ...apiTime(row.at, zone) });
+const rowJson = (t: ZmanWordsT, row: ZmanimListRow, zone: string): ApiRow => ({
+  key: row.key,
+  opinion: row.opinion,
+  name: zmanRowName(t, row),
+  ...(row.fast ? { fast: row.fast, fastName: fastName(t, row.fast) } : {}),
+  ...apiTime(row.at, zone),
+});
 const holidayJson = (h: Holiday): ApiHoliday => ({ title: h.title, brief: h.brief, kind: h.kind, chag: h.chag });
 
 function blockJson(t: ZmanWordsT, block: RestBlockView, zone: string): ShabbatBlock {

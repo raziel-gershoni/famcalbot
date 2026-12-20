@@ -6,12 +6,13 @@ import { windowList } from '@/src/site/zmanim/city-view';
 import { genitiveOf, type CityViewProps } from './words';
 
 // The month's list, under the grid (spec §4.2.4): every holiday, fast and Rosh Chodesh, and every Shabbat with its
-// parasha, candle lighting and end, at this city in this community (the day lists' own rows).
+// parasha, candle lighting and end, at this city in this community (the day lists' own rows); a fast with the times it
+// begins and ends at, named by the fast (spec 2026-12-20-fast-times).
 export function MonthList({ view, locale, t, tc }: CityViewProps) {
   const entries = view.month.entries;
   if (!entries || entries.length === 0) return null;
   const genitive = genitiveOf(tc, locale);
-  const dashed = entries.some((e) => e.shabbat?.rows.some((r) => r.at === null));
+  const dashed = entries.some((e) => e.shabbat?.rows.some((r) => r.at === null) || e.fast.some((r) => r.at === null));
   return (
     <section className="site-zm-sub" aria-labelledby="month-list-title">
       <h3 id="month-list-title" className="site-h3">
@@ -28,6 +29,7 @@ export function MonthList({ view, locale, t, tc }: CityViewProps) {
               </p>
               {names ? <p className="site-zm-entry-names">{names}</p> : null}
               {entry.shabbat && entry.shabbat.rows.length > 0 ? <ZmanimRows list={windowList(view, entry.day, entry.shabbat.rows)} locale={locale} t={tc} /> : null}
+              {entry.fast.length > 0 ? <ZmanimRows list={windowList(view, entry.day, entry.fast)} locale={locale} t={tc} fastOnly /> : null}
             </li>
           );
         })}

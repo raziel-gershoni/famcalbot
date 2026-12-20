@@ -265,7 +265,7 @@ There are no new cookies, no storage and no new processor: the city and height d
   - per-city share images and JSON-LD for cities;
   - an API or widget for other sites, iCal, RSS and print;
   - pages for single holidays, the Omer count, daf yomi and the like;
-  - the start and end times of fasts (which nightfall ends a fast, per community, is a ruling the bot hasn't made). On a fast day, the day's own dawn and nightfall rows show as usual.
+  - the start and end times of fasts: since 2026-12-20 shown, by docs/superpowers/specs/2026-12-20-fast-times-design.md (the row a fast begins or ends at names the fast; the month list gives each fast its times).
 - **Changes to the bot.** None, except these, each pinned by a smoke:
   - the opt-in `{ il }` on the holiday functions (no behaviour change);
   - candle lighting on an eve whose window has no computable end, in the list and for reminders at candle lighting (a fix for the far north; the pause is unchanged);
@@ -342,7 +342,7 @@ There are no new cookies, no storage and no new processor: the city and height d
 
 ## 10. Risks
 
-- **Halachic trust on a public page.** Everything the times rest on is visible on the page: each set's method line, the height, the 20 candle minutes, the dash note and "check a reliable source". The rows are the bot's own, already checked against Zmanei Yosef. Fast times are left out rather than improvised.
+- **Halachic trust on a public page.** Everything the times rest on is visible on the page: each set's method line, the height, the 20 candle minutes, the dash note and "check a reliable source". The rows are the bot's own, already checked against Zmanei Yosef. Fast times were left out rather than improvised until each community's rule was ruled (2026-12-20-fast-times).
 - **Heights.** A value read from a 90 m model is approximate. It follows the bot's own rule over the same OpenStreetMap box, so a page and a bot user at the same point agree.
 - **Load on the shared process.** Each page is rendered fresh, in milliseconds, with no external call. Three things keep crawlers and scrapers from slowing the bot's webhooks and cron: robots.txt and nofollow, the bounded range, and the per-address limit.
 - **Header width** with a fourth link at 960 px, in Russian. The build checks it, and the fallback is a shorter label.

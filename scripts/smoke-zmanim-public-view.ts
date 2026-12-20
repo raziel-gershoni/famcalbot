@@ -213,6 +213,21 @@ async function main() {
     assert(entry(ny, '2026-10-04')?.holidays.some((h: Row) => h.chag) && cell(ny, '2026-10-04').yomTov && !cell(jlm, '2026-10-04').yomTov, 'Simchat Torah is Yom Tov abroad only');
   });
 
+  await check('V3b a fast in the month list (spec 2026-12-20-fast-times): its entry carries the day list\'s marked rows; a Saturday Erev Tisha B\'Av keeps its Shabbat rows unmarked and lists its sunset once; every other entry has none', () => {
+    const dec = build('jerusalem', { date: '2026-12-20' });
+    ok(dec, 'December');
+    const asara = entry(dec, '2026-12-20');
+    const marked = (slug: string, day: string) => fresh(slug, 'sephardi', day).rows.filter((r: Row) => 'fast' in r);
+    assert(show(asara?.fast) === show(marked('jerusalem', '2026-12-20')) && show(asara?.fast.map((r: Row) => [r.key, r.fast])) === show([['ALOT', 'begins'], ['TZEIT_LECHUMRA', 'ends']]), `Asara B'Tevet: ${show(asara?.fast)}`);
+    assert(dec.month.entries.filter((e: Row) => e.day !== '2026-12-20').every((e: Row) => show(e.fast) === '[]'), `another entry has a fast: ${show(dec.month.entries.filter((e: Row) => e.fast?.length).map((e: Row) => e.day))}`);
+    const aug = build('jerusalem', { date: '2025-08-02' }, 'en', new Date('2025-07-20T09:00:00Z'));
+    ok(aug, 'August 2025');
+    const eve = entry(aug, '2025-08-02');
+    assert(show(eve?.fast.map((r: Row) => [r.key, r.fast])) === show([['SHKIA', 'begins']]), `the eve: ${show(eve?.fast)}`);
+    assert(eve && eve.shabbat?.rows.length > 0 && eve.shabbat.rows.every((r: Row) => !('fast' in r)), `the Shabbat's rows: ${show(eve?.shabbat)}`);
+    assert(show(entry(aug, '2025-08-03')?.fast.map((r: Row) => [r.key, r.fast])) === show([['TZEIT_LECHUMRA', 'ends']]), 'the day');
+  });
+
   await check('V11 the names follow the page\'s language', () => {
     const he = build('jerusalem', { date: '2026-10-28' }, 'he');
     const ru = build('jerusalem', { date: '2026-10-28' }, 'ru');

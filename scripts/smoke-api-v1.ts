@@ -151,6 +151,15 @@ async function runChecks(): Promise<void> {
   const locals = (block: Row) => block.days.map((d: Row) => [d.date, d.rows.map((r: Row) => [r.key, r.local])]);
   const search = (qs: string) => new URLSearchParams(qs);
 
+  await check('F1 a fast (spec 2026-12-20-fast-times): /day marks the rows it begins and ends at with fast and fastName in the asked language, and no other row or day has them; /shabbat\'s rows never do', async () => {
+    const fastOf = (rows: Row[]) => rows.filter((r: Row) => 'fast' in r || 'fastName' in r).map((r: Row) => [r.key, r.fast, r.fastName]);
+    assertSame(fastOf((await day({ place: city('jerusalem'), date: '2026-12-20' })).rows), [['ALOT', 'begins', 'Fast begins'], ['TZEIT_LECHUMRA', 'ends', 'Fast ends']], 'English');
+    assertSame(fastOf((await day({ place: city('jerusalem'), date: '2026-12-20', lang: 'he' })).rows), [['ALOT', 'begins', 'תחילת הצום'], ['TZEIT_LECHUMRA', 'ends', 'צאת הצום']], 'Hebrew');
+    assertSame(fastOf((await day({ place: city('jerusalem'), date: '2026-12-21' })).rows), [], 'no fast');
+    const tisha = await shabbat({ place: city('jerusalem'), from: '2025-08-01', to: '2025-08-03' });
+    assert(tisha.blocks.length > 0 && tisha.blocks.every((b: Row) => b.days.every((d: Row) => fastOf(d.rows).length === 0)), `a block's rows carry a fast: ${show(tisha.blocks)}`);
+  });
+
   await check('P1 the place: a city is its stored point, height and zone; coordinates in Israel get Israel\'s zone and the height at the point itself (one read of exactly that point); abroad and in Hebron no height; at sea NO_TIME_ZONE; an unknown city UNKNOWN_CITY; a failing height map counts at sea level and is reported without the place; the default community follows the zone', () => {
     resetApiWorld();
     heightReads.length = 0;
