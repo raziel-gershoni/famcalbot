@@ -1,5 +1,5 @@
 // The Copernicus DEM GLO-90 tiles in AWS's public bucket (no account; one 1 x 1 degree COG per tile,
-// Copernicus_DSM_COG_30_N<lat>_00_E<lon>_00_DEM), read with geotiff (a devDependency: scripts only, never the app).
+// Copernicus_DSM_COG_30_N<lat>_00_E<lon>_00_DEM), read with geotiff (the app reads one pixel at a time through src/services/zmanim/world-heights.ts).
 // Shared by scripts/build-city-heights.ts and scripts/build-israel-heights.ts.
 
 import { fromUrl, type GeoTIFFImage } from 'geotiff';

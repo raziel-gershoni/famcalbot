@@ -74,10 +74,11 @@ check('next.config.js keeps geo-tz and the CAMS reader external (serverExternalP
   assert(size > 3e6 && size < 8e6, `the height map is ${size} bytes`);
 });
 
-check('the dependencies: geo-tz, lru-cache and the pinned @openmeteo/file-reader in dependencies; geotiff only in devDependencies', () => {
+check('the dependencies: geo-tz, lru-cache, the pinned @openmeteo/file-reader and geotiff (the height map abroad, spec 2026-12-20-heights-abroad) in dependencies, geotiff kept out of the bundle', () => {
   const pkg = JSON.parse(read('package.json'));
   assert(pkg.dependencies['geo-tz'] && pkg.dependencies['lru-cache'] && pkg.dependencies['@openmeteo/file-reader'] === '0.0.21', show(pkg.dependencies));
-  assert(!pkg.dependencies.geotiff && pkg.devDependencies.geotiff, 'geotiff moved');
+  assert(pkg.dependencies.geotiff && !pkg.devDependencies.geotiff, 'geotiff is a dependency');
+  assert(/serverExternalPackages: \[[^\]]*'geotiff'/.test(read('next.config.js')), 'geotiff is in serverExternalPackages');
 });
 
 check('the Privacy Policy in en, he and ru: MET Norway gets the place\'s position rounded to about 1 km, Open-Meteo is gone from the legal texts, and the page is dated', () => {

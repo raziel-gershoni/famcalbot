@@ -47,6 +47,7 @@
     "date-fns-tz": "^3.2.0",
     "dotenv": "^17.4.2",
     "geo-tz": "^8.1.11",
+    "geotiff": "^3.0.5",
     "gray-matter": "^4.0.3",
     "lru-cache": "^11.5.3",
     "lucide-react": "^1.71.0",
@@ -76,7 +77,6 @@
     "@types/web-push": "3.6.4",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.6",
-    "geotiff": "^3.0.5",
     "tsx": "^4.23.15",
     "typescript": "^5.7.2"
   },
