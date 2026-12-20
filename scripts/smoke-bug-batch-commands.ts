@@ -180,7 +180,10 @@ const fakePrisma: Row = new Proxy({} as Row, {
 
 const redisStore = new Map<string, unknown>();
 const redisImpl: Row = {
-  get: async (k: string) => (redisStore.has(k) ? JSON.parse(JSON.stringify(redisStore.get(k))) : null),
+  get: async (k: string) => {
+    if (windowReadFails && k.startsWith('wa:window:')) throw new Error('redis down (smoke)');
+    return redisStore.has(k) ? JSON.parse(JSON.stringify(redisStore.get(k))) : null;
+  },
   set: async (k: string, v: unknown, o?: Row) => {
     if (o?.nx && redisStore.has(k)) return null;
     redisStore.set(k, typeof v === 'string' ? v : JSON.parse(JSON.stringify(v)));
@@ -214,6 +217,12 @@ const voiceChats: string[] = [];
 const weatherCalls: { chatId: unknown; platform: string }[] = [];
 /** The person has no calendar (the weather-only summary). */
 let noCalendars = false;
+/** Reading a WhatsApp window from Redis fails. */
+let windowReadFails = false;
+/** WhatsApp refuses a free-form (non-template) send. */
+let waTextFails = false;
+/** The summary model fails. */
+let summaryFails = false;
 const created: Row[] = [];
 let templateFails = false;
 /** The plan lacks voice summaries. */
@@ -231,6 +240,7 @@ const tgService = {
 const waService = {
   sendMessage: async (chatId: unknown, text: string, options?: Row) => {
     if (templateFails && options?.whatsappTemplate) throw new Error('WhatsApp template refused (smoke)');
+    if (waTextFails && !options?.whatsappTemplate) throw new Error('WhatsApp text refused (smoke)');
     sent.push({ via: 'whatsapp', method: 'sendMessage', chatId, text, options });
     return `wamid.out${sent.length}`;
   },
@@ -276,6 +286,9 @@ function reset() {
   failing.clear();
   for (const list of [sent, logs, captured, tracked, usage, generated, marks, unreachable, voiceSent, voiceChats, weatherCalls, created]) list.length = 0;
   noCalendars = false;
+  windowReadFails = false;
+  waTextFails = false;
+  summaryFails = false;
   templateFails = false;
   voiceDenied = false;
   pausedIds = new Set();
@@ -369,7 +382,11 @@ Object.assign(stubs, {
   [`${SRC}/services/native-reminders/open-reminders.ts`]: { addDigestReminders: async (_u: unknown, events: unknown[]) => ({ events, moreCount: 0 }) },
   [`${SRC}/services/week-lookahead.ts`]: { getWeekLookahead: async () => ({ events: [] }), formatTomorrowLookahead: () => '' },
   [`${SRC}/services/claude.ts`]: {
-    generateSummary: async (...args: unknown[]) => { generated.push(String(args[3])); return 'AI summary'; },
+    generateSummary: async (...args: unknown[]) => {
+      if (summaryFails) throw new Error('model down (smoke)');
+      generated.push(String(args[3]));
+      return 'AI summary';
+    },
     formatDateHeader: () => 'Date header',
   },
   [`${SRC}/services/telegram/voice.ts`]: {
@@ -1010,6 +1027,12 @@ async function windowRecording() {
     assertSame(redisStore.get('wa:window:6'), String(ts * 1000 + DAY_MS), 'the window');
   });
 
+  await check('window: a Google-connect claim message stores it for the sender', async () => {
+    const ts = sentSeconds();
+    await whatsappMessage(WA_HE, { type: 'text', text: { body: `Connect gc_${'a'.repeat(32)}` }, timestamp: String(ts) });
+    assertSame(redisStore.get('wa:window:5'), String(ts * 1000 + DAY_MS), 'the window');
+  });
+
   await check('window: a first message from a new number stores it for the new account', async () => {
     const ts = sentSeconds();
     await whatsappMessage(WA_NEW, { type: 'text', text: { body: 'שלום' }, timestamp: String(ts) });
@@ -1102,16 +1125,90 @@ async function windowSends() {
     assertSame(templatesTo(WA_RU).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['weather'], 'the template');
   });
 
-  await check('window: a settings notice with the window open is the settings link itself; with none it is the Settings template', async () => {
+  await check('window: a settings notice with the window open is its own words with a Settings reply button (the link is made at the tap); with none it is the Settings template', async () => {
     const { sendWhatsAppSettingsNotice } = await import('../src/services/whatsapp-settings-link');
     openWindow(5);
-    await sendWhatsAppSettingsNotice({ id: 5, language: 'he' }, WA_HE);
-    const [link] = sentTo('whatsapp');
-    assert(sentTo('whatsapp').length === 1 && link.text === botText('he', 'whatsapp.settingsPrompt') && (link.options?.whatsappUrlButton as Row)?.text === botText('he', 'whatsapp.settingsButton'), `the link: ${show(sentTo('whatsapp'))}`);
+    await sendWhatsAppSettingsNotice({ id: 5, language: 'he' }, WA_HE, '<b>Notice</b> text');
+    assertSame(sentTo('whatsapp').map(s => [s.text, s.options?.format, s.options?.whatsappButtons, s.options?.whatsappUrlButton]), [['<b>Notice</b> text', 'html', [{ id: 'settings', title: botText('he', 'whatsapp.settingsButton') }], undefined]], 'the notice');
     assert(logs.includes('[wa-window] user 5: settings direct'), `the decision line: ${show(logs.filter(l => l.includes('wa-window')))}`);
     sent.length = 0;
-    await sendWhatsAppSettingsNotice({ id: 4, language: 'ru' }, WA_RU);
+    await sendWhatsAppSettingsNotice({ id: 4, language: 'ru' }, WA_RU, '<b>Notice</b> text');
     assertSame(sentTo('whatsapp').map(s => [s.text, (s.options?.whatsappTemplate as Row)?.name, (s.options?.whatsappTemplate as Row)?.buttonPayload]), [['', 'famcal_notify_ru', 'settings']], 'the template');
+  });
+
+  await check('window: a tap on the notice\'s Settings reply button answers with a fresh settings link', async () => {
+    await whatsappMessage(WA_HE, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'settings', title: 'x' } } });
+    const links = sentTo('whatsapp').filter(s => s.chatId === WA_HE && s.options?.whatsappUrlButton);
+    assert(links.length === 1 && links[0].text === botText('he', 'whatsapp.settingsPrompt'), `the link: ${show(sentTo('whatsapp'))}`);
+  });
+
+  await check('window: the partner-accepted notice to a WhatsApp inviter with the window open says who accepted, with the Settings reply button', async () => {
+    openWindow(5);
+    const { notifyInviterOfAccept } = await import('../src/services/telegram/pair-handler');
+    await notifyInviterOfAccept(5, 'Noa');
+    const [notice] = sentTo('whatsapp');
+    assert(sentTo('whatsapp').length === 1 && notice.text.includes('Noa') && !notice.options?.whatsappTemplate && (notice.options?.whatsappButtons as Row[])?.[0]?.id === 'settings', `the notice: ${show(sentTo('whatsapp'))}`);
+  });
+
+  await check('window: a WhatsApp-only summary whose model fails names no phone number to the admin, Sentry or the logs', async () => {
+    scheduled = [4];
+    openWindow(4);
+    summaryFails = true;
+    await runBatch(false);
+    const digits = WA_RU.replace('+', '');
+    const leaks = [...sent.filter(s => s.via === 'bot').map(s => s.text), ...captured, ...logs].filter(t => String(t).includes(digits));
+    assertSame(leaks, [], 'lines holding the number');
+  });
+
+  await check('window: a person on both apps with the window open gets the weather-only summary\'s text on WhatsApp too, not the Weather command', async () => {
+    scheduled = [6];
+    openWindow(6);
+    noCalendars = true;
+    DB.user.find(u => u.id === 6)!.weatherEnabled = true;
+    await runBatch(false);
+    assertSame(weatherCalls, [], 'the Weather command');
+    assertSame(templatesTo(WA_BOTH).length, 0, 'templates');
+    const tg = sentTo('telegram').filter(s => s.method === 'sendMessage' && s.text.includes('18°C'));
+    const wa = textsTo(WA_BOTH);
+    assert(tg.length === 1 && wa.length === 1 && wa[0].text === tg[0].text && wa[0].options?.telegramCta, `Telegram ${show(tg)} WhatsApp ${show(wa)}`);
+  });
+
+  await check('window: Redis down at send time: the template for each person, one line each, and the batch goes on', async () => {
+    scheduled = [4, 5];
+    openWindow(4);
+    openWindow(5);
+    windowReadFails = true;
+    const result = await runBatch(false);
+    assertSame([templatesTo(WA_RU).length, templatesTo(WA_HE).length], [1, 1], 'templates');
+    assertSame(generated, [], 'summaries made');
+    assert(result.processed === 2, `processed ${result.processed}`);
+    assertSame(logs.filter(l => l.includes('could not read the window')).length, 2, 'error lines');
+  });
+
+  await check('window: a person on both apps with 9 minutes left gets the template on WhatsApp and the voice on Telegram, as before', async () => {
+    scheduled = [6];
+    openWindow(6, 9);
+    DB.user.find(u => u.id === 6)!.voiceSummaryEnabled = true;
+    await runBatch(false);
+    assertSame(templatesTo(WA_BOTH).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['summary'], 'the template');
+    assertSame(textsTo(WA_BOTH), [], 'WhatsApp texts');
+    assertSame(voiceChats, ['1006'], 'voice notes');
+  });
+
+  await check('window: a direct summary WhatsApp refuses is logged and no template follows it', async () => {
+    scheduled = [4];
+    openWindow(4);
+    waTextFails = true;
+    await runBatch(false);
+    assertSame(templatesTo(WA_RU), [], 'templates');
+    assert(logs.some(l => l.includes('WA text failed for user 4')), `the failure line: ${show(logs.filter(l => l.includes('user 4')))}`);
+  });
+
+  await check('a person on both apps with the text off and the voice on, outside the window, gets the template with the summary button', async () => {
+    scheduled = [6];
+    Object.assign(DB.user.find(u => u.id === 6)!, { voiceSummaryEnabled: true, textSummaryEnabled: false });
+    await runBatch(false);
+    assertSame(templatesTo(WA_BOTH).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['summary'], 'the template');
   });
 
   await check('window: a tap on Settings still answers with the settings link', async () => {

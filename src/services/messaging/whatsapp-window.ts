@@ -17,14 +17,17 @@ export const SPARE_MS = 10 * 60 * 1000;
 
 /**
  * Records the window an inbound message opened: `metaTimestamp` is the message's own `timestamp` (unix seconds, as Meta
- * sends it); missing or not a number, the receipt time stands in. A newer message replaces the key. Never throws.
+ * sends it); missing, not a number or in the future, the receipt time stands in, so the window never outlasts Meta's.
+ * A message handled late (a webhook retry) never shortens a window a newer one opened. Never throws.
  */
 export async function noteWhatsAppWindow(userId: number, metaTimestamp: unknown, now: number = Date.now()): Promise<void> {
   const seconds = typeof metaTimestamp === 'number' ? metaTimestamp : typeof metaTimestamp === 'string' ? Number(metaTimestamp) : NaN;
-  const sentAt = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : now;
+  const sentAt = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, now) : now;
   const openUntil = sentAt + WINDOW_MS;
   if (openUntil <= now) return;
   try {
+    const stored = Number(await redis.get<string | number>(REDIS_KEYS.waWindow(userId)));
+    if (Number.isFinite(stored) && stored >= openUntil) return;
     await redis.set(REDIS_KEYS.waWindow(userId), String(openUntil), { px: openUntil - now });
   } catch (error) {
     console.error(`[wa-window] user ${userId}: could not record the window (${errorKindForLog(error)})`);

@@ -825,6 +825,22 @@ async function main() {
     assert(![...redisStore.keys()].some(k => k.includes(':oauth:')), 'an oauth attempt was recorded');
   });
 
+  await check('G1w a WhatsApp-only person gets the nudge\'s own words with a Settings reply button while their WhatsApp window is open, and the Settings template otherwise', async () => {
+    for (const open of [true, false]) {
+      seed();
+      sent.length = 0;
+      userRow(6).location = 'Tel Aviv';
+      userRow(6).googleNudgeStartedAt = days(-4);
+      Object.assign(userRow(6), { telegramId: null, whatsappPhone: '+15550000066', messagingPlatform: 'whatsapp' });
+      if (open) redisStore.set('wa:window:6', String(Date.now() + 23 * 60 * 60 * 1000));
+      const { handleSetupReminders } = await load('src/cron/handlers.ts');
+      await handleSetupReminders();
+      const to = sent.filter(s => s.chatId === '+15550000066');
+      if (open) assert(to.length === 1 && !to[0].options?.whatsappTemplate && to[0].options?.whatsappButtons?.[0]?.id === 'settings' && String(to[0].text).length > 0, `open ${show(to)}`);
+      else assert(to.length === 1 && to[0].options?.whatsappTemplate?.buttonPayload === 'settings', `closed ${show(to)}`);
+    }
+  });
+
   await check('G2 the Google tracks start when the cron first sees the state: no nudge that day, the start is kept on the person\'s row (account data, not a cache copy), and no start key goes to Redis', async () => {
     seed();
     for (const id of [1, 2, 3, 4, 6]) userRow(id).location = 'Tel Aviv';

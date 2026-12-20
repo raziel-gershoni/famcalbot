@@ -106,10 +106,10 @@ function pairingErrorMessage(code: PairingErrorCode, locale: string): string {
  * the chat accept below and by POST /api/pair/accept. Written in the inviter's
  * language; an empty acceptorName gets a message without a name.
  *
- * A WhatsApp inviter gets the famcal_notify template instead: free-form text
- * outside their 24h window is rejected (131047), and only later, by a status
- * callback. Its button sends "settings", answered with the dashboard link,
- * where the pairing shows.
+ * A WhatsApp inviter gets it through sendWhatsAppSettingsNotice: the same words
+ * with a Settings button while their 24h window is open, else the famcal_notify
+ * template (free-form text outside the window is rejected, 131047). Either
+ * button sends "settings", answered with the dashboard link, where the pairing shows.
  *
  * An inviter with no chat (an account made on famcal.bot) hears it as a notification in their browsers, when at least one
  * has notifications on (web push spec §3.5); with none, nothing is sent and the line below says so. It is not paused: it
@@ -160,11 +160,11 @@ export async function notifyInviterOfAccept(inviterUserId: number, acceptorName:
       console.warn(`[pair] inviter ${inviterUserId}: no ${platform} chat id; accept notice not sent`);
       return;
     }
+    const message = pairCopy(inviter.language).acceptedNotification(escapeHtml(acceptorName));
     if (platform === MessagingPlatform.WHATSAPP) {
-      await sendWhatsAppSettingsNotice({ id: inviterUserId, language: normalizeLocale(inviter.language) }, String(inviterChatId));
+      await sendWhatsAppSettingsNotice({ id: inviterUserId, language: normalizeLocale(inviter.language) }, String(inviterChatId), message);
       return;
     }
-    const message = pairCopy(inviter.language).acceptedNotification(escapeHtml(acceptorName));
     await service.sendMessage(inviterChatId, message, { format: MessageFormat.HTML });
   } catch (err) {
     captureError(err, 'pair-notify-inviter', undefined, 'warning');

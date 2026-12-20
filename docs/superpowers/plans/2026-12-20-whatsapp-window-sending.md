@@ -21,7 +21,7 @@
 
 ## Review Focus
 
-- A person on both apps with the window open: Telegram text once, WhatsApp text + voice, no template, usage counted once.
+- A person on both apps with the window open: Telegram text once, WhatsApp text (no template), voice on Telegram only, usage counted once.
 - A window with less than 10 minutes left, an expired key, or no key: the template, as before.
 - A timestamp missing or not a number: the receipt time is used, never NaN stored.
 - Redis down at send time: the template, one error line, the batch goes on.
@@ -57,7 +57,7 @@
 **Interfaces:**
 - Consumes: `whatsAppDirect` from Task 1.
 
-- [ ] Step 1: tests in smoke-bug-batch-commands: WhatsApp-only with an open window → the summary generated and sent as text, no template, usage counted, dedup marked, processed 1, log `summary direct`; same with 9 min left → template only; both apps with an open window → Telegram text once, WhatsApp text (no template), voice to WhatsApp; tomorrow → `sendTomorrowSummaryToUser` path.
+- [ ] Step 1: tests in smoke-bug-batch-commands: WhatsApp-only with an open window → the summary generated and sent as text, no template, usage counted, dedup marked, processed 1, log `summary direct`; same with 9 min left → template only; both apps with an open window → Telegram text once, WhatsApp text (no template), voice on Telegram only; tomorrow → `sendTomorrowSummaryToUser` path.
 - [ ] Step 2: run, see them fail.
 - [ ] Step 3: implement. In `deliverToUser`, decide once per WhatsApp-reaching user: direct → WhatsApp-only calls `sendDailySummaryToUser`/`sendTomorrowSummaryToUser(waChatId, WHATSAPP)`, both apps pass no `waButtonPayload` to `deliverSummary`. Weather-only: direct → `handleWeatherCommand(waChatId, waChatId, WHATSAPP)`. Settings notices → `sendWhatsAppSettingsNotice`.
 - [ ] Step 4: full `bash scripts/ci-smokes.sh` green, tsc, lint; commit.

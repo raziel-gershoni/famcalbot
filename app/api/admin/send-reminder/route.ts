@@ -117,13 +117,12 @@ export async function POST(request: NextRequest) {
     }
 
     const locale = user.language || 'en';
+    const messages = await getBotMessages(locale);
+    const reminderContent = getReminderContent(messages, reminder_type, locale, Number(user.telegramId));
+    const messageText = `${reminderContent.title}\n\n${reminderContent.body}`;
 
     // Send via Telegram if available
     if (user.telegramId) {
-      const messages = await getBotMessages(locale);
-      const reminderContent = getReminderContent(messages, reminder_type, locale, Number(user.telegramId));
-      const messageText = `${reminderContent.title}\n\n${reminderContent.body}`;
-
       const messagingService = getMessagingService();
       await messagingService.sendMessage(
         Number(user.telegramId),
@@ -139,13 +138,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Send via WhatsApp if TG not available (WA-only users get template)
+    // Send via WhatsApp if TG not available: the message with a Settings button while the window is open, else the template
     if (waChatId && !user.telegramId) {
-      const { getWhatsAppService } = await import('@/src/services/messaging/factory');
-      const { buildWhatsAppTemplate } = await import('@/src/services/messaging/whatsapp-template');
-      const template = buildWhatsAppTemplate(locale, 'settings');
-      const waService = getWhatsAppService();
-      await waService.sendMessage(waChatId, '', { whatsappTemplate: template });
+      const { sendWhatsAppSettingsNotice } = await import('@/src/services/whatsapp-settings-link');
+      await sendWhatsAppSettingsNotice({ id: user.id, language: locale }, waChatId, messageText);
     }
 
     console.log(`[send-reminder] Admin ${auth.adminId} sent ${reminder_type} reminder to user ${user_id} via ${user.telegramId ? 'TG' : 'WA'}`);

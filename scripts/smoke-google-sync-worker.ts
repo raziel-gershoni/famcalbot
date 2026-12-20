@@ -2024,6 +2024,14 @@ async function main() {
     itemRow('L', 'a');
     await pass();
     assert(sent.length === 1 && sent[0].via === 'whatsapp' && sent[0].options?.whatsappTemplate?.buttonPayload === 'settings', `wa ${show(sent)}`);
+    // With the person's WhatsApp window open: the message's own words with a Settings reply button, no template
+    seedCopy();
+    Object.assign(DB.user[0], { googleScopes: [], telegramId: null, whatsappPhone: '972500000001' });
+    redisStore.set(`wa:window:${DB.user[0].id}`, { value: String(Date.now() + 23 * 60 * 60 * 1000) });
+    seriesRow('a', 'home');
+    itemRow('L', 'a');
+    await pass();
+    assert(sent.length === 1 && sent[0].via === 'whatsapp' && !sent[0].options?.whatsappTemplate && String(sent[0].text).includes('permission') && sent[0].options?.whatsappButtons?.[0]?.id === 'settings', `wa direct ${show(sent)}`);
   });
 
   await check('otherAccount: a token of another Google account than the copy\'s sets otherAccount and writes nothing; a copy with no account yet adopts the token\'s', async () => {

@@ -525,7 +525,7 @@ export async function handleSetupReminders(): Promise<CronResult> {
     const waChatId = user.whatsappPhone || user.whatsappBsuid;
     if (waChatId && !user.telegramId) {
       const { sendWhatsAppSettingsNotice } = await import('../services/whatsapp-settings-link');
-      await sendWhatsAppSettingsNotice(user, waChatId);
+      await sendWhatsAppSettingsNotice(user, waChatId, message);
     }
 
     // Mark this attempt as sent in Redis

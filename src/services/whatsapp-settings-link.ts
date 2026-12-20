@@ -1,11 +1,13 @@
 /**
- * The settings link on WhatsApp, in one place: the answer to a tap on a template's Settings button, and a scheduled
- * settings notice (a partner accepted the invite, Copy to Google needs reconnecting, the setup nudge), which goes out
- * as that same link while the person's 24-hour window is open and as the Settings template otherwise
- * (docs/superpowers/specs/2026-12-20-whatsapp-window-sending-design.md). Its scheduled callers ask the pause first.
+ * The settings link on WhatsApp, in one place: the answer to a tap on a Settings button (the template's, or the reply
+ * button of a notice), and a settings notice (a partner accepted the invite, Copy to Google needs reconnecting, the
+ * setup nudge), which goes out as its own words with a Settings reply button while the person's 24-hour window is open
+ * and as the Settings template otherwise (docs/superpowers/specs/2026-12-20-whatsapp-window-sending-design.md). Either
+ * button makes the link at the tap: a sign-in link lasts minutes and works once. Its scheduled callers ask the pause first.
  */
 
 import { getWhatsAppService } from './messaging/factory';
+import { MessageFormat } from './messaging/types';
 import { generateMagicLink } from './magic-link';
 import { getBotMessages } from '../lib/bot-messages';
 import { buildWhatsAppTemplate } from './messaging/whatsapp-template';
@@ -23,10 +25,17 @@ export async function sendWhatsAppSettingsLink(chatId: string, user: LinkUser): 
   });
 }
 
-/** A scheduled settings notice: the link itself while the window is open, else the template whose tap sends it. Throws a refused send. */
-export async function sendWhatsAppSettingsNotice(user: LinkUser, chatId: string): Promise<void> {
+/**
+ * A settings notice: while the window is open, `notice` (HTML, the words the Telegram copy carries) with a Settings
+ * reply button whose tap sends the link; else the template whose tap sends it. Throws a refused send.
+ */
+export async function sendWhatsAppSettingsNotice(user: LinkUser, chatId: string, notice: string): Promise<void> {
   if (await whatsAppDirect(user.id, 'settings')) {
-    await sendWhatsAppSettingsLink(chatId, user);
+    const wa = (await getBotMessages(user.language || 'en')).whatsapp || {};
+    await getWhatsAppService().sendMessage(chatId, notice, {
+      format: MessageFormat.HTML,
+      whatsappButtons: [{ id: 'settings', title: wa.settingsButton || 'Open Settings' }],
+    });
     return;
   }
   await getWhatsAppService().sendMessage(chatId, '', { whatsappTemplate: buildWhatsAppTemplate(user.language || 'en', 'settings') });

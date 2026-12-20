@@ -344,7 +344,8 @@ export async function sendSummaryToUser(
     errorKey,
     userId: user.id,
     commandName: 'Summary Generation',
-    context: `User: ${chatId}, Date: ${summaryDate ? summaryDate.toISOString() : 'today'}`,
+    // The account's id, never the chat id: a WhatsApp chat's id is the person's number, and this goes to Sentry and the admin
+    context: `User: ${user.id}, Date: ${summaryDate ? summaryDate.toISOString() : 'today'}`,
     streamHandle,
     operation: async () => {
       const onTextDelta = streamHandle
@@ -926,9 +927,14 @@ ${weatherData.tomorrow ? `<b>${t.weatherOnly?.tomorrow || 'Tomorrow'}:</b> ${t.w
   if ((platform === 'whatsapp' || platform === 'all') && getWhatsAppChatId(user)) {
     const waChatId = getWhatsAppChatId(user)!;
     if (await whatsAppDirect(user.id, 'weather')) {
-      // The person's window is open: what a tap on the template's Weather button runs
-      const { handleWeatherCommand } = await import('./commands');
-      await handleWeatherCommand(waChatId, waChatId, MessagingPlatform.WHATSAPP);
+      if (platform === 'all') {
+        // On both apps: the forecast Telegram just got, as text with the Telegram button (no second forecast or voice)
+        await routeTextMessage(waChatId, weatherMessage, user, 'whatsapp');
+      } else {
+        // The person's window is open: what a tap on the template's Weather button runs
+        const { handleWeatherCommand } = await import('./commands');
+        await handleWeatherCommand(waChatId, waChatId, MessagingPlatform.WHATSAPP);
+      }
     } else {
       const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
       const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
@@ -985,8 +991,9 @@ export async function sendTomorrowSummaryToAll(options?: { filterByHour?: boolea
 
 /**
  * A scheduled delivery that carries no Telegram text: the person is on WhatsApp (alone, or Telegram is not set up for
- * them). All it sends is the template, so deliverToUser makes no summary for it. Read through the one rule that narrows
- * a platform to the channels the person has (deliveryPlatformFor), so it agrees with where routeTextMessage sends.
+ * them). deliverToUser makes no batch summary for it: it sends what a tap runs while the person's window is open, else
+ * the template. Read through the one rule that narrows a platform to the channels the person has (deliveryPlatformFor),
+ * so it agrees with where routeTextMessage sends.
  */
 function isWhatsAppOnlyDelivery(user: UserConfig, platform: DeliveryPlatform): boolean {
   return deliveryPlatformFor({ ...user, messagingPlatform: platform }) === 'whatsapp';
@@ -1248,7 +1255,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
 
     if (!sendText && dateHeader) {
       // The header announces the voice note: on Telegram only when the voice stays there (waDirect)
-      await routeTextMessage(userId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload);
+      await routeTextMessage(userId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload, waButtonPayload);
     }
 
     const tVoice = Date.now();

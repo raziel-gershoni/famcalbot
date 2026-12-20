@@ -14,18 +14,24 @@ Telegram footer), 6.7 times the Utility price. Research: the "WhatsApp message t
 ## What
 
 1. **The window.** Every inbound WhatsApp message or tap from a known person (the text, button and list path and the voice
-   path of `handleWhatsAppWebhook`) stores "open until" = Meta's message `timestamp` + 24 h in Redis, one key per user
-   (`wa:window:<userId>`), expiring by itself. No database query. A photo, sticker or other kind of message the bot does
+   path of `handleWhatsAppWebhook`, and a Google-connect claim) stores "open until" = Meta's message `timestamp` + 24 h
+   in Redis, one key per user (`wa:window:<userId>`), expiring by itself. No database query. A timestamp in the future
+   counts from the receipt, and a message handled late never shortens a window a newer one opened. A photo, sticker or other kind of message the bot does
    not read is not recorded (a template goes out then, as before).
 2. **Direct or template.** A scheduled send asks the window: open with at least 10 minutes left (covers the time it takes
    to write a summary) means direct, otherwise the template as today. One log line per decision:
    `[wa-window] user <id>: <kind> direct|template`.
    - The daily and tomorrow summary. A person on WhatsApp alone gets what a tap runs (`sendDailySummaryToUser` /
-     `sendTomorrowSummaryToUser` on WhatsApp). A person on both apps gets the summary already made for Telegram through
-     `deliverSummary` as a user-invoked send (the text with the Telegram button, and the voice note).
-   - The weather-only summary: what a tap on its `weather` button runs (`handleWeatherCommand`).
-   - The settings notices (a partner accepted, Copy to Google needs reconnecting, the setup reminder): what a tap on
-     `settings` runs, the settings link message, now one function shared with the webhook.
+     `sendTomorrowSummaryToUser` on WhatsApp: the summary, its voice note, the Telegram button). A person on both apps
+     gets the text already made for Telegram on WhatsApp too, with the Telegram button (`deliverSummary`'s `waDirect`);
+     the voice note stays on Telegram, so the show is made and counted once. With the text off, such a person gets
+     nothing on WhatsApp on days the window is open (the voice is on Telegram), and the template on days it is closed.
+   - The weather-only summary: on WhatsApp alone, what a tap on its `weather` button runs (`handleWeatherCommand`); on
+     both apps, the forecast text Telegram got.
+   - The settings notices (a partner accepted, Copy to Google needs reconnecting, the setup reminder, and the admin's
+     manual setup reminder): the notice's own words (the Telegram text) with a Settings reply button whose tap sends
+     the settings link, as the template's button does (`sendWhatsAppSettingsNotice`). The link is made at the tap: a
+     sign-in link lasts minutes and works once, so it never goes out in a notice that is read later.
    - The subscription reminder and the Google-token notice stay templates (their buttons carry no action).
 3. **No second try.** A direct send WhatsApp refuses is logged like any failed send; no template follows it. The 10-minute
    spare makes a refusal unlikely, since the window uses Meta's own clock.

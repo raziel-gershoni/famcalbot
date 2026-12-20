@@ -845,6 +845,10 @@ export async function handleWhatsAppWebhook(
       const { getUserByWhatsAppId, getUserByWhatsAppBsuid } = await import('./user-service');
       let sender = await getUserByWhatsAppId(from);
       if (!sender && externalUserId) sender = await getUserByWhatsAppBsuid(externalUserId);
+      if (sender) {
+        const { noteWhatsAppWindow } = await import('./messaging/whatsapp-window');
+        await noteWhatsAppWindow(sender.id, message.timestamp);
+      }
       if (sender && isUserSuspended(sender)) {
         console.log(`[Moderation] Dropped WhatsApp message from suspended user ${sender.id}`);
       } else {

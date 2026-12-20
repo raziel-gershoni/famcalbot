@@ -109,6 +109,24 @@ async function main() {
     assert(store.get(REDIS_KEYS.waWindow(10))?.value === String(NOW + 24 * HOUR), show(store.get(REDIS_KEYS.waWindow(10))));
   });
 
+  await check('a timestamp in the future counts from the receipt, so the window never outlasts Meta\'s', async () => {
+    reset();
+    await noteWhatsAppWindow(15, Math.floor((NOW + HOUR) / 1000), NOW);
+    assert(store.get(REDIS_KEYS.waWindow(15))?.value === String(NOW + 24 * HOUR), show(store.get(REDIS_KEYS.waWindow(15))));
+  });
+
+  await check('an older message handled after a newer one leaves the longer window; a newer one extends it', async () => {
+    reset();
+    const newer = Math.floor((NOW - HOUR) / 1000);
+    const older = Math.floor((NOW - 5 * HOUR) / 1000);
+    await noteWhatsAppWindow(16, newer, NOW);
+    await noteWhatsAppWindow(16, older, NOW);
+    assert(store.get(REDIS_KEYS.waWindow(16))?.value === String(newer * 1000 + 24 * HOUR), `kept: ${show(store.get(REDIS_KEYS.waWindow(16)))}`);
+    await noteWhatsAppWindow(17, older, NOW);
+    await noteWhatsAppWindow(17, newer, NOW);
+    assert(store.get(REDIS_KEYS.waWindow(17))?.value === String(newer * 1000 + 24 * HOUR), `extended: ${show(store.get(REDIS_KEYS.waWindow(17)))}`);
+  });
+
   await check('a timestamp older than 24 hours stores nothing', async () => {
     reset();
     await noteWhatsAppWindow(11, Math.floor((NOW - 25 * HOUR) / 1000), NOW);
