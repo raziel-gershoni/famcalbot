@@ -325,6 +325,8 @@
       "yomTovEnds": "Yom Tov ends",
       "shabbatYomTovEnds": "Shabbat and Yom Tov end",
       "candlesNotBefore": "Candle lighting after",
+      "fastBegins": "Fast begins",
+      "fastEnds": "Fast ends",
       "noTime": "No time this day",
       "hourLabel": "Halachic hour:",
       "loading": "Loading zmanim…",

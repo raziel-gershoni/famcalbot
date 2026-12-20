@@ -32,7 +32,7 @@ import { HEADER_DAYS, type HomeWeather } from '@/src/lib/calendar-view/home-weat
 import { UNKNOWN_WEATHER_ICON, WARNING_ICONS, WEATHER_ICONS } from './weather-icons';
 import { dayWords, nearWarnings, nowLook, warningWords, type ForecastT } from '@/src/lib/calendar-view/forecast-view';
 import type { DayKey } from '@/src/lib/calendar-view/types';
-import { zmanRowName } from '@/src/lib/calendar-view/zman-words';
+import { zmanLineName } from '@/src/lib/calendar-view/zman-words';
 import { WINDOW_ROW_KEYS, type ZmanAt, type ZmanWindow } from '@/src/lib/calendar-view/zmanim-list';
 
 export interface HomeHeaderProps {
@@ -256,10 +256,10 @@ function PlusIcon() {
 function ZmanLine({ zman, className }: { zman: ZmanAt; className: string }) {
   const t = useTranslations('calendarHome');
   const locale = useLocale();
-  const name = zmanRowName(t, zman.row);
+  const name = zmanLineName(t, zman.row);
   const shown = zman.when === 'yesterday' ? t('header.lastZmanYesterday', { name }) : zman.when === 'tomorrow' ? t('header.nextZmanTomorrow', { name }) : name;
   return (
-    <span className={WINDOW_ROW_KEYS.includes(zman.row.key) ? `${className} is-key` : className} aria-hidden="true">
+    <span className={WINDOW_ROW_KEYS.includes(zman.row.key) || zman.row.fast ? `${className} is-key` : className} aria-hidden="true">
       <span className="ch-head-zman-name">{shown}</span>
       <bdi dir="ltr" className="ch-head-zman-time">{formatTime(zman.row.at, zman.tz, locale)}</bdi>
     </span>
@@ -270,7 +270,7 @@ function ZmanLine({ zman, className }: { zman: ZmanAt; className: string }) {
 function ZmanWindowLines({ lines, open, onOpen }: { lines: ZmanWindow; open: boolean; onOpen: () => void }) {
   const t = useTranslations('calendarHome');
   const locale = useLocale();
-  const words = (zman: ZmanAt) => ({ name: zmanRowName(t, zman.row), time: formatTime(zman.row.at, zman.tz, locale) });
+  const words = (zman: ZmanAt) => ({ name: zmanLineName(t, zman.row), time: formatTime(zman.row.at, zman.tz, locale) });
   const { last, next } = lines;
   const label = [
     last ? (last.when === 'yesterday' ? t('header.lastZmanLabelYesterday', words(last)) : t('header.lastZmanLabel', words(last))) : null,

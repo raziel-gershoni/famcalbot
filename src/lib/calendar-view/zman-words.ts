@@ -32,6 +32,19 @@ export function zmanRuleWords(t: ZmanWordsT, spec: ZmanSpecValue, opinion: ZmanO
   return t(spec.offsetMin < 0 ? 'zmanim.before' : 'zmanim.after', { minutes, name });
 }
 
+/** A fast's start or end by its name (calendarHome.zmanimList.fastBegins / fastEnds): the line a fast's row carries. */
+export function fastName(t: ZmanWordsT, fast: 'begins' | 'ends'): string {
+  return t(fast === 'begins' ? 'zmanimList.fastBegins' : 'zmanimList.fastEnds');
+}
+
+/**
+ * A row as one line names it (the header's two zman lines): a row a fast begins or ends at by the fast, the thing a person
+ * looks for that day at that minute (spec docs/superpowers/specs/2026-12-20-fast-times-design.md); any other by zmanRowName.
+ */
+export function zmanLineName(t: ZmanWordsT, row: { key: string; opinion: ZmanOpinion | null; fast?: 'begins' | 'ends' }): string {
+  return row.fast ? fastName(t, row.fast) : zmanRowName(t, row);
+}
+
 /**
  * A row of a day's zmanim list by its name (the sun sheet, the city pages and /api/v1/*, so a row is named one way
  * everywhere): a window row by its own message (calendarHome.zmanimList.*), any other zman by its name and opinion.

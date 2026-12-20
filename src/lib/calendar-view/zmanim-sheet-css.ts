@@ -74,6 +74,11 @@ export const ZMANIM_SHEET_CSS = `
   color: var(--ch-accent);
   font-weight: 600;
 }
+.ch-zl-fast {
+  display: block;
+  color: var(--ch-accent);
+  font-weight: 600;
+}
 .ch-zl-row.is-none .ch-zl-time {
   color: var(--ch-muted);
   font-weight: 400;

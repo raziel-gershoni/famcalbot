@@ -325,6 +325,8 @@
       "yomTovEnds": "צאת החג",
       "shabbatYomTovEnds": "צאת השבת והחג",
       "candlesNotBefore": "הדלקת נרות אחרי",
+      "fastBegins": "תחילת הצום",
+      "fastEnds": "צאת הצום",
       "noTime": "אין זמן כזה ביום הזה",
       "hourLabel": "שעה זמנית:",
       "loading": "הזמנים נטענים…",

@@ -45,7 +45,7 @@ import { HOME_SHELL_CSS } from '../app/[locale]/(app)/dashboard/home-shell';
 import { ZMANIM_SHEET_CSS, ZmanimSheet } from '../app/[locale]/(app)/dashboard/ZmanimSheet';
 import { ZmanimRows } from '../components/app-ui/ZmanimRows';
 import { ZMANIM_SHEET_CSS as PLAIN_SHEET_CSS } from '../src/lib/calendar-view/zmanim-sheet-css';
-import type { ZmanWordsT } from '../src/lib/calendar-view/zman-words';
+import { fastName, zmanLineName, zmanRowName, type ZmanWordsT } from '../src/lib/calendar-view/zman-words';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import { APP_SCREEN_CSS } from '../components/app-ui/screen';
 import { formatDayLong } from '../src/lib/calendar-view/format';
@@ -672,6 +672,49 @@ async function runChecks(): Promise<void> {
     assert(messages.he.calendarHome.zmanimList.community.chabad === 'חב״ד' && messages.he.settings.zmanim.chabad === 'חב״ד', 'Hebrew Chabad');
     assert(messages.ru.settings.zmanim.sephardi.startsWith(messages.ru.calendarHome.zmanimList.community.sephardi) && messages.he.settings.zmanim.sephardi.startsWith(messages.he.calendarHome.zmanimList.community.sephardi), 'Sephardi');
     assert(messages.en.settings.zmanim.ashkenazi.startsWith(messages.en.calendarHome.zmanimList.community.ashkenazi), 'Ashkenazi');
+  });
+
+  await check('a fast on its row (spec 2026-12-20-fast-times): the row keeps its name and time and gains a second line naming the fast in the accent; fastOnly names it by the fast alone in the accent; the header names a marked row by the fast in the accent; an unmarked list has neither', () => {
+    const assertSame = (got: unknown, want: unknown, label: string) => assert(show(got) === show(want), `${label}: got ${show(got)}, want ${show(want)}`);
+    const FAST: Record<Locale, { begins: string; ends: string }> = {
+      en: { begins: 'Fast begins', ends: 'Fast ends' },
+      he: { begins: 'תחילת הצום', ends: 'צאת הצום' },
+      ru: { begins: 'Начало поста', ends: 'Конец поста' },
+    };
+    const day = '2026-12-20';
+    const ends = { ...row(day, 'TZEIT_LECHUMRA', '16:58'), fast: 'ends' as const };
+    const begins = { ...row(day, 'ALOT', '05:33'), fast: 'begins' as const };
+    const marked = harish(day, { rows: [begins, row(day, 'NETZ', '06:37'), row(day, 'TZEIT', '16:53'), ends] });
+    const plain = harish(day, { rows: [row(day, 'ALOT', '05:33'), row(day, 'TZEIT_LECHUMRA', '16:58')] });
+    const liOf = (html: string, key: string) => new RegExp(`<li class="([^"]*)" data-zman="${key}">([^]*?)</li>`).exec(html);
+    for (const locale of LOCALES) {
+      const t = createTranslator({ locale, messages: messages[locale], namespace: 'calendarHome' }) as unknown as ZmanWordsT;
+      assertSame([fastName(t, 'begins'), fastName(t, 'ends')], [FAST[locale].begins, FAST[locale].ends], `${locale} names`);
+      assertSame(zmanLineName(t, ends), FAST[locale].ends, `${locale}: a marked row's line`);
+      assertSame(zmanLineName(t, row(day, 'TZEIT_LECHUMRA', '16:58')), zmanRowName(t, row(day, 'TZEIT_LECHUMRA', '16:58')), `${locale}: an unmarked row's line`);
+
+      const sheet = renderToString(createElement(ZmanimRows, { list: marked, locale, t })).replace(/<!-- -->/g, '');
+      const li = liOf(sheet, 'TZEIT_LECHUMRA');
+      assert(li, `${locale}: no TZEIT_LECHUMRA row in ${sheet}`);
+      assert(li[1].split(' ').includes('is-fast') && !li[1].split(' ').includes('is-key'), `${locale}: the row's classes ${li[1]}`);
+      assert(li[2].includes(zmanRowName(t, ends)) && li[2].includes(`<span class="ch-zl-fast">${FAST[locale].ends}</span>`), `${locale}: the row's own name and the fast's line: ${li[2]}`);
+      assert((li[2].match(/ch-zl-time/g) ?? []).length === 1 && li[2].includes('16:58'), `${locale}: one time`);
+      assert(liOf(sheet, 'ALOT')?.[2].includes(`<span class="ch-zl-fast">${FAST[locale].begins}</span>`), `${locale}: the dawn row names the fast's start`);
+      assert(!liOf(sheet, 'TZEIT')?.[1].includes('is-fast') && !liOf(sheet, 'TZEIT')?.[2].includes('ch-zl-fast'), `${locale}: the plain nightfall is unmarked`);
+
+      const month = renderToString(createElement(ZmanimRows, { list: { ...marked, rows: [begins, ends] }, locale, t, fastOnly: true })).replace(/<!-- -->/g, '');
+      const mEnds = liOf(month, 'TZEIT_LECHUMRA');
+      assert(mEnds && mEnds[1].split(' ').includes('is-key') && mEnds[2].includes(`<span class="ch-zl-name">${FAST[locale].ends}</span>`) && !mEnds[2].includes('ch-zl-fast') && !mEnds[2].includes(zmanRowName(t, ends)), `${locale}: fastOnly: ${month}`);
+
+      const unmarked = renderToString(createElement(ZmanimRows, { list: plain, locale, t })).replace(/<!-- -->/g, '');
+      assert(!/ch-zl-fast|is-fast/.test(unmarked), `${locale}: an unmarked list drew a fast`);
+
+      const head = renderToString(inIntl(locale, createElement(HomeHeader, { today: day, hebrewDates: true, zone: null, sendOpen: false, menuOpen: false, onSend: noop, onMenu: noop, onZmanim: noop, zmanWindow: { last: { row: row(day, 'TZEIT', '16:53'), tz: TZ, when: 'today' }, next: { row: ends, tz: TZ, when: 'today' } } })));
+      assert(head.includes(`class="ch-head-zman-row is-next is-key" aria-hidden="true"><span class="ch-head-zman-name">${FAST[locale].ends}</span>`), `${locale}: the header's next line: ${head}`);
+      assert(/aria-label="[^"]*"/.exec(head)?.[0].includes(FAST[locale].ends), `${locale}: the header's label names the fast`);
+    }
+    const rule = (sel: string) => cssBlocks(PLAIN_SHEET_CSS).filter(([prelude]) => prelude.split(',').map((x) => x.trim()).includes(sel)).map(([, body]) => body).join(';');
+    assert(/color:\s*var\(--ch-accent\)/.test(rule('.ch-zl-fast')) && /display:\s*block/.test(rule('.ch-zl-fast')), `the fast's line: ${rule('.ch-zl-fast')}`);
   });
 
   await check('the rows are one plain component, shared with the public city pages: components/app-ui/ZmanimRows.tsx has no "use client", no hook and no next-intl import, the sheet draws its rows only through it, the CSS lives in src/lib/calendar-view/zmanim-sheet-css.ts (the sheet re-exports the same string), and rendered on a server with createTranslator over calendarHome it gives the markup the sheet shows (a window row, a dash, the hour line) in en, he and ru', async () => {
