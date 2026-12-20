@@ -74,7 +74,7 @@ export type CityView = {
   ahead: AheadWindow[] | null;
   month: MonthView;
   il: boolean;
-  /** The height the times count from, named in the note: Sephardi in Israel above sea level only. */
+  /** The height the times count from, named in the note: Sephardi above sea level only. */
   heightM: number | null;
   failures: SectionFailure[];
 };
@@ -226,7 +226,7 @@ export function buildCityView(city: City, params: CityParams, locale: string): C
     ahead,
     month: { key, weekStart, prevMonthDay, nextMonthDay, weeks: body?.weeks ?? null, entries: body?.entries ?? null },
     il,
-    heightM: community === 'sephardi' && il && city.elevationM !== null && city.elevationM > 0 ? city.elevationM : null,
+    heightM: community === 'sephardi' && city.elevationM !== null && city.elevationM > 0 ? city.elevationM : null,
     failures,
   };
 }

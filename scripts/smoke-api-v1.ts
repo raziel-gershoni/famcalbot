@@ -164,12 +164,12 @@ async function runChecks(): Promise<void> {
     resetApiWorld();
     heightReads.length = 0;
     const jlm = resolveApiPlace(city('jerusalem'));
-    assertSame(jlm, { source: 'city', slug: 'jerusalem', place: { latitude: 31.769, longitude: 35.2163, elevationM: 828, timeZone: 'Asia/Jerusalem' }, il: true }, 'Jerusalem');
+    assertSame(jlm, { source: 'city', slug: 'jerusalem', place: { latitude: 31.769, longitude: 35.2163, elevationM: 828, timeZone: 'Asia/Jerusalem' }, il: true, heightSource: 'copernicus' }, 'Jerusalem');
     const harish = resolveApiPlace(coords(HARISH));
-    assertSame(harish, { source: 'coords', slug: null, place: { latitude: 32.4618, longitude: 35.0456, timeZone: 'Asia/Jerusalem', elevationM: HEIGHT }, il: true }, 'Harish by coordinates');
+    assertSame(harish, { source: 'coords', slug: null, place: { latitude: 32.4618, longitude: 35.0456, timeZone: 'Asia/Jerusalem', elevationM: HEIGHT }, il: true, heightSource: 'copernicus' }, 'Harish by coordinates');
     assertSame(heightReads, [[{ latitude: 32.4618, longitude: 35.0456 }]], 'the height read');
     const ny = resolveApiPlace(coords(NY));
-    assert(ny.place.timeZone === 'America/New_York' && ny.place.elevationM === null && !ny.il && heightReads.length === 1, `New York: ${show(ny)}`);
+    assert(ny.place.timeZone === 'America/New_York' && ny.place.elevationM === null && ny.heightSource === null && !ny.il && heightReads.length === 1, `New York: ${show(ny)}`);
     const hebron = resolveApiPlace(coords(HEBRON));
     assert(hebron.place.timeZone === 'Asia/Hebron' && !hebron.il && hebron.place.elevationM === null && heightReads.length === 1, `Hebron: ${show(hebron)}`);
     assert(codeOfSync(() => resolveApiPlace(coords(SEA))) === 'NO_TIME_ZONE', 'at sea');
@@ -228,10 +228,15 @@ async function runChecks(): Promise<void> {
     assert(params.daysBetween('2026-01-01', '2027-01-02') === 366 && params.daysBetween('2026-03-27', '2026-03-28') === 1, 'daysBetween');
   });
 
-  await check('P3 the credits: the Copernicus notice wherever a height is given, GeoNames for a city, OpenStreetMap for coordinates', () => {
+  await check('P3 the credits: the Copernicus notice wherever the height is the map\'s, OpenStreetMap where it is OpenStreetMap\'s, none for Wikidata\'s (CC0); GeoNames for a city, OpenStreetMap for coordinates', () => {
     const sources = (p: Row) => creditsFor(resolveApiPlace(p)).map((c: Row) => c.source);
     assertSame(sources(city('jerusalem')), ['copernicus-dem', 'geonames'], 'Jerusalem');
-    assertSame(sources(city('new-york')), ['geonames'], 'New York');
+    const BY_SOURCE: Record<string, string[]> = { copernicus: ['copernicus-dem', 'geonames'], osm: ['openstreetmap', 'geonames'], wikidata: ['geonames'] };
+    for (const row of CITIES as Row[]) assertSame(sources(city(row.slug as string)), BY_SOURCE[row.heightSource as string], `${row.slug as string} (${row.heightSource as string})`);
+    const abroadCity = (heightSource: string) => ({ source: 'city', slug: 'x', place: { latitude: 40.7, longitude: -74, elevationM: 10, timeZone: 'America/New_York' }, il: false, heightSource });
+    assertSame(creditsFor(abroadCity('osm'))[0], { source: 'openstreetmap', text: 'Height © OpenStreetMap contributors, under ODbL.', url: 'https://www.openstreetmap.org/copyright' }, 'a height from OpenStreetMap');
+    assertSame(creditsFor(abroadCity('wikidata')).map((c: Row) => c.source), ['geonames'], 'a height from Wikidata: CC0, no credit owed');
+    assertSame(creditsFor(abroadCity('copernicus')).map((c: Row) => c.source), ['copernicus-dem', 'geonames'], 'a height from the map');
     assertSame(sources(coords(HARISH)), ['copernicus-dem', 'openstreetmap'], 'Harish');
     assertSame(sources(coords(NY)), ['openstreetmap'], 'New York by coordinates');
     const [copernicus, geonames] = creditsFor(resolveApiPlace(city('jerusalem')));

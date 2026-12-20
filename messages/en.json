@@ -2637,6 +2637,8 @@
               "**Resend:** your email address and the sign-in code or notice we email you. Resend keeps a copy of each email for up to 30 days.",
               "**OpenStreetMap (Nominatim):** the place name you type, so we can check it. Also your device’s position, sent from your browser, if you tap “use my location”. Your browser asks it directly for that, so, like any site you visit, OpenStreetMap sees your IP address and browser.",
               "**MET Norway:** your place’s map position, rounded to about 1 km, to get the weather.",
+              "**Wikidata (Wikimedia Foundation):** the Wikidata entry of your town, if your place is outside Israel, to read the town’s official height.",
+              "**Amazon Web Services:** if your place is outside Israel and its town has no official height, which square of about 100 km of a public height map holds it, to read its height there.",
               "When you open the web app, your browser loads Telegram’s web-app script from telegram.org. When you ask for an email code, your browser loads Cloudflare’s Turnstile check from challenges.cloudflare.com. When you sign in with Telegram or Google, your browser opens that service’s sign-in page. Like any site you visit, Telegram and Google see your IP address and browser.",
               "**Your browser’s push service,** if you turn on notifications: the push service your browser uses (its maker picks it, for example Apple’s, Google’s, Mozilla’s or Microsoft’s) delivers ZeHayom’s notifications to your browser. For each notification, it gets your browser’s notification address, our server’s IP address, and the notification’s time, size and delivery settings, such as how long it may wait. The content is encrypted for your browser, so the push service can’t read it. Which service it is depends on your browser, and it runs under its operator’s own privacy policy."
             ],
@@ -2648,7 +2650,7 @@
               "Google Gemini, Neon, Upstash, Railway, Sentry, Cloudflare (except Turnstile’s signals, below) and Resend handle data for us. Their terms commit them to protect it and to use it only to provide their service to us.",
               "Cloudflare also uses Turnstile’s signals to improve its own bot detection, under its Turnstile Privacy Addendum.",
               "Telegram, Meta and Google run their own apps under their own privacy policies, and the push service your browser uses runs under its operator’s own.",
-              "OpenStreetMap and MET Norway get only what’s listed above."
+              "OpenStreetMap, MET Norway, Wikidata and Amazon Web Services get only what’s listed above."
             ],
             {
               "title": "The people who run ZeHayom"
@@ -3488,7 +3490,7 @@
       "communityLabel": "Custom",
       "method": {
         "sephardi": "As Zmanei Yosef (Ohr HaChaim) counts them, at the city’s height.",
-        "sephardiAbroad": "As Zmanei Yosef (Ohr HaChaim) counts them, at sea level.",
+        "sephardiSeaLevel": "As Zmanei Yosef (Ohr HaChaim) counts them, at sea level.",
         "ashkenazi": "At sea level, with dawn at 16.1° and nightfall at 8.5°.",
         "chabad": "As the Baal HaTanya counts them."
       },
@@ -3520,7 +3522,8 @@
     "sources": {
       "title": "Sources",
       "geonames": "City positions: <link>GeoNames</link>, under CC BY 4.0.",
-      "osm": "Town outlines for the heights: © <link>OpenStreetMap</link> contributors.",
+      "osm": "Town outlines and some heights: © <link>OpenStreetMap</link> contributors.",
+      "wikidata": "Heights: <link>Wikidata</link>, under CC0.",
       "copernicus": "Heights: Copernicus DEM GLO-90."
     }
   },

@@ -13,7 +13,8 @@ import { genitiveOf, keptQuery, type CityViewProps } from './words';
 export function DayCard({ view, locale, t, tc }: CityViewProps) {
   const hebrew = hebrewFullDate(view.day, locale, genitiveOf(tc, locale));
   const kept = keptQuery(view);
-  const method = view.community === 'sephardi' && !view.il ? 'sephardiAbroad' : view.community;
+  // Sephardi counts from the city's height, in Israel and abroad; a city at or below sea level says so.
+  const method = view.community === 'sephardi' && view.heightM === null ? 'sephardiSeaLevel' : view.community;
   return (
     <section className="site-zm-card" aria-labelledby="day-title">
       <h2 id="day-title" className="ch-visually-hidden">

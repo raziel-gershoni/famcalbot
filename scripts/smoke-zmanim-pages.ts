@@ -146,10 +146,11 @@ async function main() {
     attrs(html, 'a').map((a) => ({ href: decodeEntities(attr(a, 'href') ?? ''), rel: attr(a, 'rel'), hreflang: attr(a, 'hreflang'), current: attr(a, 'aria-current'), label: attr(a, 'aria-label') ? decodeEntities(attr(a, 'aria-label') as string) : undefined, cls: attr(a, 'class') }));
   const query = (href: string) => new URLSearchParams(href.split('?')[1] ?? '');
 
-  await check('Z1 a city\'s page in en, he and ru: the rows are zmanDayForPlace\'s (Jerusalem with its height, London\'s and Moscow\'s June dashes and the note), the date in both calendars, the method line and the note', async () => {
+  await check('Z1 a city\'s page in en, he and ru: the rows are zmanDayForPlace\'s (Jerusalem and New York\'s Sephardi times with their heights, London\'s and Moscow\'s June dashes and the note), the date in both calendars, the method line and the note', async () => {
     const y = juneYear(todayOf('london'));
     const cases: [string, Row, string, string][] = [
       ['jerusalem', {}, 'sephardi', todayOf('jerusalem')],
+      ['new-york', { community: 'sephardi' }, 'sephardi', todayOf('new-york')],
       ['london', { date: `${y}-06-21` }, 'ashkenazi', `${y}-06-21`],
       ['moscow', { date: `${y}-06-21` }, 'ashkenazi', `${y}-06-21`],
     ];
@@ -167,12 +168,15 @@ async function main() {
         const cardText = decodeEntities(textOf(card));
         assert(cardText.includes(formatDayFull(day, locale)) && cardText.includes(hebrewFullDate(day, locale, genitive(locale))), `${locale} ${slug}: the date`);
         assert(cardText.includes(z.day.method[community === 'sephardi' ? 'sephardi' : 'ashkenazi']), `${locale} ${slug}: the method line`);
+        assert(!cardText.includes(z.day.method.sephardiSeaLevel), `${locale} ${slug}: the sea-level line on a page with a height`);
         const dashed = list.rows.some((r: Row) => r.at === null);
         assert(cardText.includes(z.day.dashNote) === dashed, `${locale} ${slug}: the dash note (a dash: ${dashed})`);
         if (slug === 'london') assert(rowsOf(card).find((r) => r.key === 'ALOT')?.time === null, `${locale}: London's dawn has a time`);
         if (slug === 'moscow') assert(rowsOf(card).find((r) => r.key === 'MISHEYAKIR')?.time === null, `${locale}: Moscow's tallit and tefillin have a time`);
         const height = cityBySlug(slug).elevationM;
-        const note = slug === 'jerusalem' ? z.note.height.replace('{city}', name).replace('{height}', String(height)) : z.note.plain.replace('{city}', name);
+        // The height note on a Sephardi page with a height above sea level, in Israel and abroad (2026-12-20-heights-abroad).
+        const note = community === 'sephardi' && height > 0 ? z.note.height.replace('{city}', name).replace('{height}', String(height)) : z.note.plain.replace('{city}', name);
+        if (slug === 'new-york') assert(height > 0, 'New York has a height');
         assert(text.includes(note), `${locale} ${slug}: the note`);
       }
     }
@@ -397,6 +401,23 @@ async function main() {
       assert(section.includes('<a href="https://www.geonames.org/">') && section.includes('<a href="https://www.openstreetmap.org/copyright">'), `${locale}: the GeoNames or OpenStreetMap link`);
       assert(text.includes(z.copernicus) && decodeEntities(section).includes(`<span lang="en" dir="ltr">${COPERNICUS_NOTICE}</span>`), `${locale}: the Copernicus line or its notice in its English span`);
       assert(!/time zone|אזורי הזמן|часовые пояса/i.test(text), `${locale}: the Sources credit OpenStreetMap for time zones, which these pages do not take from it: ${text}`);
+      assert(!section.includes('https://www.wikidata.org/'), `${locale}: Jerusalem's height is the map's, not Wikidata's`);
+    }
+    // Abroad a page names only the source its own height came from (2026-12-20-heights-abroad §7): OpenStreetMap's
+    // height credits OpenStreetMap alone, Wikidata's adds the Wikidata line, the map's the Copernicus notice.
+    const { CITIES } = await load('src/site/cities.ts');
+    for (const source of ['osm', 'wikidata', 'copernicus']) {
+      const city = (CITIES as Row[]).find((c) => c.country !== 'IL' && c.heightSource === source);
+      if (!city) continue;
+      for (const locale of LOCALES) {
+        const html = await cityPage(locale, city.slug as string);
+        const start = html.indexOf('<section class="site-zm-sources"');
+        const section = decodeEntities(html.slice(start, html.indexOf('</section>', start)));
+        const z = messages[locale].zmanimSite.sources;
+        assert(section.includes('<a href="https://www.openstreetmap.org/copyright">'), `${locale} ${city.slug as string}: the OpenStreetMap line`);
+        assert(section.includes('<a href="https://www.wikidata.org/">') === (source === 'wikidata'), `${locale} ${city.slug as string} (${source}): the Wikidata line`);
+        assert(section.includes(COPERNICUS_NOTICE) === (source === 'copernicus') && decodeEntities(textOf(section)).includes(z.copernicus) === (source === 'copernicus'), `${locale} ${city.slug as string} (${source}): the Copernicus line`);
+      }
     }
   });
 

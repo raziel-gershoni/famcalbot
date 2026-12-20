@@ -120,11 +120,13 @@ async function main() {
     assert(refused.length === 0, show(refused));
   });
 
-  await check('heights: every Israeli row has a whole number of metres from the heights script (a negative one would be kept as read), no row abroad has one', () => {
-    const missing = CITIES.filter((c) => c.country === 'IL' && !(Number.isInteger(c.elevationM) && (c.elevationM as number) >= -430 && (c.elevationM as number) <= 1200)).map((c) => `${c.slug}: ${c.elevationM}`);
-    assert(missing.length === 0, `Israeli rows without a height (run npx tsx scripts/build-city-heights.ts): ${show(missing)}`);
-    const abroad = CITIES.filter((c) => c.country !== 'IL' && c.elevationM !== null).map((c) => c.slug);
-    assert(abroad.length === 0, `heights abroad: ${show(abroad)}`);
+  await check('heights: every row has a whole number of metres from the heights script (a negative one is kept as read) and where it came from: Israel\'s from the map, a row abroad\'s from OpenStreetMap, Wikidata or the map (spec 2026-12-20-heights-abroad)', () => {
+    const missing = CITIES.filter((c) => c.country === 'IL' && !(Number.isInteger(c.elevationM) && (c.elevationM as number) >= -430 && (c.elevationM as number) <= 1200 && c.heightSource === 'copernicus')).map((c) => `${c.slug}: ${c.elevationM} ${c.heightSource}`);
+    assert(missing.length === 0, `Israeli rows without a height from the map (run npx tsx scripts/build-city-heights.ts): ${show(missing)}`);
+    const abroad = CITIES.filter((c) => c.country !== 'IL' && !(Number.isInteger(c.elevationM) && (c.elevationM as number) >= -500 && (c.elevationM as number) <= 9000 && ['osm', 'wikidata', 'copernicus'].includes(c.heightSource as string))).map((c) => `${c.slug}: ${c.elevationM} ${c.heightSource}`);
+    assert(abroad.length === 0, `rows abroad without a height and its source (run npx tsx scripts/build-city-heights.ts --abroad): ${show(abroad)}`);
+    // The owner's check in Zmanei Yosef (2026-12-20): New York's height is about 11 m.
+    assert(Math.abs((city('new-york').elevationM as number) - 11) <= 15, `New York: ${city('new-york').elevationM}`);
   });
 
   await check('coordinates: latitude in [-90, 90], longitude in [-180, 180], at most 4 decimals; the Israeli rows inside Israel\'s box; GeoNames ids are unique positive integers', () => {
@@ -137,7 +139,7 @@ async function main() {
     }
     assert(bad.length === 0, bad.join('; '));
     assert(new Set(CITIES.map((c) => c.geonameId)).size === CITIES.length, 'a GeoNames id is used twice');
-    assert(show(city('jerusalem')) === show({ slug: 'jerusalem', geonameId: 281184, country: 'IL', latitude: 31.769, longitude: 35.2163, timeZone: 'Asia/Jerusalem', elevationM: city('jerusalem').elevationM }), `Jerusalem: ${show(city('jerusalem'))}`);
+    assert(show(city('jerusalem')) === show({ slug: 'jerusalem', geonameId: 281184, country: 'IL', latitude: 31.769, longitude: 35.2163, timeZone: 'Asia/Jerusalem', elevationM: city('jerusalem').elevationM, heightSource: 'copernicus' }), `Jerusalem: ${show(city('jerusalem'))}`);
     assert(city('new-york').geonameId === 5128581 && city('saint-petersburg').latitude === 59.9386, 'New York and Saint Petersburg from GeoNames');
   });
 

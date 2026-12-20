@@ -1,9 +1,10 @@
 // The Copernicus DEM GLO-90 tiles in AWS's public bucket (no account; one 1 x 1 degree COG per tile,
-// Copernicus_DSM_COG_30_N<lat>_00_E<lon>_00_DEM), read with geotiff (the app reads one pixel at a time through src/services/zmanim/world-heights.ts).
+// Copernicus_DSM_COG_30_<N|S><lat>_00_<E|W><lon>_00_DEM), read with geotiff (the app reads one pixel at a time through src/services/zmanim/world-heights.ts).
 // Shared by scripts/build-city-heights.ts and scripts/build-israel-heights.ts.
 
 import { fromUrl, type GeoTIFFImage } from 'geotiff';
 import type { Coordinates } from '../../src/services/zmanim/elevation-grid';
+import { glo90TileName } from '../../src/services/zmanim/world-heights';
 
 export const TILES = 'https://copernicus-dem-90m.s3.amazonaws.com';
 
@@ -24,11 +25,8 @@ export async function withRetry<T>(what: string, step: () => Promise<T>): Promis
 
 const tiles = new Map<string, GeoTIFFImage>();
 
-/** The name of the GLO-90 tile that holds `point` (north and east only). */
-export function tileName(point: Coordinates): string {
-  if (point.latitude < 0 || point.longitude < 0) throw new Error(`no tile rule for ${point.latitude},${point.longitude}`);
-  return `Copernicus_DSM_COG_30_N${String(Math.floor(point.latitude)).padStart(2, '0')}_00_E${String(Math.floor(point.longitude)).padStart(3, '0')}_00_DEM`;
-}
+/** The name of the GLO-90 tile that holds `point`: the app's own rule (world-heights.ts), north, south, east and west. */
+export const tileName = (point: Coordinates): string => glo90TileName(point);
 
 /** A tile, opened once. */
 export async function openTile(name: string): Promise<GeoTIFFImage> {

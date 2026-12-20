@@ -247,6 +247,21 @@ async function main(): Promise<void> {
     assert(leaks.length === 0, `leaks: ${show(leaks)}`);
   });
 
+  await check('the Privacy Policy names both new parties in en, he and ru (owner-approved 2026-12-20): Wikidata (the Wikimedia Foundation) and Amazon Web Services in the processors list, and in "get only what\'s listed above"; the page is dated on or after the change', () => {
+    const fs = require('node:fs') as typeof import('node:fs'); // eslint-disable-line @typescript-eslint/no-require-imports
+    for (const lang of ['en', 'he', 'ru']) {
+      const m = JSON.parse(fs.readFileSync(path.join(ROOT, `messages/${lang}.json`), 'utf8'));
+      const list = (m.legal.privacy.sections.processors.blocks[1] as unknown[]).filter((x): x is string => typeof x === 'string');
+      assert(list.some(x => x.startsWith('**Wikidata (') && x.includes('Wikidata')), `${lang}: no Wikidata line`);
+      assert(list.some(x => x.startsWith('**Amazon Web Services:**') && /100/.test(x)), `${lang}: no Amazon Web Services line`);
+      const only = (m.legal.privacy.sections.processors.blocks[3] as string[]).find(x => x.includes('MET Norway'));
+      assert(only && only.includes('Wikidata') && only.includes('Amazon Web Services'), `${lang}: "only what's listed" ${show(only)}`);
+      assert(typeof m.zmanimSite.sources.wikidata === 'string' && m.zmanimSite.sources.wikidata.includes('<link>Wikidata</link>'), `${lang}: the zmanim pages' Wikidata line`);
+    }
+    const { LEGAL_UPDATED } = require('../src/site/legal') as { LEGAL_UPDATED: { privacy: string } }; // eslint-disable-line @typescript-eslint/no-require-imports
+    assert(LEGAL_UPDATED.privacy >= '2026-12-21', `LEGAL_UPDATED.privacy ${LEGAL_UPDATED.privacy}`);
+  });
+
   reported = true;
   let failed = 0;
   for (const r of results) {

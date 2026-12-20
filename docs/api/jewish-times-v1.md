@@ -27,8 +27,8 @@ A key may be locked to the web origins of an app that calls from a browser (`htt
 
 Any other parameter, a repeated one, or a malformed one is a 400, so a typo shows at once.
 
-- A city has its stored position, height and time zone. Every Israeli city is `Asia/Jerusalem`.
-- Coordinates get their time zone from a map of the world's zones. A point at sea has none: 400 `NO_TIME_ZONE`. In Israel's zone the height counted is the height of the ground at that exact point; for the height of a whole town (the highest point in it), pass the city.
+- A city has its stored position, height and time zone. Every Israeli city is `Asia/Jerusalem`. An Israeli city's height is the highest ground in the town; a city abroad has the town's own height (OpenStreetMap's, else Wikidata's, else the height map's at the town's point). Only the Sephardi times count from the height; Ashkenazi and Chabad times are at sea level.
+- Coordinates get their time zone from a map of the world's zones. A point at sea has none: 400 `NO_TIME_ZONE`. In Israel's zone the height counted is the height of the ground at that exact point; for the height of a whole town (the highest point in it), pass the city. Coordinates abroad count at sea level (`elevationM` null); for a town's height abroad, pass the city.
 - A point in the zones `Asia/Hebron` or `Asia/Gaza` counts as abroad (two days of Yom Tov, the Ashkenazi default).
 - Candle lighting is 20 minutes before sunset everywhere.
 
@@ -167,9 +167,11 @@ For a key locked to origins, a browser on one of them may call the API: the pref
 
 Show the `credits` of an answer wherever you show its times, as ZeHayom's zmanim pages do:
 
-- `copernicus-dem`: wherever an answer gives a height (`elevationM`): the heights are derived from the Copernicus DEM.
+- `copernicus-dem`: wherever an answer's height (`elevationM`) comes from the Copernicus DEM: every Israeli city, coordinates in Israel, and a city abroad with no official height.
 - `geonames`: for a city: its position and time zone come from GeoNames.
-- `openstreetmap`: for coordinates: their time zone comes from a map built from OpenStreetMap.
+- `openstreetmap`: for coordinates: their time zone comes from a map built from OpenStreetMap; for a city abroad whose height is OpenStreetMap's: that height.
+
+A city abroad whose height is Wikidata's gets no height credit: Wikidata's data is CC0.
 
 Licence texts are given in English and are not translated.
 

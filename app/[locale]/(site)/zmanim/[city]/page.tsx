@@ -65,7 +65,7 @@ export default async function CityZmanimPage({ params, searchParams }: Props) {
           </section>
           <PageNote view={view} t={t} />
           <FamCalBlock t={t} locale={locale} />
-          <Sources t={t} />
+          <Sources t={t} heightSource={city.heightSource} />
         </div>
       </main>
     </SitePage>
