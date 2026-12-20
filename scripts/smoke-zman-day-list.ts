@@ -108,7 +108,7 @@ type Place = { latitude: number; longitude: number; elevationM: number | null; t
 type Community = 'sephardi' | 'ashkenazi' | 'chabad';
 type Range = { from: Date; to: Date };
 type Block = { eve: string; last: string; start: Date | null; end: Date | null };
-type Row = { key: string; opinion: string | null; at: string | null };
+type Row = { key: string; opinion: string | null; at: string | null; fast?: string };
 type List = { community: Community; day: string; tz: string; rows: Row[]; hours: Array<{ opinion: string; ms: number | null }> };
 type Memo = Map<string, number | null>;
 type Compute = {
@@ -116,6 +116,7 @@ type Compute = {
   zmanInstant: (date: string, spec: { zman: string; offsetMin: number }, place: Place, community: Community) => Date | null;
   halachicHourMs: (date: string, place: Place, community: Community) => { day: number | null; mga: number | null };
   isYomTovAt: (day: string, place: Place) => boolean;
+  fastKindOn: (day: string, place: Place) => string | null;
   restDayBlocks: (range: Range, place: Place, community: Community) => Block[];
   shabbatYomTovWindows: (range: Range, place: Place, community: Community, options?: { quiet?: boolean }) => Array<[Date, Date]>;
   inIsrael: (zone: string) => boolean;
@@ -286,11 +287,17 @@ async function runChecks(): Promise<void> {
   // ============ The sun sheet is unchanged ============
 
   for (const [label, place] of [['Harish', HARISH], ['New York', NEW_YORK]] as const) {
-    await check(`the day list is what the sun sheet gave before, row for row, over 400 days from 2026-09-01 in ${label}, in the three sets`, () => {
+    // A fast day's mark (`fast` on the rows it begins and ends at, spec 2026-12-20-fast-times) is the one thing added since:
+    // it is taken off before the comparison, and only fast days may carry it (scripts/smoke-fast-times.ts pins which rows).
+    await check(`the day list is what the sun sheet gave before, row for row, over 400 days from 2026-09-01 in ${label}, in the three sets (a fast day's mark aside)`, () => {
       for (const community of COMMUNITIES) {
         for (let n = 0; n < 400; n++) {
           const day = dayFrom(n);
-          assertSame(dayList.zmanDayForPlace(place, community, day, { memo: new Map() }), legacyList(place, community, day), `${community} ${day}`);
+          const list = dayList.zmanDayForPlace(place, community, day, { memo: new Map() });
+          const marks = list.rows.filter((row) => 'fast' in row).length;
+          assert(marks === 0 || compute.fastKindOn(day, place) !== null, `${community} ${day}: a mark on a day with no fast`);
+          const unmarked = { ...list, rows: list.rows.map(({ fast: _fast, ...row }) => row) };
+          assertSame(unmarked, legacyList(place, community, day), `${community} ${day}`);
         }
       }
     });

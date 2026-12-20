@@ -26,12 +26,15 @@ export const WINDOW_ROW_KEYS: readonly string[] = ['CANDLE_LIGHTING', 'CANDLE_LI
 
 /**
  * One row of the day: a zman of the person's set, in the order of the day, or one of the window rows above (WINDOW_ROW_KEYS).
- * `at` is null where the sun does not make that zman that day.
+ * `at` is null where the sun does not make that zman that day. `fast`: on a fast day, the fast begins or ends at this row's
+ * zman (spec docs/superpowers/specs/2026-12-20-fast-times-design.md): one row and one time, named by the fast where a row
+ * is drawn (zman-words.ts). Absent on every other row and day.
  */
 export interface ZmanimListRow {
   key: string;
   opinion: ZmanOpinion | null;
   at: string | null;
+  fast?: 'begins' | 'ends';
 }
 
 /** The length of a halachic hour in milliseconds under one opinion; null where the day has no sunrise or sunset. */
@@ -81,7 +84,7 @@ export function isZmanimList(value: unknown): value is ZmanimListResponse {
     (value.community === 'sephardi' || value.community === 'ashkenazi' || value.community === 'chabad') &&
     placeOk &&
     Array.isArray(value.rows) &&
-    value.rows.every((r) => isObject(r) && typeof r.key === 'string' && (r.opinion === null || (typeof r.opinion === 'string' && OPINIONS.includes(r.opinion))) && (r.at === null || typeof r.at === 'string')) &&
+    value.rows.every((r) => isObject(r) && typeof r.key === 'string' && (r.opinion === null || (typeof r.opinion === 'string' && OPINIONS.includes(r.opinion))) && (r.at === null || typeof r.at === 'string') && (r.fast === undefined || r.fast === 'begins' || r.fast === 'ends')) &&
     Array.isArray(value.hours) &&
     value.hours.every((h) => isObject(h) && typeof h.opinion === 'string' && OPINIONS.includes(h.opinion) && (h.ms === null || (typeof h.ms === 'number' && Number.isFinite(h.ms))))
   );

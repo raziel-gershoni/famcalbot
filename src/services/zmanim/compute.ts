@@ -22,7 +22,7 @@
 import { GeoLocation, HDate, HebrewCalendar, Zmanim, flags } from '@hebcal/core';
 import { addDaysToDate, localDate } from '../../utils/day-events';
 import { inIsrael } from '../../utils/locale-rules';
-import { zmanimOfSet, zmanimSet, type Frame, type Round, type Rule, type ZmanKey, type ZmanimCommunity, type ZmanimSet } from './sets';
+import { zmanimOfSet, zmanimSet, type FastKind, type Frame, type Round, type Rule, type ZmanKey, type ZmanimCommunity, type ZmanimSet } from './sets';
 
 /** Where a person is. `elevationM` null = not known: read as sea level. `timeZone` is their IANA zone. */
 export interface Place {
@@ -334,6 +334,21 @@ function isYomTov(day: string, il: boolean): boolean {
 /** A day on which work is forbidden: Shabbat, or a Yom Tov by the Israel or the diaspora schedule. */
 function isRestDay(day: string, il: boolean): boolean {
   return new Date(`${day}T00:00:00Z`).getUTCDay() === 6 || isYomTov(day, il);
+}
+
+/**
+ * The fast `day` (a civil date) holds at the place, by its times that day (sets.ts FastKind), from hebcal's flags on the
+ * place's schedule: a minor fast is a daytime one, except the Fast of the Firstborn (no times, owner 2026-12-20) and a Yom
+ * Kippur Katan; Tisha B'Av's eve and day by MAJOR_FAST with and without EREV (also when the fast moves off Shabbat); Yom
+ * Kippur (a Yom Tov) has none. Null on any other day.
+ */
+export function fastKindOn(day: string, place: Pick<Place, 'timeZone'>): FastKind | null {
+  for (const event of HebrewCalendar.getHolidaysOnDate(hdateOf(day), inIsrael(place.timeZone)) ?? []) {
+    const f = event.getFlags();
+    if (f & flags.MINOR_FAST && !(f & flags.YOM_KIPPUR_KATAN) && event.getDesc() !== "Ta'anit Bechorot") return 'daytime';
+    if (f & flags.MAJOR_FAST && !(f & flags.CHAG)) return f & flags.EREV ? 'tishaBavEve' : 'tishaBav';
+  }
+  return null;
 }
 
 /**

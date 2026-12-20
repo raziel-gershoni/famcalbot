@@ -126,6 +126,11 @@ export interface ZmanimSet {
    */
   mgaDay?: { begin: Rule; end: Rule };
   zmanim: Partial<Record<ZmanKey, ZmanEntry>>;
+  /**
+   * The zmanim of this set a daytime fast begins and ends at (spec docs/superpowers/specs/2026-12-20-fast-times-design.md):
+   * the fast's times are these zmanim, marked on their rows, never counted on their own.
+   */
+  fast: { begins: ZmanKey; ends: ZmanKey };
 }
 
 /**
@@ -181,6 +186,8 @@ const SEPHARDI: ZmanimSet = {
   id: 'sephardi',
   frame: { kind: 'horizon', elevation: 'israel' },
   mgaDay: { begin: { op: 'zmFromSunrise', zm: -72 }, end: { op: 'zmFromSunset', zm: 72 } },
+  // Zmanei Yosef: "תענית מתחיל" under its dawn, "צאת תענית" at its stricter nightfall.
+  fast: { begins: 'ALOT', ends: 'TZEIT_LECHUMRA' },
   zmanim: {
     ALOT: entry('ALOT', { op: 'zmFromSunrise', zm: -72 }),
     MISHEYAKIR: entry('MISHEYAKIR', { op: 'zmFromSunrise', zm: -60 }),
@@ -215,6 +222,9 @@ const ASHKENAZI: ZmanimSet = {
   id: 'ashkenazi',
   frame: { kind: 'horizon', elevation: 'never' },
   mgaDay: { begin: { op: 'angle', degrees: 16.1, rising: true }, end: { op: 'angle', degrees: 16.1, rising: false } },
+  // Unconfirmed by a printed luach: the set's own nightfall (8.5 degrees), later than the common fast-end opinions (7.083,
+  // 6.45), so a fast never ends early.
+  fast: { begins: 'ALOT', ends: 'TZEIT' },
   zmanim: {
     ALOT: entry('ALOT', { op: 'angle', degrees: 16.1, rising: true }),
     MISHEYAKIR: entry('MISHEYAKIR', { op: 'angle', degrees: 11.5, rising: true }),
@@ -246,6 +256,8 @@ const ASHKENAZI: ZmanimSet = {
 const CHABAD: ZmanimSet = {
   id: 'chabad',
   frame: { kind: 'angle', degrees: 1.583 },
+  // chabad.org: a minor fast begins at dawn (16.9 degrees) and ends at nightfall (6).
+  fast: { begins: 'ALOT', ends: 'TZEIT' },
   zmanim: {
     ALOT: entry('ALOT', { op: 'angle', degrees: 16.9, rising: true }),
     MISHEYAKIR: entry('MISHEYAKIR', { op: 'angle', degrees: 10.2, rising: true }),
@@ -292,6 +304,20 @@ const NEAREST_SETS: Record<ZmanimCommunity, ZmanimCommunity[]> = {
 export function communityCounting(zman: ZmanKey, reader: ZmanimCommunity): ZmanimCommunity | null {
   if (SETS[reader].zmanim[zman]) return reader;
   return NEAREST_SETS[reader].find((community) => SETS[community].zmanim[zman]) ?? null;
+}
+
+/**
+ * A fast by the times it has on a day: a daytime fast (both on the day), the eve of Tisha B'Av (it begins at that evening's
+ * sunset) or Tisha B'Av itself (it ends that night).
+ */
+export type FastKind = 'daytime' | 'tishaBavEve' | 'tishaBav';
+
+/** The zmanim of a community's set a fast of this kind begins and ends at on its day; null for the half that day does not hold. */
+export function fastZmanim(community: ZmanimCommunity, kind: FastKind): { begins: ZmanKey | null; ends: ZmanKey | null } {
+  const { begins, ends } = SETS[community].fast;
+  if (kind === 'tishaBavEve') return { begins: 'SHKIA', ends: null };
+  if (kind === 'tishaBav') return { begins: null, ends };
+  return { begins, ends };
 }
 
 /**
