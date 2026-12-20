@@ -428,6 +428,8 @@ const KEYS: Record<string, readonly string[]> = {
   'zmanimList.yomTovEnds': [],
   'zmanimList.shabbatYomTovEnds': [],
   'zmanimList.candlesNotBefore': [],
+  'zmanimList.fastBegins': [],
+  'zmanimList.fastEnds': [],
   'zmanimList.noTime': [],
   'zmanimList.hourLabel': [],
   'zmanimList.loading': [],
