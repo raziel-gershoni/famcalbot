@@ -253,7 +253,8 @@ Module._resolveFilename = function (request: string, ...rest: unknown[]) {
   if (request === '@hebcal/core') return path.resolve(ROOT, 'node_modules/@hebcal/core/dist/esm/index.js');
   return resolveFilename.call(this, request, ...rest);
 };
-// The people below carry coordinates, so no place is ever looked up (a lookup would be the live network).
+// No place is looked up on the network: the place lookup (src/services/weather/geocoding.ts) is a fake below, since a
+// person's zone is found from their place's name (resolveUserTimezone), coordinates or not.
 const stubs: Record<string, Row> = {};
 (globalThis as Row).__smokeStubs = stubs;
 if (typeof Module.registerHooks !== 'function') throw new Error('This smoke needs Node 22.15+ (module.registerHooks)');
@@ -285,6 +286,14 @@ const recorder = (): Row =>
 function installStubs() {
   stub('src/utils/prisma.ts', { prisma: fakePrisma, withRetry: (fn: () => unknown) => fn() });
   stub('src/utils/redis.ts', { redis: fakeRedis });
+  const noNetwork = async () => { throw new Error('the smoke reached for the network'); };
+  stub('src/services/weather/geocoding.ts', {
+    geocodeLocation: async () => ({ latitude: 32.0853, longitude: 34.7818, timezone: 'Asia/Jerusalem' }),
+    getTimezone: async () => 'Asia/Jerusalem',
+    getLocalizedLocationName: async (location: string) => location,
+    fetchWithTimeout: noNetwork,
+    clearGeocodeCache: () => undefined,
+  });
   stub('src/lib/error-capture.ts', {
     captureError: (e: unknown, ctx: string, extra?: Row) => { captured.push({ ctx, extra, message: e instanceof Error ? e.message : String(e) }); },
     captureWarning: () => undefined,

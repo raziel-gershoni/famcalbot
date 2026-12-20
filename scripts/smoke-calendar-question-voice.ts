@@ -122,6 +122,8 @@ async function main() {
       speak: async (_c, line) => {
         spoken.push(line);
       },
+      // Telegram's typing indicator is a Bot API call too: left to its default it reached the live API.
+      typing: async () => () => {},
       report: () => {},
     };
     return { deps, sent, reads, spoken };
