@@ -71,12 +71,13 @@ export type Opinion = 'gra' | 'mga' | 'halachaBerura' | 'yalkutYosef' | 'baalHat
 
 /**
  * Which sunrise and sunset the day is measured between.
- *  - `horizon`: the top edge of the sun on the horizon. With `elevation: 'israel'` the horizon is
- *    the one seen from the person's elevation (Israel only; abroad it is sea level, as Zmanei Yosef
- *    does); with `'never'` it is sea level.
+ *  - `horizon`: the top edge of the sun on the horizon. With `elevation: 'place'` the horizon is
+ *    the one seen from the place's height (in Israel the highest ground of the place, abroad the
+ *    town's own height, as Zmanei Yosef counts with "times by height"; spec
+ *    docs/superpowers/specs/2026-12-20-heights-abroad-design.md); with `'never'` it is sea level.
  *  - `angle`: the sun's centre this many degrees below the horizon (the Baal HaTanya's netz amiti).
  */
-export type Frame = { kind: 'horizon'; elevation: 'israel' | 'never' } | { kind: 'angle'; degrees: number };
+export type Frame = { kind: 'horizon'; elevation: 'place' | 'never' } | { kind: 'angle'; degrees: number };
 
 /** What a rule measures a clock-minute offset from. */
 export type Sun = 'frameSunset' | 'seaLevelSunset';
@@ -184,7 +185,7 @@ const SEPHARDI_SHABBAT_ENDS_ABROAD_DEGREES = 7.165;
  */
 const SEPHARDI: ZmanimSet = {
   id: 'sephardi',
-  frame: { kind: 'horizon', elevation: 'israel' },
+  frame: { kind: 'horizon', elevation: 'place' },
   mgaDay: { begin: { op: 'zmFromSunrise', zm: -72 }, end: { op: 'zmFromSunset', zm: 72 } },
   // Zmanei Yosef: "תענית מתחיל" under its dawn, "צאת תענית" at its stricter nightfall.
   fast: { begins: 'ALOT', ends: 'TZEIT_LECHUMRA' },

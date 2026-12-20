@@ -188,16 +188,16 @@ const DIRECTION: Record<string, 'earlier' | 'later'> = {
   CHATZOT_HALAYLA: 'later',
 };
 
-/** The Sephardi set (Zmanei Yosef, Ohr HaChaim), derived from hebcal's sunrise and sunset with the elevation on in Israel and off abroad. */
+/** The Sephardi set (Zmanei Yosef, Ohr HaChaim), derived from hebcal's sunrise and sunset with the place's elevation on, in Israel and abroad (spec 2026-12-20-heights-abroad). */
 function sephardiByHand(place: Place, day: string): Record<string, number> {
-  const elevated = compute.inIsrael(place.timeZone);
-  const z = hz(place, day, elevated);
+  const il = compute.inIsrael(place.timeZone);
+  const z = hz(place, day, true);
   const rise = ms(z.sunrise()), set = ms(z.sunset());
   const hour = (set - rise) / 12, zm = hour / 60;
   const alot = rise - 72 * zm, tzeit = set + 13.5 * zm;
   const mgaHour = (set + 72 * zm - alot) / 12;
   const midday = (rise + set) / 2;
-  const nextRise = ms(hz(place, nextDay(day), elevated).sunrise());
+  const nextRise = ms(hz(place, nextDay(day), true).sunrise());
   return {
     ALOT: alot, MISHEYAKIR: rise - 60 * zm, NETZ: ms(hz(place, day, false).seaLevelSunrise()),
     SOF_SHMA_MGA: alot + 3 * mgaHour, SOF_SHMA_GRA: rise + 3 * hour, SOF_TFILA: rise + 4 * hour,
@@ -205,7 +205,7 @@ function sephardiByHand(place: Place, day: string): Record<string, number> {
     PLAG_HALACHA_BERURA: set - 1.25 * hour, PLAG_YALKUT_YOSEF: tzeit - 1.25 * hour,
     CANDLE_LIGHTING: set - 20 * MINUTE, SHKIA: set, TZEIT: tzeit, TZEIT_LECHUMRA: set + 20 * zm,
     // Zmanei Yosef's melakha: 30 clock minutes after the elevation sunset in Israel, the sun 7.165 degrees below the horizon abroad
-    SHABBAT_ENDS: elevated ? set + 30 * MINUTE : ms(z.timeAtAngle(7.165, false)), CHATZOT_HALAYLA: (set + nextRise) / 2,
+    SHABBAT_ENDS: il ? set + 30 * MINUTE : ms(z.timeAtAngle(7.165, false)), CHATZOT_HALAYLA: (set + nextRise) / 2,
   };
 }
 
@@ -256,6 +256,12 @@ type Answers = { nominatim: () => Response };
 const heightReads: number[] = [];
 /** What the stored map answers in a flow check: rising ground by default (265 + the number of points: 290 for 25), or a scenario's null or throw. */
 let terrain: (points: unknown[]) => number | null = points => 265 + points.length;
+/** The calls to the height rule abroad (abroad-height.ts, stubbed: its own smoke is smoke-heights-abroad.ts), and its answer in a flow check. */
+const abroadCalls: Array<{ found: Row; userId: number | null }> = [];
+type AbroadAnswer = { metres: number | null; source: 'osm' | 'wikidata' | 'copernicus' | null; failed: boolean };
+let abroadAnswer: (found: Row) => AbroadAnswer = () => ({ metres: 51, source: 'copernicus', failed: false });
+/** The waits the fill queue asked for (its pacing seam: no real sleep in the smoke). */
+const fillWaits: number[] = [];
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 /** Harish as Nominatim sends it: a 4 km box around the centre. */
 const HARISH_BOX = ['32.4418', '32.4818', '35.0255', '35.0655'];
@@ -323,6 +329,12 @@ function installStubs(): void {
     fetchWithTimeout: fakeFetchWithTimeout,
     geocodeLocation: async () => { throw new Error('the cached geocode path was used'); },
   });
+  stub('src/services/zmanim/abroad-height.ts', {
+    abroadHeight: async (found: Row, userId: number | null) => {
+      abroadCalls.push({ found: { ...found }, userId });
+      return abroadAnswer(found);
+    },
+  });
   // The stored height map, for the flow checks: rising ground, the highest of N points is 265 + N (290 for 25).
   stub('src/services/zmanim/heights.ts', {
     highestHeight: (points: unknown[]) => {
@@ -343,13 +355,17 @@ function resetWorld(): void {
   beforeWrite = null;
   heightReads.length = 0;
   terrain = points => 265 + points.length;
+  abroadCalls.length = 0;
+  abroadAnswer = () => ({ metres: 51, source: 'copernicus', failed: false });
+  fillWaits.length = 0;
   seedAnswers();
   // The lazy fill's memory is on globalThis; each scenario starts without it.
-  const fills = (globalThis as unknown as { __zmanimPlaceFill?: { running: Map<string, unknown>; filled: Map<string, unknown>; failedAt: Map<string, number>; noIsraeliZone: Set<string> } }).__zmanimPlaceFill;
+  const fills = (globalThis as unknown as { __zmanimPlaceFill?: { running: Map<string, unknown>; filled: Map<string, unknown>; failedAt: Map<string, number>; noHeightRetry: Set<string>; lastStartedAt: number } }).__zmanimPlaceFill;
   fills?.running.clear();
   fills?.filled.clear();
   fills?.failedAt.clear();
-  fills?.noIsraeliZone.clear();
+  fills?.noHeightRetry.clear();
+  if (fills) fills.lastStartedAt = -Infinity;
 }
 
 // The golden tables --------------------------------------------------------------------------------------
@@ -563,7 +579,7 @@ async function runChecks(): Promise<void> {
 
   // ============ Elevation ============
 
-  await check('elevation follows the set: Sephardi uses it in Israel (sunset later, hours longer) and ignores it abroad; Ashkenazi and Chabad never use it; no elevation or null reads as sea level; below sea level (the Dead Sea) is sea level and does not throw', () => {
+  await check('elevation follows the set: Sephardi uses it in Israel and abroad (sunset later, hours longer; abroad as Zmanei Yosef with "times by height"); Ashkenazi and Chabad never use it; no elevation or null reads as sea level; below sea level (the Dead Sea) is sea level and does not throw', () => {
     const at = (place: Place, community: Community) => compute.exactZmanimForDay('2026-10-28', place, community).SHKIA!.getTime();
     const sea = { ...HARISH, elevationM: 0 };
     assert(at(HARISH, 'sephardi') > at(sea, 'sephardi'), 'Sephardi in Israel at 270 m sets later than at sea level');
@@ -572,7 +588,9 @@ async function runChecks(): Promise<void> {
     assert(at(HARISH, 'sephardi') === compute.exactZmanimForDay('2026-10-28', HARISH, 'sephardi').SHKIA!.getTime(), 'repeatable');
     assert(at({ ...HARISH, elevationM: null }, 'sephardi') === at(sea, 'sephardi'), 'null elevation is sea level');
     const abroad = { ...NEW_YORK, elevationM: 500 };
-    assert(at(abroad, 'sephardi') === at({ ...abroad, elevationM: 0 }, 'sephardi'), 'Sephardi abroad uses sea level (Zmanei Yosef)');
+    assert(at(abroad, 'sephardi') > at({ ...abroad, elevationM: 0 }, 'sephardi'), 'Sephardi abroad counts from the town\'s height (Zmanei Yosef, times by height)');
+    assert(at(abroad, 'ashkenazi') === at({ ...abroad, elevationM: 0 }, 'ashkenazi'), 'Ashkenazi ignores elevation abroad');
+    assert(at({ ...NEW_YORK, elevationM: null }, 'sephardi') === at({ ...NEW_YORK, elevationM: 0 }, 'sephardi'), 'abroad with no height is sea level');
     assert(compute.inIsrael('Asia/Jerusalem') && !compute.inIsrael('America/New_York'), 'inIsrael');
     assert(at(EIN_GEDI, 'sephardi') === at({ ...EIN_GEDI, elevationM: 0 }, 'sephardi'), 'below sea level reads as sea level');
   });
@@ -805,12 +823,14 @@ async function runChecks(): Promise<void> {
   installStubs();
   const place = require('../src/services/zmanim/place') as { // eslint-disable-line @typescript-eslint/no-require-imports
     elevationGrid: (centre: { latitude: number; longitude: number }, box: [number, number, number, number] | null) => Array<{ latitude: number; longitude: number }>;
-    saveUserPlace: (userId: number, location: string) => Promise<{ latitude: number; longitude: number; elevationM: number | null; timeZone: string | null } | null>;
+    saveUserPlace: (userId: number, location: string) => Promise<{ latitude: number; longitude: number; elevationM: number | null; timeZone: string | null; heightSource: string | null; heightRetry: boolean } | null>;
     ensureUserCoordinates: (user: PlaceUserRow, options?: { background?: boolean }) => Promise<{ latitude: number; longitude: number; elevationM: number | null } | null>;
-    retryMissingElevation: (user: PlaceUserRow, zone: string) => void;
+    retryMissingElevation: (user: PlaceUserRow) => void;
     getUserPlace: (user: PlaceUserRow) => Promise<Place | null>;
     placeOf: (user: { latitude: number | null; longitude: number | null; elevationM: number | null }, zone: string) => Place | null;
+    __useFillPacingForTests: (seam: { sleep?: (ms: number) => Promise<void> } | null) => void;
   };
+  place.__useFillPacingForTests({ sleep: async ms => { fillWaits.push(ms); } });
   const gate = require('../src/services/native-reminders/due-gate') as { // eslint-disable-line @typescript-eslint/no-require-imports
     setNextDue: (next: Date | null, now: Date) => void;
     shouldRunPass: (now: Date) => boolean;
@@ -862,7 +882,7 @@ async function runChecks(): Promise<void> {
     const out = await logged(() => place.saveUserPlace(7, 'Harish, Israel'));
     assertSame(shape(), ['nominatim.openstreetmap.org 3000/0'], 'requests');
     assertSame(heightReads, [25], 'one read of the 25 points');
-    assertSame(out.value, { latitude: 32.46182, longitude: 35.04555, elevationM: 290, timeZone: 'Asia/Jerusalem' }, 'the result: the highest of the 25 points');
+    assertSame(out.value, { latitude: 32.46182, longitude: 35.04555, elevationM: 290, timeZone: 'Asia/Jerusalem', heightSource: 'copernicus', heightRetry: false }, 'the result: the highest of the 25 points');
     assertSame(writes.map(w => w.data), [{ latitude: 32.46182, longitude: 35.04555, elevationM: 290 }], 'one write of the coordinates and the maximum');
     assertSame(writes[0].where, { id: 7, location: 'Harish, Israel' }, 'compare and set on the location');
     assertSame(redisSets, [{ key: 'tz:user:7', value: 'Asia/Jerusalem', opts: { ex: 86400 } }], 'the zone is cached for 24 h');
@@ -881,7 +901,7 @@ async function runChecks(): Promise<void> {
       userRow(7, 'Harish, Israel');
       terrain = answer;
       const saved = await place.saveUserPlace(7, 'Harish, Israel');
-      assertSame(saved, { latitude: 32.46182, longitude: 35.04555, elevationM: null, timeZone: 'Asia/Jerusalem' }, `${name}: the place is kept`);
+      assertSame(saved, { latitude: 32.46182, longitude: 35.04555, elevationM: null, timeZone: 'Asia/Jerusalem', heightSource: null, heightRetry: true }, `${name}: the place is kept`);
       assertSame(writes.map(w => w.data), [{ latitude: 32.46182, longitude: 35.04555, elevationM: null }], `${name}: coordinates written with a null elevation`);
       assert(nRedisSets() === 1, `${name}: the zone is still cached`);
       assert(nCaptured() === 1 && captured[0].kind === kind && captured[0].context === 'zmanim-elevation', `${name}: logged ${show(captured)}`);
@@ -896,7 +916,7 @@ async function runChecks(): Promise<void> {
     const saved = await place.saveUserPlace(7, 'Harish, Israel');
     assert(saved !== null && saved.timeZone === null && saved.latitude === 33 && saved.elevationM === null, `saved ${show(saved)}`);
     assert(nWrites() === 1 && nRedisSets() === 0 && stubbed.redis.get('tz:user:7') === 'Europe/London', 'coordinates written, zone untouched');
-    assert(heightReads.length === 0, 'no height is read where it is not used (not in Israel)');
+    assert(heightReads.length === 0 && abroadCalls.length === 0, 'no height is read for a place with no zone (at sea): neither Israel\'s map nor the rule abroad');
     resetWorld();
     userRow(7, 'Atlantis');
     answers.nominatim = () => json([]);
@@ -999,40 +1019,40 @@ async function runChecks(): Promise<void> {
     // The first need: the row has coordinates and no height, so it is answered at once as it is, and a lookup starts.
     const first = await logged(async () => {
       const got = await place.ensureUserCoordinates({ ...stale });
-      place.retryMissingElevation({ ...stale }, 'Asia/Jerusalem');
+      place.retryMissingElevation({ ...stale });
       return got;
     });
     assertSame(first.value, { latitude: 32.46182, longitude: 35.04555, elevationM: null }, 'answered at once, as the row is');
     assert(first.lines.some(l => l.startsWith('[zmanim]') && l.includes('user 41') && l.includes('no height')), `logged: ${show(first.lines)}`);
-    place.retryMissingElevation({ ...stale }, 'Asia/Jerusalem'); // while it runs
+    place.retryMissingElevation({ ...stale }); // while it runs
     await backgroundDone(41, 'Harish, Israel');
     assert(nRequests() === 1 && nWrites() === 1, `one lookup: ${nRequests()} requests, ${nWrites()} writes`);
     // It found no height again: nothing is asked again within the hour.
-    place.retryMissingElevation({ ...stale }, 'Asia/Jerusalem');
+    place.retryMissingElevation({ ...stale });
     await backgroundDone(41, 'Harish, Israel');
     assert(nRequests() === 1, `asked again within the hour: ${nRequests()} requests`);
     // An hour later, with the map answering: the height is found, saved, and read by a caller still holding the stale row.
     fillState().failedAt.set('41|Harish, Israel', performance.now() - 61 * 60 * 1000);
     terrain = points => 265 + points.length;
-    place.retryMissingElevation({ ...stale }, 'Asia/Jerusalem');
+    place.retryMissingElevation({ ...stale });
     await backgroundDone(41, 'Harish, Israel');
     assert(nRequests() === 2 && users.get(41)!.elevationM === 290, `retried after the hour: ${nRequests()} requests, stored ${show(users.get(41)!.elevationM)}`);
     assertSame(await place.ensureUserCoordinates({ ...stale }), { latitude: 32.46182, longitude: 35.04555, elevationM: 290 }, 'the stale row reads the height');
-    place.retryMissingElevation({ ...stale }, 'Asia/Jerusalem');
+    place.retryMissingElevation({ ...stale });
     await backgroundDone(41, 'Harish, Israel');
     assert(nRequests() === 2, 'with the height found it is never looked up again');
   });
 
-  await check('the missing height is looked up again only where the height is used: not abroad (sea level there), not for a row that has it, not for a person with no place name', async () => {
+  await check('the missing height is not looked up again for a row that has it, nor for a person with no place name or no coordinates', async () => {
     resetWorld();
-    const abroad = userRow(51, 'New York', { latitude: 40.7, longitude: -74, elevationM: null });
-    place.retryMissingElevation({ ...abroad }, 'America/New_York');
+    const abroad = userRow(51, 'New York', { latitude: 40.7, longitude: -74, elevationM: 10 });
+    place.retryMissingElevation({ ...abroad });
     const known = userRow(52, 'Harish, Israel', { latitude: 32.46182, longitude: 35.04555, elevationM: 290 });
-    place.retryMissingElevation({ ...known }, 'Asia/Jerusalem');
+    place.retryMissingElevation({ ...known });
     const nameless = userRow(53, '  ', { latitude: 32.46182, longitude: 35.04555, elevationM: null });
-    place.retryMissingElevation({ ...nameless }, 'Asia/Jerusalem');
+    place.retryMissingElevation({ ...nameless });
     const none = userRow(54, 'Harish, Israel');
-    place.retryMissingElevation({ ...none }, 'Asia/Jerusalem'); // no coordinates at all: the lazy fill's, not this one's
+    place.retryMissingElevation({ ...none }); // no coordinates at all: the lazy fill's, not this one's
     await settleMicrotasks();
     assert(nRequests() === 0 && fillState().running.size === 0, `looked up: ${show(shape())}`);
   });
@@ -1047,7 +1067,7 @@ async function runChecks(): Promise<void> {
     // The row as the next request reads it: coordinates, no height, and the person's zone Israel's. An hour on, the retry would ask again.
     const saved = { ...users.get(91)! } as never;
     fillState().failedAt.set('91|Out at sea', performance.now() - 61 * 60 * 1000);
-    place.retryMissingElevation(saved, 'Asia/Jerusalem');
+    place.retryMissingElevation(saved);
     await settleMicrotasks();
     assert(nRequests() === 1 && fillState().running.size === 0, `a retry was started for a place at sea: ${show(shape())}`);
     // The lookup's log line tells why no height was read.
@@ -1055,10 +1075,112 @@ async function runChecks(): Promise<void> {
     answers.nominatim = () => json([{ lat: '33.0', lon: '34.5', boundingbox: HARISH_BOX }]);
     userRow(92, 'Out at sea');
     const out = await logged(() => place.saveUserPlace(92, 'Out at sea'));
-    assert(out.lines.some(l => l.startsWith('[zmanim] place saved for user 92') && l.includes('not read (no Israeli zone)')), `logged: ${show(out.lines)}`);
+    assert(out.lines.some(l => l.startsWith('[zmanim] place saved for user 92') && l.includes('height none (no zone)')), `logged: ${show(out.lines)}`);
     // No place and no coordinate in the line (Sentry attaches console lines to later error reports): the user id and the zone say enough
     const savedLine = out.lines.find(l => l.startsWith('[zmanim] place saved for user 92'))!;
     assert(!/33(\.0+)?[,\s]|34\.5|centre|Out at sea/.test(savedLine) && /zone (none|[A-Z][A-Za-z_]+\/[A-Za-z_]+)/.test(savedLine), `the place-saved line: ${savedLine}`);
+  });
+
+  /** New York as Nominatim sends it with extratags=1 (OSM's node for New York City: ele 10, wikidata Q60). */
+  const NEW_YORK_HIT = (extratags?: Row) => json([{ lat: '40.7127281', lon: '-74.0060152', boundingbox: ['40.5', '40.9', '-74.3', '-73.7'], ...(extratags ? { extratags } : {}) }]);
+
+  await check('a place abroad gets its height by the rule abroad, from the tags of the one Nominatim answer (extratags=1): no Israeli map read, saved with the coordinates, the source in the log line and no place, coordinates or id', async () => {
+    resetWorld();
+    userRow(7, 'New York');
+    answers.nominatim = () => NEW_YORK_HIT({ ele: '10', wikidata: 'Q60', population: '8804190' });
+    abroadAnswer = () => ({ metres: 10, source: 'osm', failed: false });
+    const out = await logged(() => place.saveUserPlace(7, 'New York'));
+    assertSame(shape(), ['nominatim.openstreetmap.org 3000/0'], 'one place lookup, as in Israel');
+    assert(new URL(requests[0].url).searchParams.get('extratags') === '1', `the lookup asks for the tags: ${requests[0].url}`);
+    assertSame(abroadCalls, [{ found: { latitude: 40.7127281, longitude: -74.0060152, ele: '10', wikidata: 'Q60' }, userId: 7 }], 'the rule got the town\'s point and its two tags');
+    assert(heightReads.length === 0, 'Israel\'s map is not read abroad');
+    assertSame(out.value, { latitude: 40.7127281, longitude: -74.0060152, elevationM: 10, timeZone: 'America/New_York', heightSource: 'osm', heightRetry: false }, 'the result');
+    assertSame(writes.map(w => w.data), [{ latitude: 40.7127281, longitude: -74.0060152, elevationM: 10 }], 'one write with the height');
+    const line = out.lines.find(l => l.startsWith('[zmanim] place saved for user 7'));
+    assert(line !== undefined && line.includes('zone America/New_York') && line.includes('height 10 m from osm'), `the line: ${show(out.lines)}`);
+    assert(out.lines.every(l => !/40\.71|74\.00|New York|Q60/.test(l)), `a console line holds the place: ${show(out.lines)}`);
+    // Each source named; none; and an answer with no tags at all.
+    for (const [answer, words] of [
+      [{ metres: 25, source: 'wikidata', failed: false }, 'height 25 m from wikidata'],
+      [{ metres: 51, source: 'copernicus', failed: false }, 'height 51 m from map'],
+      [{ metres: 0, source: 'osm', failed: false }, 'height 0 m from osm'],
+      [{ metres: null, source: null, failed: false }, 'height none'],
+    ] as const) {
+      resetWorld();
+      userRow(7, 'New York');
+      answers.nominatim = () => NEW_YORK_HIT();
+      abroadAnswer = () => answer;
+      const saved = await logged(() => place.saveUserPlace(7, 'New York'));
+      assert(saved.value?.elevationM === answer.metres, `${words}: saved ${show(saved.value)}`);
+      assertSame(abroadCalls.map(c => c.found), [{ latitude: 40.7127281, longitude: -74.0060152, ele: null, wikidata: null }], `${words}: no tags is none of either`);
+      assert(saved.lines.some(l => l.startsWith('[zmanim] place saved for user 7') && l.endsWith(words)), `${words}: ${show(saved.lines)}`);
+    }
+  });
+
+  await check('a person abroad whose row has coordinates and no height (everyone abroad before heights abroad) is filled once in the background: looked up again and saved with its height; a clean "no height" is not asked again in the process, a failed lookup is retried after an hour', async () => {
+    resetWorld();
+    answers.nominatim = () => NEW_YORK_HIT({ ele: '10' });
+    abroadAnswer = () => ({ metres: 10, source: 'osm', failed: false });
+    const row = userRow(51, 'New York', { latitude: 40.7127281, longitude: -74.0060152, elevationM: null });
+    const first = await logged(async () => { place.retryMissingElevation({ ...row }); await backgroundDone(51, 'New York'); });
+    assert(nRequests() === 1 && users.get(51)!.elevationM === 10, `filled: ${nRequests()} requests, stored ${show(users.get(51)!.elevationM)}`);
+    assert(first.lines.some(l => l.startsWith('[zmanim]') && l.includes('user 51') && l.includes('no height')), `logged: ${show(first.lines)}`);
+    assertSame(await place.ensureUserCoordinates({ ...row }), { latitude: 40.7127281, longitude: -74.0060152, elevationM: 10 }, 'the stale row reads the height');
+    place.retryMissingElevation({ ...row });
+    await settleMicrotasks();
+    assert(nRequests() === 1, 'with the height found it is never looked up again');
+
+    // Every step answered and none had a height: not asked again in this process, even after the hour.
+    resetWorld();
+    answers.nominatim = () => NEW_YORK_HIT();
+    abroadAnswer = () => ({ metres: null, source: null, failed: false });
+    const none = userRow(52, 'New York', { latitude: 40.7127281, longitude: -74.0060152, elevationM: null });
+    place.retryMissingElevation({ ...none });
+    await backgroundDone(52, 'New York');
+    fillState().failedAt.set('52|New York', performance.now() - 61 * 60 * 1000);
+    place.retryMissingElevation({ ...none });
+    await settleMicrotasks();
+    assert(nRequests() === 1 && fillState().running.size === 0, `a clean none was asked again: ${nRequests()} requests`);
+
+    // A step failed: asked again, but not within the hour.
+    resetWorld();
+    answers.nominatim = () => NEW_YORK_HIT();
+    abroadAnswer = () => ({ metres: null, source: null, failed: true });
+    const failed = userRow(53, 'New York', { latitude: 40.7127281, longitude: -74.0060152, elevationM: null });
+    place.retryMissingElevation({ ...failed });
+    await backgroundDone(53, 'New York');
+    place.retryMissingElevation({ ...failed });
+    await settleMicrotasks();
+    assert(nRequests() === 1, `asked again within the hour: ${nRequests()} requests`);
+    fillState().failedAt.set('53|New York', performance.now() - 61 * 60 * 1000);
+    abroadAnswer = () => ({ metres: 25, source: 'wikidata', failed: false });
+    place.retryMissingElevation({ ...failed });
+    await backgroundDone(53, 'New York');
+    assert(nRequests() === 2 && users.get(53)!.elevationM === 25, `retried after the hour: ${nRequests()} requests, stored ${show(users.get(53)!.elevationM)}`);
+  });
+
+  await check('the lazy fills run one at a time and at least 1.1 s apart (Nominatim\'s usage policy: one request a second), joined by a second need; a save from Settings is not queued', async () => {
+    resetWorld();
+    let release = () => {};
+    heldNominatim = new Promise<void>(resolve => { release = resolve; });
+    const a = userRow(61, 'Harish, Israel');
+    const b = userRow(62, 'New York');
+    try {
+      void place.ensureUserCoordinates({ ...a }, { background: true });
+      void place.ensureUserCoordinates({ ...b }, { background: true });
+      await settleMicrotasks();
+      assert(nRequests() === 1 && fillState().running.size === 2, `the second started before the first ended: ${nRequests()} requests`);
+    } finally {
+      release();
+    }
+    await backgroundDone(61, 'Harish, Israel');
+    await backgroundDone(62, 'New York');
+    assert(nRequests() === 2 && users.get(61)!.latitude !== null && users.get(62)!.latitude !== null, `both saved: ${nRequests()} requests`);
+    assert(fillWaits.length === 1 && fillWaits[0] > 1000 && fillWaits[0] <= 1100, `the second waited its turn: ${show(fillWaits)}`);
+    // A save from Settings right after a fill asks at once.
+    userRow(63, 'Harish, Israel');
+    await place.saveUserPlace(63, 'Harish, Israel');
+    assert(nRequests() === 3 && fillWaits.length === 1, `the Settings save waited: ${show(fillWaits)}`);
   });
 
   await check('getUserPlace gives a Place with no height at once for a row in Israel that lacks it and looks the height up in the background; the pause\'s windows and the clock then read it', async () => {

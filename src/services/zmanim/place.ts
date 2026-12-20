@@ -7,27 +7,32 @@
  *                          the lazy fill and the height's retry all go through it); a saved place wakes the
  *                          native reminders' due gate, because every time counted from it has moved
  *   ensureUserCoordinates  the lazy fill: once per person and place, logged (`background`: started, not waited for)
- *   retryMissingElevation  a place in Israel saved without a height (the map had none, or could not be read) is looked up again in
- *                          the background, at most once an hour
+ *   retryMissingElevation  a place saved without a height after a lookup that failed (Israel: the map had none or could
+ *                          not be read; abroad: a step got no answer) is looked up again in the background, at most once an hour
  *   getUserPlace           a Place for compute.ts: coordinates (filled if need be) + the person's zone
  *
- * The elevation is the highest point in the place (Rav Ovadia's rule): a 5 x 5 grid over the
- * place's Nominatim bounding box, capped at 3 km around the centre (elevationGrid, in the pure
- * elevation-grid.ts), read from the stored Israel height map (heights.ts, Copernicus GLO-90); the highest of the 25 is kept.
- * It is read only for a place whose zone is Israel's, the only places whose height is used (compute.ts); a failure is
- * logged and leaves the elevation null: it never blocks saving the place.
+ * The height (the Sephardi times count from it, compute.ts):
+ *  - in Israel, the highest point in the place (Rav Ovadia's rule): a 5 x 5 grid over the place's Nominatim bounding box,
+ *    capped at 3 km around the centre (elevationGrid, in the pure elevation-grid.ts), read from the stored Israel height
+ *    map (heights.ts, Copernicus GLO-90); the highest of the 25 is kept;
+ *  - abroad, the town's own height: OpenStreetMap's ele, else Wikidata's, else the GLO-90 pixel at its point
+ *    (abroadHeight, abroad-height.ts; spec docs/superpowers/specs/2026-12-20-heights-abroad-design.md);
+ *  - none for a place with no zone (at sea).
+ * A failure is logged and leaves the elevation null: it never blocks saving the place.
  *
- * The place lookup is resolveLocation's (src/lib/timezone.ts): Nominatim, 3 s, no retry; the zone and the height are local.
+ * The place lookup is resolveLocation's (src/lib/timezone.ts): Nominatim, 3 s, no retry; the zone is local. The lazy fills
+ * (not a save from Settings) run one at a time, at least FILL_GAP_MS apart: Nominatim's usage policy is one request a second.
  */
 
 import { prisma } from '../../utils/prisma';
 import { redis } from '../../utils/redis';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { captureError, captureWarning } from '../../lib/error-capture';
-import { TIMEZONE_CACHE_TTL, resolveLocation, resolveUserTimezone } from '../../lib/timezone';
+import { TIMEZONE_CACHE_TTL, resolveLocation, resolveUserTimezone, type ResolvedLocation } from '../../lib/timezone';
 import { invalidateDueGate } from '../native-reminders/due-gate';
 import { inIsrael } from '../../utils/locale-rules';
 import type { Place } from './compute';
+import { abroadHeight, type HeightSource } from './abroad-height';
 import { elevationGrid, type Coordinates } from './elevation-grid';
 import { highestHeight } from './heights';
 
@@ -36,6 +41,8 @@ export { elevationGrid, type Coordinates } from './elevation-grid';
 
 /** After a lazy fill finds nothing, the same person and place are not looked up again for this long. */
 const RETRY_AFTER_MS = 60 * 60 * 1000;
+/** The lazy fills start at least this far apart: each makes one Nominatim request, whose usage policy is one a second. */
+const FILL_GAP_MS = 1100;
 
 /** The fields of a user the place is read from. `UserConfig` has all of them. */
 export interface PlaceUser {
@@ -53,6 +60,26 @@ export interface SavedPlace extends Coordinates {
   elevationM: number | null;
   /** The zone our map gives the place; null when it has none (at sea). */
   timeZone: string | null;
+  /** Where the height came from (Israel's is the map's); null with no height. */
+  heightSource: HeightSource | null;
+  /** No height, and a lookup failed that a later one may answer: the fill tries again after an hour. */
+  heightRetry: boolean;
+}
+
+/** The place's height by its zone: Israel's map over the grid, the rule abroad, none at sea. */
+async function heightOf(resolved: ResolvedLocation, userId: number): Promise<{ elevationM: number | null; heightSource: HeightSource | null; heightRetry: boolean; words: string }> {
+  if (resolved.timezone === null) return { elevationM: null, heightSource: null, heightRetry: false, words: 'height none (no zone)' };
+  if (inIsrael(resolved.timezone)) {
+    const points = elevationGrid(resolved, resolved.boundingBox);
+    const elevationM = fetchHighestElevation(points, userId);
+    // The map's none is retried, as before heights abroad: a place in Israel is on the map, so none is a failure there.
+    return elevationM === null
+      ? { elevationM, heightSource: null, heightRetry: true, words: `height unknown over ${points.length} point(s)` }
+      : { elevationM, heightSource: 'copernicus', heightRetry: false, words: `height ${elevationM} m from map over ${points.length} point(s)` };
+  }
+  const found = await abroadHeight({ latitude: resolved.latitude, longitude: resolved.longitude, ele: resolved.ele, wikidata: resolved.wikidata }, userId);
+  const source = found.source === 'copernicus' ? 'map' : found.source;
+  return { elevationM: found.metres, heightSource: found.source, heightRetry: found.failed, words: found.metres === null ? 'height none' : `height ${found.metres} m from ${source}` };
 }
 
 /**
@@ -86,10 +113,7 @@ export async function saveUserPlace(userId: number, location: string): Promise<S
     console.warn(`[zmanim] no coordinates for user ${userId}: the lookup found no place`);
     return null;
   }
-  // The height is read only where it is used: the Sephardi times in Israel (compute.ts). Abroad the place has none.
-  const israeli = resolved.timezone !== null && inIsrael(resolved.timezone);
-  const points = israeli ? elevationGrid(resolved, resolved.boundingBox) : [];
-  const elevationM = israeli ? fetchHighestElevation(points, userId) : null;
+  const { elevationM, heightSource, heightRetry, words } = await heightOf(resolved, userId);
 
   // A row that is gone reads as ''. Compared trimmed, as the save compares it.
   const stored = await prisma.user.findUnique({ where: { id: userId }, select: { location: true } });
@@ -106,13 +130,13 @@ export async function saveUserPlace(userId: number, location: string): Promise<S
     console.warn(`[zmanim] the location of user ${userId} changed while it was saved: nothing saved`);
     return null;
   }
-  console.log(`[zmanim] place saved for user ${userId}: zone ${resolved.timezone ?? 'none'}, highest ground ${israeli ? `${elevationM === null ? 'unknown' : `${elevationM} m`} over ${points.length} point(s)` : 'not read (no Israeli zone)'}`);
+  console.log(`[zmanim] place saved for user ${userId}: zone ${resolved.timezone ?? 'none'}, ${words}`);
   // Every zman time counted from this place has moved: the due gate holds the earliest due time of the old one for up to
   // an hour, so a reminder whose new time is earlier would wait for it.
   invalidateDueGate();
 
   if (resolved.timezone) await redis.set(REDIS_KEYS.userTimezone(userId), resolved.timezone, { ex: TIMEZONE_CACHE_TTL });
-  return { latitude: resolved.latitude, longitude: resolved.longitude, elevationM, timeZone: resolved.timezone };
+  return { latitude: resolved.latitude, longitude: resolved.longitude, elevationM, timeZone: resolved.timezone, heightSource, heightRetry };
 }
 
 /** Whether the user has both coordinates saved (numbers: a null or a missing field is none). */
@@ -123,18 +147,39 @@ function hasCoordinates(user: Pick<PlaceUser, 'latitude' | 'longitude'>): user i
 /**
  * The lazy fills, on globalThis (Next 16 gives the scheduler and the routes separate module
  * instances), keyed `${userId}|${location}`: the ones running, the ones that found a place (so a
- * caller holding the user as it was before the fill gets it without another lookup), and when
- * each that found nothing last tried, and the places whose own zone is not Israel's (or none): saveUserPlace reads no
- * height there, so a height retry on the person's own zone could never find one.
+ * caller holding the user as it was before the fill gets it without another lookup), when
+ * each that found nothing last tried, the places saved with no height where no later lookup would find one (every step
+ * answered and none had a height, or a place at sea), and the queue the fills run in: one at a time, FILL_GAP_MS apart.
  */
 interface FillState {
   running: Map<string, Promise<(Coordinates & { elevationM: number | null }) | null>>;
   filled: Map<string, Coordinates & { elevationM: number | null }>;
   failedAt: Map<string, number>;
-  noIsraeliZone: Set<string>;
+  noHeightRetry: Set<string>;
+  queue: Promise<unknown>;
+  /** performance.now() when the last fill started. */
+  lastStartedAt: number;
 }
-const shared = globalThis as { __zmanimPlaceFill?: FillState };
-const fills: FillState = (shared.__zmanimPlaceFill ??= { running: new Map(), filled: new Map(), failedAt: new Map(), noIsraeliZone: new Set() });
+const shared = globalThis as { __zmanimPlaceFill?: FillState; __zmanimFillPacingForTests?: { sleep?: (ms: number) => Promise<void> } | null };
+const fills: FillState = (shared.__zmanimPlaceFill ??= { running: new Map(), filled: new Map(), failedAt: new Map(), noHeightRetry: new Set(), queue: Promise.resolve(), lastStartedAt: -Infinity });
+
+/** Tests only: replaces the wait between two fills. */
+export function __useFillPacingForTests(seam: { sleep?: (ms: number) => Promise<void> } | null): void {
+  shared.__zmanimFillPacingForTests = seam;
+}
+const pause = (ms: number): Promise<void> => (shared.__zmanimFillPacingForTests?.sleep ?? (wait => new Promise<void>(resolve => setTimeout(resolve, wait))))(ms);
+
+/** Runs `task` after every fill queued before it, at least FILL_GAP_MS after the last one started. */
+function inFillQueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = fills.queue.then(async () => {
+    const wait = fills.lastStartedAt + FILL_GAP_MS - performance.now();
+    if (wait > 0) await pause(wait);
+    fills.lastStartedAt = performance.now();
+    return task();
+  });
+  fills.queue = run.catch(() => undefined);
+  return run;
+}
 
 /** What the lookups give a place: its coordinates and highest ground (null where the map had none or could not be read, and abroad). */
 type FilledPlace = Coordinates & { elevationM: number | null };
@@ -144,11 +189,12 @@ const fillKey = (user: Pick<PlaceUser, 'id' | 'location'>): string => `${user.id
 
 /**
  * Starts the lookup that saves `location` on the user (saveUserPlace), shared by every caller that needs it: one at a
- * time per person and place, its outcome remembered for the process. A place saved without a height is also marked as
- * tried, so the height's retry (retryMissingElevation) waits an hour after a lookup that has just failed to find it.
+ * time per person and place, in the fill queue, its outcome remembered for the process. A place saved without a height
+ * is marked as tried, so the height's retry (retryMissingElevation) waits an hour after a lookup that failed to find it,
+ * or as not worth a retry, when every step answered and none had one (or the place is at sea).
  */
 function startFill(userId: number, location: string, key: string): Promise<FilledPlace | null> {
-  const fill = saveUserPlace(userId, location)
+  const fill = inFillQueue(() => saveUserPlace(userId, location))
     .then(saved => {
       if (!saved) {
         fills.failedAt.set(key, performance.now());
@@ -156,10 +202,8 @@ function startFill(userId: number, location: string, key: string): Promise<Fille
       }
       const place = { latitude: saved.latitude, longitude: saved.longitude, elevationM: saved.elevationM };
       fills.filled.set(key, place);
-      // The place's own zone decides whether a height was read (saveUserPlace), not the person's: at sea, or with the
-      // zone data missing, it is null and no retry on the person's zone (an Israeli fallback) can ever find a height.
-      if (saved.timeZone !== null && inIsrael(saved.timeZone)) fills.noIsraeliZone.delete(key);
-      else fills.noIsraeliZone.add(key);
+      if (place.elevationM === null && !saved.heightRetry) fills.noHeightRetry.add(key);
+      else fills.noHeightRetry.delete(key);
       if (place.elevationM === null) fills.failedAt.set(key, performance.now());
       return place;
     })
@@ -208,23 +252,23 @@ export async function ensureUserCoordinates(user: PlaceUser, options: { backgrou
 }
 
 /**
- * A place saved in Israel without a height (the map had none, or could not be read, when it was saved) is looked up again, in the
- * background and at most once an hour per person and place: the Sephardi times and the pause's windows there are cut at
- * the elevation, so a missing height is a few minutes off for good otherwise. Nothing waits for it, and nothing is asked
- * where the height is not used (abroad, sea level), where the row has it, for a person with no place name, or for a
- * place whose own zone, found when it was saved, is not Israel's (the person's zone can be Israel's by fallback while the
- * place is at sea: no height is read there, so the retry would only repeat every hour). The height
- * found is saved (saveUserPlace) and read by callers still holding the row as they read it (ensureUserCoordinates).
+ * A place saved without a height is looked up again, in the background and at most once an hour per person and place:
+ * the Sephardi times and the pause's windows are cut at the elevation, so a missing height is a few minutes off for good
+ * otherwise. It covers every row saved before heights abroad (abroad had none then) and a lookup that failed. Nothing
+ * waits for it, and nothing is asked where the row has the height, for a person with no place name, or for a place whose
+ * last lookup found that no later one would have a height (every step answered without one, or the place is at sea). The
+ * height found is saved (saveUserPlace) and read by callers still holding the row as they read it (ensureUserCoordinates).
+ * The place's own zone, found by the lookup, decides what is read, never the person's (an Israeli fallback at sea).
  */
-export function retryMissingElevation(user: PlaceUser, zone: string): void {
-  if (!inIsrael(zone) || !hasCoordinates(user) || typeof user.elevationM === 'number') return;
+export function retryMissingElevation(user: PlaceUser): void {
+  if (!hasCoordinates(user) || typeof user.elevationM === 'number') return;
   const location = (user.location ?? '').trim();
   if (location === '') return;
   const key = fillKey(user);
-  if (fills.noIsraeliZone.has(key) || typeof fills.filled.get(key)?.elevationM === 'number' || fills.running.has(key)) return;
+  if (fills.noHeightRetry.has(key) || typeof fills.filled.get(key)?.elevationM === 'number' || fills.running.has(key)) return;
   const failedAt = fills.failedAt.get(key);
   if (failedAt !== undefined && performance.now() - failedAt < RETRY_AFTER_MS) return;
-  console.log(`[zmanim] user ${user.id} has a place in Israel and no height: looking it up again, in the background`);
+  console.log(`[zmanim] user ${user.id} has a place and no height: looking it up again, in the background`);
   void startFill(user.id, location, key);
 }
 
@@ -235,12 +279,12 @@ export function placeOf(user: Pick<PlaceUser, 'latitude' | 'longitude' | 'elevat
 }
 
 /**
- * The Place of a user whose coordinates `ensureUserCoordinates` found, in their zone: with no height in Israel the place
- * is used as it is now and the height is looked up again in the background (retryMissingElevation). The one way a caller
+ * The Place of a user whose coordinates `ensureUserCoordinates` found, in their zone: with no height the place is used as
+ * it is now and the height is looked up again in the background (retryMissingElevation). The one way a caller
  * turns those coordinates into a Place.
  */
 export function placeWithHeightRetry(user: PlaceUser, coordinates: FilledPlace, timeZone: string): Place | null {
-  if (coordinates.elevationM === null) retryMissingElevation(user, timeZone);
+  if (coordinates.elevationM === null) retryMissingElevation(user);
   return placeOf(coordinates, timeZone);
 }
 

@@ -194,9 +194,17 @@ async function taskOne(): Promise<void> {
     const ny = list(NEW_YORK, 'sephardi', '2026-12-20');
     assertSame(marked(ny), [{ key: 'ALOT', fast: 'begins' }, { key: 'TZEIT_LECHUMRA', fast: 'ends' }], 'marks');
     assert(row(ny, 'ALOT').at !== null, 'begins');
-    // 20 halachic minutes after sunset abroad too: Zmanei Yosef with New York chosen gives צאת תענית 16:48 (owner 2026-12-20).
-    // Its minute later is New York's 11 m height (sunset ~40 s later); abroad the app counts from sea level: 16:46:45, shown 16:47.
-    assertSame(hhmm(row(ny, 'TZEIT_LECHUMRA').at, 'America/New_York'), '16:47', 'ends 20 halachic minutes after the sea-level sunset');
+    // 20 halachic minutes after sunset abroad too: Zmanei Yosef with New York chosen gives צאת תענית 16:48 with "times by
+    // height" on (11 m) and 16:47 with it off (owner 2026-12-20). With no height known the app counts from sea level:
+    // 16:46:45, shown 16:47; with the town's height it is Zmanei Yosef's 16:48 (spec 2026-12-20-heights-abroad).
+    assertSame(hhmm(row(ny, 'TZEIT_LECHUMRA').at, 'America/New_York'), '16:47', 'no height: 20 halachic minutes after the sea-level sunset');
+    for (const metres of [10, 11, 25]) {
+      const high = list({ ...NEW_YORK, elevationM: metres }, 'sephardi', '2026-12-20');
+      assertSame(hhmm(row(high, 'TZEIT_LECHUMRA').at, 'America/New_York'), '16:48', `${metres} m: Zmanei Yosef's 16:48`);
+    }
+    assertSame(hhmm(row(list({ ...NEW_YORK, elevationM: 51 }, 'sephardi', '2026-12-20'), 'TZEIT_LECHUMRA').at, 'America/New_York'), '16:49', '51 m (the map at the GeoNames point): a minute later');
+    // Ashkenazi abroad stays at sea level whatever the height.
+    assertSame(hhmm(row(list({ ...NEW_YORK, elevationM: 25 }, 'ashkenazi', '2026-12-20'), 'TZEIT').at, 'America/New_York'), hhmm(row(list(NEW_YORK, 'ashkenazi', '2026-12-20'), 'TZEIT').at, 'America/New_York'), 'Ashkenazi ignores the height');
   });
 
   await check('fastOn: the kind and the set\'s zmanim, what the marks and the summary both read; null on another day', () => {

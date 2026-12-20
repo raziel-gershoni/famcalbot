@@ -31,6 +31,18 @@ export interface ResolvedLocation {
   boundingBox: BoundingBox | null;
   /** The zone our map gives the coordinates (zoneForCoords); null when it has none (at sea) or its data is missing, logged there. */
   timezone: string | null;
+  /**
+   * OpenStreetMap's tags on the object found (extratags=1): its `ele` (its official height, as mapped) and its `wikidata`
+   * id, as Nominatim sent them; null when absent. Read only by the height of a place abroad (zmanim/abroad-height.ts).
+   */
+  ele: string | null;
+  wikidata: string | null;
+}
+
+/** A tag of Nominatim's `extratags` when it is a string; null otherwise. */
+function readTag(extratags: unknown, name: string): string | null {
+  const value = extratags && typeof extratags === 'object' ? (extratags as Record<string, unknown>)[name] : undefined;
+  return typeof value === 'string' ? value : null;
 }
 
 /** Nominatim's `boundingbox` ([south, north, west, east] as strings), or null when it is missing or not four numbers. */
@@ -41,20 +53,20 @@ function readBoundingBox(raw: unknown): BoundingBox | null {
 }
 
 /**
- * A place looked up fresh: one Nominatim request for the place (its coordinates and bounding box, 3 s, no retry), and
+ * A place looked up fresh: one Nominatim request for the place (its coordinates, bounding box and tags, 3 s, no retry), and
  * its zone from our own map (zoneForCoords). Unlike geocodeLocation it neither reads nor fills the in-process geocode
  * cache. Null when Nominatim fails or does not find the place; the zone alone is null when the map has none, as the
  * coordinates are good without it. Every failure is logged (never with the place's name). Never throws.
  */
 export async function resolveLocation(location: string): Promise<ResolvedLocation | null> {
   try {
-    const searchUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(location)}&format=json&limit=1`;
+    const searchUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(location)}&format=json&limit=1&extratags=1`;
     const place = await fetchWithTimeout(searchUrl, { headers: { 'User-Agent': 'FamilyCalendarBot/1.0' } }, LOOKUP_TIMEOUT_MS, 0);
     if (!place.ok) {
       captureWarning(`Nominatim answered ${place.status}`, 'location-lookup', { service: 'timezone' });
       return null;
     }
-    const results = await place.json() as Array<{ lat: string; lon: string; boundingbox?: unknown }>;
+    const results = await place.json() as Array<{ lat: string; lon: string; boundingbox?: unknown; extratags?: unknown }>;
     if (!Array.isArray(results) || results.length === 0) {
       console.info('[location-lookup] Nominatim found no such place');
       return null;
@@ -67,7 +79,8 @@ export async function resolveLocation(location: string): Promise<ResolvedLocatio
     }
 
     const timezone = zoneForCoords(latitude, longitude);
-    return { latitude, longitude, boundingBox: readBoundingBox(results[0].boundingbox), timezone };
+    const { boundingbox, extratags } = results[0];
+    return { latitude, longitude, boundingBox: readBoundingBox(boundingbox), timezone, ele: readTag(extratags, 'ele'), wikidata: readTag(extratags, 'wikidata') };
   } catch (error) {
     captureError(error, 'location-lookup', { service: 'timezone' }, 'warning');
     return null;

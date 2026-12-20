@@ -110,6 +110,9 @@ let answers: { nominatim: (url: URL) => Response } = {
 };
 /** The points of each read the stored height map was asked for (stubbed: it answers ELEVATION_MAX). */
 const heightReads: { latitude: number; longitude: number }[][] = [];
+/** The height rule abroad (abroad-height.ts, stubbed: no network; its own smoke is smoke-heights-abroad.ts): its calls, and New York's answer. */
+const abroadCalls: { latitude: number; longitude: number }[] = [];
+const NEW_YORK_M = 10;
 /** Nominatim queries whose answer waits for its release: a lookup still in flight. */
 const held = new Map<string, Promise<void>>();
 /** Holds Nominatim's answer to `query` back until the returned function is called. */
@@ -235,6 +238,12 @@ function installStubs() {
   stub('src/services/zmanim/heights.ts', {
     highestHeight: (points: { latitude: number; longitude: number }[]) => { heightReads.push(points); return ELEVATION_MAX; },
   });
+  stub('src/services/zmanim/abroad-height.ts', {
+    abroadHeight: async (found: { latitude: number; longitude: number }) => {
+      abroadCalls.push({ latitude: found.latitude, longitude: found.longitude });
+      return { metres: NEW_YORK_M, source: 'osm', failed: false };
+    },
+  });
   stub('src/services/weather/geocoding.ts', {
     fetchWithTimeout: fakeFetchWithTimeout,
     geocodeLocation: async (location: string) => {
@@ -266,6 +275,7 @@ function seed() {
   redisSetError = null;
   requests.length = 0;
   heightReads.length = 0;
+  abroadCalls.length = 0;
   cachedPathCalls.length = 0;
   captured.length = 0;
   afterQueue.length = 0;
@@ -326,13 +336,13 @@ async function main() {
     assert(captured.length === 0, `captured ${show(captured)}`);
   });
 
-  await check('(a) the reminder cache gets the looked-up place once the lookup has run (the pause counts Shabbat from it): the save syncs the entry with the old place cleared, the lookup syncs it again with the new coordinates (no height abroad); a lookup that finds nothing syncs nothing more', async () => {
+  await check('(a) the reminder cache gets the looked-up place once the lookup has run (the pause counts Shabbat from it): the save syncs the entry with the old place cleared, the lookup syncs it again with the new coordinates and the town\'s height (abroad: by the rule abroad, not Israel\'s map); a lookup that finds nothing syncs nothing more', async () => {
     seed();
     await save({ location: 'New York' });
     const syncs = () => cacheSyncs.length;
     assert(syncs() === 1 && cacheSyncs[0].location === 'New York' && cacheSyncs[0].latitude === null, `the save's own sync: ${show(cacheSyncs)}`);
     await drainAfter();
-    assert(syncs() === 2 && cacheSyncs[1].location === 'New York' && cacheSyncs[1].latitude === 40.7127281 && cacheSyncs[1].longitude === -74.0060152 && cacheSyncs[1].elevationM === null && heightReads.length === 0, `after the lookup: ${show(cacheSyncs)}`);
+    assert(syncs() === 2 && cacheSyncs[1].location === 'New York' && cacheSyncs[1].latitude === 40.7127281 && cacheSyncs[1].longitude === -74.0060152 && cacheSyncs[1].elevationM === NEW_YORK_M && heightReads.length === 0 && abroadCalls.length === 1, `after the lookup: ${show(cacheSyncs)}`);
     seed();
     await save({ location: 'Nowhere At All' });
     await drainAfter();
@@ -499,7 +509,7 @@ async function main() {
     }
   });
 
-  await check('(m) [place] a changed location clears the old place\'s coordinates and highest ground in the same write, the lookup then stores the new place\'s coordinates (abroad: no height is read and none stored; in Israel: the highest of its 25 points), and settings_changed names the location only', async () => {
+  await check('(m) [place] a changed location clears the old place\'s coordinates and highest ground in the same write, the lookup then stores the new place\'s coordinates and height (abroad: the town\'s own, by the rule abroad at its point; in Israel: the highest of its 25 points), and settings_changed names the location only', async () => {
     seed();
     Object.assign(userRow, { latitude: 51.5074456, longitude: -0.1277653, elevationM: 11 }); // London\'s, as saved before
     const res = await save({ location: 'New York' });
@@ -507,9 +517,10 @@ async function main() {
     assert(userRow.location === 'New York' && userRow.latitude === null && userRow.longitude === null && userRow.elevationM === null, `before the lookup: ${show([userRow.location, userRow.latitude, userRow.longitude, userRow.elevationM])}`);
     assert(show(activities) === show([{ type: 'settings_changed', meta: { changed_fields: ['location'] } }]), `activity ${show(activities)}`);
     await drainAfter();
-    assert(show([userRow.latitude, userRow.longitude, userRow.elevationM]) === show([40.7127281, -74.0060152, null]), `stored ${show([userRow.latitude, userRow.longitude, userRow.elevationM])}`);
-    assert(show(placeWrites) === show([{ where: { id: USER_ID, location: 'New York' }, data: { latitude: 40.7127281, longitude: -74.0060152, elevationM: null } }]), `place writes ${show(placeWrites)}`);
-    assert(nHeightReads() === 0, `a height was read abroad: ${show(heightReads)}`);
+    assert(show([userRow.latitude, userRow.longitude, userRow.elevationM]) === show([40.7127281, -74.0060152, NEW_YORK_M]), `stored ${show([userRow.latitude, userRow.longitude, userRow.elevationM])}`);
+    assert(show(placeWrites) === show([{ where: { id: USER_ID, location: 'New York' }, data: { latitude: 40.7127281, longitude: -74.0060152, elevationM: NEW_YORK_M } }]), `place writes ${show(placeWrites)}`);
+    assert(nHeightReads() === 0, `Israel's map was read abroad: ${show(heightReads)}`);
+    assert(show(abroadCalls) === show([{ latitude: 40.7127281, longitude: -74.0060152 }]), `the rule abroad at the town's point: ${show(abroadCalls)}`);
     // In Israel the 25 points are one read of the map, within 3 km of the centre on each axis.
     seed();
     await save({ location: 'Tel Aviv' });

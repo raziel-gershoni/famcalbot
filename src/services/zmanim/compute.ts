@@ -115,7 +115,7 @@ class Day {
     readonly set: ZmanimSet,
   ) {
     const hdate = hdateOf(day);
-    const useElevation = set.frame.kind === 'horizon' && set.frame.elevation === 'israel' && inIsrael(place.timeZone);
+    const useElevation = set.frame.kind === 'horizon' && set.frame.elevation === 'place';
     // hebcal refuses a negative elevation (the Dead Sea); below sea level the horizon is sea level's.
     const elevation = useElevation ? Math.max(0, place.elevationM ?? 0) : 0;
     const location = new GeoLocation(null, place.latitude, place.longitude, elevation, place.timeZone);
