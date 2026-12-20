@@ -211,9 +211,74 @@ async function taskOne(): Promise<void> {
   });
 }
 
+async function taskFour(): Promise<void> {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const note = require('../src/services/zmanim/fast-note') as {
+    fastNoteOf?: (fast: FastTimes, zone: string, daily: boolean) => { key: 'both' | 'begins' | 'ends'; params: Record<string, string> } | null;
+  };
+  const clock = require('../src/services/zmanim/reminder-clock') as {
+    fastTimesFor?: (user: { id: number; latitude?: number; longitude?: number; elevationM?: number; zmanimCommunity?: string }, zone: string, day: string) => Promise<FastTimes | null>;
+  };
+  const holidays = require('../src/services/hebrew-holidays') as { getHolidaysForDate: (date: Date, language: string, timezone: string, fastNote?: string) => Promise<string[]> };
+  const botMessages = require('../src/lib/bot-messages') as { getBotMessage: (locale: string, keyPath: string, params?: Record<string, string>) => Promise<string> };
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const IL = 'Asia/Jerusalem';
+  const instant = (iso: string) => new Date(iso);
+  const daytime: FastTimes = { kind: 'daytime', begins: instant('2026-12-20T03:33:00Z'), ends: instant('2026-12-20T14:58:00Z') };
+
+  await check('fastNoteOf: the daily summary gives a daytime fast\'s end, the tomorrow summary both; Tisha B\'Av\'s eve its start, its day its end; a missing time drops its half', () => {
+    assert(note.fastNoteOf, 'fastNoteOf is not exported');
+    assertSame(note.fastNoteOf(daytime, IL, true), { key: 'ends', params: { ends: '16:58' } }, 'daily');
+    assertSame(note.fastNoteOf(daytime, IL, false), { key: 'both', params: { begins: '05:33', ends: '16:58' } }, 'tomorrow');
+    const eve: FastTimes = { kind: 'tishaBavEve', begins: instant('2025-08-02T16:43:00Z'), ends: null };
+    assertSame(note.fastNoteOf(eve, IL, true), { key: 'begins', params: { begins: '19:43' } }, 'eve, daily');
+    assertSame(note.fastNoteOf(eve, IL, false), { key: 'begins', params: { begins: '19:43' } }, 'eve, tomorrow');
+    const day: FastTimes = { kind: 'tishaBav', begins: null, ends: instant('2025-08-03T17:10:00Z') };
+    assertSame(note.fastNoteOf(day, IL, false), { key: 'ends', params: { ends: '20:10' } }, 'the day');
+    assertSame(note.fastNoteOf({ ...daytime, begins: null }, IL, false), { key: 'ends', params: { ends: '16:58' } }, 'no dawn');
+    assertSame(note.fastNoteOf({ ...daytime, ends: null }, IL, true), null, 'no nightfall, daily');
+    assertSame(note.fastNoteOf({ kind: 'daytime', begins: null, ends: null }, IL, false), null, 'no times');
+    assertSame(note.fastNoteOf(daytime, 'America/New_York', true), { key: 'ends', params: { ends: '09:58' } }, 'the person\'s own zone');
+  });
+
+  await check('the words: bot.fastTimes in he, en, ru', async () => {
+    const want: Record<string, [string, string, string]> = {
+      en: ['the fast begins at 05:33 and ends at 16:58', 'the fast begins at 05:33', 'the fast ends at 16:58'],
+      he: ['הצום מתחיל ב-05:33 ומסתיים ב-16:58', 'הצום מתחיל ב-05:33', 'הצום מסתיים ב-16:58'],
+      ru: ['пост начинается в\u00a005:33 и заканчивается в\u00a016:58', 'пост начинается в\u00a005:33', 'пост заканчивается в\u00a016:58'],
+    };
+    for (const [locale, [both, begins, ends]] of Object.entries(want)) {
+      assertSame(await botMessages.getBotMessage(locale, 'fastTimes.both', { begins: '05:33', ends: '16:58' }), both, `${locale} both`);
+      assertSame(await botMessages.getBotMessage(locale, 'fastTimes.begins', { begins: '05:33' }), begins, `${locale} begins`);
+      assertSame(await botMessages.getBotMessage(locale, 'fastTimes.ends', { ends: '16:58' }), ends, `${locale} ends`);
+    }
+  });
+
+  await check('getHolidaysForDate: the fast\'s own title carries the note; no note, no change; another day\'s titles never', async () => {
+    const asara = new Date('2026-12-20T10:00:00Z');
+    const plain = await holidays.getHolidaysForDate(asara, 'he', IL);
+    assertSame(plain, ['עשרה בטבת'], 'no note');
+    assertSame(await holidays.getHolidaysForDate(asara, 'he', IL, 'הצום מסתיים ב-16:58'), ['עשרה בטבת (הצום מסתיים ב-16:58)'], 'with the note');
+    const chanukah = new Date('2026-12-08T10:00:00Z');
+    assertSame(await holidays.getHolidaysForDate(chanukah, 'he', IL, 'x'), await holidays.getHolidaysForDate(chanukah, 'he', IL), 'a day with no fast holiday');
+  });
+
+  await check('fastTimesFor: the person\'s clock gives the day list\'s marked instants; null on a day with no fast', async () => {
+    assert(clock.fastTimesFor, 'fastTimesFor is not exported');
+    const user = { id: 7, latitude: HARISH.latitude, longitude: HARISH.longitude, elevationM: 270, zmanimCommunity: 'sephardi' };
+    const times = await clock.fastTimesFor(user, IL, '2026-12-20');
+    const l = list(at(270), 'sephardi', '2026-12-20');
+    assertSame(times && { kind: times.kind, begins: times.begins?.toISOString() ?? null, ends: times.ends?.toISOString() ?? null }, { kind: 'daytime', begins: row(l, 'ALOT').at, ends: row(l, 'TZEIT_LECHUMRA').at }, 'Asara B\'Tevet');
+    assertSame(await clock.fastTimesFor(user, IL, '2026-12-21'), null, 'no fast');
+    const chabad = await clock.fastTimesFor({ ...user, zmanimCommunity: 'chabad' }, IL, '2026-12-20');
+    assertSame(chabad?.ends?.toISOString(), row(list(at(270), 'chabad', '2026-12-20'), 'TZEIT').at, 'Chabad ends at its nightfall');
+  });
+}
+
 async function main(): Promise<void> {
   if (!process.env[CHILD]) return runChildren();
   await taskOne();
+  await taskFour();
   let failed = 0;
   for (const r of results) {
     if (r.ok) console.log(`PASS ${r.name}`);

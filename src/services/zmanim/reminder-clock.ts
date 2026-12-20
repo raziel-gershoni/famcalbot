@@ -8,6 +8,7 @@
  *   zmanClockFor(user, zone)   the person's clock, or null where no place can be had at all
  *   zmanClockIfNeeded(...)     the same, only when something read has a zman rule (the caller's yes/no)
  *   candleLightingDaysFor(...) the days from a day on that the person lights candles (the rest-day blocks, day-list.ts lightsCandles)
+ *   fastTimesFor(user, zone, day) the fast a day holds and its times on the person's clock, for the summary
  *
  * Never throws: a failure is logged and captured, and read as no clock (the reminder is then shown at the
  * person's reminder time and the pass skips it, both logged).
@@ -16,6 +17,7 @@
 import { captureError } from '../../lib/error-capture';
 import type { ZmanClock, ZmanimInfo } from '../../lib/calendar-view/zman-spec';
 import type { PauseUser } from './pause';
+import type { FastTimes } from './day-list';
 
 export type { ZmanClock };
 
@@ -30,6 +32,22 @@ export async function zmanClockFor(user: ZmanUser, zone: string): Promise<ZmanCl
   } catch (error) {
     console.error(`[zmanim] could not build the zman clock of user ${user.id}:`, error);
     captureError(error, 'zmanim-clock', { user_id: user.id });
+    return null;
+  }
+}
+
+/**
+ * The fast `day` (yyyy-MM-dd in `zone`) holds and its times on the person's clock (spec
+ * docs/superpowers/specs/2026-12-20-fast-times-design.md): the same instants the day list marks. Null on a day with no fast,
+ * with no place to count from (logged), or on a failure (logged and captured): the summary then names the fast alone.
+ */
+export async function fastTimesFor(user: ZmanUser, zone: string, day: string): Promise<FastTimes | null> {
+  try {
+    const { buildFastTimes } = await import('./reminder-times');
+    return await buildFastTimes(user, zone, day);
+  } catch (error) {
+    console.error(`[fast-times] user ${user.id}: could not count the fast's times:`, error);
+    captureError(error, 'zmanim-fast-times', { user_id: user.id });
     return null;
   }
 }

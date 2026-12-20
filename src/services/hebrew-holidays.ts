@@ -268,11 +268,12 @@ export function nextHoliday(after: string, lang: string, maxDays: number = NEXT_
 /**
  * The holiday titles of the user's local day, for the summaries' prompt (no parasha: the daily
  * summary gets it on its own line, weekParashaFor). Async only because the caller (claude.ts)
- * awaits it.
+ * awaits it. `fastNote`: the fast's times in the bot's words (fast-note.ts, the person's clock),
+ * beside the fast's own title: "עשרה בטבת (הצום מסתיים ב-16:58)".
  */
-export async function getHolidaysForDate(date: Date, language: string, timezone: string): Promise<string[]> {
+export async function getHolidaysForDate(date: Date, language: string, timezone: string, fastNote?: string): Promise<string[]> {
   const day = date.toLocaleDateString('en-CA', { timeZone: timezone }); // en-CA gives yyyy-MM-dd
-  return summaryHolidays(day, day, language)[day]?.map(h => h.title) ?? [];
+  return summaryHolidays(day, day, language)[day]?.map(h => (fastNote && h.kind === 'fast' ? `${h.title} (${fastNote})` : h.title)) ?? [];
 }
 
 /**

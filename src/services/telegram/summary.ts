@@ -52,6 +52,8 @@ import { getMessagingService } from './bot';
 import { whatsAppDirect } from '../messaging/whatsapp-window';
 import { sendVoiceMessage } from './voice';
 import { isPaused } from '../zmanim/pause';
+import { fastTimesFor } from '../zmanim/reminder-clock';
+import { fastNoteOf } from '../zmanim/fast-note';
 import { denyOverTextLimit } from './text-limit';
 import { liveGoogleChoices } from '../../lib/google-state';
 import { deliveryPlatformFor, type DeliveryPlatform } from '../../lib/delivery-platform';
@@ -138,6 +140,18 @@ async function readSummaryEvents(
 }
 
 /**
+ * The fast's times for the summary of `day` (spec 2026-12-20-fast-times): the person's clock (fastTimesFor), the bot's words
+ * (bot.fastTimes, fast-note.ts). `{}` on a day with no fast or no place (fastTimesFor logs which), so the context is as before.
+ */
+async function fastNoteFor(user: Parameters<typeof fastTimesFor>[0] & { language?: string | null }, zone: string, day: string, daily: boolean): Promise<Pick<SummaryUserContext, 'fastNote'>> {
+  const fast = await fastTimesFor(user, zone, day);
+  const note = fast ? fastNoteOf(fast, zone, daily) : null;
+  if (!note) return {};
+  console.log(`[fast-times] user ${user.id}: ${fast?.kind} ${note.key} in the ${daily ? 'daily' : 'tomorrow'} summary`);
+  return { fastNote: await getBotMessage(user.language || 'en', `fastTimes.${note.key}`, note.params) };
+}
+
+/**
  * Builds one user's summary. `summaryDate` is the tomorrow flag (set: tomorrow). `opts`
  * comes from the callers (calendar home spec §3.1):
  * - `day`: the summary day. Unset, it is today's rule: the user's local date, plus one
@@ -213,6 +227,8 @@ export async function prepareSummaryForUser(
     daily: !summaryDate,
     // Only when Google's events are missing, so every other prompt stays as it is (A-19).
     ...(googleMissing ? { googleUnavailable: true } : {}),
+    // A fast day's times beside the fast's name (spec 2026-12-20-fast-times); only then, so every other prompt is unchanged.
+    ...(user.culture === 'jewish' ? await fastNoteFor(user, userTimezone, day, !summaryDate) : {}),
   };
 
   // Fetch week lookahead if enabled for tomorrow summary. The outage run reads its FamCal

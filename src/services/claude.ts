@@ -72,6 +72,11 @@ export interface SummaryUserContext {
    * knows, so a retry past midnight keeps its kind. Only the daily one names this week's parasha.
    */
   daily?: boolean;
+  /**
+   * The fast's times in the bot's words (spec 2026-12-20-fast-times, summary.ts): set only on a fast day with a place to
+   * count from; the holidays line then carries them beside the fast's name. Unset, the prompt is unchanged.
+   */
+  fastNote?: string;
 }
 
 /**
@@ -329,7 +334,7 @@ ${weatherData.tomorrow ? `Tomorrow: High ${weatherData.tomorrow.tempMax}°C, Low
   // (weekParashaFor says null there).
   let parasha: string | undefined;
   if (userContext?.culture === 'jewish') {
-    holidays = await getHolidaysForDate(date, language || 'en', timezone);
+    holidays = await getHolidaysForDate(date, language || 'en', timezone, userContext.fastNote);
     if (userContext.daily) {
       parasha = weekParashaFor(date, language || 'en', timezone) ?? undefined;
     }

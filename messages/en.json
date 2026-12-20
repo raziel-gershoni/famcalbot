@@ -1469,6 +1469,11 @@
     "nextweek": "Fetching next week events"
   },
   "bot": {
+    "fastTimes": {
+      "both": "the fast begins at {begins} and ends at {ends}",
+      "begins": "the fast begins at {begins}",
+      "ends": "the fast ends at {ends}"
+    },
     "profile": {
       "name": "ZeHayom",
       "shortDescription": "Your family’s day, in one place. Add events by voice, and get everyone’s day every morning.",
