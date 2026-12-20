@@ -48,7 +48,15 @@ for file in scripts/smoke-*.ts; do
   # For a macOS-only smoke, add: echo "SKIPPED $file: <reason>"; passed=$((passed + 1)); continue
   log=$(mktemp)
   if env "${ENV_ARGS[@]}" npx tsx "$file" >"$log" 2>&1; then
-    passed=$((passed + 1))
+    # A smoke that stopped before its checks did (a promise that never settled) exits 0 without its summary line:
+    # the last line must say passed, with no failure counted.
+    last=$(grep -v '^[[:space:]]*$' "$log" | tail -n 1)
+    if printf '%s' "$last" | grep -qi 'passed' && ! printf '%s' "$last" | grep -qE '(^|[^0-9])[1-9][0-9]* failed'; then
+      passed=$((passed + 1))
+    else
+      echo "FAILED $file (exit 0 without a passed summary: it stopped before its checks did)"
+      sed 's/^/    /' "$log"
+    fi
   else
     echo "FAILED $file"
     sed 's/^/    /' "$log"

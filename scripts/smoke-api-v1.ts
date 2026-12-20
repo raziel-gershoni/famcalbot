@@ -52,7 +52,8 @@ async function runChildren(): Promise<void> {
   let failed = 0;
   for (const { zone, code, text } of outputs) {
     process.stdout.write(`\n===== process TZ=${zone} =====\n${text.trimEnd()}\n`);
-    if (code !== 0) failed++;
+    // A run that stopped before its checks did (a promise that never settled) exits 0 with no summary line: a failure.
+    if (code !== 0 || !/^(\d+)\/\1 passed\b/m.test(text)) failed++;
   }
   process.stdout.write(`\n${ZONES.length - failed}/${ZONES.length} process zones passed (${ZONES.join(', ')})\n`);
   process.exit(failed === 0 ? 0 : 1);

@@ -55,7 +55,8 @@ async function runChildren(): Promise<void> {
   let failed = 0;
   for (const { zone, code, text } of outputs) {
     console.log(`\n===== process TZ=${zone} =====\n${text.trimEnd()}`);
-    if (code !== 0) failed++;
+    // A run that stopped before its checks did (a promise that never settled) exits 0 with no summary line: a failure.
+    if (code !== 0 || !/^(\d+)\/\1 passed\b/m.test(text)) failed++;
   }
   console.log(`\n${ZONES.length - failed}/${ZONES.length} process zones passed (${ZONES.join(', ')})`);
   process.exit(failed === 0 ? 0 : 1);
@@ -543,6 +544,21 @@ async function runChecks(): Promise<void> {
     assert(await pause.isPaused(user, minuteAfterSeaEnd) === true, 'with the height found, the minute the sea-level end let out is paused again');
   });
 
+  await check('a place with no height is counted again within the hour only for a set that counts from the height (Sephardi): an Ashkenazi or Chabad person\'s windows hold for the day', async () => {
+    resetWorld();
+    const ny = { latitude: 40.7127281, longitude: -74.0060152 };
+    const cache = () => (globalThis as unknown as { __pauseCache: Map<number, { until: number }> }).__pauseCache;
+    const noon = at('2026-10-30T16:00:00.000Z');
+    const dayEnd = Date.parse('2026-10-31T00:00:00.000Z');
+    for (const [id, community, hour] of [[42, 'sephardi', true], [43, 'ashkenazi', false], [44, 'chabad', false]] as [number, string, boolean][]) {
+      dbUsers.set(id, { id, location: 'New York', ...ny, elevationM: null });
+      const user = { ...person(id, 'America/New_York', { ...ny, elevationM: null }, { location: 'New York' }), zmanimCommunity: community };
+      await pause.isPaused(user, noon);
+      const until = cache().get(id)?.until;
+      assert(until === (hour ? noon.getTime() + 60 * 60_000 : dayEnd), `${community}: held until ${until === undefined ? 'nothing' : new Date(until).toISOString()}`);
+    }
+  });
+
   await check('no usable location: a person with no place at all, or a place the lookup does not find, is paused by the main city of their timezone (Asia/Jerusalem gives Jerusalem), and the fallback is logged once a day per person', async () => {
     resetWorld();
     const none = person(11, 'Asia/Jerusalem', null);
@@ -566,7 +582,7 @@ async function runChecks(): Promise<void> {
     assert(logs.some(l => l.includes('user 13 ') && /main city/.test(l)), `the fallback is logged: ${show(logs)}`);
   });
 
-  await check('the main cities: every city in the table is a hebcal classic city whose own zone is the key (Asia/Jerusalem is Jerusalem), a zone with none is not paused and is logged, and the Israel aliases map to Jerusalem', async () => {
+  await check('the main cities: every city in the table is a hebcal classic city whose own zone is the key (Asia/Jerusalem is Jerusalem), Jerusalem with its height and a stand-in abroad at sea level, a zone with none is not paused and is logged, and the Israel aliases map to Jerusalem', async () => {
     resetWorld();
     for (const [zone, city] of Object.entries(windows.MAIN_CITIES)) {
       const found = hebcal.Location.lookup(city);
@@ -577,6 +593,13 @@ async function runChecks(): Promise<void> {
     const jerusalem = windows.mainCityPlace('Asia/Jerusalem');
     assert(jerusalem !== null && Math.abs(jerusalem.latitude - 31.77) < 0.05 && jerusalem.timeZone === 'Asia/Jerusalem', `Jerusalem: ${show(jerusalem)}`);
     assert(windows.mainCityPlace('Asia/Kolkata') === null, 'no main city for Kolkata');
+    // The stand-in's height: Jerusalem's own in Israel; abroad the zone's main city stands at sea level, since a height
+    // abroad comes only from the person's place (spec 2026-12-20-heights-abroad), never hebcal's table (Denver 1636 m).
+    assert(jerusalem !== null && (jerusalem.elevationM ?? 0) > 500, `Jerusalem's height: ${show(jerusalem)}`);
+    for (const zone of ['America/Denver', 'America/New_York', 'Africa/Johannesburg']) {
+      const city = windows.mainCityPlace(zone);
+      assert(city !== null && city.elevationM === null, `${zone}'s stand-in has a height: ${show(city)}`);
+    }
     const stranger = person(14, 'Asia/Kolkata', null);
     assert(await pause.isPaused(stranger, at('2026-10-17T09:00:00.000Z')) === false, 'not paused: no place to count Shabbat from');
     assert(logs.some(l => l.includes('user 14 ') && l.includes('Asia/Kolkata')), `said so: ${show(logs)}`);

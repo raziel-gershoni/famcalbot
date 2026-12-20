@@ -130,12 +130,18 @@ const PUSH_SERVICE_PATH = /(https?:\/\/(?:[a-z0-9-]+\.)*(?:fcm\.googleapis\.com|
  * path already scrubbed is left as it is.
  */
 const GOOGLE_CALENDAR_ID_PATH = /(googleapis\.com\/calendar\/v3\/(?:calendars|users\/me\/calendarList))\/(?!\[scrubbed\])[^/?#\s"']+/gi;
+/**
+ * The height lookups abroad (spec 2026-12-20-heights-abroad §9): the height map's URL path names its 1° tile, and
+ * Wikidata's query names the town (entity=Q…). The host stays; a path already scrubbed is left as it is.
+ */
+const HEIGHT_MAP_PATH = /(https?:\/\/copernicus-dem-90m\.s3\.amazonaws\.com(?::\d+)?)\/(?!\[scrubbed\])[^\s?#"']+/gi;
+const WIKIDATA_ENTITY = /([?&])entity=Q\d+/gi;
 /** Request headers that carry a credential, lower-cased. */
 const SECRET_HEADERS = new Set(['x-telegram-init-data', 'cookie', 'authorization', 'x-telegram-bot-api-secret-token']);
 /** The same headers as span attribute names: http.request.header.<name>, '-' as '_'. */
 const SECRET_HEADER_ATTRIBUTE = /^http\.request\.header\.(x_telegram_init_data|cookie|authorization|x_telegram_bot_api_secret_token)(\..*)?$/;
 
-/** initData, the secret query values, a bot token, a push service's path and a Google calendar id scrubbed from a URL, a path or a description. */
+/** initData, the secret query values, a bot token, a push service's path, a Google calendar id, the height map's tile and a Wikidata town scrubbed from a URL, a path or a description. */
 function scrubSecrets(text: string): string {
   return text
     .replace(INIT_DATA_PARAM, `initData=${SCRUBBED}`)
@@ -148,7 +154,9 @@ function scrubSecrets(text: string): string {
     .replace(CONNECT_TOKEN, `w_${SCRUBBED}`)
     .replace(INVITE_PATH, `/invite/${SCRUBBED}`)
     .replace(PUSH_SERVICE_PATH, `$1/${SCRUBBED}`)
-    .replace(GOOGLE_CALENDAR_ID_PATH, `$1/${SCRUBBED}`);
+    .replace(GOOGLE_CALENDAR_ID_PATH, `$1/${SCRUBBED}`)
+    .replace(HEIGHT_MAP_PATH, `$1/${SCRUBBED}`)
+    .replace(WIKIDATA_ENTITY, `$1entity=${SCRUBBED}`);
 }
 
 /**
@@ -304,8 +312,8 @@ export function scrubServerTransaction<E extends ScrubbableEvent>(event: E): E {
   return event;
 }
 
-/** Outgoing requests whose query names the person's place: MET's forecast (lat, lon) and Nominatim (q). */
-const PLACE_QUERY_HOSTS = new Set(['api.met.no', 'nominatim.openstreetmap.org']);
+/** Outgoing requests whose query names the person's place: MET's forecast (lat, lon), Nominatim (q) and Wikidata (the town's entity). */
+const PLACE_QUERY_HOSTS = new Set(['api.met.no', 'nominatim.openstreetmap.org', 'www.wikidata.org']);
 
 /** The host of a breadcrumb's url, or '' when it is not a URL. */
 function breadcrumbHost(url: unknown): string {

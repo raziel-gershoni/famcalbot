@@ -22,7 +22,7 @@
 import { GeoLocation, HDate, HebrewCalendar, Zmanim, flags } from '@hebcal/core';
 import { addDaysToDate, localDate } from '../../utils/day-events';
 import { inIsrael } from '../../utils/locale-rules';
-import { fastZmanim, zmanimOfSet, zmanimSet, type FastKind, type Frame, type Round, type Rule, type ZmanKey, type ZmanimCommunity, type ZmanimSet } from './sets';
+import { countsFromHeight, fastZmanim, zmanimOfSet, zmanimSet, type FastKind, type Frame, type Round, type Rule, type ZmanKey, type ZmanimCommunity, type ZmanimSet } from './sets';
 
 /** Where a person is. `elevationM` null = not known: read as sea level. `timeZone` is their IANA zone. */
 export interface Place {
@@ -115,7 +115,7 @@ class Day {
     readonly set: ZmanimSet,
   ) {
     const hdate = hdateOf(day);
-    const useElevation = set.frame.kind === 'horizon' && set.frame.elevation === 'place';
+    const useElevation = countsFromHeight(set);
     // hebcal refuses a negative elevation (the Dead Sea); below sea level the horizon is sea level's.
     const elevation = useElevation ? Math.max(0, place.elevationM ?? 0) : 0;
     const location = new GeoLocation(null, place.latitude, place.longitude, elevation, place.timeZone);

@@ -58,7 +58,8 @@ async function runChildren(): Promise<void> {
   let failed = 0;
   for (const { zone, code, text } of outputs) {
     console.log(`\n===== process TZ=${zone} =====\n${text.trimEnd()}`);
-    if (code !== 0) failed++;
+    // A run that stopped before its checks did (a promise that never settled) exits 0 with no summary line: a failure.
+    if (code !== 0 || !/^(\d+)\/\1 passed\b/m.test(text)) failed++;
   }
   console.log(`\n${ZONES.length - failed}/${ZONES.length} process zones passed (${ZONES.join(', ')})`);
   process.exit(failed === 0 ? 0 : 1);
@@ -267,6 +268,8 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
 const HARISH_BOX = ['32.4418', '32.4818', '35.0255', '35.0655'];
 let answers: Answers;
 let heldNominatim: Promise<void> | null = null;
+/** While set, the height lookup abroad waits for it (a slow Wikidata or map read). */
+let heldAbroad: Promise<void> | null = null;
 /** Runs just before the next updateMany: a save that lands between the check and the write. */
 let beforeWrite: (() => void) | null = null;
 
@@ -332,6 +335,7 @@ function installStubs(): void {
   stub('src/services/zmanim/abroad-height.ts', {
     abroadHeight: async (found: Row, userId: number | null) => {
       abroadCalls.push({ found: { ...found }, userId });
+      if (heldAbroad) await heldAbroad;
       return abroadAnswer(found);
     },
   });
@@ -352,6 +356,7 @@ function resetWorld(): void {
   requests.length = 0;
   captured.length = 0;
   heldNominatim = null;
+  heldAbroad = null;
   beforeWrite = null;
   heightReads.length = 0;
   terrain = points => 265 + points.length;
@@ -824,6 +829,7 @@ async function runChecks(): Promise<void> {
   const place = require('../src/services/zmanim/place') as { // eslint-disable-line @typescript-eslint/no-require-imports
     elevationGrid: (centre: { latitude: number; longitude: number }, box: [number, number, number, number] | null) => Array<{ latitude: number; longitude: number }>;
     saveUserPlace: (userId: number, location: string) => Promise<{ latitude: number; longitude: number; elevationM: number | null; timeZone: string | null; heightSource: string | null; heightRetry: boolean } | null>;
+    savePlaceNow?: (userId: number, location: string) => Promise<{ latitude: number; longitude: number; elevationM: number | null } | null>;
     ensureUserCoordinates: (user: PlaceUserRow, options?: { background?: boolean }) => Promise<{ latitude: number; longitude: number; elevationM: number | null } | null>;
     retryMissingElevation: (user: PlaceUserRow) => void;
     getUserPlace: (user: PlaceUserRow) => Promise<Place | null>;
@@ -1181,6 +1187,59 @@ async function runChecks(): Promise<void> {
     userRow(63, 'Harish, Israel');
     await place.saveUserPlace(63, 'Harish, Israel');
     assert(nRequests() === 3 && fillWaits.length === 1, `the Settings save waited: ${show(fillWaits)}`);
+  });
+
+  await check('a save from Settings (savePlaceNow) is a fill of its own: not queued, joined by a read meanwhile (one lookup), and its outcome remembered (a clean "no height" is not looked up again)', async () => {
+    resetWorld();
+    let release = () => {};
+    heldNominatim = new Promise<void>(resolve => { release = resolve; });
+    const row = userRow(66, 'Harish, Israel');
+    let save: Promise<unknown> = Promise.resolve();
+    let read: Promise<unknown> = Promise.resolve();
+    try {
+      assert(typeof place.savePlaceNow === 'function', 'no savePlaceNow');
+      save = place.savePlaceNow!(66, 'Harish, Israel');
+      await settleMicrotasks();
+      read = place.ensureUserCoordinates({ ...row });
+      await settleMicrotasks();
+    } finally {
+      release();
+    }
+    const [saved, got] = await Promise.all([save, read]);
+    assert(nRequests() === 1 && fillWaits.length === 0, `a read during the Settings save looked up again: ${nRequests()} requests, waits ${show(fillWaits)}`);
+    assert((saved as Row | null)?.elevationM === 290 && (got as Row | null)?.elevationM === 290, `both have the place: ${show({ saved, got })}`);
+
+    resetWorld();
+    answers.nominatim = () => NEW_YORK_HIT();
+    abroadAnswer = () => ({ metres: null, source: null, failed: false });
+    userRow(67, 'New York');
+    await place.savePlaceNow!(67, 'New York');
+    place.retryMissingElevation({ ...users.get(67)! } as never);
+    await settleMicrotasks();
+    assert(nRequests() === 1 && abroadCalls.length === 1, `a clean none from Settings was looked up again: ${nRequests()} requests, ${abroadCalls.length} height lookups`);
+  });
+
+  await check('the queue holds a fill only through its place lookup (Nominatim\'s request): a slow height lookup abroad does not hold the next person\'s fill', async () => {
+    resetWorld();
+    let release = () => {};
+    heldAbroad = new Promise<void>(resolve => { release = resolve; });
+    // The first place lookup finds New York (abroad: its height is held), the second Harish.
+    let lookups = 0;
+    const harish = answers.nominatim;
+    answers.nominatim = () => (lookups++ === 0 ? NEW_YORK_HIT({ wikidata: 'Q60' }) : harish());
+    const a = userRow(64, 'New York');
+    const b = userRow(65, 'Harish, Israel');
+    try {
+      void place.ensureUserCoordinates({ ...a }, { background: true });
+      void place.ensureUserCoordinates({ ...b }, { background: true });
+      await backgroundDone(65, 'Harish, Israel');
+      assert(nRequests() === 2 && users.get(65)!.latitude !== null && abroadCalls.length === 1, `the second fill waited for the first one's height: ${nRequests()} requests, Harish ${show(users.get(65)!.latitude)}, ${abroadCalls.length} height lookups abroad`);
+      assert(users.get(64)!.latitude === null, 'the first fill saved before its height was read');
+    } finally {
+      release();
+    }
+    await backgroundDone(64, 'New York');
+    assert(users.get(64)!.latitude !== null && users.get(64)!.elevationM === 51, `the first then saved with its height: ${show(users.get(64))}`);
   });
 
   await check('getUserPlace gives a Place with no height at once for a row in Israel that lacks it and looks the height up in the background; the pause\'s windows and the clock then read it', async () => {

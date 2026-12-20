@@ -14,8 +14,8 @@
  *
  * The Sephardi set follows Zmanei Yosef in Israel (the Ohr HaChaim calendar of Rav Ovadia Yosef),
  * read from the research report's formulas (never copied code): the hour runs from the elevation
- * sunrise to the elevation sunset, dawn and nightfall are halachic minutes, and abroad the same
- * formulas run at sea level. The Ashkenazi set is the Israeli luach's: sea level, degrees for
+ * sunrise to the elevation sunset and dawn and nightfall are halachic minutes, abroad too, from the
+ * place's own height (spec 2026-12-20-heights-abroad). The Ashkenazi set is the Israeli luach's: sea level, degrees for
  * dawn and nightfall. The Chabad set is the Baal HaTanya's: the day runs from netz amiti (the sun
  * 1.583 degrees below the horizon) to shkiah amitis, and the sea-level sunrise and sunset are only
  * shown.
@@ -283,12 +283,17 @@ export function zmanimSet(community: ZmanimCommunity): ZmanimSet {
   return SETS[community];
 }
 
+/** Whether a set counts sunrise and sunset from the place's height (Sephardi); the others are at sea level or by angle. */
+export function countsFromHeight(set: ZmanimSet): boolean {
+  return set.frame.kind === 'horizon' && set.frame.elevation === 'place';
+}
+
 /**
  * Where to look for a zman the reader's own set lacks, nearest first. A reminder by a zman is written under
  * the writer's set (src/services/zmanim/spec.ts offeredIn) but read under each recipient's, and the sets do not
  * hold the same zmanim: Ashkenazi and Chabad have neither plag of the Sephardi luach nor its stricter nightfall,
  * Chabad has no Magen Avraham, Sephardi has no GRA plag. Sea-level sets stand nearer to each other than to the
- * Sephardi one, which cuts its day at the elevation in Israel.
+ * Sephardi one, which cuts its day at the place's height.
  */
 const NEAREST_SETS: Record<ZmanimCommunity, ZmanimCommunity[]> = {
   sephardi: ['ashkenazi', 'chabad'],

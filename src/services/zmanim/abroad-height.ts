@@ -93,7 +93,8 @@ export async function abroadHeight(found: FoundPlace, userId: number | null): Pr
   }
 
   try {
-    const metres = await heightAtPoint({ latitude: found.latitude, longitude: found.longitude });
+    const read = await heightAtPoint({ latitude: found.latitude, longitude: found.longitude });
+    const metres = read === null ? null : inRange(read);
     if (metres !== null) return { metres, source: 'copernicus', failed: false };
   } catch (error) {
     failed = true;

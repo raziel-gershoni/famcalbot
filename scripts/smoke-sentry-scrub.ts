@@ -312,7 +312,7 @@ async function main() {
     assert(offenders.length === 0, offenders.join('; '));
   });
 
-  await check('#11 an outgoing request to the forecast or to the place lookup loses its query in the breadcrumb (it holds the person\'s coordinates, or the place\'s name); the same breadcrumb of another host, and the rest of these, are kept', async () => {
+  await check('#11 an outgoing request to the forecast or to the place lookup loses its query in the breadcrumb (it holds the person\'s coordinates, or the place\'s name), Wikidata\'s its query (the town) and the height map\'s its path (the tile); the same breadcrumb of another host, and the rest of these, are kept', async () => {
     const { scrubServerBreadcrumb } = await load('src/lib/sentry-scrub.ts');
     const crumb = (url: string, query: string) => ({ category: 'http', type: 'http', data: { url, 'http.method': 'GET', 'http.query': query, status_code: 200 } });
     const met = scrubServerBreadcrumb(crumb('https://api.met.no/weatherapi/locationforecast/2.0/complete', '?lat=32.09&lon=34.78'));
@@ -322,6 +322,13 @@ async function main() {
       assert(!JSON.stringify(c).match(/32\.09|34\.78|Tel|lat=|q=/), `${label} breadcrumb still has the place: ${show(c)}`);
     }
     assert(met.data.url === 'https://api.met.no/weatherapi/locationforecast/2.0/complete' && met.data['http.method'] === 'GET' && met.data.status_code === 200, `the rest of MET's breadcrumb: ${show(met)}`);
+    // The height lookups abroad (spec 2026-12-20-heights-abroad §9): Wikidata's query names the town (entity=Q…), and the
+    // height map's path names its 1° tile; both lose them, the hosts stay.
+    const wikidata = scrubServerBreadcrumb(crumb('https://www.wikidata.org/w/api.php', '?action=wbgetclaims&entity=Q60&property=P2044&format=json'));
+    const tile = 'Copernicus_DSM_COG_30_N40_00_W075_00_DEM';
+    const bucket = scrubServerBreadcrumb(crumb(`https://copernicus-dem-90m.s3.amazonaws.com/${tile}/${tile}.tif`, ''));
+    assert(!JSON.stringify(wikidata).match(/Q60|entity/) && wikidata.data.url === 'https://www.wikidata.org/w/api.php', `the Wikidata breadcrumb still names the town: ${show(wikidata)}`);
+    assert(!JSON.stringify(bucket).match(/N40|W075|Copernicus_DSM/) && String(bucket.data.url).startsWith('https://copernicus-dem-90m.s3.amazonaws.com/'), `the height map's breadcrumb still names the tile: ${show(bucket)}`);
     const other = scrubServerBreadcrumb(crumb('https://example.test/path', '?page=2'));
     assert(other.data['http.query'] === '?page=2', `another host lost its query: ${show(other)}`);
     const telegram = scrubServerBreadcrumb(crumb('https://api.telegram.org/bot123456789:AAE-x_Yz/sendMessage', ''));

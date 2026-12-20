@@ -49,10 +49,13 @@ stub('src/lib/error-capture.ts', {
 });
 
 const requests: { url: string; headers: Record<string, string> }[] = [];
+/** Every URL the run asked, never cleared: Sentry keeps a breadcrumb of each outgoing request. */
+const everyUrl: string[] = [];
 let serve: (url: string, headers: Record<string, string>) => Response | Error = () => new Error('no scenario');
 globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   const headers = Object.fromEntries(new Headers(init?.headers).entries());
   requests.push({ url: String(input), headers });
+  everyUrl.push(String(input));
   const answer = serve(String(input), headers);
   if (answer instanceof Error) throw answer;
   return answer;
@@ -94,6 +97,11 @@ async function main(): Promise<void> {
 
   // ============ The map reader (the real module) ============
   const world = require('../src/services/zmanim/world-heights') as World; // eslint-disable-line @typescript-eslint/no-require-imports
+  const geotiffLoaded = () => Object.keys(require.cache).some(file => file.includes(`${path.sep}node_modules${path.sep}geotiff${path.sep}`));
+
+  await check('the map library (geotiff) loads on the first map read, not with the module: the pause, the clock and the summaries import this file, and a library that cannot load is then one failed map step', () => {
+    assert(!geotiffLoaded(), 'geotiff was loaded with world-heights');
+  });
 
   await check('the GLO-90 tile of a point: whole degrees down, N/S and E/W, two and three digits (New York is in W075, Rio in S23 W044)', () => {
     const name = world.glo90TileName;
@@ -224,12 +232,18 @@ async function main(): Promise<void> {
     assert(captured.length === 1 && captured[0].context === 'zmanim-elevation' && show(captured[0].extra).includes('"step":"wikidata"') && show(captured[0].extra).includes('"user_id":7'), show(captured));
   });
 
-  await check('a map with no height there (sea, no tile) after no official height: none, and no failure (nothing to retry)', async () => {
+  await check('a map with no height there (sea, no tile, or outside -500..9000 m) after no official height: none, and no failure (nothing to retry)', async () => {
     reset();
     mapAnswer = async () => null;
     const out = await abroad.abroadHeight({ ...NY }, 7);
     assert(show(out) === show({ metres: null, source: null, failed: false }), show(out));
     assert(captured.length === 0, show(captured));
+    // The one range rule at every step (-500..9000 m): a map value outside it is none too, and a whole metre inside it.
+    for (const [value, want] of [[9500, null], [-700, null], [8999.6, 9000]] as [number, number | null][]) {
+      mapAnswer = async () => value;
+      const got = await abroad.abroadHeight({ ...NY }, 7);
+      assert(got.metres === want && got.failed === false, `the map's ${value}: ${show(got)}`);
+    }
   });
 
   await check('every step failing: none, failed (retried later), each failure captured once', async () => {
@@ -242,8 +256,15 @@ async function main(): Promise<void> {
     assert(show(captured.map(c => (c.extra as Row).step)) === show(['wikidata', 'map']), show(captured));
   });
 
-  await check('no console line or captured message holds the place: its coordinates, its tile or its Wikidata id', () => {
-    const leaks = [...lines, ...captured.map(c => `${c.message} ${show(c.extra)}`)].filter(line => /40\.71|74\.00|N40|W075|Q60\b/.test(line));
+  await check('no console line, captured message or Sentry breadcrumb of a request holds the place: its coordinates, its tile or its Wikidata id', () => {
+    const { scrubServerBreadcrumb } = require('../src/lib/sentry-scrub') as typeof import('../src/lib/sentry-scrub'); // eslint-disable-line @typescript-eslint/no-require-imports
+    // The breadcrumb Sentry's fetch integration records: the URL without its query, and the query apart.
+    const crumbs = everyUrl.map(u => {
+      const url = new URL(u);
+      return show(scrubServerBreadcrumb({ category: 'http', type: 'http', data: { url: `${url.origin}${url.pathname}`, 'http.query': url.search, 'http.method': 'GET' } }));
+    });
+    assert(everyUrl.some(u => u.includes('wikidata')) && everyUrl.some(u => u.includes('W075')), `the run asked both hosts: ${show(everyUrl)}`);
+    const leaks = [...lines, ...captured.map(c => `${c.message} ${show(c.extra)}`), ...crumbs].filter(line => /40\.71|74\.00|N40|W075|Q60\b/.test(line));
     assert(leaks.length === 0, `leaks: ${show(leaks)}`);
   });
 
@@ -254,6 +275,10 @@ async function main(): Promise<void> {
       const list = (m.legal.privacy.sections.processors.blocks[1] as unknown[]).filter((x): x is string => typeof x === 'string');
       assert(list.some(x => x.startsWith('**Wikidata (') && x.includes('Wikidata')), `${lang}: no Wikidata line`);
       assert(list.some(x => x.startsWith('**Amazon Web Services:**') && /100/.test(x)), `${lang}: no Amazon Web Services line`);
+      // The map is read when no official height could be read: none, or a Wikidata step that failed (the chain moves on).
+      const aws = list.find(x => x.startsWith('**Amazon Web Services:**')) as string;
+      const READ = { en: 'no official height of its town could be read', he: 'גובה רשמי שאפשר לקרוא', ru: 'получить не\u00a0удалось' } as Record<string, string>;
+      assert(aws.includes(READ[lang]), `${lang}: the Amazon line says when the map is read: ${aws}`);
       const only = (m.legal.privacy.sections.processors.blocks[3] as string[]).find(x => x.includes('MET Norway'));
       assert(only && only.includes('Wikidata') && only.includes('Amazon Web Services'), `${lang}: "only what's listed" ${show(only)}`);
       assert(typeof m.zmanimSite.sources.wikidata === 'string' && m.zmanimSite.sources.wikidata.includes('<link>Wikidata</link>'), `${lang}: the zmanim pages' Wikidata line`);

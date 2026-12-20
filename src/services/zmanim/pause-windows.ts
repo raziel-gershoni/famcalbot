@@ -18,8 +18,8 @@
 
 import { Location } from '@hebcal/core';
 import { resolveUserTimezone } from '../../lib/timezone';
-import { DEFAULT_COMMUNITY, isCommunity, type ZmanimCommunity } from './sets';
-import { shabbatYomTovWindows, type Place } from './compute';
+import { DEFAULT_COMMUNITY, countsFromHeight, isCommunity, zmanimSet, type ZmanimCommunity } from './sets';
+import { inIsrael, shabbatYomTovWindows, type Place } from './compute';
 import { getUserPlace, type PlaceUser } from './place';
 import type { PauseUser } from './pause';
 
@@ -64,12 +64,16 @@ export const MAIN_CITIES: Record<string, string> = {
   'Australia/Melbourne': 'Melbourne',
 };
 
-/** The Place of a zone's main city (under the person's own zone name), or null where the zone has none. */
+/**
+ * The Place of a zone's main city (under the person's own zone name), or null where the zone has none. In Israel it has
+ * Jerusalem's height; abroad it stands at sea level: a height abroad comes only from the person's own place
+ * (spec 2026-12-20-heights-abroad), never from hebcal's table, which knows nothing of where the person really is.
+ */
 export function mainCityPlace(zone: string): Place | null {
   const name = MAIN_CITIES[zone];
   const city = name ? Location.lookup(name) : undefined;
   if (!city) return null;
-  return { latitude: city.getLatitude(), longitude: city.getLongitude(), elevationM: city.getElevation(), timeZone: zone };
+  return { latitude: city.getLatitude(), longitude: city.getLongitude(), elevationM: inIsrael(zone) ? city.getElevation() : null, timeZone: zone };
 }
 
 interface Cached {
@@ -111,9 +115,10 @@ async function compute(user: PauseUser, at: Date, community: ZmanimCommunity, da
   const endOfDay = (day + 1) * DAY_MS;
   let place = await getUserPlace(placeUser);
   let until = endOfDay;
-  // A place with no height may be being looked up again (getUserPlace): the windows are counted again within the hour,
-  // with the height if it was found, instead of holding the sea-level ones for the day.
-  if (place && place.elevationM === null) until = Math.min(endOfDay, at.getTime() + HOUR_MS);
+  // A place with no height may be being looked up again (getUserPlace): for a set that counts from the height, the
+  // windows are counted again within the hour, with the height if it was found, instead of holding the sea-level ones
+  // for the day. The other sets' windows do not move with it.
+  if (place && place.elevationM === null && countsFromHeight(zmanimSet(community))) until = Math.min(endOfDay, at.getTime() + HOUR_MS);
   if (!place) {
     const zone = await resolveUserTimezone(placeUser);
     place = mainCityPlace(zone);

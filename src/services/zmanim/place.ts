@@ -106,9 +106,12 @@ export function fetchHighestElevation(points: Coordinates[], userId: number): nu
  * lookup, and the older can land last). A failed elevation leaves it null; a failed zone leaves
  * the cached one as it is. Null when the place is not found or was changed meanwhile; throws
  * only what the database or Redis throws.
+ *
+ * `paced` (the lazy fills): the place lookup waits its turn in the fill queue, one Nominatim request at a time and
+ * FILL_GAP_MS apart; the height and the write that follow run outside it. A save from Settings is not paced.
  */
-export async function saveUserPlace(userId: number, location: string): Promise<SavedPlace | null> {
-  const resolved = await resolveLocation(location);
+export async function saveUserPlace(userId: number, location: string, options: { paced?: boolean } = {}): Promise<SavedPlace | null> {
+  const resolved = await (options.paced ? inFillQueue(() => resolveLocation(location)) : resolveLocation(location));
   if (!resolved) {
     console.warn(`[zmanim] no coordinates for user ${userId}: the lookup found no place`);
     return null;
@@ -149,7 +152,8 @@ function hasCoordinates(user: Pick<PlaceUser, 'latitude' | 'longitude'>): user i
  * instances), keyed `${userId}|${location}`: the ones running, the ones that found a place (so a
  * caller holding the user as it was before the fill gets it without another lookup), when
  * each that found nothing last tried, the places saved with no height where no later lookup would find one (every step
- * answered and none had a height, or a place at sea), and the queue the fills run in: one at a time, FILL_GAP_MS apart.
+ * answered and none had a height, or a place at sea), and the queue the fills' place lookups run in: one Nominatim
+ * request at a time, FILL_GAP_MS apart (its usage policy).
  */
 interface FillState {
   running: Map<string, Promise<(Coordinates & { elevationM: number | null }) | null>>;
@@ -169,7 +173,7 @@ export function __useFillPacingForTests(seam: { sleep?: (ms: number) => Promise<
 }
 const pause = (ms: number): Promise<void> => (shared.__zmanimFillPacingForTests?.sleep ?? (wait => new Promise<void>(resolve => setTimeout(resolve, wait))))(ms);
 
-/** Runs `task` after every fill queued before it, at least FILL_GAP_MS after the last one started. */
+/** Runs `task` (a fill's place lookup) after every one queued before it, at least FILL_GAP_MS after the last one started. */
 function inFillQueue<T>(task: () => Promise<T>): Promise<T> {
   const run = fills.queue.then(async () => {
     const wait = fills.lastStartedAt + FILL_GAP_MS - performance.now();
@@ -181,7 +185,7 @@ function inFillQueue<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** What the lookups give a place: its coordinates and highest ground (null where the map had none or could not be read, and abroad). */
+/** What the lookups give a place: its coordinates and height (null where none was found or it could not be read). */
 type FilledPlace = Coordinates & { elevationM: number | null };
 
 /** The key of a person and their place name in the lazy fills (a row from a cache that predates the columns may lack the name). */
@@ -189,34 +193,51 @@ const fillKey = (user: Pick<PlaceUser, 'id' | 'location'>): string => `${user.id
 
 /**
  * Starts the lookup that saves `location` on the user (saveUserPlace), shared by every caller that needs it: one at a
- * time per person and place, in the fill queue, its outcome remembered for the process. A place saved without a height
+ * time per person and place, its place lookup paced in the fill queue, its outcome remembered for the process. A place saved without a height
  * is marked as tried, so the height's retry (retryMissingElevation) waits an hour after a lookup that failed to find it,
  * or as not worth a retry, when every step answered and none had one (or the place is at sea).
  */
-function startFill(userId: number, location: string, key: string): Promise<FilledPlace | null> {
-  const fill = inFillQueue(() => saveUserPlace(userId, location))
+function startFill(userId: number, location: string, key: string, paced = true): Promise<SavedPlace | null> {
+  const save = saveUserPlace(userId, location, { paced })
     .then(saved => {
       if (!saved) {
         fills.failedAt.set(key, performance.now());
         return null;
       }
-      const place = { latitude: saved.latitude, longitude: saved.longitude, elevationM: saved.elevationM };
-      fills.filled.set(key, place);
-      if (place.elevationM === null && !saved.heightRetry) fills.noHeightRetry.add(key);
+      fills.filled.set(key, { latitude: saved.latitude, longitude: saved.longitude, elevationM: saved.elevationM });
+      if (saved.elevationM === null && !saved.heightRetry) fills.noHeightRetry.add(key);
       else fills.noHeightRetry.delete(key);
-      if (place.elevationM === null) fills.failedAt.set(key, performance.now());
-      return place;
+      if (saved.elevationM === null) fills.failedAt.set(key, performance.now());
+      return saved;
     })
     .catch(error => {
       captureError(error, 'zmanim-place-fill', { service: 'zmanim', user_id: userId }, 'warning');
       fills.failedAt.set(key, performance.now());
       return null;
-    })
+    });
+  const fill = save
+    .then(saved => (saved ? { latitude: saved.latitude, longitude: saved.longitude, elevationM: saved.elevationM } : null))
     .finally(() => {
       fills.running.delete(key);
     });
   fills.running.set(key, fill);
-  return fill;
+  return save;
+}
+
+/**
+ * A place the person saved in Settings, looked up and saved at once (not paced: it answers the person's own save), as a
+ * fill of its own: a read meanwhile joins it instead of asking again, and its outcome is remembered like a lazy fill's
+ * (a clean "no height" is not looked up again, a failed lookup waits its hour). Never throws: a failure is captured
+ * and reads as null.
+ */
+export function savePlaceNow(userId: number, location: string): Promise<SavedPlace | null> {
+  const name = location.trim();
+  const key = `${userId}|${name}`;
+  // A new save starts the place afresh: what an earlier save of the same name found or missed no longer holds.
+  fills.filled.delete(key);
+  fills.failedAt.delete(key);
+  fills.noHeightRetry.delete(key);
+  return startFill(userId, name, key, false);
 }
 
 /**
@@ -247,8 +268,8 @@ export async function ensureUserCoordinates(user: PlaceUser, options: { backgrou
   if (running) return options.background ? null : running;
 
   console.log(`[zmanim] user ${user.id} has a place name and no coordinates: filling them in, once`);
-  const fill = startFill(user.id, location, key);
-  return options.background ? null : fill;
+  void startFill(user.id, location, key);
+  return options.background ? null : (fills.running.get(key) ?? null);
 }
 
 /**

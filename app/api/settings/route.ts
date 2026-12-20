@@ -5,7 +5,7 @@ import { verifyUserAuth } from '@/src/lib/api-auth';
 import { captureError } from '@/src/lib/error-capture';
 import { setUserMenuButton } from '@/src/services/telegram';
 import { syncReminderCacheEntry } from '@/src/services/reminder-cache';
-import { saveUserPlace } from '@/src/services/zmanim/place';
+import { savePlaceNow } from '@/src/services/zmanim/place';
 import { trackActivityAsync } from '@/src/services/analytics-service';
 import { changedSettingFields } from '@/src/lib/settings-changes';
 import { canReceiveReminderPings } from '@/src/services/native-reminders/support';
@@ -151,15 +151,16 @@ export async function POST(request: NextRequest) {
     // Another community's set moves every reminder by zman to other times: the same wake.
     if (isCommunity(zmanimCommunity) && zmanimCommunity !== auth.user.zmanimCommunity) invalidateDueGate();
 
-    // The lookup runs after the response, so the save answers at once. saveUserPlace is the one writer of
-    // the coordinates and the highest ground, and it moves the cached zone with them. The reminder cache holds
+    // The lookup runs after the response, so the save answers at once. savePlaceNow runs saveUserPlace, the one writer
+    // of the coordinates and the height, as a fill of its own (a read meanwhile joins it; its outcome is remembered),
+    // and it moves the cached zone with them. The reminder cache holds
     // the place the Shabbat and Yom Tov pause counts from (the 5-minute alert run reads no database), so the
     // lookup's place goes into the cache entry now, not at the next hourly sync.
     if (locationChanged) {
       const id = auth.user.id;
       after(async () => {
         try {
-          const saved = await saveUserPlace(id, newLocation);
+          const saved = await savePlaceNow(id, newLocation);
           // The row as it is now (a later save may have changed other settings since this one)
           const fresh = saved ? await getUserById(id) : null;
           if (fresh) await syncReminderCacheEntry(fresh);
