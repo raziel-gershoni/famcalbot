@@ -1012,11 +1012,8 @@ export async function handleWhatsAppWebhook(
 
     // Handle settings/setup command — send magic link
     if (lowerText === 'settings' || lowerText === 'setup') {
-      const { generateMagicLink } = await import('./magic-link');
-      const link = await generateMagicLink(user.id, locale);
-      await waService.sendMessage(from, wa.settingsPrompt || 'Open your settings:', {
-        whatsappUrlButton: { text: wa.settingsButton || 'Open Settings', url: link },
-      });
+      const { sendWhatsAppSettingsLink } = await import('./whatsapp-settings-link');
+      await sendWhatsAppSettingsLink(from, user);
       res.status(200).json({ ok: true });
       return;
     }

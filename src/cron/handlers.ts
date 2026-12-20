@@ -499,7 +499,6 @@ export async function handleSetupReminders(): Promise<CronResult> {
 
   const results: ReminderResult[] = [];
   const { getMessagingService } = await import('../services/telegram');
-  const { getWhatsAppService } = await import('../services/messaging/factory');
   const { MessageFormat } = await import('../services/messaging/types');
   const tgService = getMessagingService();
 
@@ -522,13 +521,11 @@ export async function handleSetupReminders(): Promise<CronResult> {
       });
     }
 
-    // WA-only users: send template notification only (no free-form — reminders are TG-focused)
+    // WA-only users: the settings link while their WhatsApp window is open, else the Settings template
     const waChatId = user.whatsappPhone || user.whatsappBsuid;
     if (waChatId && !user.telegramId) {
-      const { buildWhatsAppTemplate } = await import('../services/messaging/whatsapp-template');
-      const template = buildWhatsAppTemplate(user.language || 'en', 'settings');
-      const waService = getWhatsAppService();
-      await waService.sendMessage(waChatId, '', { whatsappTemplate: template });
+      const { sendWhatsAppSettingsNotice } = await import('../services/whatsapp-settings-link');
+      await sendWhatsAppSettingsNotice(user, waChatId);
     }
 
     // Mark this attempt as sent in Redis

@@ -10,7 +10,7 @@
 import { acceptInvite, PairingError, type PairingErrorCode } from '../pairing-service';
 import { prisma } from '../../utils/prisma';
 import { getMessagingService as getMessagingServiceByPlatform, MessagingPlatform, MessageFormat, type IMessagingService } from '../messaging';
-import { buildWhatsAppTemplate } from '../messaging/whatsapp-template';
+import { sendWhatsAppSettingsNotice } from '../whatsapp-settings-link';
 import { getMessagingService } from './bot';
 import { normalizeLocale, type Locale } from '../../utils/locale';
 import { captureError } from '../../lib/error-capture';
@@ -161,8 +161,7 @@ export async function notifyInviterOfAccept(inviterUserId: number, acceptorName:
       return;
     }
     if (platform === MessagingPlatform.WHATSAPP) {
-      const whatsappTemplate = buildWhatsAppTemplate(normalizeLocale(inviter.language), 'settings');
-      await service.sendMessage(inviterChatId, '', { whatsappTemplate });
+      await sendWhatsAppSettingsNotice({ id: inviterUserId, language: normalizeLocale(inviter.language) }, String(inviterChatId));
       return;
     }
     const message = pairCopy(inviter.language).acceptedNotification(escapeHtml(acceptorName));

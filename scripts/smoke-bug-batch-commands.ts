@@ -208,6 +208,12 @@ const generated: string[] = [];
 const marks: { userId: number; type: string }[] = [];
 const unreachable: number[] = [];
 const voiceSent: string[] = [];
+/** The chat each voice note went to. */
+const voiceChats: string[] = [];
+/** What a tap on Weather ran: the chat and the platform. */
+const weatherCalls: { chatId: unknown; platform: string }[] = [];
+/** The person has no calendar (the weather-only summary). */
+let noCalendars = false;
 const created: Row[] = [];
 let templateFails = false;
 /** The plan lacks voice summaries. */
@@ -268,7 +274,8 @@ function reset() {
   for (const k of Object.keys(DB)) delete DB[k];
   redisStore.clear();
   failing.clear();
-  for (const list of [sent, logs, captured, tracked, usage, generated, marks, unreachable, voiceSent, created]) list.length = 0;
+  for (const list of [sent, logs, captured, tracked, usage, generated, marks, unreachable, voiceSent, voiceChats, weatherCalls, created]) list.length = 0;
+  noCalendars = false;
   templateFails = false;
   voiceDenied = false;
   pausedIds = new Set();
@@ -349,7 +356,7 @@ Object.assign(stubs, {
       },
     }),
   [`${SRC}/services/calendar-provider/index.ts`]: {
-    getCalendarAssignmentsForUser: async () => [{ calendarId: 'native:home1', labels: ['yours'], name: 'Home', color: '#039BE5' }],
+    getCalendarAssignmentsForUser: async () => (noCalendars ? [] : [{ calendarId: 'native:home1', labels: ['yours'], name: 'Home', color: '#039BE5' }]),
     hasUsableCalendar: async () => true,
     createCalendarFor: async (_user: unknown, event: { calendarId?: string }) => event.calendarId ?? 'native:home1',
     providerForCalendar: () => ({
@@ -366,10 +373,28 @@ Object.assign(stubs, {
     formatDateHeader: () => 'Date header',
   },
   [`${SRC}/services/telegram/voice.ts`]: {
-    sendVoiceMessage: async (_chatId: unknown, text: string) => { voiceSent.push(text); },
+    sendVoiceMessage: async (chatId: unknown, text: string) => { voiceSent.push(text); voiceChats.push(String(chatId)); },
     sendWeeklyVoiceMessage: async () => undefined,
   },
   [`${SRC}/services/kid-name-detection.ts`]: { sendKidNameFollowUp: async () => undefined },
+  // The weather-only summary: a forecast with nothing to warn about, and what a tap on Weather runs
+  [`${SRC}/services/weather/geocoding.ts`]: { getTimezone: async () => 'Asia/Jerusalem' },
+  [`${SRC}/services/weather/forecast.ts`]: {
+    fetchWeather: async () => ({
+      current: { temperature: 18, feelsLike: 17, weatherCode: 0, windSpeed: 5, windDirection: 0 },
+      today: { tempMax: 20, tempMin: 12 },
+      tomorrow: null,
+      daily: [],
+    }),
+    describeWeather: () => 'clear',
+    getWindDirectionLabel: () => 'N',
+  },
+  [`${SRC}/services/weather/rain.ts`]: { rainPhrase: () => 'no rain' },
+  [`${SRC}/services/weather/sharav.ts`]: { detectSharav: () => [] },
+  [`${SRC}/services/weather/air-quality.ts`]: { fetchAirQuality: async () => null },
+  [`${SRC}/services/weather/dust-storm.ts`]: { detectDustStorm: () => [] },
+  [`${SRC}/services/telegram/commands.ts`]: (real: Record<string, unknown>) =>
+    fakeOver(real, { handleWeatherCommand: async (chatId: unknown, _userId: unknown, platform: string) => { weatherCalls.push({ chatId, platform: String(platform) }); } }),
   [`${SRC}/services/zmanim/pause.ts`]: (real: Record<string, unknown>) => fakeOver(real, { isPaused: async (user: { id: number }) => pausedIds.has(user.id) }),
   [`${SRC}/lib/summary-scheduling.ts`]: {
     filterUsersForSummary: async (users: unknown[]) => ({ eligible: users, skippedHour: 0, skippedDay: 0, skippedDedup: 0 }),
@@ -994,6 +1019,108 @@ async function windowRecording() {
   });
 }
 
+/** The person's WhatsApp window, open for `minutesLeft` more minutes (as the webhook stores it). */
+const openWindow = (userId: number, minutesLeft = 23 * 60) => { redisStore.set(`wa:window:${userId}`, String(Date.now() + minutesLeft * 60 * 1000)); };
+const textsTo = (chatId: string) => sentTo('whatsapp').filter(s => !s.options?.whatsappTemplate && s.chatId === chatId);
+
+async function windowSends() {
+  await check('window: a WhatsApp-only person with the window open gets the summary itself, not the template: made, counted, marked, processed', async () => {
+    scheduled = [4];
+    openWindow(4);
+    const result = await runBatch(false);
+    assertSame(templatesTo(WA_RU).length, 0, 'templates');
+    const texts = textsTo(WA_RU);
+    assert(texts.length === 1 && texts[0].text.includes('AI summary') && texts[0].options?.telegramCta, `the WhatsApp text: ${show(texts)}`);
+    assertSame(generated.length, 1, 'summaries made');
+    assertSame(usage, ['4:textSummaries'], 'summaries counted');
+    assertSame(marks, [{ userId: 4, type: 'daily' }], 'the dedup mark');
+    assert(result.processed === 1, `processed ${result.processed}`);
+    assert(logs.includes('[wa-window] user 4: summary direct'), `the decision line: ${show(logs.filter(l => l.includes('wa-window')))}`);
+  });
+
+  await check('window: with 9 minutes left it is the template, as before', async () => {
+    scheduled = [4];
+    openWindow(4, 9);
+    await runBatch(false);
+    assertSame(templatesTo(WA_RU).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['summary'], 'the template');
+    assertSame(generated, [], 'summaries made');
+    assert(logs.includes('[wa-window] user 4: summary template'), `the decision line: ${show(logs.filter(l => l.includes('wa-window')))}`);
+  });
+
+  await check('window: the tomorrow summary goes directly too, as the tomorrow summary', async () => {
+    scheduled = [5];
+    openWindow(5);
+    await runBatch(true);
+    assertSame(templatesTo(WA_HE).length, 0, 'templates');
+    assert(textsTo(WA_HE).some(s => s.text.includes('AI summary')), `the WhatsApp text: ${show(textsTo(WA_HE))}`);
+    assert(tracked.some(t => t.userId === 5 && t.action === 'text_summary_requested' && t.metadata?.summary_type === 'tomorrow'), `tracked: ${show(tracked)}`);
+    assertSame(marks, [{ userId: 5, type: 'tomorrow' }], 'the dedup mark');
+    assert(logs.includes('[wa-window] user 5: summary tmrw direct'), `the decision line: ${show(logs.filter(l => l.includes('wa-window')))}`);
+  });
+
+  await check('window: a person on both apps with the window open gets the text on WhatsApp instead of the template, made and counted once, the voice note on Telegram only', async () => {
+    scheduled = [6];
+    openWindow(6);
+    DB.user.find(u => u.id === 6)!.voiceSummaryEnabled = true;
+    const result = await runBatch(false);
+    assertSame(sentTo('telegram').filter(s => s.method === 'sendMessage' && s.text === 'AI summary').map(s => s.chatId), [1006], 'the Telegram text');
+    assertSame(templatesTo(WA_BOTH).length, 0, 'WhatsApp templates');
+    const texts = textsTo(WA_BOTH);
+    assert(texts.length === 1 && texts[0].text.includes('AI summary') && texts[0].options?.telegramCta, `the WhatsApp text: ${show(texts)}`);
+    assertSame(generated.length, 1, 'summaries made');
+    assertSame(usage, ['6:textSummaries'], 'summaries counted');
+    assertSame(voiceChats, ['1006'], 'voice notes');
+    assert(result.processed === 1, `processed ${result.processed}`);
+  });
+
+  await check('window: a person on both apps with the text off and the window open gets nothing extra on WhatsApp (the voice note is on Telegram)', async () => {
+    scheduled = [6];
+    openWindow(6);
+    Object.assign(DB.user.find(u => u.id === 6)!, { voiceSummaryEnabled: true, textSummaryEnabled: false });
+    await runBatch(false);
+    assertSame(sentTo('whatsapp'), [], 'WhatsApp sends');
+    assertSame(voiceChats, ['1006'], 'voice notes');
+  });
+
+  await check('window: a weather-only WhatsApp person with the window open gets what a tap on Weather runs, not the template', async () => {
+    scheduled = [4];
+    openWindow(4);
+    noCalendars = true;
+    DB.user.find(u => u.id === 4)!.weatherEnabled = true;
+    await runBatch(false);
+    assertSame(weatherCalls, [{ chatId: WA_RU, platform: 'whatsapp' }], 'the Weather command');
+    assertSame(templatesTo(WA_RU).length, 0, 'templates');
+    assert(logs.includes('[wa-window] user 4: weather direct'), `the decision line: ${show(logs.filter(l => l.includes('wa-window')))}`);
+  });
+
+  await check('window: a weather-only WhatsApp person with no window gets the Weather template, as before', async () => {
+    scheduled = [4];
+    noCalendars = true;
+    DB.user.find(u => u.id === 4)!.weatherEnabled = true;
+    await runBatch(false);
+    assertSame(weatherCalls, [], 'the Weather command');
+    assertSame(templatesTo(WA_RU).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['weather'], 'the template');
+  });
+
+  await check('window: a settings notice with the window open is the settings link itself; with none it is the Settings template', async () => {
+    const { sendWhatsAppSettingsNotice } = await import('../src/services/whatsapp-settings-link');
+    openWindow(5);
+    await sendWhatsAppSettingsNotice({ id: 5, language: 'he' }, WA_HE);
+    const [link] = sentTo('whatsapp');
+    assert(sentTo('whatsapp').length === 1 && link.text === botText('he', 'whatsapp.settingsPrompt') && (link.options?.whatsappUrlButton as Row)?.text === botText('he', 'whatsapp.settingsButton'), `the link: ${show(sentTo('whatsapp'))}`);
+    assert(logs.includes('[wa-window] user 5: settings direct'), `the decision line: ${show(logs.filter(l => l.includes('wa-window')))}`);
+    sent.length = 0;
+    await sendWhatsAppSettingsNotice({ id: 4, language: 'ru' }, WA_RU);
+    assertSame(sentTo('whatsapp').map(s => [s.text, (s.options?.whatsappTemplate as Row)?.name, (s.options?.whatsappTemplate as Row)?.buttonPayload]), [['', 'famcal_notify_ru', 'settings']], 'the template');
+  });
+
+  await check('window: a tap on Settings still answers with the settings link', async () => {
+    await whatsappMessage(WA_HE, { type: 'button', button: { payload: 'settings', text: 'View' } });
+    const links = sentTo('whatsapp').filter(s => s.chatId === WA_HE && s.options?.whatsappUrlButton);
+    assert(links.length === 1 && links[0].text === botText('he', 'whatsapp.settingsPrompt'), `the link: ${show(sentTo('whatsapp'))}`);
+  });
+}
+
 async function main() {
   disclosure = await import('../src/lib/plan-disclosure');
   const original = { log: console.log, warn: console.warn, error: console.error, info: console.info };
@@ -1008,6 +1135,7 @@ async function main() {
     await fix6();
     await fix7();
     await windowRecording();
+    await windowSends();
   } finally {
     Object.assign(console, original);
   }

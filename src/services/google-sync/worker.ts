@@ -467,9 +467,8 @@ async function sendReconnect(user: UserRow, reason: 'token' | 'scopes'): Promise
   }
   const waChatId = user.whatsappPhone || user.whatsappBsuid;
   if (waChatId) {
-    const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
-    const { getWhatsAppService } = await import('../messaging/factory');
-    await getWhatsAppService().sendMessage(waChatId, '', { whatsappTemplate: buildWhatsAppTemplate(lang, 'settings') });
+    const { sendWhatsAppSettingsNotice } = await import('../whatsapp-settings-link');
+    await sendWhatsAppSettingsNotice({ id: user.id, language: lang }, waChatId);
     return true;
   }
   // No Telegram and no WhatsApp (an account made on famcal.bot): its browsers with notifications on hear it

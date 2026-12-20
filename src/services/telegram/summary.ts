@@ -49,6 +49,7 @@ import { checkFeatureAccess, incrementUsage } from '../subscription-service';
 import { SCHEDULED_READ, SCHEDULED_RETRY_READ } from '../calendar-read/digest';
 import { captureError, captureWarning } from '../../lib/error-capture';
 import { getMessagingService } from './bot';
+import { whatsAppDirect } from '../messaging/whatsapp-window';
 import { sendVoiceMessage } from './voice';
 import { isPaused } from '../zmanim/pause';
 import { denyOverTextLimit } from './text-limit';
@@ -614,10 +615,18 @@ async function sendSummaryToAll(
         delivered = outcome === 'sent';
         marked = outcome !== 'retry';
       } else if (isWhatsAppOnlyDelivery(user, platform)) {
-        // Only the tap-to-open template goes out, and the tap makes the summary (and counts it). Making it here as well
-        // would be paid for twice: nothing of it would be sent. The tap also tells of a Google connection to renew.
-        if (await wantsWhatsAppTemplate(user)) await sendWhatsAppSummaryTemplate(user, waButtonPayload);
-        else console.log(`[Summary] WA template skipped for user ${user.id}: the text summary is off and the voice summary is off or not in the plan`);
+        // While the person's 24-hour window is open, what a tap on the template's button runs: the summary itself, its
+        // voice note and the Telegram button (made and counted there). Otherwise only the tap-to-open template goes out,
+        // and the tap makes the summary (and counts it): making it here as well would be paid for twice. The tap also
+        // tells of a Google connection to renew.
+        const waChatId = getWhatsAppChatId(user);
+        if (!(await wantsWhatsAppTemplate(user))) {
+          console.log(`[Summary] WA template skipped for user ${user.id}: the text summary is off and the voice summary is off or not in the plan`);
+        } else if (waChatId && (await whatsAppDirect(user.id, waButtonPayload))) {
+          delivered = await (summaryDate ? sendTomorrowSummaryToUser : sendDailySummaryToUser)(waChatId, MessagingPlatform.WHATSAPP);
+        } else {
+          await sendWhatsAppSummaryTemplate(user, waButtonPayload);
+        }
       } else {
         const { summary, dateHeader, otherEvents, googleReconnect } = await prepareSummaryForUser(
           user, fetchFunction, summaryDate, undefined, undefined, undefined, runOptions
@@ -625,13 +634,16 @@ async function sendSummaryToAll(
 
         // Use telegramId for TG delivery, whatsappPhone for WA, or user.id as fallback
         const deliveryUserId = user.telegramId ?? getWhatsAppChatId(user) ?? user.id;
+        // On both apps, WhatsApp gets the summary's text itself while the person's window is open, not the template
+        const waDirect = platform === 'all' && (await whatsAppDirect(user.id, waButtonPayload));
         await deliverSummary({
           userId: deliveryUserId,
           summary,
           user,
           platform,
           dateHeader,
-          waButtonPayload,
+          waButtonPayload: waDirect ? undefined : waButtonPayload,
+          waDirect,
           otherEvents,
           summaryDate,
         });
@@ -913,10 +925,16 @@ ${weatherData.tomorrow ? `<b>${t.weatherOnly?.tomorrow || 'Tomorrow'}:</b> ${t.w
   }
   if ((platform === 'whatsapp' || platform === 'all') && getWhatsAppChatId(user)) {
     const waChatId = getWhatsAppChatId(user)!;
-    const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
-    const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
-    const template = buildWhatsAppTemplate(user.language || 'en', 'weather');
-    await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
+    if (await whatsAppDirect(user.id, 'weather')) {
+      // The person's window is open: what a tap on the template's Weather button runs
+      const { handleWeatherCommand } = await import('./commands');
+      await handleWeatherCommand(waChatId, waChatId, MessagingPlatform.WHATSAPP);
+    } else {
+      const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
+      const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
+      const template = buildWhatsAppTemplate(user.language || 'en', 'weather');
+      await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
+    }
   }
 
   console.log(`[Summary] Sent weather-only to user ${user.id}`);
@@ -1118,6 +1136,11 @@ interface DeliveryOptions {
   platform?: DeliveryPlatform;
   dateHeader?: string;
   waButtonPayload?: string;
+  /**
+   * A scheduled summary to a person on both apps whose WhatsApp window is open (whatsapp-window.ts): WhatsApp gets the
+   * text instead of the template, and the voice note stays on Telegram, so it is made and counted once.
+   */
+  waDirect?: boolean;
   otherEvents?: CalendarEvent[];
   /** When set, the TG text branch finalizes this draft handle instead of opening a fresh sendMessage. WA delivery ignores it. */
   streamHandle?: StreamMessageHandle;
@@ -1139,6 +1162,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
     platform,
     dateHeader,
     waButtonPayload,
+    waDirect,
     streamHandle,
     summaryDate
   } = options;
@@ -1223,7 +1247,8 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
     });
 
     if (!sendText && dateHeader) {
-      await routeTextMessage(userId, dateHeader, user, platform, !!waButtonPayload);
+      // The header announces the voice note: on Telegram only when the voice stays there (waDirect)
+      await routeTextMessage(userId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload);
     }
 
     const tVoice = Date.now();
@@ -1235,8 +1260,8 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
         captureError(err, 'summary-voice-telegram', { user_id: user.id }, 'warning');
       });
     }
-    // Send voice to WhatsApp only for user-invoked sends (within 24h window)
-    if (!waButtonPayload && (targetPlatform === 'whatsapp' || targetPlatform === 'all') && getWhatsAppChatId(user)) {
+    // Send voice to WhatsApp only for user-invoked sends (within 24h window), never a second copy of Telegram's (waDirect)
+    if (!waButtonPayload && !waDirect && (targetPlatform === 'whatsapp' || targetPlatform === 'all') && getWhatsAppChatId(user)) {
       sendVoiceMessage(getWhatsAppChatId(user)!, summary, user, undefined, true, MessagingPlatform.WHATSAPP, undefined, voiceKind).catch(err => {
         console.error(`[Delivery] Voice generation failed for WA user ${user.id}:`, err);
         captureError(err, 'summary-voice-whatsapp', { user_id: user.id }, 'warning');
