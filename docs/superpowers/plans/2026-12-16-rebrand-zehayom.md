@@ -219,7 +219,7 @@ Owner, before (from the merge the Privacy Policy, the Terms, the seller's email,
 2. Rebase the branch on main, re-run the gate and the CI mirror.
 3. Set `LEGAL_UPDATED` to the day; merge to main; push; `<scratchpad>/revamp/wait-deploy.sh <SHA>`.
 4. Post-deploy checks (spec Verification): famcal.bot/he/zmanim → zehayom.app/he/zmanim; Telegram deliveries arrive; an old Mini App button opens signed in; one Google copy calendar renamed; `[rebrand]` and `[bot-profile]` log lines.
-5. Owner: BotFather photo and Main Mini App URL `https://zehayom.app`; Meta display name request and template texts; Google branding submit; Railway's `NEXT_PUBLIC_APP_URL` may be deleted.
+5. Owner: BotFather photo and Main Mini App URL: the same path on zehayom.app (famcal.bot swapped for zehayom.app, the dashboard path kept; the bare `https://zehayom.app` is the website, not the app); Meta display name request and template texts; Google branding submit; Railway's `NEXT_PUBLIC_APP_URL` may be deleted.
 Rollback: going back to the old code does not undo what the new one already did outside the app: the bot's Telegram name and descriptions (set them back in BotFather or with the old catalogue), the Google copy calendars already renamed, the menu buttons already pointed at zehayom.app (they keep working while the domain serves) and the notices already sent. The rollout's `rebrand:v1:*` keys stay in Redis, so a later cutover does not tell anyone twice.
 
 6. Seven days later: `permanent: true` commit, Search Console Change of Address; within 180 days the Telegram webhook and Meta callback to `https://zehayom.app/api/webhook`, the owner's apps to `https://zehayom.app/api/v1/`. famcal.bot renewed in January, kept 1+ year.

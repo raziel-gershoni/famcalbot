@@ -6,6 +6,7 @@ import { locales, type Locale } from '@/i18n';
 import type { Metadata, Viewport } from 'next';
 import { APP_TOKENS } from '@/components/app-ui/tokens';
 import { TelegramSdkCheck } from '@/components/app-ui/TelegramSdkCheck';
+import { TelegramInsetsProbe } from '@/components/app-ui/TelegramInsetsProbe';
 import { LAUNCH_THEME_SCRIPT, TELEGRAM_SDK_URL } from '@/src/lib/telegram-sdk';
 import '../../globals.css';
 
@@ -69,6 +70,8 @@ export default async function AppLayout({ children, params }: { children: React.
       </head>
       <body>
         <TelegramSdkCheck />
+        {/* TEMPORARY (2026-12-21): the chat-list header probe; remove with src/lib/telegram-insets-probe.ts */}
+        <TelegramInsetsProbe />
         <NextIntlClientProvider messages={messages}>{children}</NextIntlClientProvider>
       </body>
     </html>
