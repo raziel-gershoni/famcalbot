@@ -9,8 +9,8 @@
 // - Telegram's BackButton has one owner per screen, and it is this one: it shows exactly
 //   while `onBack` is set, and a tap calls the latest `onBack`. Nothing below a screen calls
 //   useTelegramBackButton. Telegram's header takes the sky's top colour, and its background and
-//   bottom bar the page's ground (a grouped screen, ground="grouped": the soft surface in a light page), all hex
-//   colours of the app's own (useTelegramTheme).
+//   bottom bar the page's ground (a grouped screen, ground="grouped": the soft surface in a
+//   light page), all hex colours of the app's own (useTelegramTheme).
 // - useAppScheme() gives a part of a screen the scheme the root renders ('light' | 'dark').
 //
 // Client-safe: nothing here reaches a server module.

@@ -316,21 +316,44 @@ function applyTelegramBackground(background: string): void {
   tgCall(BOTTOM_BAR, `setBottomBarColor(${background})`, (tg) => tg.setBottomBarColor(background));
 }
 
-/** In a browser, the address bar's colour follows the sky's top (spec §8); inside Telegram its own header does. */
-function setBrowserThemeColor(colour: string): void {
-  try {
-    const metas = document.querySelectorAll('meta[name="theme-color"]');
-    if (metas.length === 0) {
-      const meta = document.createElement('meta');
-      meta.setAttribute('name', 'theme-color');
-      meta.setAttribute('content', colour);
-      document.head.appendChild(meta);
-      return;
-    }
-    metas.forEach((meta) => meta.setAttribute('content', colour));
-  } catch (err) {
-    console.warn('[telegram-ui] theme-color failed:', err);
-  }
+/**
+ * In a browser, the address bar's colour follows the sky's top (spec §8); inside Telegram its own header does.
+ * `set` paints every theme-color meta (one is made when there is none); `restore` puts each back as it was and
+ * removes the one it made, so a page outside the sky does not keep the sky's colour.
+ */
+function browserThemeColor(): { set: (colour: string) => void; restore: () => void } {
+  const saved: { meta: Element; content: string | null }[] = [];
+  let made: Element | null = null;
+  return {
+    set(colour) {
+      try {
+        const metas = document.querySelectorAll('meta[name="theme-color"]');
+        if (metas.length === 0 && !made) {
+          made = document.createElement('meta');
+          made.setAttribute('name', 'theme-color');
+          document.head.appendChild(made);
+        }
+        metas.forEach((meta) => {
+          if (!saved.some((s) => s.meta === meta)) saved.push({ meta, content: meta.getAttribute?.('content') ?? null });
+          meta.setAttribute('content', colour);
+        });
+        made?.setAttribute('content', colour);
+      } catch (err) {
+        console.warn('[telegram-ui] theme-color failed:', err);
+      }
+    },
+    restore() {
+      try {
+        for (const { meta, content } of saved) {
+          if (content === null) meta.removeAttribute('content');
+          else meta.setAttribute('content', content);
+        }
+        made?.parentNode?.removeChild(made);
+      } catch (err) {
+        console.warn('[telegram-ui] theme-color restore failed:', err);
+      }
+    },
+  };
 }
 
 /**
@@ -343,12 +366,21 @@ function setBrowserThemeColor(colour: string): void {
  */
 export function useTelegramTheme(ground: 'plain' | 'grouped', skyTop: string): ColorScheme {
   const latestSky = useRef(skyTop);
+  const browserBar = useRef<ReturnType<typeof browserThemeColor> | null>(null);
   // The sky moves: only the header (and the browser's bar) is asked again
   useEffect(() => {
     latestSky.current = skyTop;
     applyTelegramHeader(skyTop);
-    if (!isInTelegram()) setBrowserThemeColor(skyTop);
+    if (!isInTelegram()) {
+      browserBar.current ??= browserThemeColor();
+      browserBar.current.set(skyTop);
+    }
   }, [skyTop]);
+  // Leaving the screen gives the browser's bar back what the page had
+  useEffect(() => () => {
+    browserBar.current?.restore();
+    browserBar.current = null;
+  }, []);
   useEffect(() => {
     // Its own handler: the SDK keys handlers by function, so a shared one would be
     // registered once and the first unmount would remove it for every other user.

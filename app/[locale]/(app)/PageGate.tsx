@@ -59,8 +59,8 @@ export function PageLoader({ label, ground }: { label?: string; ground?: Ground 
  * Telegram's start at once, not after the data round trip: startTelegramView (ready, expand,
  * swipe-down off, and on a phone one fullscreen request per launch), the one start of every
  * Mini App page. The page sets no colour of its own: its AppScreen gives Telegram the sky's
- * top colour for the header and the page's ground for the background (the soft surface in a light page for a
- * grouped screen, whose loader is grouped too).
+ * top colour for the header and the page's ground for the background (the soft surface in a
+ * light page for a grouped screen, whose loader is grouped too).
  */
 export function startMiniApp() {
   startTelegramView();

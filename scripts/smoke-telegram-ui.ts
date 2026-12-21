@@ -525,21 +525,53 @@ async function main() {
     });
   });
 
-  await check('#8e theme in a browser (no initData): the <meta name="theme-color"> tags follow the sky\'s top, one is made when there is none; inside Telegram they are left alone', async () => {
+  await check('#8d2 the bottom bar gate compares segment by segment: a 7.9 client gets the header and background, no bottom bar (7.9 is below 7.10)', async () => {
+    await ui();
+    const tg = fakeTelegram({ version: '7.9' });
+    await withEnv({ webApp: tg.webApp }, () => {
+      const view = mount(React.createElement(ThemeProbe, { seen: [] }));
+      const colours = tg.calls.filter(c => c.startsWith('set'));
+      assert(colours.some(c => c.startsWith('setHeaderColor')) && colours.some(c => c.startsWith('setBackgroundColor')), `7.9: ${show(colours)}`);
+      assert(!colours.some(c => c.startsWith('setBottomBarColor')), `7.9 bottom bar: ${show(colours)}`);
+      view.unmount();
+    });
+  });
+
+  await check('#8e theme in a browser (no initData): the <meta name="theme-color"> tags follow the sky\'s top, one is made when there is none, and unmounting restores or removes them; inside Telegram they are left alone', async () => {
     await ui();
     const metas: Row[] = [];
-    const mk = (content: string) => ({ content, setAttribute(k: string, v: string) { if (k === 'content') this.content = v; } });
+    const mk = (content: string) => ({
+      content: content as string | null,
+      parentNode: null as Row | null,
+      setAttribute(k: string, v: string) { if (k === 'content') this.content = v; },
+      getAttribute(k: string) { return k === 'content' ? this.content : null; },
+      removeAttribute(k: string) { if (k === 'content') this.content = null; },
+    });
     fakeDocument.querySelectorAll = () => ({ length: metas.length, forEach: (f: (m: Row) => void) => metas.forEach(f) });
     fakeDocument.createElement = () => mk('');
-    fakeDocument.head = { appendChild: (m: Row) => void metas.push(m) };
+    const head = {
+      appendChild: (m: Row) => { m.parentNode = head; metas.push(m); },
+      removeChild: (m: Row) => { metas.splice(metas.indexOf(m), 1); m.parentNode = null; },
+    };
+    fakeDocument.head = head;
     try {
       await withEnv({}, () => {
         const view = mount(React.createElement(ThemeProbe, { seen: [] }));
         assert(metas.length === 1 && metas[0].content === SKY, `made: ${show(metas.map(m => m.content))}`);
-        metas.push(mk('#000000'));
+        const own = mk('#000000');
+        metas.push(own);
         view.render(React.createElement(ThemeProbe, { seen: [], sky: '#3B2C70' }));
         assert(metas.every(m => m.content === '#3B2C70'), `followed: ${show(metas.map(m => m.content))}`);
         view.unmount();
+        assert(metas.length === 1 && metas[0] === own && own.content === '#000000', `left behind: ${show(metas.map(m => m.content))}`);
+      });
+      metas.length = 0;
+      metas.push(mk('#222222'));
+      await withEnv({}, () => {
+        const view = mount(React.createElement(ThemeProbe, { seen: [] }));
+        assert(metas[0].content === SKY, `painted: ${metas[0].content}`);
+        view.unmount();
+        assert(metas[0].content === '#222222', `restored: ${metas[0].content}`);
       });
       metas.length = 0;
       metas.push(mk('#111111'));
