@@ -453,6 +453,39 @@ async function main() {
     assertEqual(where(), ['native update native:main-3', 'google delete nava@gmail.com'], 'writes');
   });
 
+  // A press on an edit or delete card is the write itself: one line names who pressed, the event
+  // (a Google occurrence's id carries its date), the scope and how it ended, never a title or an
+  // address, so a change someone did not expect can be traced to its press (December 2026).
+  await check('every press on an edit or delete card logs one line: who, which event, the scope, how it ended', async () => {
+    const lines: string[] = [];
+    console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+    try {
+      currentUser = GIL;
+      await showEditConfirmation(555, undefined, calendarEvent('native:main-3', 'e7'), 'native:main-3', { title: 'New' }, 'x', currentUser);
+      await handleEditCallback(555, 701, 'q', 'confirm', pendingIdOf(lastBot(), 'edit_confirm:'));
+      await showEditConfirmation(555, undefined, calendarEvent('native:main-3', 'e8'), 'native:main-3', { title: 'New' }, 'x', currentUser, 'all');
+      await handleEditCallback(555, 701, 'q', 'cancel', pendingIdOf(lastBot(), 'edit_confirm:'));
+      currentUser = NAVA;
+      failures.google = { error: 'NOT_FOUND' };
+      await showDeleteConfirmation(555, undefined, calendarEvent('nava@gmail.com', 'e9_20261221T053000Z'), 'nava@gmail.com', 'x', currentUser, 'following');
+      await handleDeleteCallback(555, 701, 'q', 'confirm', pendingIdOf(lastBot(), 'delete_confirm:'));
+      failures.google = undefined;
+      await showEditConfirmation(555, undefined, calendarEvent('nava@gmail.com', 'e10'), 'nava@gmail.com', { title: 'New' }, 'x', currentUser);
+      await waTap(`edit_confirm:${pendingIdOf(lastBot(), 'edit_confirm:')}`);
+      await showDeleteConfirmation(555, undefined, calendarEvent('native:main-3', 'e11'), 'native:main-3', 'x', currentUser);
+      await waTap(`delete_cancel:${pendingIdOf(lastBot(), 'delete_confirm:')}`);
+    } finally {
+      console.log = () => {};
+    }
+    assertEqual(lines.filter(l => l.startsWith('[confirm-press]')), [
+      `[confirm-press] user ${GIL.id}: edit ok on telegram, event e7, scope single, calendar native:main-3`,
+      `[confirm-press] user ${GIL.id}: edit cancelled on telegram, event e8, scope all, calendar native:main-3`,
+      `[confirm-press] user ${NAVA.id}: delete failed (NOT_FOUND) on telegram, event e9_20261221T053000Z, scope following, calendar <address>`,
+      `[confirm-press] user ${NAVA.id}: edit ok on whatsapp, event e10, scope single, calendar <address>`,
+      `[confirm-press] user ${NAVA.id}: delete cancelled on whatsapp, event e11, scope single, calendar native:main-3`,
+    ], 'press lines');
+  });
+
   // ================= Gates keyed on the target =================
 
   await check('the token stop is for a Google target only: a legacy Google user without a token still creates, edits and deletes on FamCal', async () => {

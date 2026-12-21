@@ -30,6 +30,7 @@ import { captureError } from '../lib/error-capture';
 import { isIdentifierBlocked, isUserSuspended } from '../lib/user-moderation';
 import type { ReminderFailure } from './native-reminders/resolve';
 import { writeFailureText, writeFailureReason } from './voice/write-failure';
+import { logCardPress } from './voice/press-log';
 
 /**
  * Handle Telegram webhook updates
@@ -1644,6 +1645,7 @@ async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, 
         { ...pending.updates, scope: pending.scope, recurringEventId: pending.originalEvent.recurringEventId }
       );
       await removePendingEdit(pendingId);
+      logCardPress({ userId: pending.user.id, kind: 'edit', platform: 'whatsapp', outcome: result.success ? 'ok' : { failed: result.error ?? 'unknown' }, eventId: pending.originalEvent.eventId, scope: pending.scope, calendarId: pending.calendarId });
       if (result.success) {
         await waService.sendMessage(phone, `✅ ${wa.eventUpdated || 'Event updated!'}`);
       } else {
@@ -1655,7 +1657,9 @@ async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, 
         await stripMovedPings(result.clearedPings, pending.originalEvent, pending.updates, pending.user);
       }
     } else if (action === 'edit_cancel') {
-      const { removePendingEdit } = await import('./voice/confirmations');
+      const { getPendingEdit, removePendingEdit } = await import('./voice/confirmations');
+      const pending = await getPendingEdit(pendingId);
+      if (pending) logCardPress({ userId: pending.user.id, kind: 'edit', platform: 'whatsapp', outcome: 'cancelled', eventId: pending.originalEvent.eventId, scope: pending.scope, calendarId: pending.calendarId });
       await removePendingEdit(pendingId);
       await waService.sendMessage(phone, `❌ ${wa.editCancelled || 'Edit cancelled.'}`);
     } else if (action === 'delete_confirm') {
@@ -1674,13 +1678,16 @@ async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, 
         pending.scope ? { scope: pending.scope, recurringEventId: pending.event.recurringEventId } : { recurringEventId: pending.event.recurringEventId }
       );
       await removePendingDelete(pendingId);
+      logCardPress({ userId: pending.user.id, kind: 'delete', platform: 'whatsapp', outcome: result.success ? 'ok' : { failed: result.error ?? 'unknown' }, eventId: pending.event.eventId, scope: pending.scope, calendarId: pending.calendarId });
       if (result.success) {
         await waService.sendMessage(phone, `✅ ${wa.eventDeleted || 'Event deleted!'}`);
       } else {
         await waService.sendMessage(phone, writeFailureText(result, t, 'delete', { userId: pending.user.id, calendarId: pending.calendarId }), { format: MessageFormat.HTML });
       }
     } else if (action === 'delete_cancel') {
-      const { removePendingDelete } = await import('./voice/confirmations');
+      const { getPendingDelete, removePendingDelete } = await import('./voice/confirmations');
+      const pending = await getPendingDelete(pendingId);
+      if (pending) logCardPress({ userId: pending.user.id, kind: 'delete', platform: 'whatsapp', outcome: 'cancelled', eventId: pending.event.eventId, scope: pending.scope, calendarId: pending.calendarId });
       await removePendingDelete(pendingId);
       await waService.sendMessage(phone, `❌ ${wa.deleteCancelled || 'Delete cancelled.'}`);
     }

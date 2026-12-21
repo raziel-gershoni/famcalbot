@@ -18,6 +18,7 @@ import { writeFailureText } from './write-failure';
 import { resolveUserTimezone } from '../../lib/timezone';
 import { reminderCreateFields, zmanAnalytics } from '../native-reminders/resolve';
 import { calendarIdForLog } from '../../lib/log-safe';
+import { logCardPress } from './press-log';
 import {
   chooseZmanOpinion,
   getPendingEvent,
@@ -282,10 +283,12 @@ export async function handleEditCallback(
 
   const { originalEvent, calendarId, updates, user, scope } = pending;
   const t = await getBotMessages(user.language || 'en');
+  const press = { userId: user.id, kind: 'edit' as const, platform: 'telegram' as const, eventId: originalEvent.eventId, scope, calendarId };
 
   await removePendingEdit(pendingId);
 
   if (action === 'cancel') {
+    logCardPress({ ...press, outcome: 'cancelled' });
     await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.cancelled || 'Cancelled' });
     await bot.editMessageText({
       chat_id: chatId,
@@ -309,6 +312,7 @@ export async function handleEditCallback(
     // A Google calendar needs the token; a FamCal one never does
     if (!isFamcalId(calendarId) && !user.googleRefreshToken) {
       console.log(`[Voice] user ${user.id}: a change on a Google calendar with no Google token; asked to connect`);
+      logCardPress({ ...press, outcome: { failed: 'NOT_CONNECTED' } });
       await bot.editMessageText({
         chat_id: chatId,
         message_id: messageId,
@@ -320,6 +324,7 @@ export async function handleEditCallback(
 
     const eventId = originalEvent.eventId;
     if (!eventId) {
+      logCardPress({ ...press, outcome: { failed: 'NO_EVENT_ID' } });
       await bot.editMessageText({
         chat_id: chatId,
         message_id: messageId,
@@ -340,6 +345,7 @@ export async function handleEditCallback(
         recurringEventId: originalEvent.recurringEventId,
       }
     );
+    logCardPress({ ...press, outcome: result.success ? 'ok' : { failed: result.error ?? 'unknown' } });
 
     if (result.success) {
       const linkButton = result.eventLink
@@ -452,10 +458,12 @@ export async function handleDeleteCallback(
 
   const { event, calendarId, user, scope } = pending;
   const t = await getBotMessages(user.language || 'en');
+  const press = { userId: user.id, kind: 'delete' as const, platform: 'telegram' as const, eventId: event.eventId, scope, calendarId };
 
   await removePendingDelete(pendingId);
 
   if (action === 'cancel') {
+    logCardPress({ ...press, outcome: 'cancelled' });
     await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.kept || 'Kept' });
     await bot.editMessageText({
       chat_id: chatId,
@@ -479,6 +487,7 @@ export async function handleDeleteCallback(
     // A Google calendar needs the token; a FamCal one never does
     if (!isFamcalId(calendarId) && !user.googleRefreshToken) {
       console.log(`[Voice] user ${user.id}: a change on a Google calendar with no Google token; asked to connect`);
+      logCardPress({ ...press, outcome: { failed: 'NOT_CONNECTED' } });
       await bot.editMessageText({
         chat_id: chatId,
         message_id: messageId,
@@ -490,6 +499,7 @@ export async function handleDeleteCallback(
 
     const eventId = event.eventId;
     if (!eventId) {
+      logCardPress({ ...press, outcome: { failed: 'NO_EVENT_ID' } });
       await bot.editMessageText({
         chat_id: chatId,
         message_id: messageId,
@@ -506,6 +516,7 @@ export async function handleDeleteCallback(
       eventId,
       { scope: scope, recurringEventId: event.recurringEventId }
     );
+    logCardPress({ ...press, outcome: result.success ? 'ok' : { failed: result.error ?? 'unknown' } });
 
     if (result.success) {
       const deletedMsg = t.voice?.deleted || '✅ <b>Event deleted!</b>';
