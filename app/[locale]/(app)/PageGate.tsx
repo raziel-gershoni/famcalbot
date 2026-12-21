@@ -24,6 +24,7 @@ import type { GateLinks } from '@/src/lib/gate-links';
 import { startTelegramView } from '@/src/lib/telegram-ui';
 import { ensureTelegramSdk } from '@/src/lib/telegram-sdk';
 import { readInitData } from '@/src/lib/read-init-data';
+import { ensureSkyTimes } from '@/src/lib/sky/sky-times';
 import { signInHref } from '@/src/site/signin';
 import { CHUNK_RELOAD_KEY, isChunkLoadError, reloadOnce } from '@/src/lib/calendar-view/reload-guard';
 
@@ -325,6 +326,12 @@ export default function PageGate({ page, userId, locale, notices = {}, links, fr
       cancelled = true;
     };
   }, [key, page, userId, locale, router]);
+
+  // The day's times for the sky: after a page's data has come, in the background, at most once a day per device
+  const hasProps = outcome?.key === key && outcome.kind === 'data' && outcome.data.kind === 'props';
+  useEffect(() => {
+    if (hasProps) ensureSkyTimes(userId);
+  }, [hasProps, userId]);
 
   if (!outcome || outcome.key !== key) {
     return <PageLoader label={t('loading')} ground={GROUND[page]} />;

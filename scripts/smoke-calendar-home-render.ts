@@ -1804,10 +1804,11 @@ async function main() {
 
   /**
    * src/utils/locale.ts (the language codes and normalizeLocale, which the gate card's Sign in link reaches through
-   * src/site/signin.ts) is the one src/utils file the client graph may hold: it imports nothing, so it holds no
-   * server module. The exemption lasts only while that stays true.
+   * src/site/signin.ts) and src/utils/wall-time.ts (the one wall-time resolver, which the sky's model uses) are the
+   * src/utils files the client graph may hold: they import nothing, so they hold no server module. The exemption lasts
+   * only while that stays true.
    */
-  const importsNothing = (p: string) => /[\\/]src[\\/]utils[\\/]locale\.ts$/.test(p) && !/^\s*(import|export [^\n]* from)\b/m.test(fs.readFileSync(p, 'utf8'));
+  const importsNothing = (p: string) => /[\\/]src[\\/]utils[\\/](locale|wall-time)\.ts$/.test(p) && !/^\s*(import|export [^\n]* from)\b/m.test(fs.readFileSync(p, 'utf8'));
 
   await check('#21 the container is client-safe: CalendarHome and its parts load no server module', () => {
     const root = path.join(ROOT, 'app/[locale]/(app)/dashboard/CalendarHome.tsx');

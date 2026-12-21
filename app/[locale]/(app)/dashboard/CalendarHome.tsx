@@ -120,7 +120,8 @@ import { REAL_EDITING, type EditingApi, type WriteOutcome } from '@/src/lib/cale
 import { REAL_FILL, type AddAllOutcome, type FillApi } from '@/src/lib/calendar-view/fill-client';
 import { draftForm, patchedForm, readyToAdd } from '@/src/lib/calendar-view/fill-model';
 import type { BatchItemResult, FillAnswer, FillNote } from '@/src/lib/calendar-view/fill-types';
-import { REAL_ZMANIM, zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
+import { zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
+import { sharedZmanimList } from '@/src/lib/sky/sky-times';
 import { REAL_HOME_WEATHER, type HomeWeather, type HomeWeatherApi } from '@/src/lib/calendar-view/home-weather';
 import { isStale, nextWeatherChange } from '@/src/lib/calendar-view/forecast-view';
 import { allOfThem, createBody, crossesKinds, editItemForm, isNativeCalendar, newItemForm, updateBody, type EditorForm } from '@/src/lib/calendar-view/editor-model';
@@ -231,7 +232,8 @@ const REAL_DEPS: HomeDeps = {
   deviceTimeZone,
   reminderAction: postReminderAction,
   editing: REAL_EDITING,
-  zmanim: REAL_ZMANIM,
+  // The sky shares today's list with the header's lines (src/lib/sky/sky-times.ts): asked once, kept for the sky.
+  zmanim: { list: (userId, day) => sharedZmanimList(userId, day) },
   weather: REAL_HOME_WEATHER,
   fill: REAL_FILL,
   report: reportToSentry,

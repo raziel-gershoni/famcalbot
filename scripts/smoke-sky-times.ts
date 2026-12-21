@@ -1,0 +1,219 @@
+// Smoke test for the sky's times on the device (src/lib/sky/sky-times.ts, spec 2026-12-21-sky-revamp-design.md §6.1).
+//
+// - rows: the five instants come from the list's rows; no rows is stored as no times.
+// - once-a-day: two ensures on a day make one request, a new day one more.
+// - other-user: an entry for another user id is asked again.
+// - home-shares: the home's explicit-day request and the ensure share one request, in either order.
+// - stored-shape: the stored JSON holds user id, day, zone and instants only.
+// - failed: a failed request stores nothing and is asked again by the next ensure only.
+//
+// Run with the fake env (no dotenv):
+//   npx tsx scripts/smoke-sky-times.ts
+
+import { wallTimeToInstant } from '../src/utils/wall-time';
+import type { ZmanimListResponse } from '../src/lib/calendar-view/zmanim-list';
+
+type Result = { name: string; ok: boolean; reason?: string };
+const results: Result[] = [];
+async function check(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+  } catch (err) {
+    results.push({ name, ok: false, reason: err instanceof Error ? err.message : String(err) });
+  }
+}
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message);
+}
+
+const TZ = 'Asia/Jerusalem';
+const iso = (wall: string) => wallTimeToInstant(wall, TZ).toISOString();
+const NOON = (day: string) => wallTimeToInstant(`${day}T12:00:00`, TZ).getTime();
+
+function listFor(day: string, withRows = true): ZmanimListResponse {
+  const key = (k: string, hhmm: string) => ({ key: k, opinion: null, at: iso(`${day}T${hhmm}`) });
+  return {
+    day,
+    tz: TZ,
+    community: 'sephardi',
+    place: { source: 'saved', name: 'A Private Street Name 12' },
+    rows: withRows
+      ? [key('ALOT', '05:19'), key('NETZ', '06:37'), { key: 'SHEMA', opinion: 'gra', at: iso(`${day}T09:00`) }, key('CHATZOT', '11:38'), key('SHKIA', '16:40'), key('TZEIT', '17:20')]
+      : [],
+    hours: [],
+  };
+}
+
+// A fake browser: localStorage and a fetch that serves /api/zmanim.
+const store = new Map<string, string>();
+const g = globalThis as unknown as Record<string, unknown>;
+g.window = {
+  localStorage: {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  },
+  location: { hash: '' },
+  sessionStorage: { getItem: () => null },
+};
+const calls: string[] = [];
+const callCount = () => calls.length as number;
+let serve: (url: URL) => { status: number; body: unknown } = () => ({ status: 200, body: listFor('2026-12-21') });
+let gate: Promise<void> | null = null;
+g.fetch = async (input: unknown) => {
+  const url = new URL(String(input), 'http://x');
+  calls.push(url.pathname + url.search);
+  if (gate) await gate;
+  const { status, body } = serve(url);
+  return new Response(JSON.stringify(body), { status });
+};
+const tick = async () => {
+  for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+async function main() {
+  const sky = await import('../src/lib/sky/sky-times');
+  const reset = () => {
+    store.clear();
+    calls.length = 0;
+    gate = null;
+    serve = () => ({ status: 200, body: listFor('2026-12-21') });
+    sky.resetSkyTimesMemory();
+  };
+  const noQuiet = console.error;
+  console.error = () => undefined; // the failed case logs on purpose
+
+  await check('rows: the five instants come from the rows; a list with none gives null', () => {
+    const t = sky.skyTimesFromList(listFor('2026-12-21'));
+    assert(t !== null, 'times');
+    assert(t.dawn === Date.parse(iso('2026-12-21T05:19')), 'dawn');
+    assert(t.sunrise === Date.parse(iso('2026-12-21T06:37')), 'sunrise');
+    assert(t.midday === Date.parse(iso('2026-12-21T11:38')), 'midday');
+    assert(t.sunset === Date.parse(iso('2026-12-21T16:40')), 'sunset');
+    assert(t.nightfall === Date.parse(iso('2026-12-21T17:20')), 'nightfall');
+    assert(sky.skyTimesFromList(listFor('2026-12-21', false)) === null, 'no rows is null');
+    const part = listFor('2026-12-21');
+    part.rows = part.rows.map((r) => (r.key === 'TZEIT' ? { ...r, at: null } : r));
+    assert(sky.skyTimesFromList(part)?.nightfall === null, 'a missing time is null');
+  });
+
+  await check('rows: a list with no rows is stored too, as no times', async () => {
+    reset();
+    serve = () => ({ status: 200, body: listFor('2026-12-21', false) });
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    const s = sky.readStoredSky();
+    assert(s !== null && s.times === null && s.day === '2026-12-21' && s.userId === 7, `stored ${JSON.stringify(s)}`);
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    assert(callCount() === 1, `asked again: ${callCount()}`);
+  });
+
+  await check('once-a-day: two ensures make one request with no date; a new day one more', async () => {
+    reset();
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    sky.ensureSkyTimes(7, NOON('2026-12-21') + 3_600_000);
+    await tick();
+    assert(callCount() === 1, `calls ${callCount()}`);
+    assert(!calls[0].includes('date='), `a date was sent: ${calls[0]}`);
+    serve = () => ({ status: 200, body: listFor('2026-12-22') });
+    sky.ensureSkyTimes(7, NOON('2026-12-22'));
+    await tick();
+    assert(callCount() === 2, `calls ${callCount()}`);
+    assert(sky.readStoredSky()?.day === '2026-12-22', 'new day stored');
+  });
+
+  await check('other-user: an entry for user 7, ensured for user 8, makes one request', async () => {
+    reset();
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    sky.ensureSkyTimes(8, NOON('2026-12-21'));
+    await tick();
+    assert(callCount() === 2, `calls ${callCount()}`);
+    assert(sky.readStoredSky()?.userId === 8, 'stored for 8');
+  });
+
+  await check('home-shares: ensure in flight, then the home asks for that day: one request', async () => {
+    reset();
+    let open!: () => void;
+    gate = new Promise<void>((r) => (open = r));
+    sky.ensureSkyTimes(5, NOON('2026-12-21'));
+    const home = sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
+    open();
+    const out = await home;
+    await tick();
+    assert(out.kind === 'ok' && out.list.day === '2026-12-21', 'the home got the list');
+    assert(callCount() === 1, `calls ${callCount()}`);
+    // and later, after the answer, the home asking again for today reuses it
+    const again = await sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
+    assert(again.kind === 'ok' && calls.length === 1, `later ask: ${callCount()}`);
+  });
+
+  await check('home-shares: the home asks first (explicit day), the answer fills the store, ensure makes no request', async () => {
+    reset();
+    const out = await sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
+    assert(out.kind === 'ok', 'ok');
+    assert(callCount() === 1 && calls[0].includes('date=2026-12-21'), `home call ${calls[0]}`);
+    assert(sky.readStoredSky()?.day === '2026-12-21', 'stored by the home');
+    sky.ensureSkyTimes(5, NOON('2026-12-21'));
+    await tick();
+    assert(callCount() === 1, `ensure asked again: ${callCount()}`);
+  });
+
+  await check('home-shares: a day that is not today is asked for and not stored', async () => {
+    reset();
+    serve = (u) => ({ status: 200, body: listFor(u.searchParams.get('date') ?? '2026-12-21') });
+    await sky.sharedZmanimList(5, '2026-12-22', NOON('2026-12-21'));
+    assert(callCount() === 1, 'asked');
+    assert(sky.readStoredSky() === null, 'tomorrow stored as today');
+  });
+
+  await check('stored-shape: exactly userId, day, zone, times; no place', async () => {
+    reset();
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    const raw = store.get('zehayom-sky:v1');
+    assert(typeof raw === 'string', 'stored');
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    assert(Object.keys(parsed).sort().join() === 'day,times,userId,zone', `keys ${Object.keys(parsed)}`);
+    assert(!raw.includes('Private') && !raw.includes('Street'), 'place name stored');
+    assert(Object.keys(parsed.times as object).sort().join() === 'dawn,midday,nightfall,sunrise,sunset', 'times keys');
+  });
+
+  await check('stored-shape: a bad entry reads as null', () => {
+    reset();
+    store.set('zehayom-sky:v1', '{not json');
+    assert(sky.readStoredSky() === null, 'bad json');
+    store.set('zehayom-sky:v1', JSON.stringify({ userId: 'x', day: 1, zone: 2, times: 3 }));
+    assert(sky.readStoredSky() === null, 'bad shape');
+  });
+
+  await check('failed: a 500 stores nothing; the next ensure asks again, once', async () => {
+    reset();
+    serve = () => ({ status: 500, body: {} });
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    assert(callCount() === 1 && sky.readStoredSky() === null, 'stored on a failure');
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    assert(callCount() === 2, `calls ${callCount()}`);
+    serve = () => ({ status: 200, body: listFor('2026-12-21') });
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    assert(callCount() === 3 && sky.readStoredSky() !== null, 'recovered');
+  });
+
+  console.error = noQuiet;
+  let failed = 0;
+  for (const r of results) {
+    console.log(`${r.ok ? 'OK' : 'FAIL'}  ${r.name}${r.ok ? '' : ` — ${r.reason}`}`);
+    if (!r.ok) failed++;
+  }
+  console.log(`\n${results.length - failed}/${results.length} passed (process TZ=${process.env.TZ ?? 'unset'})`);
+  process.exit(failed ? 1 : 0);
+}
+
+void main();

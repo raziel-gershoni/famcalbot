@@ -90,11 +90,16 @@ export function isZmanimList(value: unknown): value is ZmanimListResponse {
   );
 }
 
-/** The list for `day` (yyyy-MM-dd). The init data goes in the header only; in a browser the session cookie rides along. user_id is the page's own. */
-export async function fetchZmanimList(userId: number, day: string): Promise<ZmanimListOutcome> {
+/**
+ * The list for `day` (yyyy-MM-dd), or for today in the person's zone when `day` is null (no date sent). The init data goes
+ * in the header only; in a browser the session cookie rides along. user_id is the page's own.
+ */
+export async function fetchZmanimList(userId: number, day: string | null): Promise<ZmanimListOutcome> {
   let res: Response;
+  const params = new URLSearchParams({ user_id: String(userId) });
+  if (day !== null) params.set('date', day);
   try {
-    res = await fetch(`/api/zmanim?${new URLSearchParams({ user_id: String(userId), date: day })}`, {
+    res = await fetch(`/api/zmanim?${params}`, {
       method: 'GET',
       credentials: 'same-origin',
       cache: 'no-store',
@@ -111,7 +116,7 @@ export async function fetchZmanimList(userId: number, day: string): Promise<Zman
     console.error(`[zmanim-list] the answer (${res.status}) was not JSON:`, error);
   }
   if (res.status === 200 && isZmanimList(body)) return { kind: 'ok', list: body };
-  console.error(`[zmanim-list] the list for ${day} was not delivered: status ${res.status}`);
+  console.error(`[zmanim-list] the list for ${day ?? 'today'} was not delivered: status ${res.status}`);
   return { kind: 'failed', status: res.status };
 }
 
