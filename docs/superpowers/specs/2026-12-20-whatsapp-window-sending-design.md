@@ -38,8 +38,9 @@ Telegram footer), 6.7 times the Utility price. Research: the "WhatsApp message t
 4. **Summary templates.** Once Meta approves `zehayom_summary_en` and `zehayom_summary_he` (Utility, no footer, body
    "Your calendar summary for {{1}} is ready. Tap View to see it." / "סיכום היומן שלכם ל{{1}} מוכן. אפשר ללחוץ על
    ״צפייה״ כדי לראות אותו."), the summary template uses them with {{1}} = the day in the person's language and zone
-   (e.g. "Monday, December 21", "יום שני, 21 בדצמבר"). Russian keeps `famcal_notify_ru`: its Utility text failed Meta's
-   pre-check. Every other notice keeps `famcal_notify_*`. The Telegram button stays on the summary sent after the tap.
+   (e.g. "Monday, December 21", "יום שני, 21 בדצמבר"). Russian's first Utility text failed Meta's pre-check; the
+   owner's second wording, `zehayom_summary_ru` («…сводка событий на {{1}} готова…», the weekday in the accusative:
+   "среду, 23 декабря"), was approved with the other two on 2026-12-21, so all three languages use it. Every other notice keeps `famcal_notify_*`. The Telegram button stays on the summary sent after the tap.
 
 ## Not doing
 

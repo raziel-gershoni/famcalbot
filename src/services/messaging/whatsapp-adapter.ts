@@ -119,7 +119,7 @@ export class WhatsAppAdapter implements IMessagingService {
         },
       };
     } else if (options?.whatsappTemplate) {
-      // Template message with optional quick reply button for proactive sends
+      // Template message for proactive sends: its body's parameters (the summary's day), then its quick reply button
       const tpl = options.whatsappTemplate;
       body = {
         messaging_product: 'whatsapp',
@@ -128,14 +128,12 @@ export class WhatsAppAdapter implements IMessagingService {
         template: {
           name: tpl.name,
           language: { code: tpl.language },
-          ...(tpl.buttonPayload && {
-            components: [{
-              type: 'button',
-              sub_type: 'quick_reply',
-              index: '0',
-              parameters: [{ type: 'payload', payload: tpl.buttonPayload }],
-            }],
-          }),
+          ...(tpl.bodyParams?.length || tpl.buttonPayload ? {
+            components: [
+              ...(tpl.bodyParams?.length ? [{ type: 'body', parameters: tpl.bodyParams.map(text => ({ type: 'text', text })) }] : []),
+              ...(tpl.buttonPayload ? [{ type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: tpl.buttonPayload }] }] : []),
+            ],
+          } : {}),
         },
       };
     } else if (options?.telegramCta) {

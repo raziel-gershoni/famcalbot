@@ -228,6 +228,8 @@ let templateFails = false;
 /** The plan lacks voice summaries. */
 let voiceDenied = false;
 let pausedIds = new Set<number>();
+/** The zone the timezone fake answers for everyone (the summary template's day is read on it). */
+let personZone = 'Asia/Jerusalem';
 let scheduled: number[] = [];
 let voiceIntents: Row[] = [];
 let voiceTranscription = '';
@@ -281,6 +283,7 @@ const WA_NEW = '+972500000099';
 const WA_NO_TELEGRAM = '+972500000007';
 
 function reset() {
+  personZone = 'Asia/Jerusalem';
   for (const k of Object.keys(DB)) delete DB[k];
   redisStore.clear();
   failing.clear();
@@ -378,7 +381,7 @@ Object.assign(stubs, {
     }),
   },
   [`${SRC}/services/calendar-read/digest.ts`]: (real: Record<string, unknown>) => fakeOver(real, { readDigestDay: async () => [] }),
-  [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => 'Asia/Jerusalem', resolveLocation: async () => null, LOOKUP_TIMEOUT_MS: 3000, TIMEZONE_CACHE_TTL: 86_400 },
+  [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => personZone, resolveLocation: async () => null, LOOKUP_TIMEOUT_MS: 3000, TIMEZONE_CACHE_TTL: 86_400 },
   [`${SRC}/services/native-reminders/open-reminders.ts`]: { addDigestReminders: async (_u: unknown, events: unknown[]) => ({ events, moreCount: 0 }) },
   [`${SRC}/services/week-lookahead.ts`]: { getWeekLookahead: async () => ({ events: [] }), formatTomorrowLookahead: () => '' },
   [`${SRC}/services/claude.ts`]: {
@@ -793,15 +796,31 @@ async function runBatch(tomorrow: boolean) {
   return withLogs(() => (tomorrow ? summary.sendTomorrowSummaryToAll({ filterByHour: true }) : summary.sendDailySummaryToAll({ filterByHour: true })));
 }
 const templatesTo = (chatId: string) => sentTo('whatsapp').filter(s => s.options?.whatsappTemplate && s.chatId === chatId);
+/**
+ * The one summary template sent to `chatId`: zehayom_summary_<language>, the button's command, and the day the
+ * summary is for on `personZone`'s clock (today, or tomorrow for "summary tmrw"), as of the run's start or its end (a
+ * run that crossed the zone's midnight names either). The words for a day are pinned by smoke-whatsapp-summary-template.
+ */
+async function assertSummaryTemplate(chatId: string, language: string, payload: string, startedAt: Date): Promise<void> {
+  const { buildWhatsAppSummaryTemplate } = await import('../src/services/messaging/whatsapp-template');
+  const { localDate, nextDate } = await import('../src/utils/day-events');
+  const dayAt = (at: Date) => (payload === 'summary tmrw' ? nextDate(localDate(at, personZone)) : localDate(at, personZone));
+  const wants = await Promise.all([startedAt, new Date()].map(at => buildWhatsAppSummaryTemplate(language, payload, dayAt(at))));
+  const got = templatesTo(chatId).map(s => s.options?.whatsappTemplate);
+  assert(got.length === 1 && wants.some(w => show(w) === show(got[0])), `the template: got ${show(got)}, want ${show(wants[0])}`);
+}
 
 async function fix5() {
   await check('5: a WhatsApp-only scheduled summary sends just the template: no generation, no usage count, dedup marked, counted as processed', async () => {
     scheduled = [4];
+    personZone = 'Pacific/Kiritimati'; // UTC+14: at 10:00-24:00 UTC its day is not the server's, and at 10:00-22:00 not Jerusalem's
+    const startedAt = new Date();
     const result = await runBatch(false);
     assertSame(generated, [], 'the summary was generated');
     assertSame(usage, [], 'a summary was counted');
     assertSame(voiceSent, [], 'a voice summary was made');
-    assertSame(templatesTo(WA_RU).map(s => [s.text, (s.options?.whatsappTemplate as Row).name, (s.options?.whatsappTemplate as Row).buttonPayload]), [['', 'famcal_notify_ru', 'summary']], 'the template');
+    assertSame(templatesTo(WA_RU).map(s => s.text), [''], 'the template\'s text');
+    await assertSummaryTemplate(WA_RU, 'ru', 'summary', startedAt);
     assertSame(sent.length, 1, 'everything that was sent');
     assertSame(marks, [{ userId: 4, type: 'daily' }], 'the dedup mark');
     assert(result.processed === 1, `processed ${result.processed}`);
@@ -809,10 +828,12 @@ async function fix5() {
 
   await check('5: the tomorrow summary does the same, with its own button payload', async () => {
     scheduled = [5];
+    personZone = 'Pacific/Pago_Pago'; // UTC-11: at 00:00-11:00 UTC its day is not the server's, and at 00:00-11:00 and 22:00-24:00 not Jerusalem's
+    const startedAt = new Date();
     const result = await runBatch(true);
     assertSame(generated, [], 'the summary was generated');
     assertSame(usage, [], 'a summary was counted');
-    assertSame(templatesTo(WA_HE).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['summary tmrw'], 'the payload');
+    await assertSummaryTemplate(WA_HE, 'he', 'summary tmrw', startedAt);
     assertSame(marks, [{ userId: 5, type: 'tomorrow' }], 'the dedup mark');
     assert(result.processed === 1, `processed ${result.processed}`);
   });
@@ -1207,8 +1228,9 @@ async function windowSends() {
   await check('a person on both apps with the text off and the voice on, outside the window, gets the template with the summary button', async () => {
     scheduled = [6];
     Object.assign(DB.user.find(u => u.id === 6)!, { voiceSummaryEnabled: true, textSummaryEnabled: false });
+    const startedAt = new Date();
     await runBatch(false);
-    assertSame(templatesTo(WA_BOTH).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['summary'], 'the template');
+    await assertSummaryTemplate(WA_BOTH, 'en', 'summary', startedAt);
   });
 
   await check('window: a tap on Settings still answers with the settings link', async () => {

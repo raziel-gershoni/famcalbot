@@ -88,6 +88,7 @@ export interface WhatsAppTemplate {
   name: string;        // Template name registered in Meta Business Manager
   language: string;    // Language code (e.g. 'en', 'he', 'ru')
   buttonPayload?: string;  // Quick reply button payload (e.g. "summary", "summary tmrw")
+  bodyParams?: string[];   // The body's {{1}}, {{2}}... in order (the summary template's day); no newlines (Meta refuses them)
 }
 
 export interface MessageOptions {

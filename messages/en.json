@@ -1953,6 +1953,16 @@
       "openSettings": "Open Settings"
     },
     "whatsapp": {
+      "summaryDay": "{weekday}, {date}",
+      "summaryWeekday": {
+        "sun": "Sunday",
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday"
+      },
       "welcome": "Welcome to ZeHayom, {name}! 👋\n\nSend me a voice note about what’s coming up, and I’ll add it to your family calendar. You can also ask me what’s on it, typed or by voice, like “When is the dentist?” (on the Pro plan). In the morning, a short message arrives: tap it to get the family’s day and the voice show. Reminders and adding from a photo are on Telegram for now.",
       "linkTelegramPrompt": "Already on Telegram? Tap below to start the linking process, or send /connect in the Telegram bot.",
       "linkTelegramButton": "Link Telegram",

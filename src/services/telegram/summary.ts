@@ -61,6 +61,7 @@ import { canReachByPush } from '../web-push/reach';
 import { buildBriefingBody } from '../web-push/briefing-line';
 import { appPageUrl } from '../../lib/web-session';
 import { normalizeLocale } from '../../utils/locale';
+import { TIMEZONE } from '../../config/constants';
 
 /**
  * Categorize events by ownership for a specific user
@@ -1038,21 +1039,32 @@ async function failedWhatsAppSend(user: UserConfig, what: string, error: unknown
 }
 
 /**
- * A proactive WhatsApp summary: the tap-to-open template, outside the 24-hour window where only a template may be
- * sent. The person's tap on its button (`payload` is the command it runs, "summary" or "summary tmrw") opens the
- * window and makes the summary then. The one place the template is sent, for a person on both platforms (routeTextMessage)
- * and on WhatsApp alone (deliverToUser). A refused send is logged and handled, never thrown.
+ * A proactive WhatsApp summary: the tap-to-open template (`zehayom_summary_<lang>`, naming the day the summary is for,
+ * on the person's zone's clock), outside the 24-hour window where only a template may be sent. The person's tap on its
+ * button (`payload` is the command it runs, "summary" or "summary tmrw") opens the window and makes the summary then.
+ * The one place the template is sent, for a person on both platforms (routeTextMessage) and on WhatsApp alone
+ * (deliverToUser). A refused send is logged and handled, never thrown; a zone that could not be read names the day on
+ * the default zone's clock (logged), and the template still goes.
  */
-async function sendWhatsAppSummaryTemplate(user: UserConfig, payload: string | undefined): Promise<void> {
+async function sendWhatsAppSummaryTemplate(user: UserConfig, payload: string): Promise<void> {
   const waChatId = getWhatsAppChatId(user);
   if (!waChatId) {
     console.warn(`[Delivery] WA template skipped for user ${user.id}: no WhatsApp phone/BSUID`);
     return;
   }
+  const { resolveUserTimezone } = await import('../../lib/timezone');
+  let zone: string;
+  try {
+    zone = await resolveUserTimezone(user);
+  } catch (e) {
+    console.warn(`[Delivery] WA template for user ${user.id}: the zone could not be read; the day is named on the default zone's clock`, e);
+    captureError(e, 'whatsapp-delivery', { user_id: user.id, service: 'timezone' }, 'warning');
+    zone = TIMEZONE;
+  }
   try {
     const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
-    const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
-    const template = buildWhatsAppTemplate(user.language || 'en', payload);
+    const { buildWhatsAppSummaryTemplate, summaryTemplateDay } = await import('../messaging/whatsapp-template');
+    const template = await buildWhatsAppSummaryTemplate(user.language || 'en', payload, summaryTemplateDay(payload, new Date(), zone));
     console.log(`[Delivery] Sending WA template to user ${user.id} (${whatsAppAddressKind(user)}) tpl=${template.name} payload=${payload || 'none'}`);
     const tplId = await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
     console.log(`[Delivery] WA template sent (msgId=${tplId})`);
@@ -1133,8 +1145,8 @@ export async function routeTextMessage(
 
   if ((targetPlatform === 'whatsapp' || targetPlatform === 'all') && getWhatsAppChatId(user)) {
     if (isProactive) {
-      // Send template with quick reply button — user taps to get content
-      await sendWhatsAppSummaryTemplate(user, waButtonPayload);
+      // Send template with quick reply button — user taps to get content (the callers make a send proactive by its payload)
+      await sendWhatsAppSummaryTemplate(user, waButtonPayload ?? 'summary');
     } else {
       const waChatId = getWhatsAppChatId(user)!;
       try {
