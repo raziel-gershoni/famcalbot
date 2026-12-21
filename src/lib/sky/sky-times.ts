@@ -43,9 +43,9 @@ function parseStored(raw: string | null): StoredSky | null {
     const v: unknown = JSON.parse(raw);
     if (typeof v !== 'object' || v === null) return null;
     const o = v as Record<string, unknown>;
-    if (typeof o.userId !== 'number' || typeof o.day !== 'string' || typeof o.zone !== 'string') return null;
+    if (typeof o.userId !== 'number' || typeof o.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(o.day) || typeof o.zone !== 'string') return null;
     if (o.times === null) return { userId: o.userId, day: o.day, zone: o.zone, times: null };
-    if (typeof o.times !== 'object' || o.times === undefined) return null;
+    if (typeof o.times !== 'object') return null;
     const t = o.times as Record<string, unknown>;
     if (!isInstant(t.dawn) || !isInstant(t.sunrise) || !isInstant(t.midday) || !isInstant(t.sunset) || !isInstant(t.nightfall)) return null;
     return { userId: o.userId, day: o.day, zone: o.zone, times: { dawn: t.dawn, sunrise: t.sunrise, midday: t.midday, sunset: t.sunset, nightfall: t.nightfall } };
@@ -73,11 +73,14 @@ export function readStoredSky(): StoredSky | null {
     warnedBad = true;
     console.error('[sky-times] the stored entry is not readable; asking again');
   }
-  return parsed;
+  return parsed ?? (raw === null ? memEntry : null);
 }
 
 const listeners = new Set<() => void>();
+// The last written entry: the store's fallback while the device's storage is blocked or full.
+let memEntry: StoredSky | null = null;
 function writeStored(entry: StoredSky): void {
+  memEntry = entry;
   try {
     if (typeof window !== 'undefined') window.localStorage.setItem(SKY_STORAGE_KEY, JSON.stringify(entry));
   } catch (error) {
@@ -95,64 +98,66 @@ function dayIn(zone: string, now: number): string | null {
   }
 }
 
-// One request in flight per user for today (no date asked), and the last good answer, so the home and the ensure share.
-const inflight = new Map<number, Promise<ZmanimListOutcome>>();
-const lastList = new Map<string, ZmanimListResponse>(); // `${userId}:${day}`
+// The requests in flight, one per user and day asked (`today` when no date is sent), so the home and the ensure share one
+// request. An entry lives only until its request settles: a later ask is a new read, never a kept answer.
+const inflight = new Map<string, Promise<ZmanimListOutcome>>();
+const todayKey = (userId: number) => `${userId}:today`;
+const hasInflight = (userId: number) => [...inflight.keys()].some((k) => k.startsWith(`${userId}:`));
 
-/** Forgets the in-memory answers (the smokes' reset). The device store is separate. */
+/** Forgets the in-memory state (the smokes' reset). The device store is separate. */
 export function resetSkyTimesMemory(): void {
   inflight.clear();
-  lastList.clear();
+  memEntry = null;
   warnedBad = false;
 }
 
 function noteAnswer(userId: number, list: ZmanimListResponse, now: number): void {
-  lastList.set(`${userId}:${list.day}`, list);
   if (list.day !== dayIn(list.tz, now)) return; // another day's list is no sky for today
   writeStored({ userId, day: list.day, zone: list.tz, times: skyTimesFromList(list) });
 }
 
 /**
- * The list for `day` (yyyy-MM-dd), or for today in the person's zone when `day` is null (no date sent). One request is
- * shared between the home and the sky: an answer for today is kept in the store, and a day already answered or on its
- * way is not asked for again.
+ * The list for `day` (yyyy-MM-dd), or for today in the person's zone when `day` is null (no date sent). A request in
+ * flight is shared (the home's and the sky's), and an answer for today fills the store; once a request has settled the
+ * next ask reads again, so a changed set or place is never hidden by a kept answer.
  */
 export async function sharedZmanimList(userId: number, day: string | null, now: number = Date.now()): Promise<ZmanimListOutcome> {
+  const key = day === null ? todayKey(userId) : `${userId}:${day}`;
+  const same = inflight.get(key);
+  if (same) return same;
   if (day !== null) {
-    const known = lastList.get(`${userId}:${day}`);
-    if (known && known.day === day) return { kind: 'ok', list: known };
-    const pending = inflight.get(userId);
+    const pending = inflight.get(todayKey(userId));
     if (pending) {
       const out = await pending;
       if (out.kind === 'ok' && out.list.day === day) return out;
     }
-  } else {
-    const pending = inflight.get(userId);
-    if (pending) return pending;
   }
-  const request = day === null ? fetchZmanimList(userId, null) : fetchZmanimList(userId, day);
-  if (day === null) {
-    inflight.set(userId, request);
-    void request.then(
-      () => {
-        if (inflight.get(userId) === request) inflight.delete(userId);
-      },
-      () => {
-        if (inflight.get(userId) === request) inflight.delete(userId);
-      },
-    );
-  }
-  const out = await request;
-  if (out.kind === 'ok') noteAnswer(userId, out.list, now);
-  return out;
+  const request = fetchZmanimList(userId, day).then((out) => {
+    if (out.kind === 'ok') noteAnswer(userId, out.list, now);
+    return out;
+  });
+  inflight.set(key, request);
+  const done = () => {
+    if (inflight.get(key) === request) inflight.delete(key);
+  };
+  request.then(done, done);
+  return request;
 }
 
 /** Asks for today's times unless the store already has them for this user and today (in its zone). Never throws. */
 export function ensureSkyTimes(userId: number, now: number = Date.now()): void {
   const stored = readStoredSky();
   if (stored && stored.userId === userId && stored.day === dayIn(stored.zone, now)) return;
-  if (inflight.has(userId)) return;
-  sharedZmanimList(userId, null, now).catch((error: unknown) => {
+  const ask = () => sharedZmanimList(userId, null, now);
+  // A request already on its way (the home's) fills the store; wait for it, and ask only if it left nothing.
+  const waiting = hasInflight(userId) ? Promise.allSettled([...inflight.entries()].filter(([k]) => k.startsWith(`${userId}:`)).map(([, p]) => p)) : null;
+  const run = waiting
+    ? waiting.then(() => {
+        const s = readStoredSky();
+        return s && s.userId === userId && s.day === dayIn(s.zone, now) ? undefined : ask();
+      })
+    : ask();
+  Promise.resolve(run).catch((error: unknown) => {
     console.error('[sky-times] the times could not be asked for:', error);
   });
 }
@@ -170,11 +175,13 @@ function subscribe(cb: () => void): () => void {
 }
 
 let snapshotRaw: string | null | undefined;
+let snapshotMem: StoredSky | null | undefined;
 let snapshot: StoredSky | null = null;
 function getSnapshot(): StoredSky | null {
   const raw = rawStored();
-  if (raw !== snapshotRaw) {
+  if (raw !== snapshotRaw || memEntry !== snapshotMem) {
     snapshotRaw = raw;
+    snapshotMem = memEntry;
     snapshot = readStoredSky();
   }
   return snapshot;

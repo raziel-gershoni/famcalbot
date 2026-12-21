@@ -147,9 +147,45 @@ async function main() {
     await tick();
     assert(out.kind === 'ok' && out.list.day === '2026-12-21', 'the home got the list');
     assert(callCount() === 1, `calls ${callCount()}`);
-    // and later, after the answer, the home asking again for today reuses it
-    const again = await sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
-    assert(again.kind === 'ok' && calls.length === 1, `later ask: ${callCount()}`);
+  });
+
+  await check('home-shares: the home in flight when the ensure runs: one request', async () => {
+    reset();
+    let open!: () => void;
+    gate = new Promise<void>((r) => (open = r));
+    const home = sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
+    sky.ensureSkyTimes(5, NOON('2026-12-21'));
+    open();
+    await home;
+    await tick();
+    assert(callCount() === 1, `calls ${callCount()}`);
+    assert(sky.readStoredSky()?.day === '2026-12-21', 'stored');
+  });
+
+  await check('no-day-cache: after an answer the home asking again makes a new request', async () => {
+    reset();
+    await sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
+    await sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
+    assert(callCount() === 2, `a kept answer hid a changed set: ${callCount()}`);
+  });
+
+  await check('blocked-storage: the entry is kept in memory and read from there', async () => {
+    reset();
+    const w = g.window as { localStorage: { setItem: (k: string, v: string) => void } };
+    const orig = w.localStorage.setItem;
+    w.localStorage.setItem = () => {
+      throw new Error('blocked');
+    };
+    try {
+      sky.ensureSkyTimes(7, NOON('2026-12-21'));
+      await tick();
+      assert(sky.readStoredSky()?.day === '2026-12-21', 'not kept in memory');
+      sky.ensureSkyTimes(7, NOON('2026-12-21'));
+      await tick();
+      assert(callCount() === 1, `asked again: ${callCount()}`);
+    } finally {
+      w.localStorage.setItem = orig;
+    }
   });
 
   await check('home-shares: the home asks first (explicit day), the answer fills the store, ensure makes no request', async () => {
@@ -189,6 +225,8 @@ async function main() {
     assert(sky.readStoredSky() === null, 'bad json');
     store.set('zehayom-sky:v1', JSON.stringify({ userId: 'x', day: 1, zone: 2, times: 3 }));
     assert(sky.readStoredSky() === null, 'bad shape');
+    store.set('zehayom-sky:v1', JSON.stringify({ userId: 1, day: 'tomorrow', zone: TZ, times: null }));
+    assert(sky.readStoredSky() === null, 'malformed day');
   });
 
   await check('failed: a 500 stores nothing; the next ensure asks again, once', async () => {
