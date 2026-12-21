@@ -7,6 +7,8 @@
 //    logical properties only, no hover, no hex outside the token blocks;
 //  - contrast: the text pairs reach 4.5:1 and the marks 3:1, in light and dark, with color-mix
 //    on and off, in a browser (no Telegram params) and under a Telegram theme;
+//  - the sky revamp's palette (spec 2026-12-21 §5, #2d): its table's values written out in the test, against APP_TOKENS,
+//    the resolved --ch-* tokens and the site's, so the golden of #1, recorded from the CSS, is not their only pin;
 //  - the frame hangs on .ch-screen only: the theme scope a sheet brings into another page
 //    gets no frame and no page paint;
 //  - AppScreen (in real React on a small fake DOM, with a fake Telegram.WebApp): its root, the
@@ -55,7 +57,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import { APP_SCREEN_CSS } from '../components/app-ui/screen';
 import { APP_TOKENS } from '../components/app-ui/tokens';
-import { SITE_CSS } from '../src/site/site-css';
+import { SITE_CSS, SITE_PALETTE } from '../src/site/site-css';
 import { AppScreen, useAppScheme } from '../components/app-ui/AppScreen';
 import { MissingParameterCard, NotFoundCard, StateCard, type StateCardProps } from '../components/app-ui/StateCard';
 import { BottomSheet, TABBABLE } from '../components/app-ui/BottomSheet';
@@ -318,6 +320,40 @@ async function main() {
     };
     for (const dir of ['app', 'components', 'src']) walk(dir);
     assert(google.length === 0, `files that ask Google for a font: ${show(google)}`);
+  });
+
+  await check("#2d the spec's palette (2026-12-21 §5), its table written out here: each of its eight rows, light and dark, is APP_TOKENS' value, the --ch-* token APP_THEME_CSS resolves to (color-mix on and off, with and without Telegram's params) and the public site's (SITE_PALETTE; the site draws no handle), so a typo in tokens.ts fails here even after #1's golden is re-recorded from it", () => {
+    // [the spec's row, APP_TOKENS' key, the --ch-* token, light, dark]; the filled button's row has two values
+    const SPEC: [string, keyof typeof APP_TOKENS.light, string, string, string][] = [
+      ['Ground', 'bg', '--ch-bg', '#FCF9FB', '#1D1736'],
+      ['Text', 'text', '--ch-text', '#2B1F45', '#E6DEF7'],
+      ['Secondary text', 'muted', '--ch-muted', '#553456', '#D6CDEE'],
+      ['Hint / muted', 'hint', '--ch-hint', '#665776', '#B9AED6'],
+      ['Day band, soft surfaces', 'surface', '--ch-surface', '#F4ECF3', '#2A2250'],
+      ['Accent', 'accent', '--ch-accent', '#A8326A', '#EE93B5'],
+      ['Filled button', 'button', '--ch-button', '#2B1F45', '#FFF6EC'],
+      ['Filled button', 'buttonText', '--ch-button-text', '#FFF6EC', '#2B1F45'],
+      ['Handle / grabber', 'done', '--ch-done', '#8E7F9E', '#8C80AE'],
+    ];
+    assert(new Set(SPEC.map(([row]) => row)).size === 8, "the spec's table has eight rows");
+    const wrong: string[] = [];
+    for (const [row, key, token, light, dark] of SPEC) {
+      for (const [theme, want] of [['light', light.toLowerCase()], ['dark', dark.toLowerCase()]] as const) {
+        const own = APP_TOKENS[theme][key];
+        if (own.toLowerCase() !== want) wrong.push(`${theme} ${row}: APP_TOKENS.${theme}.${key} is ${own}`);
+        if (key !== 'done') {
+          const site = (SITE_PALETTE[theme] as Record<string, string>)[token];
+          if (site?.toLowerCase() !== want) wrong.push(`${theme} ${row}: the site's ${token} is ${site}`);
+        }
+        for (const colorMix of [false, true]) {
+          for (const [look, tg] of [['browser', {}], ['telegram', TG_ALL]] as const) {
+            const got = hexOf(resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, colorMix, tg).colour(token));
+            if (got !== want) wrong.push(`${theme}${colorMix ? '+mix' : ''} ${look} ${row}: ${token} is ${got}`);
+          }
+        }
+      }
+    }
+    assert(wrong.length === 0, `not the spec's: ${show(wrong.slice(0, 8))}`);
   });
 
   await check('#3 the frame hangs on .ch-screen only: its rule (the stable height, the safe areas, overflow-x: clip) exists once and on that class alone; no rule of the theme or the screen hangs on .ch-standalone (the scope W1a removed); every html-level rule is .ch-screen\'s; the theme brings no html-level rule', () => {

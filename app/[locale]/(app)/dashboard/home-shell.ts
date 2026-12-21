@@ -75,9 +75,15 @@ export const HOME_SHELL_CSS = `
   font-weight: 600;
   line-height: 1.25;
 }
-/* Rubik's Russian weekdays are the longest words of the title (Понедельник, 155 px at 22 px): drawn a little tighter they
-   fit the 146 px a 390 px phone leaves beside four buttons, so the header keeps its height (spec 2026-12-21 §5;
-   scripts/smoke-title-fit.ts measures every day of a year). */
+/* Rubik is wider than the system font it replaced, and the weekdays are the title's longest words: each language is drawn
+   the least tighter that keeps the header's height (spec 2026-12-21 §5; scripts/smoke-title-fit.ts measures every day of a
+   year at every width). English's "Wednesday," (129 px at 22 px) fits the 120 px the day keeps beside four buttons from
+   348 px and beside three from 320 px. Russian's "Понедельник," (155 px) fits the 146 px a 390 px phone leaves beside
+   four; its two long weekdays fit no 120 px column in any font (the system font drew them at about 147 and 143 px), so
+   narrower they put four buttons on a row of their own, as before. Hebrew needs nothing. */
+.ch-head-title:lang(en) {
+  letter-spacing: -0.045em;
+}
 .ch-head-title:lang(ru) {
   letter-spacing: -0.04em;
 }

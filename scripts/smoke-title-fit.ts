@@ -1,17 +1,34 @@
 // Smoke test for the home's date title in Rubik (sky revamp, spec docs/superpowers/specs/2026-12-21-sky-revamp-design.md §5,
 // plan Task 3): the header may not get taller, so the title's longest word must fit the text column beside the buttons, or
-// the buttons drop to a row of their own (.ch-head-text keeps min-content: a word never runs into them).
+// the buttons drop to a row of their own (.ch-head-text keeps min-content: a word never runs into them). Rubik is wider
+// than the system font it replaces, so each language's title is drawn the least tighter it needs (a :lang() rule).
 //
-//  - T1 the header's geometry is the one measured here: the title is 22 px in weight 600, the header's inline padding 16 px,
-//    four 44 px buttons whose gaps grow with --ch-head-ease (0 at a 348 px header, 16 px from 364 px); at a 390 px phone with
-//    four buttons (the zmanim clock's) that leaves the column 146 px.
+//  - T1 the header's geometry is the one measured here, read from the CSS: the title is 22 px in weight 600, the header's
+//    inline padding 16 px, 44 px buttons whose gaps grow with --ch-head-ease (0 at a 348 px header, 16 px from 364 px),
+//    the narrow gaps under 348 px, and four buttons under 348 px on a row of their own (the data-buttons="4" rule). So the
+//    column beside four buttons is 120 px from 348 to 364 px and the width less 244 px above (131 at a 375 px phone, 146
+//    at 390), and beside three it is 128 px at a 320 px phone.
 //  - T2 the widest word the title can hold, per language: every day of 2027 through formatDayLong (the header's own
 //    formatter), split on spaces, its first letter upper-case as ::first-letter draws it, measured with Rubik 600's own
 //    advances (opentype.js over @fontsource/rubik's woff files: each character from the face whose unicode-range
 //    holds it, as the browser picks the subset, kerned within a face) plus the title's letter-spacing for that
-//    language (.ch-head-title, and a :lang() rule over it), fits the column.
-//  - T3 the measure is real: without the letter-spacing Russian's "Понедельник," is wider than the column (so the trim is
-//    needed), and the fonts hold every character the titles use.
+//    language (.ch-head-title, and a :lang() rule over it), fits the column with a pixel to spare (a browser's shaping
+//    and rounding can differ from opentype.js's by a fraction) at every header width from 320 to 430 px with three
+//    buttons and from 348 px with four (under 348 four take a row of their own by design), from where FITS_FROM says:
+//    - English and Hebrew from the thresholds themselves: 320 px with three buttons, 348 px with four, where the day
+//      keeps its 120 px. English needs its trim for that ("Wednesday," is 129 px untrimmed; today's system font drew it
+//      at about 122 px in SF Pro and 117 in Roboto Medium, so on a 360 px Android it fitted).
+//    - Russian from 340 px with three buttons and 390 px with four. Its two long weekdays ("Понедельник,",
+//      "Воскресенье,") are wider than 120 px in any font: today's system font drew them at about 147 and 143 px (SF Pro
+//      Semibold at 22 px, measured with CoreText; Roboto Medium about 145 and 139), so on an iPhone below 392 px with four
+//      buttons (and 340 px with three) they already put the buttons on a row of their own, as the CSS's own note said.
+//      Trimmed, Rubik's fit from 389 px (390 with the pixel to spare), so the header is nowhere taller than today's. So on
+//      a 375 px phone (an iPhone mini or SE: 131 px) and a 360 px Android (120 px) a Russian Monday or Sunday still puts
+//      four buttons on their own row. Fitting them there would take the title to 20 px at -0.05em at 375 px (or -0.1em at
+//      22 px), and to about 18 px at 360, against the spec's 22 px: the owner's call (plan Task 3's report, the rulings).
+//  - T3 the measure is real: without their letter-spacing English's "Wednesday," is wider than the 120 px column and
+//    Russian's "Понедельник," than the 146 px one (so both trims are needed), Hebrew's widest word fits untrimmed, and the
+//    fonts hold every character the titles use.
 //
 // No network, no DB. The fonts are read from node_modules (the package the pages serve).
 //   TZ=UTC npx tsx scripts/smoke-title-fit.ts
@@ -114,9 +131,77 @@ function widthOf(faces: Face[], word: string, size: number, spacingEm: number): 
 
 // ---- The header's geometry ----
 
-const PHONE = 390;
-const BUTTONS = 4;
 const LOCALES = ['en', 'he', 'ru'] as const;
+type Locale = (typeof LOCALES)[number];
+
+/** The widest header the sweep checks (a large phone upright; the column only grows with the width). */
+const WIDEST = 430;
+/** What a word leaves of the column: a browser's shaping and rounding can differ from opentype.js's by a fraction of a pixel. */
+const SPARE = 1;
+
+/**
+ * The header width from which each language's title must keep the day beside three and four buttons (the note at the top):
+ * English and Hebrew from the thresholds, Russian, whose two long weekdays fit no 120 px column in any font, from where
+ * today's system font kept them there (340 px with three) or earlier (390 px with four, where it took 392).
+ */
+const FITS_FROM: Record<Locale, Record<3 | 4, number>> = {
+  en: { 3: 320, 4: 348 },
+  he: { 3: 320, 4: 348 },
+  ru: { 3: 340, 4: 390 },
+};
+
+const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The bodies of every `@container <query> { … }` block of `css`, braces balanced. */
+function containerBlocks(css: string, query: string): string[] {
+  const head = `@container ${query} {`;
+  const blocks: string[] = [];
+  for (let at = css.indexOf(head); at !== -1; at = css.indexOf(head, at + 1)) {
+    let depth = 0;
+    for (let i = at + head.length - 1; i < css.length; i++) {
+      if (css[i] === '{') depth++;
+      else if (css[i] === '}' && --depth === 0) {
+        blocks.push(css.slice(at + head.length, i));
+        break;
+      }
+    }
+  }
+  return blocks;
+}
+
+/** The body of the rule whose selector is exactly `selector` in one of `blocks`. */
+function ruleIn(blocks: string[], selector: string): string {
+  for (const block of blocks) {
+    const m = new RegExp(`\\n\\s*${esc(selector)} \\{([^}]*)\\}`).exec(block);
+    if (m) return m[1];
+  }
+  throw new Error(`no rule ${selector} in the narrow container query`);
+}
+
+/** The header's numbers as the CSS writes them (T1 reads them). */
+type Geometry = {
+  padding: number;
+  button: number;
+  /** Where the ease starts (and the narrow container query ends), and its most. */
+  narrow: number;
+  easeMax: number;
+  /** The gaps' least, each plus a quarter of the ease. */
+  columnGap: number;
+  buttonGap: number;
+  /** The gaps under `narrow`. */
+  narrowColumnGap: number;
+  narrowButtonGap: number;
+};
+
+/** The text column's room beside `buttons` buttons at a header `width` px wide; null where four take a row of their own. */
+function roomAt(g: Geometry, width: number, buttons: number): number | null {
+  if (width < g.narrow) {
+    if (buttons >= 4) return null;
+    return width - 2 * g.padding - (buttons * g.button + (buttons - 1) * g.narrowButtonGap) - g.narrowColumnGap;
+  }
+  const ease = Math.min(g.easeMax, Math.max(0, width - g.narrow));
+  return width - 2 * g.padding - (buttons * g.button + (buttons - 1) * (g.buttonGap + ease / 4)) - (g.columnGap + ease / 4);
+}
 
 /** The title's letter-spacing in em for a language: .ch-head-title's, or its :lang() rule's. */
 function spacingFor(locale: string): number {
@@ -151,10 +236,10 @@ function wordsOf(locale: string): string[] {
 }
 
 async function main() {
-  let room = 0;
+  let geometry: Geometry | null = null;
   const faces = facesOf(600);
 
-  await check('T1 the header\'s geometry: the title 22 px in weight 600; 16 px inline padding; four 44 px buttons; the gaps 4 and 8 px plus a quarter of --ch-head-ease (0 at a 348 px header, 16 px from 364 px); the text column at a 390 px phone with four buttons is 146 px', () => {
+  await check('T1 the header\'s geometry: the title 22 px in weight 600; 16 px inline padding; 44 px buttons; the gaps 4 and 8 px plus a quarter of --ch-head-ease (0 at a 348 px header, 16 px from 364 px), 8 and 12 px under 348 px, where four buttons take a row of their own; so the column beside four buttons is 120 px from 348 to 364 px, 131 px at a 375 px phone and 146 px at 390, and beside three 128 px at 320', () => {
     const title = rule(HOME_SHELL_CSS, '.ch-head-title');
     assert(/font-size:\s*22px;/.test(title) && /font-weight:\s*600;/.test(title), `the title: ${title}`);
     const head = rule(HOME_SHELL_CSS, '.ch-head');
@@ -165,15 +250,33 @@ async function main() {
     const columnGap = /column-gap:\s*calc\((\d+)px \+ var\(--ch-head-ease\) \/ 4\);/.exec(head);
     const buttonGap = /gap:\s*calc\((\d+)px \+ var\(--ch-head-ease\) \/ 4\);/.exec(rule(HOME_SHELL_CSS, '.ch-head-buttons'));
     assert(columnGap && buttonGap, `the gaps: ${columnGap?.[0]} / ${buttonGap?.[0]}`);
+    const narrow = containerBlocks(HOME_SHELL_CSS, `(inline-size < ${ease[1]}px)`);
+    assert(narrow.length > 0, `no @container (inline-size < ${ease[1]}px) block`);
+    const narrowColumnGap = /column-gap:\s*(\d+)px;/.exec(ruleIn(narrow, '.ch-head'));
+    const narrowButtonGap = /gap:\s*(\d+)px;/.exec(ruleIn(narrow, '.ch-head-buttons'));
+    assert(narrowColumnGap && narrowButtonGap, `the narrow gaps: ${narrowColumnGap?.[0]} / ${narrowButtonGap?.[0]}`);
+    assert(/flex-basis:\s*100%;/.test(ruleIn(narrow, '.ch-head[data-buttons="4"] .ch-head-text')), 'four buttons under the threshold do not take a row of their own');
     const button = rule(APP_SCREEN_CSS, '.ch-icon-btn');
     assert(/inline-size:\s*44px;/.test(button), `a header button: ${button}`);
-    const e = Math.min(Number(ease[2]), Math.max(0, PHONE - Number(ease[1])));
-    room = PHONE - 2 * Number(padding[2]) - (BUTTONS * 44 + (BUTTONS - 1) * (Number(buttonGap[1]) + e / 4)) - (Number(columnGap[1]) + e / 4);
-    assert(room === 146, `the column at ${PHONE} px: ${room}`);
+    const g: Geometry = {
+      padding: Number(padding[2]),
+      button: 44,
+      narrow: Number(ease[1]),
+      easeMax: Number(ease[2]),
+      columnGap: Number(columnGap[1]),
+      buttonGap: Number(buttonGap[1]),
+      narrowColumnGap: Number(narrowColumnGap[1]),
+      narrowButtonGap: Number(narrowButtonGap[1]),
+    };
+    const pins: [number, number, number | null][] = [[347, 4, null], [348, 4, 120], [360, 4, 120], [364, 4, 120], [375, 4, 131], [390, 4, 146], [320, 3, 128], [348, 3, 168]];
+    const got = pins.map(([width, buttons]) => roomAt(g, width, buttons));
+    assert(show(got) === show(pins.map(([, , room]) => room)), `the column at ${show(pins.map(([w, b]) => `${w}/${b}`))}: ${show(got)}`);
+    geometry = g;
   });
 
-  await check('T2 the widest word of the title fits the column in en, he and ru: every day of 2027 (formatDayLong), first letter upper-case, in Rubik 600 at 22 px with the language\'s letter-spacing', () => {
-    assert(room > 0, 'T1 found no room');
+  await check(`T2 the widest word of the title fits the column with ${SPARE} px to spare in en, he and ru, every day of 2027 (formatDayLong), first letter upper-case, in Rubik 600 at 22 px with the language's letter-spacing: at every header width up to ${WIDEST} px from ${show(FITS_FROM)} (three and four buttons)`, () => {
+    const g = geometry;
+    assert(g, 'T1 read no geometry');
     const over: string[] = [];
     const widest: Record<string, string> = {};
     for (const locale of LOCALES) {
@@ -182,19 +285,38 @@ async function main() {
       for (const word of wordsOf(locale)) {
         const width = widthOf(faces, word, 22, spacing);
         if (width > best.width) best = { word, width };
-        if (width > room) over.push(`${locale} ${word}: ${width.toFixed(1)} px`);
       }
-      widest[locale] = `${best.word} ${best.width.toFixed(1)} px (letter-spacing ${spacing}em)`;
+      let fitsFrom = 0;
+      for (let width = WIDEST; width >= g.narrow; width--) {
+        const room = roomAt(g, width, 4) as number;
+        if (best.width > room - SPARE) break;
+        fitsFrom = width;
+      }
+      widest[locale] = `${best.word} ${best.width.toFixed(1)} px (letter-spacing ${spacing}em), beside four buttons from ${fitsFrom || 'never'} px`;
+      for (const buttons of [3, 4] as const) {
+        for (let width = FITS_FROM[locale][buttons]; width <= WIDEST; width++) {
+          const room = roomAt(g, width, buttons);
+          assert(room !== null, `${locale}: no column beside ${buttons} buttons at ${width} px`);
+          if (best.width > room - SPARE) {
+            over.push(`${locale} beside ${buttons} buttons at ${width} px: ${best.word} ${best.width.toFixed(1)} px in ${room} px`);
+            break;
+          }
+        }
+      }
     }
-    assert(over.length === 0, `wider than the ${room} px column: ${show(over.slice(0, 6))} (widest ${show(widest)})`);
+    assert(over.length === 0, `too wide: ${show(over)} (widest ${show(widest)})`);
   });
 
-  await check('T3 the measure is real: Rubik draws every character of the titles, and without its letter-spacing Russian\'s "Понедельник," (155 px) is wider than the column, while Hebrew\'s widest word is under it', () => {
+  await check('T3 the measure is real: Rubik draws every character of the titles; without their letter-spacing English\'s "Wednesday," (129 px) is wider than the 120 px column and Russian\'s "Понедельник," (155 px) than the 146 px one, so both trims are needed, while Hebrew\'s widest word fits untrimmed', () => {
+    const g = geometry;
+    assert(g, 'T1 read no geometry');
     for (const locale of LOCALES) for (const word of wordsOf(locale)) widthOf(faces, word, 22, 0);
+    const wednesday = widthOf(faces, 'Wednesday,', 22, 0);
+    assert(wednesday > (roomAt(g, 348, 4) as number) - SPARE && wednesday > 125 && wednesday < 132, `"Wednesday," at 22 px: ${wednesday.toFixed(1)} px`);
     const monday = widthOf(faces, 'Понедельник,', 22, 0);
-    assert(monday > room && monday > 150 && monday < 160, `"Понедельник," at 22 px: ${monday.toFixed(1)} px`);
+    assert(monday > (roomAt(g, 390, 4) as number) - SPARE && monday > 150 && monday < 160, `"Понедельник," at 22 px: ${monday.toFixed(1)} px`);
     const hebrew = Math.max(...wordsOf('he').map((w) => widthOf(faces, w, 22, 0)));
-    assert(hebrew > 60 && hebrew < room, `Hebrew's widest: ${hebrew.toFixed(1)} px`);
+    assert(hebrew > 60 && hebrew <= (roomAt(g, 348, 4) as number) - SPARE, `Hebrew's widest: ${hebrew.toFixed(1)} px`);
   });
 
   let failed = 0;
