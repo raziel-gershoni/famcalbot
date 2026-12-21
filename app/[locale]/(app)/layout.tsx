@@ -7,6 +7,10 @@ import type { Metadata, Viewport } from 'next';
 import { APP_TOKENS } from '@/components/app-ui/tokens';
 import { TelegramSdkCheck } from '@/components/app-ui/TelegramSdkCheck';
 import { LAUNCH_THEME_SCRIPT, TELEGRAM_SDK_URL } from '@/src/lib/telegram-sdk';
+import '@fontsource/rubik/400.css';
+import '@fontsource/rubik/500.css';
+import '@fontsource/rubik/600.css';
+import '@fontsource/rubik/700.css';
 import '../../globals.css';
 
 // The Mini App's root layout (spec 2026-10-28-public-website §6.1): every page that opens inside Telegram, or in a
@@ -19,6 +23,8 @@ import '../../globals.css';
 //   pages that draw after its one more try (PageGate, TelegramDashboardRedirect) load it once more (src/lib/telegram-sdk.ts).
 // - No zoom (the Mini App is an app, not a document), 16 px inputs (iOS zooms into anything smaller) and
 //   touch-action: manipulation (no double-tap zoom).
+// - The typeface is Rubik, served from the app's own build (@fontsource/rubik's 400 to 700, which the screens use; each
+//   weight's Hebrew, Latin and Cyrillic files load only for the characters a page draws), never from Google's servers.
 // - Every page here is private to its person: none is indexed. The tab's title, in a browser, is the brand alone.
 // - The whole message catalogue reaches the client, as the pages read many namespaces.
 

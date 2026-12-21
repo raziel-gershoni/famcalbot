@@ -1,10 +1,11 @@
 @import "tailwindcss";
 
 /* ─── Brand tokens ───
-   The app's fallbacks where Telegram gives no theme colour (the kit's --ch-* tokens read them: components/app-ui/theme.ts). */
+   The app's own ground, text and accent (light), equal to APP_TOKENS (components/app-ui/tokens.ts): the kit's --ch-* tokens
+   read them (components/app-ui/theme.ts). */
 
 :root {
-  --brand-primary-dark: #6344E0;
-  --text-primary: #1a1a2e;
-  --bg-white: #ffffff;
+  --brand-primary-dark: #A8326A;
+  --text-primary: #2B1F45;
+  --bg-white: #FCF9FB;
 }

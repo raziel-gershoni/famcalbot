@@ -14,8 +14,8 @@
 //    sessionStorage key of the view on screen (the Agenda, the week, the split, the grown
 //    month), so every open starts on the Agenda, and its default with no window, with storage
 //    that throws (on the property, on get, on set) and for unknown values;
-//  - the Month's colour tokens in components/app-ui/theme.ts: each in light and dark; on Telegram's
-//    theme params where one fits (resolved with every param set); the contrast floor on
+//  - the Month's colour tokens in components/app-ui/theme.ts: each in light and dark; none reads a
+//    Telegram theme param (the sky revamp: the colours are the app's own); the contrast floor on
 //    the fallbacks, with and without color-mix (4.5:1 for text, 3:1 for the marks that
 //    tell the viewer's items from the partner's);
 //  - HomeErrorBoundary: a chunk-load error lets Telegram's BackButton go before its one
@@ -34,6 +34,7 @@ import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { HomeTabs, PANEL_IDS, TAB_IDS, TABS_CSS } from '../app/[locale]/(app)/dashboard/HomeTabs';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
+import { APP_TOKENS } from '../components/app-ui/tokens';
 import { byRole, fakeDocument, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, type FakeElement, type Mounted } from './lib/fake-dom';
 import { cascade as cascadeOf, contrast, cssBlocks, customProps, resolver as resolverOf, TEXT_PAIRS, TG_ALL, type Theme } from './lib/css-resolve';
 import { CHUNK_RELOAD_KEY, HomeErrorBoundary } from '../app/[locale]/(app)/dashboard/HomeErrorBoundary';
@@ -176,31 +177,8 @@ const resolver = (theme: Theme, colorMix: boolean, tg: Record<string, string> = 
 /** The tab bar's own pairs (the app's other pairs are smoke-app-ui.ts's): text on the track and on the selected tab, 4.5:1. */
 const TAB_TEXT_PAIRS = TEXT_PAIRS.filter(([, bg]) => bg === '--ch-tab-on' || bg === '--ch-tab-track');
 
-/** The Telegram params each token reads with color-mix, in light and dark alike ([] = a fixed shade: Telegram has no partner colour). */
-const TG_READS: Record<string, string[]> = {
-  '--ch-tab-track': ['secondary-bg'],
-  '--ch-tab-on': ['section-bg'],
-  '--ch-tab-on-text': ['text'],
-  '--ch-mine-soft': ['accent-text', 'bg'],
-  '--ch-mine-soft-text': ['accent-text', 'text'],
-  '--ch-mine-solid': ['button'],
-  '--ch-mine-solid-text': ['button-text'],
-  '--ch-partner-soft': [],
-  '--ch-partner-soft-text': [],
-  '--ch-partner-line': [],
-  '--ch-partner-line-text': [],
-  '--ch-dot-mine': ['accent-text'],
-  '--ch-dot-partner': [],
-  '--ch-today': ['button'],
-  '--ch-today-text': ['button-text'],
-  '--ch-selected': ['text'],
-  '--ch-selected-text': ['bg'],
-  '--ch-pill-bg': ['accent-text', 'bg'],
-  '--ch-pill-line': ['accent-text', 'bg'],
-  '--ch-pill-text': ['accent-text', 'text'],
-  '--ch-disabled': ['bg', 'hint'],
-  '--ch-month-title': ['accent-text', 'text'],
-};
+/** The colour tokens of Plan E's list (--ch-tab-shadow is a shadow): none reads a Telegram param. */
+const COLOUR_TOKENS = TOKENS.filter((t) => t !== '--ch-tab-shadow');
 
 // ---- The checks ----
 
@@ -410,7 +388,7 @@ async function main() {
     }
   });
 
-  await check('#8 Plan E\'s colour tokens: each one declared in the light and the dark block; resolved with every Telegram param set (and color-mix), each reads the params the split maps it onto, the partner\'s shades none, and no text colour reads the hint straight', () => {
+  await check('#8 Plan E\'s colour tokens: each one declared in the light and the dark block; resolved with every Telegram param set (and color-mix), none reads one (the sky revamp: the app\'s own colours); the tab shadow is the tokens\' own', () => {
     const lightBlock = cssBlocks(APP_THEME_CSS).find(([p]) => p === '.ch-app');
     const darkBlock = cssBlocks(APP_THEME_CSS).find(([p]) => p === ".ch-app[data-theme='dark']");
     assert(lightBlock && darkBlock, 'no light or dark block');
@@ -419,15 +397,14 @@ async function main() {
       const missing = TOKENS.filter((t) => !declared.has(t));
       assert(missing.length === 0, `${name}: missing ${show(missing)}`);
     }
-    assert(Object.keys(TG_READS).length === TOKENS.length - 1, 'every colour token has an expectation (--ch-tab-shadow is a shadow)');
+    assert(COLOUR_TOKENS.length === TOKENS.length - 1, 'every token but the shadow is a colour token');
     for (const theme of ['light', 'dark'] as const) {
       const r = resolver(theme, true, TG_ALL);
-      const got = Object.fromEntries(Object.keys(TG_READS).map((t) => [t, r.reads(t)]));
-      const wrong = Object.keys(TG_READS).filter((t) => show(got[t]) !== show(TG_READS[t]));
-      assert(wrong.length === 0, `${theme}: ${show(Object.fromEntries(wrong.map((t) => [t, got[t]])))}, want ${show(Object.fromEntries(wrong.map((t) => [t, TG_READS[t]])))}`);
+      const reading = COLOUR_TOKENS.filter((t) => r.reads(t).length > 0);
+      assert(reading.length === 0, `${theme}: these read Telegram's params: ${show(Object.fromEntries(reading.map((t) => [t, r.reads(t)])))}`);
     }
     const shadow = (theme: Theme) => cascade(APP_THEME_CSS, theme, true).get('--ch-tab-shadow');
-    assert(shadow('light') === '0 1px 2px rgba(26, 26, 46, 0.14)' && shadow('dark') === 'none', `the tab shadow: ${shadow('light')} / ${shadow('dark')}`);
+    assert(shadow('light') === APP_TOKENS.light.tabShadow && shadow('dark') === APP_TOKENS.dark.tabShadow && shadow('dark') === 'none', `the tab shadow: ${shadow('light')} / ${shadow('dark')}`);
   });
 
   await check('#9 the tab bar\'s contrast floor on the fallbacks (a browser: no Telegram params), light and dark, with and without color-mix: the selected tab\'s text and the other tab\'s label at least 4.5:1 on what they sit on (the app\'s other pairs are smoke-app-ui.ts\'s)', () => {

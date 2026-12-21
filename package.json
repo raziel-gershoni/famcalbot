@@ -25,6 +25,7 @@
   "license": "MIT",
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
+    "@fontsource/rubik": "5.3.1",
     "@google/genai": "^1.52.0",
     "@googleapis/calendar": "^9.8.0",
     "@hebcal/core": "^6.16.0",
@@ -77,6 +78,7 @@
     "@types/web-push": "3.6.4",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.6",
+    "opentype.js": "2.0.2",
     "tsx": "^4.23.15",
     "typescript": "^5.7.2"
   },

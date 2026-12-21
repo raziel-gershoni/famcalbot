@@ -1,11 +1,14 @@
 // The public site's one style sheet (spec 2026-10-28-public-website §5): the app's own colour values, light and dark
-// from the device's setting in CSS alone (no script, so a server-rendered page never flashes), the app's system font
-// stack, and the site's layout. Served as /site.css (app/site.css/route.ts), which the (site) layout links in <head>.
+// from the device's setting in CSS alone (no script, so a server-rendered page never flashes), the app's font stack
+// (Rubik, then the system stack: the sky revamp's palette and typeface, decision D1, with no sky; the (site) layout imports
+// Rubik's weights from the app's own build), and the site's layout. Served as /site.css (app/site.css/route.ts), which the
+// (site) layout links in <head>.
 //
 // - The colours are APP_TOKENS (components/app-ui/tokens.ts), the module the app's theme reads too, set as the app's own
 //   --ch-* tokens on :root and again under prefers-color-scheme: dark. So the kit's parts the site uses (the menu's
-//   BottomSheet, .ch-btn) and the hero's live app parts paint as they do in the app. The app's brand fallbacks
-//   (--bg-white, --text-primary, --brand-primary-dark) are set too, for a .ch-app scope on the page (the hero's demo).
+//   BottomSheet, .ch-btn) and the hero's live app parts paint as they do in the app. The app's brand tokens
+//   (--bg-white, --text-primary, --brand-primary-dark), which the theme's light block reads, are set too, for a .ch-app
+//   scope on the page (the hero's demo).
 // - The two start buttons are the brands' colours in shades that keep 4.5:1 under their white label (#0088cc and
 //   #25D366 do not): --site-telegram and --site-whatsapp.
 // - Logical properties only, so Hebrew needs no overrides; nothing under 13 px; every tap target at least 44 px; no
@@ -18,7 +21,7 @@
 
 import { createHash } from 'node:crypto';
 import { APP_TOKENS } from '@/components/app-ui/tokens';
-import { APP_THEME_CSS } from '@/components/app-ui/theme';
+import { APP_FONT_STACK, APP_THEME_CSS } from '@/components/app-ui/theme';
 import { ZMANIM_SHEET_CSS } from '@/src/lib/calendar-view/zmanim-sheet-css';
 
 const L = APP_TOKENS.light;
@@ -42,10 +45,10 @@ export const SITE_PALETTE = {
     '--ch-bg': L.bg,
     '--ch-text': L.text,
     '--ch-hint': L.hint,
-    '--ch-muted': L.hint,
+    '--ch-muted': L.muted,
     '--ch-accent': L.accent,
     '--ch-surface': L.surface,
-    '--ch-section': L.bg,
+    '--ch-section': L.section,
     '--ch-separator': L.separator,
     '--ch-button': L.button,
     '--ch-button-text': L.buttonText,
@@ -61,13 +64,13 @@ export const SITE_PALETTE = {
     '--ch-bg': D.bg,
     '--ch-text': D.text,
     '--ch-hint': D.hint,
-    '--ch-muted': D.hint,
+    '--ch-muted': D.muted,
     '--ch-accent': D.accent,
     '--ch-surface': D.surface,
     '--ch-section': D.section,
     '--ch-separator': D.separator,
     '--ch-button': D.button,
-    '--ch-button-text': L.buttonText,
+    '--ch-button-text': D.buttonText,
     '--ch-card': D.card,
     '--ch-card-separator': D.cardSeparator,
     '--ch-outline': D.outline,
@@ -96,8 +99,8 @@ const TOKENS_CSS = `
   --site-google-bg: ${GOOGLE_BUTTON.light.bg};
   --site-google-text: ${GOOGLE_BUTTON.light.text};
   --site-google-border: ${GOOGLE_BUTTON.light.border};
-  --site-shadow-bubble: 0 6px 20px rgba(26, 26, 46, 0.08);
-  --site-shadow-phone: 0 18px 48px rgba(26, 26, 46, 0.14);
+  --site-shadow-bubble: 0 6px 20px rgba(43, 31, 69, 0.08);
+  --site-shadow-phone: 0 18px 48px rgba(43, 31, 69, 0.14);
 ${declarations(SITE_PALETTE.light)}
 }
 @media (prefers-color-scheme: dark) {
@@ -127,7 +130,7 @@ body {
 .site-header,
 .site-footer {
   color: var(--ch-text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Heebo, Inter, sans-serif;
+  font-family: ${APP_FONT_STACK};
   line-height: 1.55;
 }
 .site {

@@ -55,6 +55,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import { APP_SCREEN_CSS } from '../components/app-ui/screen';
 import { APP_TOKENS } from '../components/app-ui/tokens';
+import { SITE_CSS } from '../src/site/site-css';
 import { AppScreen, useAppScheme } from '../components/app-ui/AppScreen';
 import { MissingParameterCard, NotFoundCard, StateCard, type StateCardProps } from '../components/app-ui/StateCard';
 import { BottomSheet, TABBABLE } from '../components/app-ui/BottomSheet';
@@ -194,7 +195,7 @@ const hexOf = ([r, g, b]: [number, number, number]) => `#${[r, g, b].map((c) => 
 // ---- The checks ----
 
 async function main() {
-  await check('#1 the tokens: every --ch-* of the parent of F1 (the golden, resolved from its CSS) resolves to the same colour, or the same text for a shadow, from APP_THEME_CSS on .ch-app: light and dark, color-mix on and off, no Telegram params and every param set; none missing', () => {
+  await check('#1 the tokens: every --ch-* of the golden (recorded at the sky revamp, the app\'s own palette) resolves to the same colour, or the same text for a shadow, from APP_THEME_CSS on .ch-app: light and dark, color-mix on and off, no Telegram params and every param set (the same: no token reads one); none missing', () => {
     const golden = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/app-ui-tokens-golden.json'), 'utf8')) as { combos: Record<string, Record<string, number[] | string>> };
     const names = Object.keys(golden.combos).sort();
     assert(show(names) === show(['dark/mix/plain', 'dark/mix/tg', 'dark/nomix/plain', 'dark/nomix/tg', 'light/mix/plain', 'light/mix/tg', 'light/nomix/plain', 'light/nomix/tg']), `the golden's combinations: ${show(names)}`);
@@ -215,6 +216,10 @@ async function main() {
       }
     }
     assert(problems.length === 0, `${problems.length} differ, first: ${show(problems.slice(0, 5))}`);
+    // The colours are the app's own (sky revamp, spec 2026-12-21 §5): Telegram's params change no token
+    for (const [theme, mix] of [['light', 'mix'], ['light', 'nomix'], ['dark', 'mix'], ['dark', 'nomix']]) {
+      assert(show(golden.combos[`${theme}/${mix}/tg`]) === show(golden.combos[`${theme}/${mix}/plain`]), `${theme}/${mix}: Telegram's params change the golden's tokens`);
+    }
   });
 
   await check('#1b one palette: theme.ts and screen.ts write no colour of their own (every hex and rgba() is APP_TOKENS\', components/app-ui/tokens.ts, which the public site reads too), and the brand values APP_TOKENS holds equal app/globals.css\'s tokens the theme falls back to', () => {
@@ -226,12 +231,12 @@ async function main() {
     const globals = fs.readFileSync(path.join(ROOT, 'app/globals.css'), 'utf8');
     const brand = (name: string) => new RegExp(`^\\s*${name}:\\s*(#[0-9a-f]{6});`, 'im').exec(globals)?.[1]?.toLowerCase();
     const L = APP_TOKENS.light;
-    for (const [token, value] of [['--bg-white', L.bg], ['--bg-white', L.buttonText], ['--text-primary', L.text], ['--brand-primary-dark', L.accent], ['--brand-primary-dark', L.button]] as const) {
+    for (const [token, value] of [['--bg-white', L.bg], ['--text-primary', L.text], ['--brand-primary-dark', L.accent]] as const) {
       assert(brand(token) === value.toLowerCase(), `${token} is ${brand(token)} in globals.css, ${value} in APP_TOKENS`);
     }
   });
 
-  await check('#2 the lint over the theme, the screen and the form kit (lintCss, scripts/lib/css-lint.ts): nothing under 11 px and every size in px; .ch-btn, .ch-icon-btn and .ch-sheet-close at least 44 px; logical properties only; no hover; no hex or rgb() outside the token blocks (the two page paints\' fallbacks are the only exemptions, and are the dark --ch-bg\'s and the light --ch-surface\'s own)', () => {
+  await check('#2 the lint over the theme, the screen and the form kit (lintCss, scripts/lib/css-lint.ts): nothing under 11 px and every size in px; .ch-btn, .ch-icon-btn and .ch-sheet-close at least 44 px; logical properties only; no hover; no hex or rgb() outside the token blocks (the two page paints are the only exemptions, and are the dark --ch-bg and the light --ch-surface)', () => {
     const sizes = [...CSS.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)];
     assert(sizes.length > 5, `font sizes found: ${sizes.length}`);
     // lintCss checks the rules it finds; these must be there to be checked
@@ -244,50 +249,42 @@ async function main() {
     // A token block's declarations are tokens (the shades live there); the two exemptions outside are the page paints'
     // own declarations (html has no tokens above it): the dark one's fallback is checked against the dark --ch-bg's, the
     // grouped one's against the light --ch-surface's, below.
-    const paint = /(html:has\(\.ch-screen\[data-theme='dark'\]\) \{\s*)background-color:\s*var\(--tg-theme-bg-color,\s*#[0-9a-f]{6}\);/i.exec(APP_SCREEN_CSS);
-    const groupedPaint = /(html:has\(\.ch-screen\.ch-grouped\) \{\s*)background-color:\s*var\(--tg-theme-secondary-bg-color,\s*#[0-9a-f]{6}\);/i.exec(APP_SCREEN_CSS);
+    const paint = /(html:has\(\.ch-screen\[data-theme='dark'\]\) \{\s*)background-color:\s*#[0-9a-f]{6};/i.exec(APP_SCREEN_CSS);
+    const groupedPaint = /(html:has\(\.ch-screen\.ch-grouped\) \{\s*)background-color:\s*#[0-9a-f]{6};/i.exec(APP_SCREEN_CSS);
     assert(paint, 'the dark page paint declaration');
     assert(groupedPaint, 'the grouped page paint declaration');
     const problems = lintCss(CSS, { exempt: [paint[0], groupedPaint[0]] });
     assert(problems.length === 0, `lintCss: ${show(problems)}`);
-    const dark = /html:has\(\.ch-screen\[data-theme='dark'\]\) \{[^}]*var\(--tg-theme-bg-color, (#[0-9a-f]{6})\)/i.exec(APP_SCREEN_CSS)?.[1];
-    const darkBg = /\.ch-app\[data-theme='dark'\] \{[^}]*--ch-bg: var\(--tg-theme-bg-color, (#[0-9a-f]{6})\)/i.exec(APP_THEME_CSS)?.[1];
-    assert(dark && dark === darkBg, `the dark page paint ${dark} is the dark --ch-bg's fallback ${darkBg}`);
-    const grouped = /html:has\(\.ch-screen\.ch-grouped\) \{[^}]*var\(--tg-theme-secondary-bg-color, (#[0-9a-f]{6})\)/i.exec(APP_SCREEN_CSS)?.[1];
-    const lightSurface = /\.ch-app \{[^}]*--ch-surface: var\(--tg-theme-secondary-bg-color, (#[0-9a-f]{6})\)/i.exec(APP_THEME_CSS)?.[1];
-    assert(grouped && grouped === lightSurface, `the grouped page paint ${grouped} is the light --ch-surface's fallback ${lightSurface}`);
+    const dark = /html:has\(\.ch-screen\[data-theme='dark'\]\) \{[^}]*background-color: (#[0-9a-f]{6});/i.exec(APP_SCREEN_CSS)?.[1];
+    const darkBg = /\.ch-app\[data-theme='dark'\] \{[^}]*--ch-bg: (#[0-9a-f]{6});/i.exec(APP_THEME_CSS)?.[1];
+    assert(dark && dark === darkBg && dark === APP_TOKENS.dark.bg, `the dark page paint ${dark} is the dark --ch-bg ${darkBg}`);
+    const grouped = /html:has\(\.ch-screen\.ch-grouped\) \{[^}]*background-color: (#[0-9a-f]{6});/i.exec(APP_SCREEN_CSS)?.[1];
+    const lightSurface = /\.ch-app \{[^}]*--ch-surface: (#[0-9a-f]{6});/i.exec(APP_THEME_CSS)?.[1];
+    assert(grouped && grouped === lightSurface && grouped === APP_TOKENS.light.surface, `the grouped page paint ${grouped} is the light --ch-surface ${lightSurface}`);
+    assert(/\nhtml:has\(\.ch-screen\) \{\s*background-color: var\(--bg-white\);\s*\}/.test(APP_SCREEN_CSS), 'the light page paint is the ground (globals.css\'s --bg-white, APP_TOKENS.light.bg)');
   });
 
-  await check('#2b contrast: the text pairs reach 4.5:1 and the marks that tell whose an item is 3:1, in light and dark, with color-mix on and off, in a browser (no Telegram params) and under a Telegram theme (stand-ins: the fallback palette sent as Telegram params, since the repo holds no captured device themes; TG_ALL, a different grey per param, is #1\'s and the tabs smoke\'s reads)', () => {
-    const paramOf: Record<string, string> = {
-      bg: '--ch-bg',
-      text: '--ch-text',
-      hint: '--ch-hint',
-      link: '--ch-accent',
-      'accent-text': '--ch-accent',
-      // The Telegram stand-in's button: the Month's fill, which the primary button's dark fallback is too (#6d4ff0)
-      button: '--ch-mine-solid',
-      'button-text': '--ch-button-text',
-      'secondary-bg': '--ch-surface',
-      'section-bg': '--ch-section',
-      'section-separator': '--ch-separator',
-      'destructive-text': '--ch-danger',
-    };
-    const telegramTheme = (theme: Theme): Record<string, string> => {
-      const fallbacks = resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, false);
-      return Object.fromEntries(Object.entries(paramOf).map(([param, token]) => [`--tg-theme-${param}-color`, hexOf(fallbacks.colour(token))]));
-    };
+  await check('#2b contrast: the text pairs reach 4.5:1 and the marks 3:1, in light and dark, with color-mix on and off, in a browser and under any Telegram theme (TG_ALL: the colours are the app\'s own, spec 2026-12-21 §5, so Telegram\'s params change nothing); the grounds are the spec\'s (#FCF9FB light, #1D1736 dark), and neither the theme nor the screen reads a --tg-theme-* colour', () => {
+    assert(!/--tg-theme-/.test(APP_THEME_CSS) && !/--tg-theme-/.test(APP_SCREEN_CSS), 'the theme or the screen reads a Telegram theme colour');
+    for (const [theme, ground, text] of [['light', '#fcf9fb', '#2b1f45'], ['dark', '#1d1736', '#e6def7']] as const) {
+      const r = resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, true);
+      assert(hexOf(r.colour('--ch-bg')) === ground && hexOf(r.colour('--ch-text')) === text, `${theme}: the ground ${hexOf(r.colour('--ch-bg'))} and the text ${hexOf(r.colour('--ch-text'))}`);
+    }
     const low: string[] = [];
     let compared = 0;
     for (const theme of ['light', 'dark'] as const) {
       for (const colorMix of [false, true]) {
-        for (const [look, tg] of [['browser', {}], ['telegram', telegramTheme(theme)]] as const) {
+        const browser = resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, colorMix);
+        for (const [look, tg] of [['browser', {}], ['telegram', TG_ALL]] as const) {
           const r = resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, colorMix, tg);
           for (const [pairs, floor] of [[TEXT_PAIRS, 4.5], [MARK_PAIRS, 3]] as const) {
             for (const [fg, bg] of pairs) {
               compared++;
               const ratio = contrast(r.colour(fg), r.colour(bg));
               if (ratio < floor) low.push(`${theme}${colorMix ? '+mix' : ''} ${look} ${fg} on ${bg}: ${ratio.toFixed(2)}`);
+              for (const token of [fg, bg]) {
+                if (hexOf(r.colour(token)) !== hexOf(browser.colour(token))) low.push(`${theme}${colorMix ? '+mix' : ''} ${token} follows Telegram's params`);
+              }
             }
           }
         }
@@ -295,6 +292,32 @@ async function main() {
     }
     assert(compared === 2 * 2 * 2 * (TEXT_PAIRS.length + MARK_PAIRS.length), `compared ${compared} pairs`);
     assert(low.length === 0, `under the floor: ${show(low)}`);
+  });
+
+  await check("#2c the typeface is Rubik (spec 2026-12-21 §5): the app's font stack is Rubik then today's system stack, as is the public site's; the Mini App's, the connect pages' and the site's layouts import @fontsource/rubik's 400, 500, 600 and 700 (the site its 800 too) from the app's own build; the package is pinned (OFL) and no file asks Google's font servers", () => {
+    const STACK = "'Rubik', system-ui, -apple-system, 'Segoe UI', Roboto, Heebo, Inter, sans-serif";
+    assert(new RegExp(`font-family: ${STACK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')};`).test(rule(APP_THEME_CSS, '.ch-app')), `the app's font stack: ${/font-family:[^;]*/.exec(rule(APP_THEME_CSS, '.ch-app'))?.[0]}`);
+    assert(new RegExp(`\\.site,\\s*\\.site-header,\\s*\\.site-footer \\{[^}]*font-family: ${STACK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')};`).test(SITE_CSS) && !SITE_CSS.includes('font-family: system-ui'), "the site's font stack is not Rubik's");
+    const imports = (rel: string) => [...fs.readFileSync(path.join(ROOT, rel), 'utf8').matchAll(/^import '@fontsource\/rubik\/([\w-]+)\.css';$/gm)].map((m) => m[1]);
+    for (const [rel, want] of [
+      ['app/[locale]/(app)/layout.tsx', ['400', '500', '600', '700']],
+      ['app/(connect)/layout.tsx', ['400', '500', '600', '700']],
+      ['app/[locale]/(site)/layout.tsx', ['400', '500', '600', '700', '800']],
+    ] as const) {
+      assert(show(imports(rel)) === show(want), `${rel} imports Rubik's ${show(imports(rel))}, want ${show(want)}`);
+    }
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    assert(pkg.dependencies['@fontsource/rubik'] === '5.3.1', `@fontsource/rubik is ${pkg.dependencies['@fontsource/rubik']}, not pinned to 5.3.1`);
+    const google: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(rel);
+        else if (/\.(tsx?|css)$/.test(entry.name) && /fonts\.(?:googleapis|gstatic)\.com|next\/font\/google/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) google.push(rel);
+      }
+    };
+    for (const dir of ['app', 'components', 'src']) walk(dir);
+    assert(google.length === 0, `files that ask Google for a font: ${show(google)}`);
   });
 
   await check('#3 the frame hangs on .ch-screen only: its rule (the stable height, the safe areas, overflow-x: clip) exists once and on that class alone; no rule of the theme or the screen hangs on .ch-standalone (the scope W1a removed); every html-level rule is .ch-screen\'s; the theme brings no html-level rule', () => {
@@ -478,9 +501,9 @@ async function main() {
         fakeWindow.Telegram = undefined;
       }
     }
-    // The loader and the cards paint through the same token: Telegram's bg_color first, then the fallback
+    // The loader and the cards paint through the same token: the app's own ground (globals.css's --bg-white, APP_TOKENS.light.bg)
     const root = rule(APP_THEME_CSS, '.ch-app');
-    assert(/--ch-bg:\s*var\(--tg-theme-bg-color,\s*var\(--bg-white\)\)/.test(root) && /background:\s*var\(--ch-bg\)/.test(root), `the root's background: ${root}`);
+    assert(/--ch-bg:\s*var\(--bg-white\);/.test(root) && /background:\s*var\(--ch-bg\)/.test(root), `the root's background: ${root}`);
   });
 
   await check("#7c PageGate's gate card in the app look (NoCredentialCard): in Telegram its button closes the Mini App; in a browser it links to Sign in first (filled), then WhatsApp and Telegram (quiet); both are an AppScreen with the card's h1 and no BackButton", () => {
@@ -1346,12 +1369,12 @@ async function main() {
       assert(found.length >= 1 && found.some((p) => want.test(p)), `${name}: ${show(found)}`);
     }
     // An exemption is a piece of the CSS, once; the same text elsewhere, and the same declaration under another selector, are still literals
-    const paint = 'html:has(.x) {\n  background-color: var(--tg-theme-bg-color, #15151d);';
-    const css = `${paint}\n}\n.b {\n  background-color: var(--tg-theme-bg-color, #15151d);\n}`;
+    const paint = 'html:has(.x) {\n  background-color: #1D1736;';
+    const css = `${paint}\n}\n.b {\n  background-color: #1D1736;\n}`;
     assert(lintCss(`${paint}\n}`, { exempt: [paint] }).length === 0, 'the exempt text is clean');
     const twice = lintCss(css, { exempt: [paint] });
     assert(twice.length === 1 && /literal/.test(twice[0]), `the same colour elsewhere is not exempt: ${show(twice)}`);
-    const declaration = 'background-color: var(--tg-theme-bg-color, #15151d);';
+    const declaration = 'background-color: #1D1736;';
     const repeated = lintCss(`.a {\n  ${declaration}\n}\n.b {\n  ${declaration}\n}`, { exempt: [declaration] });
     assert(repeated.length === 1 && /literal/.test(repeated[0]), `the exempt text twice: only the first is skipped: ${show(repeated)}`);
     const stale = lintCss('.a {\n  color: var(--ch-text);\n}', { exempt: ['gone'] });

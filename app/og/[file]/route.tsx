@@ -11,7 +11,9 @@ import { BRAND } from '@/src/site/site-css';
 // The public site's share image, one per language (spec 2026-10-28-public-website §6.4): /og/en.png, /og/he.png,
 // /og/ru.png, 1200 x 630, made with next/og at build time. It carries the app's icon, landing.meta.ogImageAlt (the
 // image's alt text too) and the two apps' names in their buttons' colours. Hebrew is broken into lines and put in
-// visual order first (satori knows no bidi). The fonts are the repo's Noto Sans, Latin, Cyrillic and Hebrew.
+// visual order first (satori knows no bidi). The colours are the app's own palette and the typeface its Rubik (the sky
+// revamp, decision D1), in bold: @fontsource/rubik's Latin, Hebrew and Cyrillic files (woff: satori reads no woff2), the
+// package the pages serve.
 // A path with a dot, so the proxy adds no locale.
 
 export const dynamic = 'force-static';
@@ -22,10 +24,13 @@ export function generateStaticParams() {
 }
 
 const fonts = () => {
-  const dir = join(process.cwd(), 'public', 'fonts');
+  const dir = join(process.cwd(), 'node_modules', '@fontsource', 'rubik', 'files');
+  const face = (subset: string) => readFileSync(join(dir, `rubik-${subset}-700-normal.woff`));
   return [
-    { name: 'Noto Sans', data: readFileSync(join(dir, 'NotoSans-Bold.ttf')), weight: 700 as const, style: 'normal' as const },
-    { name: 'Noto Sans', data: readFileSync(join(dir, 'NotoSansHebrew-Bold.ttf')), weight: 700 as const, style: 'normal' as const, lang: 'he-IL' },
+    { name: 'Rubik', data: face('latin'), weight: 700 as const, style: 'normal' as const },
+    { name: 'Rubik', data: face('hebrew'), weight: 700 as const, style: 'normal' as const, lang: 'he-IL' },
+    // satori takes a lang only from its own list (no Russian): a font of another name is searched for any glyph the first lacks
+    { name: 'Rubik Cyrillic', data: face('cyrillic'), weight: 700 as const, style: 'normal' as const },
   ];
 };
 
@@ -57,7 +62,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ fil
           padding: '64px 80px',
           background: L.bg,
           color: L.text,
-          fontFamily: 'Noto Sans',
+          fontFamily: 'Rubik',
           fontWeight: 700,
         }}
       >

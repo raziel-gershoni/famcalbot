@@ -31,8 +31,9 @@
 //    Oct"), and Hebrew labels read "חמישי 15 באוק׳";
 //  - the Agenda has no setup shape any more (Google as a connection): FamCal is everyone's,
 //    so a user still choosing Google calendars sees their FamCal days under the banner;
-//  - the colours: the brand fallbacks are globals.css's tokens, and the page's root takes
-//    the theme's background while the home is mounted.
+//  - the colours: the app's own (the sky revamp: no Telegram theme colour), the ground, the text
+//    and the accent through globals.css's tokens, and the page's root takes the ground while the
+//    home is mounted.
 //
 // CalendarHome (Task D6, #21-#39), the container around the Agenda, in real React with
 // a fake fetch (spec §5, §7.1, §7.2, §7.6; Rulings R5, R6, R19): one range request per
@@ -115,6 +116,7 @@ import CalendarsClient from '../app/[locale]/(app)/calendars/CalendarsClient';
 const SheetProbe = BottomSheet as unknown as (props: Omit<ComponentProps<typeof BottomSheet>, 'children'>) => ReactElement;
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import { APP_SCREEN_CSS } from '../components/app-ui/screen';
+import { APP_TOKENS } from '../components/app-ui/tokens';
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
@@ -1594,7 +1596,7 @@ async function main() {
     assertLacks(textOf(renderSheet('en', rowOf(googleWeek(), 'google|bday'))), ['Open in Google Calendar'], 'no link, no button');
   });
 
-  await check('#14 accessibility in the markup: every tap a type="button", every icon hidden, no text under 11 px, no tap under 44 px, logical properties only, reduced motion; the colours fall back to globals.css\'s brand tokens, and the page root takes the theme\'s background', () => {
+  await check('#14 accessibility in the markup: every tap a type="button", every icon hidden, no text under 11 px, no tap under 44 px, logical properties only, reduced motion; the colours are the app\'s own (no Telegram theme colour), the ground, the text and the accent globals.css\'s brand tokens, and the page root takes the ground', () => {
     const html = renderAgenda('en', famcalWeek()) + renderSheet('en', rowOf(famcalWeek(), 'famcal|dentist'));
     const buttons = html.match(/<button[^>]*>/g) ?? [];
     assert(buttons.length > 20 && buttons.every((b) => b.includes('type="button"')), `buttons: ${show(buttons.filter((b) => !b.includes('type="button"')))}`);
@@ -1620,22 +1622,22 @@ async function main() {
     assert(!physical, `physical properties: ${show(physical)}`);
     assert(/@media \(prefers-reduced-motion: reduce\)/.test(css), 'a reduced-motion rule');
     assert(!/:hover/.test(css), 'no hover styles');
-    // §7.1 Look: Telegram's theme params over globals.css's tokens, so the brand palette lives in one place.
+    // §7.1 Look, as the sky revamp left it (spec 2026-12-21 §5): the app's own colours; the ground, the text and the accent are globals.css's tokens.
     const globals = fs.readFileSync(path.join(ROOT, 'app/globals.css'), 'utf8');
     const defined = new Set([...globals.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]));
     // A calendar's tones are set inline on the mark that draws them (calendarVars), not by the theme.
     const inline = new Set(Object.keys(calendarVars('#000000') ?? {}));
     const read = [...new Set([...APP_THEME_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))].filter((n) => !/^--(?:tg|ch)-/.test(n) && !inline.has(n));
-    // Three since W4-3: the dark button's fallback is the app's own dark shade, not --brand-primary
-    assert(read.length >= 3 && read.every((n) => defined.has(n)), `the fallbacks read ${show(read)}, globals.css defines ${show(read.filter((n) => defined.has(n)))}`);
-    for (const [token, brand] of [['--ch-bg', '--bg-white'], ['--ch-text', '--text-primary'], ['--ch-accent', '--brand-primary-dark'], ['--ch-button', '--brand-primary-dark']]) {
-      assert(new RegExp(`${token}: var\\(--tg-theme-[\\w-]+, (?:var\\(--tg-theme-[\\w-]+, )?var\\(${brand}\\)\\)`).test(APP_THEME_CSS), `${token} falls back to ${brand}`);
+    assert(read.length === 3 && read.every((n) => defined.has(n)), `the brand tokens read ${show(read)}, globals.css defines ${show(read.filter((n) => defined.has(n)))}`);
+    assert(!/--tg-theme-/.test(APP_THEME_CSS) && !/--tg-theme-/.test(APP_SCREEN_CSS), 'a token reads a Telegram theme colour');
+    for (const [token, brand] of [['--ch-bg', '--bg-white'], ['--ch-text', '--text-primary'], ['--ch-accent', '--brand-primary-dark']]) {
+      assert(new RegExp(`\\.ch-app \\{[^}]*${token}: var\\(${brand}\\);`).test(APP_THEME_CSS), `${token} is ${brand}`);
     }
-    // The dark palette is the app's own (theme.ts): the dark button falls back to the Month's fill, 4.5:1 under its white label (W4-3; --brand-primary was 4.38:1)
-    assert(/\.ch-app\[data-theme='dark'\] \{[^}]*--ch-button: var\(--tg-theme-button-color, #6d4ff0\);/.test(APP_THEME_CSS), 'the dark button falls back to #6d4ff0');
-    // The home scrolls the document: the root behind an iOS bounce takes the theme's background.
-    assert(/\nhtml:has\(\.ch-screen\) \{\s*background-color: var\(--tg-theme-bg-color, var\(--bg-white\)\);\s*\}/.test(APP_SCREEN_CSS), 'the root, light');
-    assert(/\nhtml:has\(\.ch-screen\[data-theme='dark'\]\) \{\s*background-color: var\(--tg-theme-bg-color, #15151d\);\s*color-scheme: dark;\s*\}/.test(APP_SCREEN_CSS), 'the root, dark');
+    // The buttons are the spec's (a dark plum fill under cream in light, the other way round in dark), the app's own in both
+    assert(new RegExp(`\\.ch-app \\{[^}]*--ch-button: ${APP_TOKENS.light.button};`).test(APP_THEME_CSS) && new RegExp(`\\.ch-app\\[data-theme='dark'\\] \\{[^}]*--ch-button: ${APP_TOKENS.dark.button};`).test(APP_THEME_CSS), 'the buttons are not the tokens\' own');
+    // The home scrolls the document: the root behind an iOS bounce takes the ground.
+    assert(/\nhtml:has\(\.ch-screen\) \{\s*background-color: var\(--bg-white\);\s*\}/.test(APP_SCREEN_CSS), 'the root, light');
+    assert(new RegExp(`\\nhtml:has\\(\\.ch-screen\\[data-theme='dark'\\]\\) \\{\\s*background-color: ${APP_TOKENS.dark.bg};\\s*color-scheme: dark;\\s*\\}`).test(APP_SCREEN_CSS), 'the root, dark');
   });
 
   await check('#15 every date and time follows the route\'s timezone, never the device clock (the same markup in four process zones, Los Angeles included)', () => {

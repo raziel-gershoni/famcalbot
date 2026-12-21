@@ -5,7 +5,8 @@
 // - The frame is .ch-screen: document-level scroll, no inner scroller; at least the
 //   viewport's stable height; safe areas from --tg-safe-area-inset-* plus
 //   --tg-content-safe-area-inset-* (Bot API 8.0), 0 without them. The page root's paint
-//   (html:has(.ch-screen)) follows it.
+//   (html:has(.ch-screen)) follows it, in the app's own grounds (APP_TOKENS: the light ground through globals.css's
+//   --bg-white, the grouped and the dark one written out, as html has no --ch-* tokens above it).
 // - overflow-x: clip (never overflow: hidden), and no transform or filter on the frame:
 //   the sheets are position: fixed, and Plan E's Month bar is sticky.
 // - Logical properties only; directional icons flip in RTL (.ch-flip); nothing under
@@ -42,15 +43,15 @@ export const APP_SCREEN_CSS = `
   padding-inline: ${TG_SIDE_INSET};
   overflow-x: clip;
 }
-/* Only a screen paints the page root. */
+/* Only a screen paints the page root: the grounds, the app's own (html sits above the tokens' scope). */
 html:has(.ch-screen) {
-  background-color: var(--tg-theme-bg-color, var(--bg-white));
+  background-color: var(--bg-white);
 }
 html:has(.ch-screen.ch-grouped) {
-  background-color: var(--tg-theme-secondary-bg-color, ${APP_TOKENS.light.surface});
+  background-color: ${APP_TOKENS.light.surface};
 }
 html:has(.ch-screen[data-theme='dark']) {
-  background-color: var(--tg-theme-bg-color, ${APP_TOKENS.dark.bg});
+  background-color: ${APP_TOKENS.dark.bg};
   color-scheme: dark;
 }
 .ch-screen.ch-grouped {

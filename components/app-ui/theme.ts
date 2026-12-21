@@ -1,21 +1,22 @@
-// The app's look (spec 2026-10-19 §4): the colour tokens, mapped onto Telegram's theme
-// params with fallbacks, plus the pieces every screen shares (buttons, chips, the bottom
-// sheet). It began as the calendar home's own, and every --ch-* and ch-* name is kept.
+// The app's look (spec 2026-10-19 §4; the sky revamp, spec 2026-12-21-sky-revamp-design.md §5): the colour tokens and
+// the typeface, plus the pieces every screen shares (buttons, chips, the bottom sheet). It began as the calendar home's
+// own, and every --ch-* and ch-* name is kept.
 //
-// The fallbacks: every value is ./tokens.ts's (APP_TOKENS), the one module the public
-// site's style sheet reads too. The brand colours go through app/globals.css's own tokens
-// (--bg-white, --text-primary, --brand-primary-dark), whose values APP_TOKENS holds as well
-// (smoke-app-ui keeps them equal); the app's layouts import globals.css. The neutral
-// shades globals.css has no token for (the hint, surfaces, separators, the danger colour,
-// the whole dark palette) are the approved mockups' and belong to the app's look alone.
+// The colours are the app's own, the same on every open: every value is ./tokens.ts's (APP_TOKENS), the one module the
+// public site's style sheet reads too. No token reads Telegram's theme (--tg-theme-*): Telegram decides only light or
+// dark (useAppScheme, data-theme). The light ground, text and accent go through app/globals.css's own tokens (--bg-white,
+// --text-primary, --brand-primary-dark), whose values APP_TOKENS holds as well (smoke-app-ui keeps them equal); the app's
+// layouts import globals.css. The shades the theme once mixed in the browser from Telegram's colours (color-mix) are
+// mixed once in tokens.ts, so every browser paints the same value. The light and the dark block are one list of tokens
+// (tokenBlock) over the two palettes, which have the same keys.
+//
+// The typeface is Rubik (@fontsource/rubik, served from the app's own build: the (app), (connect) and site layouts import
+// its weights), with today's system stack behind it while it loads (font-display: swap) or where it fails.
 //
 // The theme scope is the .ch-app class, carried by AppScreen (a whole screen):
 //   <div className="ch-app" data-theme={scheme} dir={…}>
 //     <style>{APP_THEME_CSS}</style>
 //     …
-// Inside Telegram the SDK writes --tg-theme-* on <html>, so the tokens follow the
-// user's Telegram theme, light or dark. In a browser there are no --tg-theme-* values,
-// and the fallbacks follow data-theme (prefers-color-scheme).
 //
 // The frame (the height, the safe areas) and the page root's paint belong to .ch-screen
 // (./screen.ts), never to the theme scope: the tokens are the whole of .ch-app.
@@ -23,12 +24,8 @@
 // Rules: nothing smaller than 11 px; every tap target at least 44 px; logical
 // properties only, so RTL needs no overrides; no hover styles (touch only).
 //
-// Plan E's tokens, for the tab bar and the Month (E6 and E7 read only these and the ones
-// above). Each is set in light and dark, on Telegram's theme params where one fits; the
-// fallbacks are the approved mockups' shades (MonthFlow, MonthPicked, Dark).
-// - The tabs: --ch-tab-track behind both; --ch-tab-on, --ch-tab-on-text and
-//   --ch-tab-shadow for the selected one (Telegram's section colour on its secondary
-//   background, the pairing it uses for a card on a grouped list).
+// Plan E's tokens, for the tab bar and the Month (E6 and E7 read only these and the ones above):
+// - The tabs: --ch-tab-track behind both; --ch-tab-on, --ch-tab-on-text and --ch-tab-shadow for the selected one.
 // - Whose an item is (spec §7.3), never told by colour alone:
 //   - the viewer's items are filled: a timed one is --ch-mine-soft under
 //     --ch-mine-soft-text; all-day items and bars are --ch-mine-solid under
@@ -38,10 +35,9 @@
 //     --ch-partner-soft under --ch-partner-soft-text, with the same 1 px --ch-partner-line
 //     border;
 //   - picked's dots: a filled --ch-dot-mine, or a 1.5 px --ch-dot-partner ring.
-//   Telegram has no colour for a partner, so those shades are fixed (orange, as D's person
-//   chip). The marks (the lines, rings, dots and the solid fill) keep 3:1 against what
-//   they sit on, and every text colour 4.5:1.
-// - Today's number on --ch-today with --ch-today-text, Telegram's button pair. As plain
+//   The partner's shades are fixed (orange, as D's person chip). The marks (the lines, rings, dots and the solid fill)
+//   keep 3:1 against what they sit on, and every text colour 4.5:1.
+// - Today's number on --ch-today with --ch-today-text, the button pair. As plain
 //   text on the page (picked, when today isn't selected) it reads --ch-accent.
 // - The selected day: --ch-selected with --ch-selected-text (the theme's text and
 //   background, swapped).
@@ -51,19 +47,16 @@
 //   the class has-cal and its tones for both looks as --cal-{fill,text,line}-{l,d}
 //   (colours.ts, calendarVars); the rules below pick the set as --cal-fill, --cal-text
 //   and --cal-line by data-theme. Without a usable colour a mark keeps the tokens above.
-// - A disabled chevron: --ch-disabled, faint on purpose (the button is also disabled). It
-//   is the only new colour that reads the hint straight. Every text colour keeps D's
-//   floor: an unselected tab's label reads --ch-muted.
+// - A disabled chevron: --ch-disabled, faint on purpose (the button is also disabled). Every text colour keeps D's
+//   floor: an unselected tab's label reads --ch-muted (the spec's secondary text).
 // - A danger tag's ground (plan A, Tag tone="danger"): --ch-danger-soft, the page's background with a tenth of the danger
 //   colour mixed in; its text is --ch-danger.
 // - The banners' and the accent icon buttons' ground: --ch-accent-soft, the page's
 //   background with 14% of the accent mixed in.
-// - The switch's thumb: --ch-switch-thumb (white in both themes) and its shadow,
-//   --ch-switch-thumb-shadow, a literal-text token (a shadow has no colour to resolve).
+// - The switch's thumb: --ch-switch-thumb and its shadow, --ch-switch-thumb-shadow, a literal-text token (a shadow has no
+//   colour to resolve). White on the light page's plum track; on the dark page's cream track it is the button's ink.
 // - Near a limit (W1b, the Meter): --ch-warn is the fill's orange and --ch-warn-text the count's, on the card
-//   (--ch-section): the fill keeps 3:1 and the text 4.5:1. They are fixed shades (Telegram has no orange).
-// - The primary button's fill outside Telegram (W4-3): in the dark it is the Month's fill (#6d4ff0, 5.2:1 under the white
-//   label and 3:1 on the dark grounds); --brand-primary was 4.38:1. Inside Telegram the theme's button colour stands.
+//   (--ch-section): the fill keeps 3:1 and the text 4.5:1.
 
 import { APP_TOKENS } from './tokens';
 import { TG_SIDE_INSET } from './screen';
@@ -71,60 +64,69 @@ import { TG_SIDE_INSET } from './screen';
 const L = APP_TOKENS.light;
 const D = APP_TOKENS.dark;
 
-export const APP_THEME_CSS = `
-.ch-app {
-  --ch-bg: var(--tg-theme-bg-color, var(--bg-white));
-  --ch-text: var(--tg-theme-text-color, var(--text-primary));
-  --ch-hint: var(--tg-theme-hint-color, ${L.hint});
-  --ch-muted: var(--ch-hint);
-  --ch-accent: var(--tg-theme-accent-text-color, var(--tg-theme-link-color, var(--brand-primary-dark)));
-  --ch-surface: var(--tg-theme-secondary-bg-color, ${L.surface});
-  --ch-section: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, var(--bg-white)));
-  --ch-separator: var(--tg-theme-section-separator-color, ${L.separator});
-  --ch-button: var(--tg-theme-button-color, var(--brand-primary-dark));
-  --ch-button-text: var(--tg-theme-button-text-color, var(--bg-white));
-  --ch-danger: var(--tg-theme-destructive-text-color, ${L.danger});
-  --ch-card: ${L.card};
-  --ch-card-separator: ${L.cardSeparator};
-  --ch-done: ${L.done};
-  --ch-chip-bg: ${L.chipBg};
-  --ch-chip-text: ${L.chipText};
-  --ch-outline: ${L.outline};
-  --ch-scrim: ${L.scrim};
-  --ch-sheet-shadow: ${L.sheetShadow};
+/** A palette as the token list reads it: the dark one must hold every key of the light one. */
+type Palette = { readonly [K in keyof typeof L]: string };
+
+/** The app's font: Rubik, then the system stack it had before (spec 2026-12-21 §5). */
+export const APP_FONT_STACK = "'Rubik', system-ui, -apple-system, 'Segoe UI', Roboto, Heebo, Inter, sans-serif";
+
+/** Every --ch-* colour token of one look. `brand` is how the ground, the text and the accent are written. */
+const tokenBlock = (P: Palette, brand: { bg: string; text: string; accent: string }) => `  --ch-bg: ${brand.bg};
+  --ch-text: ${brand.text};
+  --ch-hint: ${P.hint};
+  --ch-muted: ${P.muted};
+  --ch-accent: ${brand.accent};
+  --ch-surface: ${P.surface};
+  --ch-section: ${P.section};
+  --ch-separator: ${P.separator};
+  --ch-button: ${P.button};
+  --ch-button-text: ${P.buttonText};
+  --ch-danger: ${P.danger};
+  --ch-card: ${P.card};
+  --ch-card-separator: ${P.cardSeparator};
+  --ch-done: ${P.done};
+  --ch-chip-bg: ${P.chipBg};
+  --ch-chip-text: ${P.chipText};
+  --ch-outline: ${P.outline};
+  --ch-scrim: ${P.scrim};
+  --ch-sheet-shadow: ${P.sheetShadow};
   --ch-tab-track: var(--ch-surface);
-  --ch-tab-on: var(--ch-section);
+  --ch-tab-on: ${P.tabOn};
   --ch-tab-on-text: var(--ch-text);
-  --ch-tab-shadow: ${L.tabShadow};
-  --ch-mine-soft: ${L.mineSoft};
-  --ch-mine-soft-text: ${L.mineSoftText};
+  --ch-tab-shadow: ${P.tabShadow};
+  --ch-mine-soft: ${P.mineSoft};
+  --ch-mine-soft-text: ${P.mineSoftText};
   --ch-mine-solid: var(--ch-button);
   --ch-mine-solid-text: var(--ch-button-text);
-  --ch-partner-soft: ${L.partnerSoft};
-  --ch-partner-soft-text: ${L.partnerSoftText};
-  --ch-partner-line: ${L.partnerLine};
-  --ch-partner-line-text: ${L.partnerLineText};
+  --ch-partner-soft: ${P.partnerSoft};
+  --ch-partner-soft-text: ${P.partnerSoftText};
+  --ch-partner-line: ${P.partnerLine};
+  --ch-partner-line-text: ${P.partnerLineText};
   --ch-dot-mine: var(--ch-accent);
-  --ch-dot-partner: ${L.dotPartner};
+  --ch-dot-partner: ${P.dotPartner};
   --ch-today: var(--ch-button);
   --ch-today-text: var(--ch-button-text);
   --ch-selected: var(--ch-text);
   --ch-selected-text: var(--ch-bg);
   --ch-pill-bg: var(--ch-card);
-  --ch-pill-line: ${L.pillLine};
-  --ch-pill-text: var(--tg-theme-accent-text-color, var(--tg-theme-link-color, ${L.pillText}));
-  --ch-disabled: ${L.disabled};
-  --ch-month-title: var(--tg-theme-accent-text-color, var(--tg-theme-link-color, ${L.monthTitle}));
-  --ch-accent-soft: ${L.accentSoft};
-  --ch-danger-soft: ${L.dangerSoft};
-  --ch-switch-thumb: ${L.switchThumb};
-  --ch-switch-thumb-shadow: ${L.switchThumbShadow};
-  --ch-warn: ${L.warn};
-  --ch-warn-text: ${L.warnText};
+  --ch-pill-line: ${P.pillLine};
+  --ch-pill-text: ${P.pillText};
+  --ch-disabled: ${P.disabled};
+  --ch-month-title: ${P.monthTitle};
+  --ch-accent-soft: ${P.accentSoft};
+  --ch-danger-soft: ${P.dangerSoft};
+  --ch-switch-thumb: ${P.switchThumb};
+  --ch-switch-thumb-shadow: ${P.switchThumbShadow};
+  --ch-warn: ${P.warn};
+  --ch-warn-text: ${P.warnText};`;
+
+export const APP_THEME_CSS = `
+.ch-app {
+${tokenBlock(L, { bg: 'var(--bg-white)', text: 'var(--text-primary)', accent: 'var(--brand-primary-dark)' })}
   color-scheme: light;
   background: var(--ch-bg);
   color: var(--ch-text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Heebo, Inter, sans-serif;
+  font-family: ${APP_FONT_STACK};
   font-size: 16px;
   line-height: 1.4;
   -webkit-text-size-adjust: 100%;
@@ -132,79 +134,8 @@ export const APP_THEME_CSS = `
   -webkit-tap-highlight-color: transparent;
 }
 .ch-app[data-theme='dark'] {
-  --ch-bg: var(--tg-theme-bg-color, ${D.bg});
-  --ch-text: var(--tg-theme-text-color, ${D.text});
-  --ch-hint: var(--tg-theme-hint-color, ${D.hint});
-  --ch-accent: var(--tg-theme-accent-text-color, var(--tg-theme-link-color, ${D.accent}));
-  --ch-surface: var(--tg-theme-secondary-bg-color, ${D.surface});
-  --ch-section: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, ${D.section}));
-  --ch-separator: var(--tg-theme-section-separator-color, ${D.separator});
-  --ch-button: var(--tg-theme-button-color, ${D.button});
-  --ch-danger: var(--tg-theme-destructive-text-color, ${D.danger});
-  --ch-card: ${D.card};
-  --ch-card-separator: ${D.cardSeparator};
-  --ch-done: ${D.done};
-  --ch-chip-bg: ${D.chipBg};
-  --ch-chip-text: ${D.chipText};
-  --ch-outline: ${D.outline};
-  --ch-scrim: ${D.scrim};
-  --ch-sheet-shadow: ${D.sheetShadow};
-  --ch-tab-track: var(--ch-surface);
-  --ch-tab-on: var(--tg-theme-section-bg-color, ${D.tabOn});
-  --ch-tab-on-text: var(--ch-text);
-  --ch-tab-shadow: none;
-  --ch-mine-soft: ${D.mineSoft};
-  --ch-mine-soft-text: ${D.mineSoftText};
-  --ch-mine-solid: var(--tg-theme-button-color, ${D.button});
-  --ch-mine-solid-text: var(--ch-button-text);
-  --ch-partner-soft: ${D.partnerSoft};
-  --ch-partner-soft-text: ${D.partnerSoftText};
-  --ch-partner-line: ${D.partnerLine};
-  --ch-partner-line-text: ${D.partnerLineText};
-  --ch-dot-mine: var(--ch-accent);
-  --ch-dot-partner: ${D.dotPartner};
-  --ch-today: var(--tg-theme-button-color, ${D.button});
-  --ch-today-text: var(--ch-button-text);
-  --ch-selected: var(--ch-text);
-  --ch-selected-text: var(--ch-bg);
-  --ch-pill-bg: var(--ch-card);
-  --ch-pill-line: ${D.pillLine};
-  --ch-pill-text: var(--ch-accent);
-  --ch-disabled: ${D.disabled};
-  --ch-month-title: var(--ch-accent);
-  --ch-accent-soft: ${D.accentSoft};
-  --ch-danger-soft: ${D.dangerSoft};
-  --ch-warn: ${D.warn};
-  --ch-warn-text: ${D.warnText};
+${tokenBlock(D, D)}
   color-scheme: dark;
-}
-@supports (color: color-mix(in srgb, red 50%, blue)) {
-  .ch-app,
-  .ch-app[data-theme='dark'] {
-    /* A contrast floor over the theme's hint colour (§7.7): pulled a quarter towards the text. */
-    --ch-muted: color-mix(in srgb, var(--ch-hint) 75%, var(--ch-text));
-    --ch-card: color-mix(in srgb, var(--ch-accent) 8%, var(--ch-bg));
-    --ch-card-separator: color-mix(in srgb, var(--ch-accent) 18%, var(--ch-bg));
-    --ch-done: color-mix(in srgb, var(--ch-hint) 80%, var(--ch-bg));
-    --ch-outline: color-mix(in srgb, var(--ch-hint) 45%, var(--ch-bg));
-    /* Plan E: text in the accent, pulled towards the text so it reads on any theme's background; a faint disabled chevron. */
-    --ch-mine-soft-text: color-mix(in srgb, var(--ch-accent) 55%, var(--ch-text));
-    --ch-pill-text: color-mix(in srgb, var(--ch-accent) 80%, var(--ch-text));
-    --ch-month-title: color-mix(in srgb, var(--ch-accent) 80%, var(--ch-text));
-    --ch-disabled: color-mix(in srgb, var(--ch-hint) 35%, var(--ch-bg));
-    /* The banners' and the accent icon buttons' soft ground. */
-    --ch-accent-soft: color-mix(in srgb, var(--ch-accent) 14%, var(--ch-bg));
-    /* The danger tag's ground: the danger colour at a tenth, so its text keeps 4.5:1 on it. */
-    --ch-danger-soft: color-mix(in srgb, var(--ch-danger) 10%, var(--ch-bg));
-  }
-  .ch-app {
-    --ch-mine-soft: color-mix(in srgb, var(--ch-accent) 12%, var(--ch-bg));
-    --ch-pill-line: color-mix(in srgb, var(--ch-accent) 25%, var(--ch-bg));
-  }
-  .ch-app[data-theme='dark'] {
-    --ch-mine-soft: color-mix(in srgb, var(--ch-accent) 22%, var(--ch-bg));
-    --ch-pill-line: color-mix(in srgb, var(--ch-accent) 30%, var(--ch-bg));
-  }
 }
 .ch-app .has-cal {
   --cal-fill: var(--cal-fill-l);

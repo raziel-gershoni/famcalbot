@@ -230,4 +230,6 @@ export const MARK_PAIRS: [string, string][] = [
   // W1b: a meter's near-limit fill and its ordinary fill, on the card
   ['--ch-warn', '--ch-section'],
   ['--ch-accent', '--ch-section'],
+  // The sky revamp: the switch's thumb on its on track (the dark page's button is cream, so a white thumb would vanish on it)
+  ['--ch-switch-thumb', '--ch-button'],
 ];

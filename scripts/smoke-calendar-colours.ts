@@ -10,9 +10,9 @@
 //    fill and on every ground the look lists, every line at 3:1 on every ground, and the
 //    fill is the colour mixed into the look's ground;
 //  - the floors hold for any colour (a 4,096-colour grid);
-//  - the grounds cover what the home paints: the theme's page, section, surface and card
-//    fallbacks, the card as color-mix paints it, and any accent's card on the listed
-//    pages (the bounds), read from APP_THEME_CSS rather than from the module's own list;
+//  - the grounds are the app's own palette (the sky revamp: no Telegram theme colour reaches a
+//    page) and cover what the home paints: the theme's page, section, surface and card, read
+//    from APP_THEME_CSS rather than from the module's own list, each one a listed ground;
 //  - the hue stays: a tone that moved is still the colour's hue (a pastel blue's text is a
 //    blue), unless the colour is a grey;
 //  - anything but '#rrggbb' gives null, case doesn't matter, and the answers are memoised;
@@ -100,11 +100,14 @@ async function main() {
       }
     }
     assert(low.length === 0, `${low.length} below the floor: ${show(low.slice(0, 6))}`);
-    assert(toneGrounds('light').includes('#ffffff') && toneGrounds('dark').includes('#15151d') && toneGrounds('dark').includes('#000000'), 'the grounds include the home\'s and Telegram\'s');
+    const grounds = (theme: ToneTheme) => toneGrounds(theme).map((g) => g.toLowerCase());
+    assert(grounds('light').includes('#fcf9fb') && grounds('dark').includes('#1d1736'), `the grounds include the page's own: ${show(grounds('light'))} / ${show(grounds('dark'))}`);
+    // Telegram's backgrounds are no ground any more: the app paints its own (the old pages were white and #15151d, Telegram's night black)
+    assert(!['#ffffff', '#15151d', '#000000', '#17212b', '#212121'].some((g) => grounds('light').includes(g) || grounds('dark').includes(g)), 'an old or a Telegram ground is still listed');
   });
 
-  await check('#2 the fill is the colour mixed into the look\'s ground: 28% on white, 30% on #15151d', () => {
-    for (const [theme, ground, share] of [['light', '#ffffff', 0.28], ['dark', '#15151d', 0.3]] as const) {
+  await check('#2 the fill is the colour mixed into the look\'s ground: 28% on the light page (#FCF9FB), 30% on the dark one (#1D1736)', () => {
+    for (const [theme, ground, share] of [['light', '#fcf9fb', 0.28], ['dark', '#1d1736', 0.3]] as const) {
       for (const colour of ALL) {
         const fill = rgb((calendarTones(colour, theme) as CalendarTones).fill);
         const want = rgb(colour).map((c, i) => c * share + rgb(ground)[i] * (1 - share));
@@ -217,7 +220,7 @@ async function main() {
     assert(low === 0, `${low} below the floor, first ${first}`);
   });
 
-  await check('#9 the grounds cover what the home paints, read from the theme: the page, section, surface and card fallbacks in each look and the card as color-mix paints it from the fallback accent; every tone keeps its floors on each; and any accent\'s card on a listed page is no harder than a listed ground', () => {
+  await check('#9 the grounds cover what the home paints, read from the theme: the page, section, surface and card in each look (the card the accent mixed 8% into the page) are each a listed ground, and every tone keeps its floors on each', () => {
     const globals = fs.readFileSync(path.join(__dirname, '../app/globals.css'), 'utf8');
     const blockOf = (selector: string) => {
       const at = APP_THEME_CSS.indexOf(`${selector} {`);
@@ -237,8 +240,6 @@ async function main() {
     };
     const mix8 = (a: string, b: string) => `#${rgb(a).map((c, i) => Math.round(c * 0.08 + rgb(b)[i] * 0.92).toString(16).padStart(2, '0')).join('')}`;
     const looks = { light: blockOf('.ch-app'), dark: blockOf(".ch-app[data-theme='dark']") };
-    const grid = Array.from({ length: 16 }, (_, i) => (i * 17).toString(16).padStart(2, '0'));
-    const accents = grid.flatMap((r) => grid.flatMap((g) => grid.map((b) => `#${r}${g}${b}`)));
     const low: string[] = [];
     for (const theme of THEMES) {
       const block = theme === 'light' ? looks.light : `${looks.light}\n${looks.dark}`;
@@ -253,21 +254,11 @@ async function main() {
           if (contrast(t.text, ground) < TEXT_FLOOR) low.push(`${theme} ${colour} text ${t.text} on ${ground}: ${contrast(t.text, ground).toFixed(3)}`);
         }
       }
-      // Any accent's card on a page this look lists is no harder than the listed ground it is bounded by.
-      const lum = (hex: string) => contrast(hex, '#000000');
-      const grounds = toneGrounds(theme);
-      const pages = theme === 'light' ? ['#ffffff'] : ['#15151d', '#000000', '#17212b', '#212121'];
-      for (const page of pages) {
-        assert(grounds.includes(page), `${theme}: ${page} is not a ground`);
-        const hardest = theme === 'light' ? Math.min(...grounds.map(lum)) : Math.max(...grounds.map(lum));
-        for (const accent of accents) {
-          const card = mix8(accent, page);
-          if (theme === 'light' ? lum(card) < hardest - 1e-9 : lum(card) > hardest + 1e-9) {
-            low.push(`${theme} card ${card} (accent ${accent} on ${page}) is harder than every ground`);
-            break;
-          }
-        }
-      }
+      // The module's list holds every ground the theme paints (its card is the accent's 8% in the page, a fixed shade now)
+      const grounds = toneGrounds(theme).map((g) => g.toLowerCase());
+      const card = mix8(pick('--ch-accent'), bg);
+      assert(Math.max(...rgb(card).map((c, i) => Math.abs(c - rgb(pick('--ch-card'))[i]))) <= 1, `${theme}: the card ${pick('--ch-card')} is not the accent's 8% in the page (${card})`);
+      for (const ground of painted.slice(0, 4)) if (!grounds.includes(ground)) low.push(`${theme}: ${ground} is painted but not a ground`);
     }
     assert(low.length === 0, `${low.length}: ${show(low.slice(0, 6))}`);
   });

@@ -95,10 +95,11 @@ export async function generateSummaryCard(config: SummaryCardConfig): Promise<Bu
       flexDirection: 'column',
       width: WIDTH,
       height: HEIGHT,
-      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+      // The morning sky with the app's dark ink (the sky revamp, spec 2026-12-21 §8): the ink reads at 6.8:1 or more on every stop
+      background: 'linear-gradient(135deg, #FFD36E 0%, #FFBE98 50%, #EE93B5 100%)',
       padding: '40px 40px',
       fontFamily: 'Noto Sans',
-      color: 'white',
+      color: '#2B1F45',
     }}>
       {/* Header — compact logo */}
       <div style={{
@@ -113,7 +114,7 @@ export async function generateSummaryCard(config: SummaryCardConfig): Promise<Bu
       {/* Summary content — maximized space */}
       <div style={{
         flexGrow: 1,
-        background: 'rgba(255, 255, 255, 0.1)',
+        background: 'rgba(255, 246, 236, 0.35)',
         borderRadius: '20px',
         padding: '32px',
         overflow: 'hidden',
@@ -132,7 +133,8 @@ export async function generateSummaryCard(config: SummaryCardConfig): Promise<Bu
         justifyContent: 'center',
         marginTop: '16px',
         fontSize: '22px',
-        opacity: 0.5,
+        // Dark ink faded: 0.8 keeps the address at 4.5:1 on the pink corner
+        opacity: 0.8,
       }}>
         {APP_HOST}
       </div>

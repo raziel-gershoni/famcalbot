@@ -13,7 +13,8 @@
 //  - H4 what goes wrong: a refusal (the server's words nowhere; logged) or a throw (logged) say so in the page's language and the
 //    window closes after OK; an answer with no image is a refusal;
 //  - H5 the loader is the app's (a ch-loader in an app screen), no emoji, and nothing of the old page (purple, English, startMiniApp)
-//    is left; every key of shareStory is read.
+//    is left; every key of shareStory is read;
+//  - H7 the story image is the morning sky with dark ink (the sky revamp), not the old purple.
 //
 // Run with the fake env from the task brief (no dotenv), under two clocks:
 //   TZ=UTC npx tsx scripts/smoke-share-story.ts
@@ -27,6 +28,7 @@ import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
 import { parseMarkup } from './lib/fake-markup';
+import { contrast } from './lib/css-resolve';
 
 const ROOT = path.resolve(__dirname, '..');
 const nodeRequire = createRequire(__filename);
@@ -373,6 +375,17 @@ async function main() {
       const unread = keys.filter((k) => !code.includes(`'${k}'`));
       assert(unread.length === 0, `${locale}: keys nothing reads: ${show(unread)}`);
     }
+  });
+
+  await check('H7 the story image (src/services/summary-card.tsx) is the morning sky (spec 2026-12-21 §8): a gradient #FFD36E → #FFBE98 → #EE93B5 under the ink #2B1F45, which reads at 4.5:1 on every stop; none of the old purple or its white text', () => {
+    const code = fs.readFileSync(path.join(ROOT, 'src/services/summary-card.tsx'), 'utf8');
+    const gradient = /background: 'linear-gradient\(135deg, (#[0-9A-F]{6}) 0%, (#[0-9A-F]{6}) 50%, (#[0-9A-F]{6}) 100%\)'/.exec(code);
+    assert(gradient && show(gradient.slice(1)) === show(['#FFD36E', '#FFBE98', '#EE93B5']), `the gradient: ${gradient?.[0]}`);
+    const ink = /fontFamily: 'Noto Sans',\s*color: '(#[0-9A-F]{6})'/.exec(code)?.[1];
+    assert(ink === '#2B1F45', `the ink: ${ink}`);
+    const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+    for (const stop of gradient.slice(1)) assert(contrast(rgbOf(ink), rgbOf(stop)) >= 4.5, `the ink on ${stop}: ${contrast(rgbOf(ink), rgbOf(stop)).toFixed(2)}`);
+    assert(!/#667eea|#764ba2|color: 'white'/i.test(code), 'the old purple or its white text is still there');
   });
 
   await check('H6 React logged no warning', () => {

@@ -1,5 +1,5 @@
 // Each calendar's own colour on the calendar home (spec 2026-10-19 §3.2, §3.3). Pure and
-// client-safe, with no imports.
+// client-safe; its one import is the app's palette (APP_TOKENS, itself import-free).
 //
 // A calendar's colour (Google's backgroundColor, or a FamCal calendar's swatch) is often a
 // pastel that can't carry text, and the home has a light and a dark look. calendarTones
@@ -10,18 +10,19 @@
 //   the hue and saturation stay: a pastel blue's text is a deep blue, not a grey;
 // - line: the same, until it reaches 3:1 on every ground, for the stripes, outlines,
 //   dots and rings.
-// The grounds are every background a mark is drawn on: the home's own fallbacks, the
-// common Telegram themes' backgrounds, and the "Still open" card, which the theme paints
-// as the accent mixed 8% into the page (color-mix). The card follows whatever accent the
-// theme has, so each look lists its bound: 8% black into white (no accent makes a darker
-// light card) and 8% white into each dark page (none makes a lighter dark card). The
-// floors then hold on the card under any accent, inside Telegram too.
+// The grounds are every background a mark is drawn on, read from the app's own palette
+// (since the sky revamp no Telegram theme colours the home, spec 2026-12-21 §5): the page,
+// the soft surface (a failed day, the grouped ground, the tab track), the cards' section
+// and the "Still open" card (the accent mixed 8% into the page). The fill is mixed into
+// the page.
 //
 // calendarVars carries both looks' tones as custom properties on the element that draws
 // the mark; the element also takes the class 'has-cal', and APP_THEME_CSS picks the
 // light or the dark set by the home's data-theme (no theme in React, so the server's
 // render and the client's agree). Anything but '#rrggbb' gives null, and null means
 // today's look: the accent for the viewer's items and orange for the partner's.
+
+import { APP_TOKENS } from '@/components/app-ui/tokens';
 
 export type ToneTheme = 'light' | 'dark';
 
@@ -32,7 +33,7 @@ export interface CalendarTones {
 }
 
 interface Look {
-  /** What the fill is mixed into: the home's fallback background. */
+  /** What the fill is mixed into: the home's page. */
   ground: string;
   /** The calendar colour's share of the fill. */
   fillShare: number;
@@ -42,28 +43,13 @@ interface Look {
   grounds: readonly string[];
 }
 
+/** A look's grounds, each once: the page, the section, the soft surface, the card and the selected tab. */
+const groundsOf = (p: (typeof APP_TOKENS)[ToneTheme]): readonly string[] =>
+  [...new Set([p.bg, p.section, p.surface, p.card, p.tabOn].map((c) => c.toLowerCase()))];
+
 const LOOKS: Readonly<Record<ToneTheme, Look>> = {
-  light: {
-    ground: '#ffffff',
-    fillShare: 0.28,
-    direction: -1,
-    // The page; the surface (a failed day) and Telegram's grouped background; the card's
-    // fallback and its bound under any accent on white.
-    grounds: ['#ffffff', '#f3f2f8', '#efeff4', '#f5f2ff', '#ebebeb'],
-  },
-  dark: {
-    ground: '#15151d',
-    fillShare: 0.3,
-    direction: 1,
-    // The home's page, section, surface and card fallback; Telegram's iOS, desktop and
-    // Android night backgrounds and the desktop's secondary one; the card's bound under any
-    // accent on each of those pages.
-    grounds: [
-      '#15151d', '#1e1e29', '#22222e', '#221d3a',
-      '#000000', '#17212b', '#212121', '#232e3c',
-      '#28282f', '#141414', '#2a333c', '#333333',
-    ],
-  },
+  light: { ground: APP_TOKENS.light.bg, fillShare: 0.28, direction: -1, grounds: groundsOf(APP_TOKENS.light) },
+  dark: { ground: APP_TOKENS.dark.bg, fillShare: 0.3, direction: 1, grounds: groundsOf(APP_TOKENS.dark) },
 };
 
 export const TEXT_FLOOR = 4.5;

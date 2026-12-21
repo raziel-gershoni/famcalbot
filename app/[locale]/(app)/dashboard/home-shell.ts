@@ -75,6 +75,12 @@ export const HOME_SHELL_CSS = `
   font-weight: 600;
   line-height: 1.25;
 }
+/* Rubik's Russian weekdays are the longest words of the title (Понедельник, 155 px at 22 px): drawn a little tighter they
+   fit the 146 px a 390 px phone leaves beside four buttons, so the header keeps its height (spec 2026-12-21 §5;
+   scripts/smoke-title-fit.ts measures every day of a year). */
+.ch-head-title:lang(ru) {
+  letter-spacing: -0.04em;
+}
 .ch-head-title::first-letter,
 .ch-head-short::first-letter {
   text-transform: uppercase;

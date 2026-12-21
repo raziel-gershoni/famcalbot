@@ -7,6 +7,11 @@ import { SITE_URL } from '@/src/site/config';
 import { OG_LOCALE, OG_SIZE } from '@/src/site/seo';
 import { SITE_CLIENT_NAMESPACES, pickMessages } from '@/src/site/messages';
 import { SITE_CSS_HREF } from '@/src/site/site-css';
+import '@fontsource/rubik/400.css';
+import '@fontsource/rubik/500.css';
+import '@fontsource/rubik/600.css';
+import '@fontsource/rubik/700.css';
+import '@fontsource/rubik/800.css';
 
 // The public site's root layout (spec 2026-10-28-public-website §6.1): the landing, the blog, Privacy, Terms and the
 // share page. The Mini App has its own root layout (../(app)/layout.tsx); moving between the two is a full page load.
@@ -14,7 +19,8 @@ import { SITE_CSS_HREF } from '@/src/site/site-css';
 // - Zoom is allowed (a document, read by anyone): the viewport sets no maximum and no userScalable. Light and dark
 //   follow the device (color-scheme: light dark, and the style sheet's prefers-color-scheme); no script decides it.
 // - No Telegram SDK: nothing here runs inside Telegram, and a visitor's browser has no use for it.
-// - No web font: the app's system font stack, so there is no third party to load and none to name in the privacy policy.
+// - The app's typeface, Rubik (the sky revamp, decision D1), from the app's own build (@fontsource/rubik: the weights the
+//   site's style sheet uses, 400 to 800), so there is still no third party to load and none to name in the privacy policy.
 // - Only the namespaces the site's client components read reach the client (SITE_CLIENT_NAMESPACES); the pages
 //   themselves read their words on the server.
 // - Static: every page is rendered per locale at build time (generateStaticParams, setRequestLocale).
