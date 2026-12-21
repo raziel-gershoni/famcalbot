@@ -27,14 +27,19 @@
 
 import { APP_TOKENS } from './tokens';
 
+/**
+ * The side Telegram's fullscreen buttons and a landscape notch take, the larger of the two, on both sides: the same in
+ * Hebrew and English (inline-start is the right side in Hebrew, so a left inset there would land on the wrong side).
+ * Every screen and sheet keeps off its sides with it.
+ */
+export const TG_SIDE_INSET =
+  'max(calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)), calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)))';
+
 export const APP_SCREEN_CSS = `
 .ch-screen {
   min-height: var(--tg-viewport-stable-height, 100dvh);
   padding-block-start: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
-  padding-inline: max(
-    calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)),
-    calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px))
-  );
+  padding-inline: ${TG_SIDE_INSET};
   overflow-x: clip;
 }
 /* Only a screen paints the page root. */

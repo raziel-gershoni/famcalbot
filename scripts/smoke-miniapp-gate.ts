@@ -191,8 +191,8 @@ async function callPage(rel: string, locale: string, userId?: string): Promise<R
   return page({ params: Promise.resolve({ locale }), searchParams: Promise.resolve(userId ? { user_id: userId } : {}) });
 }
 
-/** A fake Telegram.WebApp that records every call; `throwOn` methods throw as old SDKs do. */
-function fakeWebApp(throwOn: string[] = [], version: string | null = null) {
+/** A fake Telegram.WebApp that records every call; `throwOn` methods throw as old SDKs do; a `platform` adds 8.0's fullscreen members. */
+function fakeWebApp(throwOn: string[] = [], version: string | null = null, platform: string | null = null) {
   const calls: string[] = [];
   const method = (name: string) => (...args: unknown[]) => {
     calls.push(args.length ? `${name}(${args.map(a => String(a)).join(',')})` : `${name}()`);
@@ -217,6 +217,9 @@ function fakeWebApp(throwOn: string[] = [], version: string | null = null) {
           enableVerticalSwipes: method('enableVerticalSwipes'),
           disableVerticalSwipes: method('disableVerticalSwipes'),
         }
+      : {}),
+    ...(platform
+      ? { platform, isFullscreen: false, requestFullscreen: method('requestFullscreen'), onEvent: () => undefined, offEvent: () => undefined }
       : {}),
   };
   return { webApp, calls };
@@ -289,7 +292,7 @@ async function main() {
     assert(!/setHeaderColor|setBackgroundColor|#667eea|#ffffff|linear-gradient|GateCard|GateActions|function GateAction\b|<GateAction\b|AlertTriangle|telegramLoader|\bLook\b|\bLOOK\b/.test(code), `a trace of the purple look is left in PageGate: ${code.match(/setHeaderColor|setBackgroundColor|#667eea|#ffffff|linear-gradient|GateCard|GateActions|function GateAction\b|<GateAction\b|AlertTriangle|telegramLoader|\bLook\b|\bLOOK\b/)?.[0]}`);
   });
 
-  await check('#2b startMiniApp: a 7.7+ client gets disableVerticalSwipes() once and never enable; 7.6 gets none; a throw there costs nothing', async () => {
+  await check('#2b startMiniApp: a 7.7+ client gets disableVerticalSwipes() once and never enable; 7.6 gets none; a throw there is logged and costs nothing: a phone at 8.0 still gets its fullscreen request', async () => {
     const { startMiniApp } = await load('app/[locale]/(app)/PageGate.tsx');
     const modern = fakeWebApp([], '7.7');
     await withWindow(modern.webApp, () => startMiniApp());
@@ -300,17 +303,17 @@ async function main() {
     await withWindow(old.webApp, () => startMiniApp());
     assert(!old.calls.some(c => c.includes('VerticalSwipes')), `7.6: ${show(old.calls)}`);
 
-    const throws = fakeWebApp(['disableVerticalSwipes'], '8.0');
+    const throws = fakeWebApp(['disableVerticalSwipes'], '8.0', 'ios');
     const logged = console.warn;
-    console.warn = () => undefined;
+    const warned: string[] = [];
+    console.warn = (...args: unknown[]) => void warned.push(args.map(a => (a instanceof Error ? a.message : String(a))).join(' '));
     try {
       await withWindow(throws.webApp, () => startMiniApp());
     } finally {
       console.warn = logged;
     }
-    for (const call of ['ready()', 'expand()']) {
-      assert(throws.calls.includes(call), `swipes threw: no ${call} in ${show(throws.calls)}`);
-    }
+    assert(show(throws.calls) === show(['ready()', 'expand()', 'disableVerticalSwipes()', 'requestFullscreen()']), `swipes threw: ${show(throws.calls)}`);
+    assert(warned.some(w => w.startsWith('[telegram-ui] disableVerticalSwipes failed:')), `the throw was not logged: ${show(warned)}`);
   });
 
   await check('#3 share-story keeps ready() alone: no expand() anywhere in it', () => {

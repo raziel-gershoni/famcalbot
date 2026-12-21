@@ -13,7 +13,8 @@
 //   (Bot API 7.7) at every start and never back on, then on a phone (ios, android, android_x)
 //   at 8.0 one fullscreen request per launch; no other file calls Telegram's swipe or
 //   fullscreen methods. releaseTelegramControls(), before a reload: the BackButton let go.
-// Every SDK call is gated with isVersionAtLeast and wrapped in try/catch: a 6.0 client,
+// Every SDK call newer than 6.0 is gated with isVersionAtLeast (ready() and expand() are 6.0's own), and every call is
+// wrapped in try/catch: a 6.0 client,
 // a browser (the SDK defines Telegram.WebApp there too, at 6.0) or a throwing method
 // never breaks the page.
 //
@@ -29,13 +30,36 @@
 
 import fs from 'fs';
 import path from 'path';
-import { createRequire } from 'module';
+import Module, { createRequire } from 'module';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 
 const ROOT = path.resolve(__dirname, '..');
 const nodeRequire = createRequire(__filename);
+
+/** What telegram-ui sent to Sentry: its error-capture is served from the module cache before anything loads the real one. */
+const reports: { message: string; context: string; extra: Row }[] = [];
+{
+  const filename = path.join(ROOT, 'src/lib/error-capture.ts');
+  const ModuleClass = Module as unknown as new (id: string) => Row;
+  const mod = new ModuleClass(filename);
+  Object.assign(mod, {
+    filename,
+    loaded: true,
+    exports: {
+      captureWarning: (message: string, context: string, extra: Row = {}) => void reports.push({ message, context, extra }),
+      captureError: (error: unknown, context: string, extra: Row = {}) => void reports.push({ message: String(error), context, extra }),
+      captureInfo: () => undefined,
+    },
+  });
+  (Module as unknown as { _cache: Row })._cache[filename] = mod;
+}
+/** The reports, once the queued work has run (a report loads error-capture with import() first). */
+async function reportsNow() {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  return reports.splice(0);
+}
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -255,6 +279,7 @@ async function withEnv(
   else delete fakeWindow.Telegram;
   fakeWindow.location = { hash: o.hash ?? '' };
   fakeWindow.sessionStorage = o.storage ?? { getItem: () => null, setItem: noop };
+  delete fakeWindow.__tgFullscreenAsked; // a new page load: its own memory starts empty
   if (o.matchMedia) fakeWindow.matchMedia = o.matchMedia;
   else delete fakeWindow.matchMedia;
   delete fakeWindow.open;
@@ -270,6 +295,7 @@ async function withEnv(
     delete fakeWindow.open;
     fakeWindow.location = { hash: '' };
     fakeWindow.sessionStorage = { getItem: () => null, setItem: noop };
+    delete fakeWindow.__tgFullscreenAsked;
   }
 }
 
@@ -660,9 +686,15 @@ async function main() {
       assert(tg.count('fullscreenChanged') === 0 && tg.count('fullscreenFailed') === 0, 'the events still watched after the change');
       tg.webApp.isFullscreen = false; // the person left fullscreen
       const before = tg.calls.length;
-      startTelegramView(); // the next page, or a reload
+      startTelegramView(); // the next page in the same load
       startTelegramView();
       assert(show(tg.calls.slice(before)) === show([...START, ...START]), `later starts: ${show(tg.calls.slice(before))}`);
+    });
+    // A reload: a new page load (its memory empty) in the same launch, the same sessionStorage
+    const reloaded = fakeTelegram({ version: '8.0', platform: 'ios' });
+    await withEnv({ webApp: reloaded.webApp, storage }, () => {
+      startTelegramView();
+      assert(show(reloaded.calls) === show(START), `after a reload: ${show(reloaded.calls)}`);
     });
   });
 
@@ -676,9 +708,10 @@ async function main() {
     });
   });
 
-  await check('#24 a refusal (fullscreenFailed) is logged once with its code, both events let go, never retried; a throwing requestFullscreen is logged, its events let go, nothing raised', async () => {
+  await check('#24 a refusal (fullscreenFailed) is logged once with its code and reported to Sentry (telegram-fullscreen: the code, the platform and the version, nothing personal), both events let go, never retried; ALREADY_FULLSCREEN is no refusal and is not reported; a throwing requestFullscreen is logged, its events let go, nothing raised', async () => {
     await ui();
     started();
+    await reportsNow();
     const tg = fakeTelegram({ version: '8.0', platform: 'android' });
     await withEnv({ webApp: tg.webApp, storage: launchStorage() }, warnings => {
       startTelegramView();
@@ -689,6 +722,18 @@ async function main() {
       startTelegramView();
       assert(tg.calls.filter(c => c === 'requestFullscreen()').length === 1, `asked again: ${show(tg.calls)}`);
     });
+    const sent = await reportsNow();
+    assert(
+      show(sent) === show([{ message: 'Telegram refused fullscreen', context: 'telegram-fullscreen', extra: { error: 'UNSUPPORTED', platform: 'android', version: '8.0' } }]),
+      `reports ${show(sent)}`,
+    );
+    const already = fakeTelegram({ version: '8.0', platform: 'ios' });
+    await withEnv({ webApp: already.webApp, storage: launchStorage() }, warnings => {
+      startTelegramView();
+      already.fire('fullscreenFailed', { error: 'ALREADY_FULLSCREEN' });
+      assert(warnings.some(w => w.startsWith('[telegram-ui] fullscreen refused:') && w.includes('ALREADY_FULLSCREEN')), `warnings ${show(warnings)}`);
+    });
+    assert((await reportsNow()).length === 0, 'ALREADY_FULLSCREEN was reported');
     const throws = fakeTelegram({ version: '8.0', platform: 'ios', throwOn: ['requestFullscreen'] });
     await withEnv({ webApp: throws.webApp, storage: launchStorage() }, warnings => {
       startTelegramView();
@@ -707,6 +752,21 @@ async function main() {
       startTelegramView();
       assert(tg.calls.filter(c => c === 'requestFullscreen()').length === 1, `requests: ${show(tg.calls)}`);
       assert(warnings.some(w => w.startsWith('[telegram-ui] fullscreen flag unavailable:') && w.includes('storage blocked')), `warnings ${show(warnings)}`);
+    });
+  });
+
+  await check('#25b a sessionStorage that reads but cannot keep (setItem throws, a full storage): the next page in the same load asks nothing, so a person who left fullscreen stays out; the failure is logged', async () => {
+    await ui();
+    started();
+    const full = { getItem: () => null, setItem: () => { throw new Error('quota exceeded'); } };
+    const tg = fakeTelegram({ version: '8.0', platform: 'android' });
+    await withEnv({ webApp: tg.webApp, storage: full }, warnings => {
+      startTelegramView();
+      tg.webApp.isFullscreen = false; // the person left fullscreen
+      startTelegramView();
+      startTelegramView();
+      assert(tg.calls.filter(c => c === 'requestFullscreen()').length === 1, `requests: ${show(tg.calls)}`);
+      assert(warnings.some(w => w.startsWith('[telegram-ui] fullscreen flag unavailable:') && w.includes('quota exceeded')), `warnings ${show(warnings)}`);
     });
   });
 

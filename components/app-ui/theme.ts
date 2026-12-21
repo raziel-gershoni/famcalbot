@@ -66,6 +66,7 @@
 //   label and 3:1 on the dark grounds); --brand-primary was 4.38:1. Inside Telegram the theme's button colour stands.
 
 import { APP_TOKENS } from './tokens';
+import { TG_SIDE_INSET } from './screen';
 
 const L = APP_TOKENS.light;
 const D = APP_TOKENS.dark;
@@ -291,7 +292,7 @@ export const APP_THEME_CSS = `
 }
 .ch-sheet-layer:not(:has(> .ch-sheet-full)) {
   padding-block-start: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
-  padding-inline: calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)) calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
+  padding-inline: ${TG_SIDE_INSET};
 }
 .ch-sheet-backdrop {
   position: absolute;
@@ -338,7 +339,7 @@ export const APP_THEME_CSS = `
   max-block-size: none;
   overflow: hidden;
   padding: 0;
-  padding-inline: calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)) calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
+  padding-inline: ${TG_SIDE_INSET};
   border-radius: 0;
   background: var(--ch-surface);
 }
@@ -351,7 +352,8 @@ export const APP_THEME_CSS = `
     align-items: center;
     padding: 16px;
     padding-block-start: calc(16px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
-    padding-inline: calc(16px + var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)) calc(16px + var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
+    padding-inline: calc(16px + ${TG_SIDE_INSET});
+    padding-block-end: calc(16px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
   }
   .ch-sheet-card:not(.is-full) > .ch-sheet {
     inline-size: 480px;
@@ -371,7 +373,8 @@ export const APP_THEME_CSS = `
     align-items: center;
     padding: 16px;
     padding-block-start: calc(16px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
-    padding-inline: calc(16px + var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)) calc(16px + var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
+    padding-inline: calc(16px + ${TG_SIDE_INSET});
+    padding-block-end: calc(16px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
   }
   .ch-sheet-card.is-full > .ch-sheet-full {
     flex: none;
@@ -383,6 +386,10 @@ export const APP_THEME_CSS = `
     border-radius: 20px;
     overflow: hidden;
     animation: ch-card-in 180ms ease-out;
+  }
+  /* The card's layer already keeps below Telegram's buttons: the editor's header inside it clears no top inset again. */
+  .ch-sheet-card.is-full .ch-editor-head {
+    padding-block-start: 8px;
   }
 }
 @keyframes ch-card-in {

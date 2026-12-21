@@ -1079,7 +1079,7 @@ async function main() {
     }
   });
 
-  await check('S14 Back has one owner (AppScreen): it closes an open sheet first, never while a request runs, else goes to the Calendars screen (its parent, whoever opened this one); Cancel, Escape and the scrim do the same and are off while a save runs; in a browser the header\'s own back (once, mirrored in he) does the same; a swipe down in a sheet is held off', async () => {
+  await check('S14 Back has one owner (AppScreen): it closes an open sheet first, never while a request runs, else goes to the Calendars screen (its parent, whoever opened this one); Cancel, Escape and the scrim do the same and are off while a save runs; in a browser the header\'s own back (once, mirrored in he) does the same; no sheet makes a swipe call (swipe-down is off on every screen)', async () => {
     resetWorld();
     const o = await open('en', {}, TELEGRAM);
     try {
@@ -1645,7 +1645,7 @@ async function main() {
     }
   });
 
-  await check('S30 the Google account section, last: Reconnect Google is a full page load of /refresh-token?user_id=<id> (window.location.assign, never a client route; off while a save runs); Disconnect Google (moved here from Settings) opens its sheet, which Back closes first, with a swipe down held off while it is open; the request is POST /api/google-disconnect; once disconnected, the result\'s Done or Back goes to /<locale>/calendars?user_id=<id>', async () => {
+  await check('S30 the Google account section, last: Reconnect Google is a full page load of /refresh-token?user_id=<id> (window.location.assign, never a client route; off while a save runs); Disconnect Google (moved here from Settings) opens its sheet, which Back closes first, with no swipe call while it is open (swipe-down is off on every screen); the request is POST /api/google-disconnect; once disconnected, the result\'s Done or Back goes to /<locale>/calendars?user_id=<id>', async () => {
     for (const locale of LOCALES) {
       resetWorld();
       const o = await open(locale, {}, TELEGRAM);

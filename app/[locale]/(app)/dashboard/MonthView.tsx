@@ -3,7 +3,7 @@
 // The Month (responsive home release 2, spec §1–§4; Rulings 1–10): one screen, the month
 // and the selected day's list together. Presentational: CalendarHome owns the store, the
 // fetches, the focus (the month sought and the selected day), the view (kept for the session), and
-// Telegram's BackButton and swipes. This file lays the parts out and measures the room.
+// Telegram's BackButton. This file lays the parts out and measures the room.
 //
 // - The region (.ch-mv) is the rest of the viewport under the header and the tab bar
 //   (--ch-top-h) and the safe areas above, down to the screen's bottom edge, and clips: the

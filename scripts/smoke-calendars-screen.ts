@@ -1174,7 +1174,7 @@ async function main() {
     }
   });
 
-  await check('S15 Back has one owner (AppScreen): Telegram\'s BackButton is registered once and goes to the dashboard in the page\'s language with no sheet open, closes the sheet when one is, goes from a confirm step to the edit step, and does nothing while a request runs (nor do Escape, the scrim and Cancel); in a browser the header\'s own back does the same; an open sheet locks Telegram\'s swipe down', async () => {
+  await check('S15 Back has one owner (AppScreen): Telegram\'s BackButton is registered once and goes to the dashboard in the page\'s language with no sheet open, closes the sheet when one is, goes from a confirm step to the edit step, and does nothing while a request runs (nor do Escape, the scrim and Cancel); in a browser the header\'s own back does the same; no sheet makes a swipe call (swipe-down is off on every screen)', async () => {
     for (const locale of LOCALES) {
       resetWorld(locale);
       const o = await open(locale, {}, TELEGRAM);

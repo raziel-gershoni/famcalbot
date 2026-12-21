@@ -379,7 +379,7 @@ async function main() {
     }
   });
 
-  await check('P3 unlinking, in en, he and ru: the row opens a sheet named for the partner, and window.confirm is never called; Telegram\'s Back closes the sheet and nothing else; while the unlink works Back, Escape, the scrim and Cancel do nothing and a second tap sends nothing; a 500 or a failed request keeps the sheet open with the error in it (not behind it); an OK answer closes the sheet and shows the not-paired view; the open sheet locks the swipe down', async () => {
+  await check('P3 unlinking, in en, he and ru: the row opens a sheet named for the partner, and window.confirm is never called; Telegram\'s Back closes the sheet and nothing else; while the unlink works Back, Escape, the scrim and Cancel do nothing and a second tap sends nothing; a 500 or a failed request keeps the sheet open with the error in it (not behind it); an OK answer closes the sheet and shows the not-paired view; the open sheet makes no swipe call (swipe-down is off on every screen)', async () => {
     for (const locale of LOCALES) {
       reset();
       const name = NAMES[locale];

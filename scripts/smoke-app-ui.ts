@@ -713,24 +713,31 @@ async function main() {
     }
   });
 
-  await check("#9c the sheets stay clear of Telegram's floating buttons and the notch (fullscreen, spec 2026-12-21): a sheet that is not full height starts below both top insets and keeps off the side insets; its panel is at most the room left; the full sheet keeps off the side insets (its header already clears the top); the wide cards (a phone on its side is over 600 px wide) add the same insets to their 16 px and cap their panels at the room left", () => {
+  await check("#9c the sheets stay clear of Telegram's floating buttons, the notch and the home indicator (fullscreen, spec 2026-12-21): a sheet that is not full height starts below both top insets and keeps off the larger side inset on both sides (the screen's own rule, so it is right in Hebrew as in English); its panel is at most the room left; the full sheet keeps off the same sides (its header already clears the top); the wide cards (a phone on its side is over 600 px wide) add the same insets to their 16 px, keep above the home indicator and cap their panels at the room left; inside the tablet's editor card the header clears no top inset again (the card already did)", () => {
     const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const bodies = (selector: string) => [...APP_THEME_CSS.matchAll(new RegExp(`(?:^|\\n)\\s*${esc(selector)} \\{([^}]*)\\}`, 'g'))].map((m) => m[1]);
     const has = (selector: string, decl: string) => bodies(selector).some((b) => b.includes(decl));
     const TOPS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
-    const LEFT = 'var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)';
-    const RIGHT = 'var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)';
+    const SIDES = 'max(calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)), calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)))';
+    const BOTTOM = 'max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px))';
+    assert(rule(APP_SCREEN_CSS, '.ch-screen').includes(`padding-inline: ${SIDES};`), `the screen's sides: ${rule(APP_SCREEN_CSS, '.ch-screen')}`);
+    assert(!/padding-inline:\s*calc\([^;]*\)\s+calc\(/.test(APP_THEME_CSS), 'a padding-inline that gives the left inset to the start side (wrong in Hebrew)');
     const layer = '.ch-sheet-layer:not(:has(> .ch-sheet-full))';
     assert(has(layer, `padding-block-start: calc(${TOPS});`), `the layer of a sheet that is not full: ${show(bodies(layer))}`);
-    assert(has(layer, `padding-inline: calc(${LEFT}) calc(${RIGHT});`), `its sides: ${show(bodies(layer))}`);
+    assert(has(layer, `padding-inline: ${SIDES};`), `its sides: ${show(bodies(layer))}`);
     assert(has('.ch-sheet', 'max-block-size: min(88vh, 100%);'), `the panel's cap: ${show(bodies('.ch-sheet'))}`);
-    assert(has('.ch-sheet-full', 'max-block-size: none;') && has('.ch-sheet-full', `padding-inline: calc(${LEFT}) calc(${RIGHT});`), `the full sheet: ${show(bodies('.ch-sheet-full'))}`);
+    assert(has('.ch-sheet-full', 'max-block-size: none;') && has('.ch-sheet-full', `padding-inline: ${SIDES};`), `the full sheet: ${show(bodies('.ch-sheet-full'))}`);
     for (const card of ['.ch-sheet-card:not(.is-full)', '.ch-sheet-card.is-full']) {
-      assert(has(card, `padding-block-start: calc(16px + ${TOPS});`) && has(card, `padding-inline: calc(16px + ${LEFT}) calc(16px + ${RIGHT});`), `${card}: ${show(bodies(card))}`);
+      assert(
+        has(card, `padding-block-start: calc(16px + ${TOPS});`) && has(card, `padding-inline: calc(16px + ${SIDES});`) && has(card, `padding-block-end: calc(16px + ${BOTTOM});`),
+        `${card}: ${show(bodies(card))}`,
+      );
     }
     assert(has('.ch-sheet-card:not(.is-full) > .ch-sheet', 'max-block-size: min(85vh, 100%);'), `the card's panel: ${show(bodies('.ch-sheet-card:not(.is-full) > .ch-sheet'))}`);
     const full = '.ch-sheet-card.is-full > .ch-sheet-full';
     assert(has(full, 'block-size: min(85vh, 100%);') && has(full, 'max-block-size: min(85vh, 100%);'), `the full card: ${show(bodies(full))}`);
+    const tabletBlock = APP_THEME_CSS.slice(APP_THEME_CSS.indexOf('(min-height: 521px)'));
+    assert(/\n\s*\.ch-sheet-card\.is-full \.ch-editor-head \{\s*padding-block-start: 8px;\s*\}/.test(tabletBlock.slice(0, tabletBlock.indexOf('\n}\n'))), "the tablet editor card's header keeps its 8 px top only");
   });
 
   await check("#10 --ch-top-h goes on the home's root, rounded up (126.4 → 127 px, so the Month's region never makes the page scroll by a fraction; final review M5): through the ref once it is attached; on the first commit React has not attached it yet (a root's ref comes after its children's layout effects), and the wrapper's parent, the same element, takes it; nothing to set it on, nothing thrown", () => {

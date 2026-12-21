@@ -21,8 +21,9 @@
 // - The ghost follows the finger, the origin dims, the day under the finger gets a 2 px --ch-accent
 //   outline. Motion respects prefers-reduced-motion.
 // - On a lift the container gives a medium impact, per new day a selection tick and, for an item that
-//   can't move, a warning (onLift, onTarget, onBlocked: no Telegram code is loaded here). It locks Telegram's vertical
-//   swipes while `onDraggingChange(true)`; here `touchmove` is blocked while lifted, and a drag's items
+//   can't move, a warning (onLift, onTarget, onBlocked: no Telegram code is loaded here), and counts a lift for its
+//   BackButton through `onDraggingChange` (Telegram's swipe-down is off on every screen, startTelegramView); here
+//   `touchmove` is blocked while lifted, and a drag's items
 //   have no text menu (user-select and -webkit-touch-callout off, the context menu cancelled).
 // - The container's BackButton cancels a lift through `cancelRef` (Escape is the library's own cancel).
 // - A tap that ends a drag must not open the item: the guard (suppressClick) holds for a moment after.
@@ -112,7 +113,7 @@ export interface DragLayerProps {
   onDrop: (drop: DropEvent) => void;
   /** 600 ms over a month chevron: scroll the pane a month (MonthView gives it the pane's step). */
   onNav: (delta: -1 | 1) => void;
-  /** A lift began or ended: the container locks Telegram's vertical swipes while true. */
+  /** A lift began or ended: the container's BackButton counts it while true. */
   onDraggingChange: (dragging: boolean) => void;
   /** Filled with a function that cancels the lift in progress (the BackButton). */
   cancelRef: MutableRefObject<(() => void) | null>;
@@ -275,7 +276,7 @@ export function DragLayer({ children, pendingKey, onBlocked, onLift, onTarget, o
     };
   }, [cancelRef]);
 
-  // A layer that goes while an item is lifted (a tab switch) lets go of the swipe lock.
+  // A layer that goes while an item is lifted (a tab switch) ends the lift for the container.
   useEffect(
     () => () => {
       if (session.current && !session.current.inert) latest.current.onDraggingChange(false);

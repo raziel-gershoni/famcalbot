@@ -1,8 +1,8 @@
 /**
  * The Telegram Mini App calls the calendar home makes (spec §7.1 Look, §7.6), and every
  * page's start (startTelegramView: swipe-down off, fullscreen on a phone; spec
- * 2026-12-21-fullscreen-no-swipe). Every SDK call is gated with isVersionAtLeast and
- * wrapped in try/catch, so a 6.0 client, a plain browser (the SDK defines Telegram.WebApp
+ * 2026-12-21-fullscreen-no-swipe). Every SDK call newer than 6.0 is gated with
+ * isVersionAtLeast (ready() and expand() are 6.0's own), and every call is wrapped in try/catch, so a 6.0 client, a plain browser (the SDK defines Telegram.WebApp
  * there too, at version 6.0) or a method that throws never breaks the page; in a browser
  * the in-page buttons do the same jobs.
  *
@@ -154,32 +154,49 @@ export function releaseTelegramControls(): void {
 const PHONE_PLATFORMS = new Set(['ios', 'android', 'android_x']);
 /** Set in the launch's sessionStorage once fullscreen was asked: another page or a reload in the same launch asks nothing. */
 const FULLSCREEN_ASKED_KEY = 'tg-fullscreen-asked';
-/** Stands in for the key only where sessionStorage throws (this page load's own memory). */
-let fullscreenAskedWithoutStorage = false;
+/**
+ * This page load's own memory of the same (on window, which lives as long as the page load): read first, so a
+ * sessionStorage that cannot read or cannot keep (setItem throws in a full storage) still asks once per page load.
+ */
+type WindowWithFlag = Window & { __tgFullscreenAsked?: boolean };
 
 function fullscreenAsked(): boolean {
+  if ((window as WindowWithFlag).__tgFullscreenAsked === true) return true;
   try {
     return window.sessionStorage.getItem(FULLSCREEN_ASKED_KEY) === '1';
   } catch (err) {
     console.warn('[telegram-ui] fullscreen flag unavailable:', err);
-    return fullscreenAskedWithoutStorage;
+    return false;
   }
 }
 
 function markFullscreenAsked(): void {
+  (window as WindowWithFlag).__tgFullscreenAsked = true;
   try {
     window.sessionStorage.setItem(FULLSCREEN_ASKED_KEY, '1');
   } catch (err) {
     console.warn('[telegram-ui] fullscreen flag unavailable:', err);
-    fullscreenAskedWithoutStorage = true;
   }
+}
+
+/**
+ * A refusal to Sentry (tag telegram-fullscreen) with its code, the platform and the Bot API version, nothing personal,
+ * through error-capture loaded on the first report (as telegram-sdk.ts does), so the pages' graphs hold no Sentry.
+ * ALREADY_FULLSCREEN is no refusal: the app was fullscreen without the launch saying so.
+ */
+function reportFullscreenRefusal(error: string | undefined, tg: TelegramWebApp): void {
+  if (error === 'ALREADY_FULLSCREEN') return;
+  const extra = { error: error ?? 'no error code', platform: tg.platform, version: tg.version };
+  import('./error-capture')
+    .then((m) => m.captureWarning('Telegram refused fullscreen', 'telegram-fullscreen', extra))
+    .catch((err: unknown) => console.error('[telegram-ui] The fullscreen report could not be sent:', err, extra));
 }
 
 /**
  * One fullscreen request per launch, on a phone at Bot API 8.0+, when the app is not
  * fullscreen already (a fullscreen launch). It is never asked again in that launch, so a
- * person who left fullscreen stays out of it. A refusal is logged with its code and never
- * retried; both events are let go after the first answer.
+ * person who left fullscreen stays out of it. A refusal is logged with its code, reported to
+ * Sentry and never retried; both events are let go after the first answer.
  */
 function requestPhoneFullscreen(tg: TelegramWebApp): void {
   if (!PHONE_PLATFORMS.has(tg.platform) || tg.isFullscreen === true || !telegramSupports(FULLSCREEN)) return;
@@ -192,6 +209,7 @@ function requestPhoneFullscreen(tg: TelegramWebApp): void {
   };
   stopFailed = onTelegramEvent('fullscreenFailed', (data?: { error?: string }) => {
     console.warn('[telegram-ui] fullscreen refused:', data?.error ?? 'no error code');
+    reportFullscreenRefusal(data?.error, tg);
     letGo();
   });
   stopChanged = onTelegramEvent('fullscreenChanged', letGo);

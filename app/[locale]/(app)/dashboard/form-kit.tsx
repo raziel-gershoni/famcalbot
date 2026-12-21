@@ -178,7 +178,7 @@ export interface PillRowProps {
   weekStart?: WeekStart;
   /** Minutes between the time wheel's stops (5 in the editor). */
   timeStep?: number;
-  /** Which sheet is open: the container owns that (the editor closes an open picker before it cancels, and locks swipes while one is open). */
+  /** Which sheet is open: the container owns that (the editor closes an open picker before it cancels). */
   open: 'date' | 'time' | null;
   onOpen: (open: 'date' | 'time' | null) => void;
 }
