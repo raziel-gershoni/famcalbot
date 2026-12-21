@@ -37,6 +37,7 @@ export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: strin
   },
   night: {
     text: '#FFF6EC',
+    // text2 is nearly text: the dawn bottom stop plus the glow cap how dim it can go and still reach 4.5:1.
     text2: '#F8F3FD',
     round: 'rgba(255,255,255,.14)',
     plusBg: '#FFF6EC',
@@ -99,12 +100,14 @@ function deviceZone(): string {
 
 /** The fallback day (spec §6.2): 05:00, 06:00, 12:00, 18:00, 18:40 on the zone's clock, on `now`'s date there. */
 function fallbackDay(now: number, zone: string): Day {
+  // A non-finite `now` has no date (instantToWallTime throws on it): the date is today's.
+  const instant = new Date(Number.isFinite(now) ? now : Date.now());
   let date: string;
   try {
-    date = instantToWallTime(new Date(now), zone).slice(0, 10);
+    date = instantToWallTime(instant, zone).slice(0, 10);
   } catch {
     zone = 'UTC';
-    date = instantToWallTime(new Date(now), zone).slice(0, 10);
+    date = instantToWallTime(instant, zone).slice(0, 10);
   }
   const at = (hhmm: string) => wallTimeToInstant(`${date}T${hhmm}`, zone).getTime();
   return { dawn: at('05:00'), sunrise: at('06:00'), midday: at('12:00'), sunset: at('18:00'), nightfall: at('18:40') };

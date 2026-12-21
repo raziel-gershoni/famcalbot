@@ -5,6 +5,7 @@
 // - contrast: every minute of sample days, 11 points down the band, text and text2 reach 4.5:1 (over the band
 //   with the night sun's glow and rays drawn, from sunset to sunrise).
 // - sun: its place by time and phase.
+// - The night sun's disc is out of scope here: it is measured in Task 6's sun test, with its top over the start and end side points at discBelow.
 // - shift: a page left open on another day gets the same sky as the day the times are for.
 // - fallback: no times, a null sunrise or sunset, a null zone.
 //
@@ -29,7 +30,6 @@ function assert(cond: unknown, message: string): asserts cond {
 }
 
 const MIN = 60_000;
-const DAY = 24 * 60 * MIN;
 const TLV = 'Asia/Jerusalem';
 const at = (wall: string, zone = TLV) => wallTimeToInstant(wall, zone).getTime();
 
@@ -89,6 +89,21 @@ async function main() {
     });
   });
 
+  await check('keyframes: the dawn, morning, last light, dusk, nightfall stops and the blends back to night', () => {
+    const near = (got: string[], want: string[], tol: number, label: string) =>
+      want.forEach((w, i) => {
+        const a = rgb(got[i]);
+        const b = rgb(w);
+        assert(a.every((v, k) => Math.abs(v - b[k]) <= tol), `${label} stop ${i}: ${got[i]} vs ${w}`);
+      });
+    near(skyAt(DEC.sunrise! - 1, DEC, TLV).stops, ['#2B2160', '#4E3F92', '#7A4A86'], 2, 'just before sunrise (dawn)');
+    near(skyAt(DEC.sunrise! + 40 * MIN, DEC, TLV).stops, ['#FFD36E', '#FFBE98', '#EE93B5'], 2, 'sunrise + 40 min (morning)');
+    near(skyAt(DEC.sunset! - 1, DEC, TLV).stops, ['#C9A6E0', '#F4A3B8', '#FFB48C'], 2, 'just before sunset (last light)');
+    near(skyAt(DEC.sunset!, DEC, TLV).stops, ['#3A2D7A', '#5E4696', '#7E4782'], 0, 'sunset (dusk)');
+    near(skyAt(DEC.nightfall!, DEC, TLV).stops, ['#231C48', '#3B2C70', '#5E3E7E'], 0, 'nightfall');
+    near(skyAt(DEC.nightfall! + 40 * MIN, DEC, TLV).stops, ['#141030', '#231C48', '#3B2C70'], 0, 'nightfall + 40 min (night)');
+  });
+
   await check('steps: the ink and the top colour jump at sunrise and at sunset', () => {
     const before = skyAt(DEC.sunrise! - 1, DEC, TLV);
     const rise = skyAt(DEC.sunrise!, DEC, TLV);
@@ -109,6 +124,8 @@ async function main() {
       ['tel aviv december', DEC, TLV, '2026-12-21'],
       ['tel aviv june', JUN, TLV, '2026-06-21'],
       ['oslo june, no nightfall', OSLO, 'Europe/Oslo', '2026-06-21'],
+      ['shifted two days on', DEC, TLV, '2026-12-23'],
+      ['shifted two days back', DEC, TLV, '2026-12-19'],
       ['fallback day', null, TLV, '2026-12-21'],
       ['times null, zone null', null, null, '2026-12-21'],
     ];
@@ -184,6 +201,13 @@ async function main() {
     assert(dev.stops.length === 3 && (dev.ink === 'day' || dev.ink === 'night'), 'a null zone gave no sky');
   });
 
+  await check('a non-finite now never throws', () => {
+    for (const t of [null, DEC]) {
+      const s = skyAt(NaN, t, TLV);
+      assert(s.stops.length === 3, 'no sky for NaN');
+    }
+  });
+
   await check('a missing midday or dawn or nightfall is filled, never a crash', () => {
     for (const t of [
       { ...DEC, midday: null },
@@ -197,7 +221,6 @@ async function main() {
         assert(Number.isFinite(s.sun.x) && Number.isFinite(s.sun.y), 'sun not finite');
       }
     }
-    void DAY;
   });
 
   let failed = 0;
