@@ -40,7 +40,7 @@
 //   closes the sheet that is open, else returns to the calendar in the saved language.
 
 import { useId, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { REMINDER_TIME_STEP_MINUTES } from '@/src/lib/reminder-time';
@@ -51,6 +51,7 @@ import type { PlanStatus } from '@/src/lib/plan-glance';
 import { planStatusWords } from '@/src/lib/plan-status-words';
 import type { PlanId } from '@/src/config/plans';
 import { readInitData } from '@/src/lib/read-init-data';
+import { moveInApp } from '@/src/lib/locale-move';
 import type { PushPageProps } from '@/src/lib/web-push-props';
 import { connectButtonKey, connectLineKey, useTelegramConnect } from '@/src/lib/telegram-connect-client';
 import { AppScreen } from '@/components/app-ui/AppScreen';
@@ -194,6 +195,8 @@ export default function SettingsClient({ userId, currentSettings, weekStart, rem
   const banner = useTranslations('calendarHome.banner');
   const ui = useTranslations('ui');
   const router = useRouter();
+  // The page's own language (the URL's): a move to another one is a full page load (moveInApp)
+  const locale = useLocale();
 
   // What the page shows, and what was last saved (the server's values, then each save's).
   const [form, setForm] = useState<SettingsValues>(() => valuesOf(currentSettings));
@@ -254,7 +257,7 @@ export default function SettingsClient({ userId, currentSettings, weekStart, rem
     else if (locationOpen) void closeLocation();
     else if (signInClose) signInClose();
     else if (deleteClose) deleteClose();
-    else router.push(`/${saved.language}/dashboard?user_id=${userId}`);
+    else moveInApp(router, `/${saved.language}/dashboard?user_id=${userId}`, locale);
   };
 
   const save = async () => {
@@ -272,8 +275,8 @@ export default function SettingsClient({ userId, currentSettings, weekStart, rem
       if (!response.ok) throw new Error(`Failed to save settings (${response.status})`);
       setSaved(posting);
       setJustSaved(true);
-      // The page is in the language it was opened in: a new one reloads it.
-      if (posting.language !== saved.language) router.replace(`/${posting.language}/settings?user_id=${userId}`);
+      // The page is in the language it was opened in: a new one reloads it (a full page load, src/lib/locale-move.ts).
+      if (posting.language !== saved.language) moveInApp(router, `/${posting.language}/settings?user_id=${userId}`, locale, 'replace');
     } catch (error) {
       console.error('[settings] save failed:', error);
       setSaveFailed(true);
@@ -307,7 +310,7 @@ export default function SettingsClient({ userId, currentSettings, weekStart, rem
               <ListRow
                 title={planNames(`${plan.effectivePlan.toLowerCase() as Lowercase<PlanId>}.name`)}
                 meta={planStatusWords(plan.status, { earlyAccess: () => planScreen('earlyAccessNote'), trial: (days) => banner('trial', { count: days }), activeUntil: (date) => planScreen('activeUntil', { date }) }, saved.language)}
-                onClick={() => router.push(`/${saved.language}/subscription?user_id=${userId}&from=settings`)}
+                onClick={() => moveInApp(router, `/${saved.language}/subscription?user_id=${userId}&from=settings`, locale)}
               />
             </FormCard>
           </>
@@ -460,14 +463,14 @@ export default function SettingsClient({ userId, currentSettings, weekStart, rem
           </>
         )}
         {alertRows && remindersGloballyEnabled && !subscriptionInfo.remindersAllowed ? (
-          <Notice action={{ label: t('alerts.seePlans'), onClick: () => router.push(`/${saved.language}/subscription?user_id=${userId}`) }}>{t('alerts.proOnly')}</Notice>
+          <Notice action={{ label: t('alerts.seePlans'), onClick: () => moveInApp(router, `/${saved.language}/subscription?user_id=${userId}`, locale) }}>{t('alerts.proOnly')}</Notice>
         ) : null}
 
         {noChat && push?.key ? <PushCard userId={userId} push={push} onDevices={setPushDevices} /> : null}
         <SignInMethods userId={userId} onSheet={(close) => setSignInClose(() => close)} />
         {/* Send feedback: a navigation row (not a sheet), in its own card; the Feedback screen comes back here */}
         <FormCard>
-          <button type="button" className="ch-form-row" onClick={() => router.push(`/${saved.language}/feedback?user_id=${userId}&from=settings`)}>
+          <button type="button" className="ch-form-row" onClick={() => moveInApp(router, `/${saved.language}/feedback?user_id=${userId}&from=settings`, locale)}>
             <span className="ch-form-label">
               <span>{t('feedbackRow')}</span>
             </span>

@@ -4,7 +4,7 @@
 // with one authenticated POST to /api/page-data (Telegram initData first; a WhatsApp
 // magic-link session rides along as the same-origin cookie), then renders the page's
 // own client component with the same props it always had. A locale mismatch becomes a
-// router.replace, a notice renders the page's static notice, and 401/403/404 show the
+// full page load in the person's language (moveInApp), a notice renders the page's static notice, and 401/403/404 show the
 // pageGate card instead of anyone's data, with a way back to the chat. The dashboard is
 // the calendar home, inside its own chunk-load boundary. Every page is drawn in the app's own look (the home's tokens, no
 // colour of ours on Telegram's chrome); Settings', Subscription's, Pair's, Calendars' and Select calendars' sit on the
@@ -18,6 +18,7 @@ import { Loader2 } from 'lucide-react';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { StateCard } from '@/components/app-ui/StateCard';
 import type { PageDataResult, PageName, PageNotice, PagePropsMap } from '@/src/lib/page-data';
+import { moveInApp } from '@/src/lib/locale-move';
 import type { CalendarHomeProps } from '@/src/lib/calendar-view/home-props';
 import type { GateLinks } from '@/src/lib/gate-links';
 import { startTelegramView } from '@/src/lib/telegram-ui';
@@ -309,9 +310,10 @@ export default function PageGate({ page, userId, locale, notices = {}, links, fr
 
       if (next.kind === 'data' && next.data.kind === 'redirect') {
         const to = next.data.to;
-        // Only an app path; the loader stays up while the router moves on
+        // Only an app path; the loader stays up while the page moves on (to another language: a full page load, so
+        // Telegram's CSS variables on <html> survive; src/lib/locale-move.ts)
         if (to.startsWith('/') && !to.startsWith('//')) {
-          router.replace(to);
+          moveInApp(router, to, locale, 'replace');
           return;
         }
         next = { key, kind: 'error' };

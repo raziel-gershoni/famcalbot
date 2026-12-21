@@ -88,6 +88,11 @@ const { AppRouterContext } = nodeRequire('next/dist/shared/lib/app-router-contex
 const pushes: string[] = [];
 const replaces: string[] = [];
 const router = { push: (href: string) => void pushes.push(href), replace: (href: string) => void replaces.push(href), prefetch: () => undefined, back: () => undefined, forward: () => undefined, refresh: () => undefined };
+// A move to another language is a full page load (moveInApp, src/lib/locale-move.ts): React's rebuilt <html> would
+// lose Telegram's CSS variables
+const loads: string[] = [];
+fakeWindow.location.assign = (href: string) => void loads.push(`assign ${href}`);
+fakeWindow.location.replace = (href: string) => void loads.push(`replace ${href}`);
 
 interface FetchCall {
   url: string;
@@ -126,6 +131,7 @@ const posts = () => fetchCalls.filter((c) => c.url.startsWith('/api/settings'));
 const reset = () => {
   pushes.length = 0;
   replaces.length = 0;
+  loads.length = 0;
   fetchCalls.length = 0;
   appLogs.length = 0;
   world.settings = () => new Response('{"success":true}', { status: 200 });
@@ -326,7 +332,8 @@ async function main() {
       // The language picked in the list and not saved does not count: the plans open in the saved one
       plan.m.change(selectOf(plan.m, word('en', 'language.label')) as FakeElement, 'he');
       plan.m.click(action);
-      assert(show(pushes) === show(['/ru/subscription?user_id=1']), `See plans: ${show(pushes)}`);
+      // The page is in English and the plans in Russian: a full page load
+      assert(show(loads) === show(['assign /ru/subscription?user_id=1']) && pushes.length === 0, `See plans: ${show([loads, pushes])}`);
       assert(switchOf(plan.m, word('en', 'alerts.label'))?.getAttribute('aria-disabled') === 'true', 'the alerts switch is disabled');
     } finally {
       close(plan);
@@ -543,7 +550,7 @@ async function main() {
       });
       const status = elements(o.m.container).find((e) => e.className === 'ch-save-status');
       assert(status && status.getAttribute('role') === 'status' && flat(status) === word('en', 'saved', 'ui') && saveButton(o.m)?.hasAttribute('disabled') && !saveButton(o.m)?.hasAttribute('aria-busy'), 'Saved, and Save is off again');
-      assert(replaces.length === 0 && pushes.length === 0, `a save that keeps the language goes nowhere: ${show([replaces, pushes])}`);
+      assert(replaces.length === 0 && pushes.length === 0 && loads.length === 0, `a save that keeps the language goes nowhere: ${show([replaces, pushes, loads])}`);
       o.m.click(switchOf(o.m, word('en', 'weather.label')) as FakeElement);
       assert(!elements(o.m.container).some((e) => e.className === 'ch-save-status') && !saveButton(o.m)?.hasAttribute('disabled'), 'a change takes Saved away and Save back');
       // A 500: the error as an alert, logged, and the switches still work
@@ -578,7 +585,7 @@ async function main() {
       lang.m.change(selectOf(lang.m, word('en', 'language.label')) as FakeElement, 'ru');
       lang.m.click(saveButton(lang.m) as FakeElement);
       await settle();
-      assert(show(replaces) === show(['/ru/settings?user_id=1']), `the reload: ${show(replaces)}`);
+      assert(show(loads) === show(['replace /ru/settings?user_id=1']) && replaces.length === 0, `the reload (a full page load): ${show([loads, replaces])}`);
       assert(JSON.parse(String(posts()[0].init.body)).language === 'ru', 'the language was posted');
     } finally {
       close(lang);
@@ -798,7 +805,10 @@ async function main() {
       saved.m.click(saveButton(saved.m) as FakeElement);
       await settle();
       act(() => void (saved.tg as Row).backHandlers[0]());
-      assert(show(pushes) === show(['/he/dashboard?user_id=1']), `Back after saving Hebrew: ${show(pushes)}`);
+      assert(
+        show(loads) === show(['replace /he/settings?user_id=1', 'assign /he/dashboard?user_id=1']) && pushes.length === 0,
+        `Back after saving Hebrew (full page loads): ${show([loads, pushes])}`,
+      );
     } finally {
       close(saved);
     }
@@ -1282,7 +1292,8 @@ async function main() {
       assert(rows.length === 1, `${rows.length} list rows`);
       o.m.change(selectOf(o.m, word('en', 'language.label')) as FakeElement, 'he');
       o.m.click(rows[0]);
-      assert(show(pushes) === show(['/ru/subscription?user_id=1&from=settings']), `the Plan row went to ${show(pushes)}`);
+      // The page is in English and the plan screen in Russian: a full page load
+      assert(show(loads) === show(['assign /ru/subscription?user_id=1&from=settings']) && pushes.length === 0, `the Plan row went to ${show([loads, pushes])}`);
     } finally {
       close(o);
     }
