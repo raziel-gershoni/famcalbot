@@ -689,8 +689,9 @@ export async function handleActivityPurge(): Promise<CronResult> {
 }
 
 /**
- * Health check handler
- * Checks database connection and processes subscription reminders
+ * The daily health job (03:00 UTC, scheduler.ts): checks the database connection and processes
+ * the subscription reminders. Only the scheduler calls it: the /api/health route, which Railway
+ * calls every 30 seconds, is a liveness check that touches no database.
  */
 export async function handleHealth(): Promise<CronResult> {
   const checks: Record<string, 'ok' | 'error'> = {};

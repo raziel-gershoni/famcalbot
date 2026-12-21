@@ -373,7 +373,7 @@ async function expireSubscriptions(): Promise<void> {
 
 /**
  * Main entry point - process subscription reminders daily
- * Called daily by the health check endpoint
+ * Called once a day by the daily health job (handleHealth, 03:00 UTC)
  * Runs all checks every day since subscriptions can expire on any date
  */
 export async function processSubscriptionReminders(): Promise<void> {
