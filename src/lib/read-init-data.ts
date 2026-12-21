@@ -31,6 +31,21 @@ export function readInitData(): string {
   return '';
 }
 
+/**
+ * The Telegram user's id in a launch's initData (its `user` field), as the SDK's initDataUnsafe gives it: unverified,
+ * only to say which page to ask for (the server proves the initData itself). null when there is none or it does not parse.
+ */
+export function initDataUserId(initData: string): number | null {
+  try {
+    const user: unknown = JSON.parse(new URLSearchParams(initData).get('user') ?? 'null');
+    const id = (user as { id?: unknown } | null)?.id;
+    return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null;
+  } catch {
+    // Not JSON: no user to read; the caller shows its card
+    return null;
+  }
+}
+
 /** The header that carries initData to our API. initData never goes in a URL. */
 export const INIT_DATA_HEADER = 'X-Telegram-Init-Data';
 

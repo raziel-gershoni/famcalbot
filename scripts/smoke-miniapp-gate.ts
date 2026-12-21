@@ -384,25 +384,26 @@ async function main() {
     assert(problems.length === 0, problems.join('; '));
   });
 
-  await check('#8 the in-Telegram card: its action closes the Mini App (back to the chat), and it links nowhere', async () => {
+  await check('#8 the in-Telegram card: its action closes the Mini App (back to the chat) when Telegram\'s SDK is there to do it, none without it (the SDK did not load: Telegram\'s own close is in its header), and it links nowhere', async () => {
     const React = nodeRequire('react');
     const { NoCredentialCard } = await load('app/[locale]/(app)/PageGate.tsx');
     assert(typeof NoCredentialCard === 'function', 'PageGate exports no NoCredentialCard');
-    const html = renderHtml(React.createElement(NoCredentialCard, { inTelegram: true, links: LINKS }), 'he');
+    const tg = fakeWebApp();
+    const html = await withWindow(tg.webApp, () => renderHtml(React.createElement(NoCredentialCard, { inTelegram: true, links: LINKS }), 'he'));
     assert(html.includes(asHtml(he.pageGate.telegramBody)) && he.pageGate.close && html.includes(asHtml(he.pageGate.close)),
       `the card: ${html.slice(0, 300)}`);
     assert(!html.includes('wa.me') && !html.includes('t.me/') && !html.includes('/signin'), 'the in-Telegram card links out');
     // The card's action is data for the gate (Gate renders it as the card's button)
     {
-      const card = treeOf(NoCredentialCard, { inTelegram: true, links: LINKS }, 'he') as Row;
+      const card = (await withWindow(tg.webApp, () => treeOf(NoCredentialCard, { inTelegram: true, links: LINKS }, 'he'))) as Row;
       const clicks = (card.props.actions as Row[]).map(a => a.onClick).filter((f): f is () => void => typeof f === 'function');
       assert(clicks.length === 1 && card.props.actions.length === 1, `${clicks.length} click handlers`);
-      const tg = fakeWebApp();
       await withWindow(tg.webApp, () => clicks[0]());
       assert(show(tg.calls) === show(['close()']), `the click called ${show(tg.calls)}`);
-      const appHtml = renderHtml(React.createElement(NoCredentialCard, { inTelegram: true, links: LINKS }), 'he');
-      assert(appHtml.includes(asHtml(he.pageGate.telegramTitle)) && appHtml.includes(asHtml(he.pageGate.close)), `the card's text`);
     }
+    // No SDK: the same words, no button
+    const bare = await withWindow(null, () => renderHtml(React.createElement(NoCredentialCard, { inTelegram: true, links: LINKS }), 'he'));
+    assert(bare.includes(asHtml(he.pageGate.telegramTitle)) && !bare.includes(asHtml(he.pageGate.close)) && !bare.includes('<button') && !bare.includes('<a '), `the card without the SDK: ${bare.slice(0, 300)}`);
   });
 
   await check('#9 PageGate\'s gate outcome renders the shared card with the page\'s links', () => {

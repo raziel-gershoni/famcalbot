@@ -21,6 +21,7 @@ import type { PageDataResult, PageName, PageNotice, PagePropsMap } from '@/src/l
 import type { CalendarHomeProps } from '@/src/lib/calendar-view/home-props';
 import type { GateLinks } from '@/src/lib/gate-links';
 import { enableTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
+import { ensureTelegramSdk } from '@/src/lib/telegram-sdk';
 import { readInitData } from '@/src/lib/read-init-data';
 import { signInHref } from '@/src/site/signin';
 import { CHUNK_RELOAD_KEY, isChunkLoadError, reloadOnce } from '@/src/lib/calendar-view/reload-guard';
@@ -221,11 +222,14 @@ export function NoCredentialCard({ inTelegram, links }: { inTelegram: boolean; l
   const t = useTranslations('pageGate');
   const locale = useLocale();
   if (inTelegram) {
+    // Closing takes Telegram's SDK; without it (it did not load, even on its one more try) the button would do nothing,
+    // so the card has none: Telegram's own close is in its header. Drawn on the client only, after that try.
+    const canClose = typeof window !== 'undefined' && Boolean(window.Telegram?.WebApp);
     return (
       <Gate
         title={t('telegramTitle')}
         body={t('telegramBody')}
-        actions={[{ label: t('close'), primary: true, onClick: () => window.Telegram?.WebApp?.close() }]}
+        actions={canClose ? [{ label: t('close'), primary: true, onClick: () => window.Telegram?.WebApp?.close() }] : []}
       />
     );
   }
@@ -279,6 +283,9 @@ export default function PageGate({ page, userId, locale, notices = {}, links, fr
     PRELOAD[page]().catch(() => undefined);
 
     (async () => {
+      // A Telegram SDK that did not load gets its one more try while the data is on its way (the request needs no SDK:
+      // initData is read above), and the page is drawn only after both, so it has Telegram's Back button and events
+      const sdk = ensureTelegramSdk();
       let next: Outcome;
       try {
         const res = await fetch('/api/page-data', {
@@ -298,7 +305,10 @@ export default function PageGate({ page, userId, locale, notices = {}, links, fr
         console.error(`[PageGate] ${page}:`, error);
         next = { key, kind: 'error' };
       }
+      const sdkState = await sdk;
+      // Gone while it waited (unmounted, or a new page, user, locale or retry): nothing to draw, and the live request makes the calls
       if (cancelled) return;
+      if (sdkState === 'loaded') startMiniApp();
 
       if (next.kind === 'data' && next.data.kind === 'redirect') {
         const to = next.data.to;

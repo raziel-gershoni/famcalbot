@@ -454,6 +454,36 @@ async function main() {
     });
   });
 
+  await check('#8c theme inside Telegram with no SDK (it did not load): the scheme is the launch theme\'s (--tg-color-scheme on <html>, written by LAUNCH_THEME_SCRIPT), not the device\'s; with no launch scheme, and in a browser, the device\'s', async () => {
+    await ui();
+    const root = fakeDocument.documentElement as Row;
+    let launch = 'dark';
+    root.style = { getPropertyValue: (name: string) => (name === '--tg-color-scheme' ? launch : '') };
+    const scheme = async (hash: string, deviceDark: boolean) => {
+      let last = '';
+      await withEnv({ webApp: null, hash, matchMedia: fakeMatchMedia(deviceDark).matchMedia }, () => {
+        const seen: string[] = [];
+        const view = mount(React.createElement(ThemeProbe, { seen }));
+        last = seen[seen.length - 1];
+        view.unmount();
+      });
+      return last;
+    };
+    const telegram = '#tgWebAppData=query_id%3DAAE%26hash%3Dabc';
+    try {
+      const got = [await scheme(telegram, false)];
+      launch = 'light';
+      got.push(await scheme(telegram, true));
+      launch = '';
+      got.push(await scheme(telegram, true));
+      launch = 'dark';
+      got.push(await scheme('', false));
+      assert(show(got) === show(['dark', 'light', 'dark', 'light']), `launch dark/device light, launch light/device dark, no launch/device dark, browser: ${show(got)}`);
+    } finally {
+      delete root.style;
+    }
+  });
+
   await check('#10 theme in a browser (SDK at 6.0, no initData): prefers-color-scheme and its changes, never Telegram\'s colorScheme; unmount removes the listener', async () => {
     await ui();
     const tg = fakeTelegram({ version: '6.0', initData: '', colorScheme: 'dark' });

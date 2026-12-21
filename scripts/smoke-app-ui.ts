@@ -70,6 +70,7 @@ import NotFound from '../app/[locale]/(app)/not-found';
 import UnknownPath from '../app/[locale]/(app)/[...rest]/page';
 import PageGate, { NoCredentialCard, renderPage } from '../app/[locale]/(app)/PageGate';
 import TelegramDashboardRedirect from '../app/[locale]/(app)/dashboard/TelegramDashboardRedirect';
+import { __resetTelegramSdkForTests, TELEGRAM_SDK_URL } from '../src/lib/telegram-sdk';
 import { HOME_TOP_CSS, publishTopHeight } from '../app/[locale]/(app)/dashboard/CalendarHome';
 import { AGENDA_CSS } from '../app/[locale]/(app)/dashboard/AgendaView';
 import { DRAG_BAR_CSS } from '../app/[locale]/(app)/dashboard/DragBar';
@@ -161,12 +162,15 @@ const backCalls = (calls: string[]) => calls.filter((c) => c.startsWith('BackBut
 const reactWarnings: string[] = [];
 /** What CopyField logs when the clipboard is not there to use (K17 reads it). */
 const copyLogs: string[] = [];
+/** What ensureTelegramSdk logs when the SDK did not load (#9b reads it). */
+const telegramSdkLogs: string[] = [];
 for (const level of ['error', 'warn'] as const) {
   const original = console[level].bind(console);
   console[level] = (...args: unknown[]) => {
     const text = args.map(String).join(' ');
     if (text.startsWith('[telegram-ui]')) return original(...args);
     if (text.startsWith('[copy]')) return void copyLogs.push(text);
+    if (text.startsWith('[telegram-sdk]')) return void telegramSdkLogs.push(text);
     // Node's own warnings (tsx's module.register() deprecation on Node 26 lands here, at a time that varies) aren't React's.
     if (text.startsWith('(node:')) return original(...args);
     reactWarnings.push(text.slice(0, 300));
@@ -578,6 +582,134 @@ async function main() {
     } finally {
       inside.m.unmount();
       fakeWindow.Telegram = undefined;
+    }
+  });
+
+  await check("#9b TelegramDashboardRedirect when Telegram's SDK did not load (Next hydrates without it): no polling, the SDK's one more try (one script, its URL); when it comes, ready, expand and swipes and the push to the dashboard; when it fails too, still the push, with the user of the launch's signed initData (PageGate proves it); a launch with no user then gets the in-Telegram card, with no button that cannot work (Telegram's own close is in its header)", async () => {
+    installWindow();
+    const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
+    const pushes: string[] = [];
+    const router = { push: (href: string) => void pushes.push(href), replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const el = () =>
+      createElement(AppRouterContext.Provider, { value: router }, inIntl('he', createElement(TelegramDashboardRedirect as unknown as (props: Row) => ReactElement, { locale: 'he', links })));
+    const added: Row[] = [];
+    const hadHead = 'head' in fakeDocument;
+    fakeDocument.head = { appendChild: (node: Row) => void added.push(node) };
+    // A launch from the menu button: the signed initData is in the hash, the SDK is not on the page
+    const withUser = '#tgWebAppData=query_id%3DAAE%26user%3D%257B%2522id%2522%253A5550001%257D%26hash%3Dabc&tgWebAppVersion=8.0&tgWebAppPlatform=ios';
+    const run = async (comes: boolean, hash = withUser) => {
+      fakeWindow.location = { hash };
+      __resetTelegramSdkForTests();
+      added.length = 0;
+      pushes.length = 0;
+      telegramSdkLogs.length = 0;
+      fakeWindow.Telegram = undefined;
+      const m = mount(el());
+      const calls: string[] = [];
+      assert(added.length === 1 && added[0].src === TELEGRAM_SDK_URL, `the scripts added: ${show(added.map((n) => n.src))}`);
+      assert(elements(m.container).some((e) => e.className === 'ch-loader'), 'the loader while it loads');
+      await act(async () => {
+        if (comes) {
+          const tg = fakeTelegram(calls, '7.7');
+          tg.initDataUnsafe = { user: { id: 5550001 } };
+          fakeWindow.Telegram = { WebApp: tg };
+          (added[0].onload as () => void)();
+        } else {
+          (added[0].onerror as () => void)();
+        }
+      });
+      return { m, calls };
+    };
+    try {
+      const came = await run(true);
+      try {
+        assert(show(came.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'enableVerticalSwipes()']), `the calls: ${show(came.calls)}`);
+        assert(show(pushes) === show(['/he/dashboard?user_id=5550001']), `the push: ${show(pushes)}`);
+        const logs = [...telegramSdkLogs];
+        assert(logs.length === 2 && logs[0].includes('did not load') && logs[1].includes('loaded on the second try'), `the reports: ${show(logs)}`);
+      } finally {
+        came.m.unmount();
+      }
+      const failed = await run(false);
+      try {
+        assert(show(pushes) === show(['/he/dashboard?user_id=5550001']) && added.length === 1, `the push and the loads: ${show([pushes, added.length])}`);
+        const logs = [...telegramSdkLogs];
+        assert(logs.length === 2 && logs[1].includes('did not load on the second try either'), `the reports: ${show(logs)}`);
+      } finally {
+        failed.m.unmount();
+      }
+      const noUser = await run(false, '#tgWebAppData=auth_date%3D1792000000%26hash%3Dabc&tgWebAppVersion=8.0&tgWebAppPlatform=ios');
+      try {
+        const text = noUser.m.container.textContent ?? '';
+        const buttons = elements(noUser.m.container).filter((e) => e.localName === 'button' || e.localName === 'a');
+        assert(text.includes(messages.he.pageGate.telegramTitle) && buttons.length === 0 && pushes.length === 0, `the card: ${show([text.slice(0, 60), buttons.map((b) => b.textContent), pushes])}`);
+      } finally {
+        noUser.m.unmount();
+      }
+    } finally {
+      fakeWindow.Telegram = undefined;
+      fakeWindow.location = { hash: '' };
+      if (!hadHead) delete fakeDocument.head;
+      __resetTelegramSdkForTests();
+    }
+  });
+
+  await check("#9c PageGate when Telegram's SDK did not load: the data request goes out at once, beside the SDK's one more try, and the page is drawn only after both; when the try brings it, ready and expand first; a no-credential answer then gets the in-Telegram card, its Back to the chat button only when the SDK is there to close", async () => {
+    installWindow();
+    const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
+    const router = { push: noop, replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const GateProbe = PageGate as unknown as (props: Row) => ReactElement;
+    const added: Row[] = [];
+    const hadHead = 'head' in fakeDocument;
+    fakeDocument.head = { appendChild: (node: Row) => void added.push(node) };
+    fakeWindow.location = { hash: '#tgWebAppData=query_id%3DAAE%26user%3D%257B%2522id%2522%253A5550001%257D%26hash%3Dabc&tgWebAppVersion=8.0&tgWebAppPlatform=ios' };
+    const origFetch = globalThis.fetch;
+    const run = async (comes: boolean) => {
+      __resetTelegramSdkForTests();
+      added.length = 0;
+      telegramSdkLogs.length = 0;
+      fakeWindow.Telegram = undefined;
+      const requests: ((res: Row) => void)[] = [];
+      globalThis.fetch = (() => new Promise<Row>((resolve) => void requests.push(resolve))) as unknown as typeof fetch;
+      const m = mount(createElement(AppRouterContext.Provider, { value: router }, inIntl('en', createElement(GateProbe, { page: 'settings', userId: 5550001, locale: 'en', links }))));
+      const calls: string[] = [];
+      assert(requests.length === 1 && added.length === 1, `the request and the try at mount: ${show([requests.length, added.length])}`);
+      await act(async () => requests[0]({ ok: false, status: 401 }));
+      assert(elements(m.container).some((e) => e.className === 'ch-loader'), 'drawn before the try ended');
+      await act(async () => {
+        if (comes) {
+          fakeWindow.Telegram = { WebApp: fakeTelegram(calls, '8.0') };
+          (added[0].onload as () => void)();
+        } else {
+          (added[0].onerror as () => void)();
+        }
+      });
+      const text = m.container.textContent ?? '';
+      const buttons = elements(m.container).filter((e) => e.localName === 'button').map((b) => b.textContent);
+      return { m, calls, text, buttons };
+    };
+    try {
+      const came = await run(true);
+      try {
+        assert(came.text.includes(messages.en.pageGate.telegramTitle) && show(came.buttons) === show([messages.en.pageGate.close]), `the card: ${show([came.text.slice(0, 60), came.buttons])}`);
+        assert(came.calls.includes('ready()') && came.calls.includes('expand()'), `the calls once it came: ${show(came.calls)}`);
+      } finally {
+        came.m.unmount();
+      }
+      const failed = await run(false);
+      try {
+        assert(failed.text.includes(messages.en.pageGate.telegramTitle) && failed.buttons.length === 0, `the card: ${show([failed.text.slice(0, 60), failed.buttons])}`);
+      } finally {
+        failed.m.unmount();
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+      fakeWindow.Telegram = undefined;
+      fakeWindow.location = { hash: '' };
+      if (!hadHead) delete fakeDocument.head;
+      __resetTelegramSdkForTests();
     }
   });
 

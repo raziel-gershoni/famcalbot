@@ -183,10 +183,31 @@ export type ColorScheme = 'light' | 'dark';
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
-/** Telegram's colorScheme inside Telegram, else prefers-color-scheme. */
+/**
+ * The scheme the launch's theme wrote on <html> before the first paint (--tg-color-scheme, LAUNCH_THEME_SCRIPT in
+ * telegram-sdk.ts), as the SDK writes it; null when there is none.
+ */
+function launchColorScheme(): ColorScheme | null {
+  try {
+    const value = document.documentElement.style.getPropertyValue('--tg-color-scheme').trim();
+    return value === 'dark' || value === 'light' ? value : null;
+  } catch {
+    // No document style to read: the device's scheme
+    return null;
+  }
+}
+
+/**
+ * Telegram's colorScheme inside Telegram; there with no SDK (it did not load), the launch theme's scheme, so the page's
+ * own shades match Telegram's colours; else prefers-color-scheme.
+ */
 function colorSchemeNow(): ColorScheme {
-  const tg = telegramWebApp();
-  if (tg && isInTelegram()) return tg.colorScheme === 'dark' ? 'dark' : 'light';
+  if (isInTelegram()) {
+    const tg = telegramWebApp();
+    if (tg) return tg.colorScheme === 'dark' ? 'dark' : 'light';
+    const launch = launchColorScheme();
+    if (launch) return launch;
+  }
   try {
     return window.matchMedia(DARK_QUERY).matches ? 'dark' : 'light';
   } catch {

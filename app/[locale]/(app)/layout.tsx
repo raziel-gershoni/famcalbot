@@ -5,6 +5,8 @@ import Script from 'next/script';
 import { locales, type Locale } from '@/i18n';
 import type { Metadata, Viewport } from 'next';
 import { APP_TOKENS } from '@/components/app-ui/tokens';
+import { TelegramSdkCheck } from '@/components/app-ui/TelegramSdkCheck';
+import { LAUNCH_THEME_SCRIPT, TELEGRAM_SDK_URL } from '@/src/lib/telegram-sdk';
 import '../../globals.css';
 
 // The Mini App's root layout (spec 2026-10-28-public-website §6.1): every page that opens inside Telegram, or in a
@@ -12,6 +14,9 @@ import '../../globals.css';
 // between the two is a full page load. URLs don't change: route groups add nothing to the path.
 //
 // - The Telegram SDK loads before the app (beforeInteractive), so the pages read Telegram.WebApp on their first render.
+//   Telegram's theme does not wait for it: the launch theme script, the first of <head>'s own children (before the SDK's
+//   script and the body), writes it before the first paint. TelegramSdkCheck reports an SDK that did not load, and the
+//   pages that draw after its one more try (PageGate, TelegramDashboardRedirect) load it once more (src/lib/telegram-sdk.ts).
 // - No zoom (the Mini App is an app, not a document), 16 px inputs (iOS zooms into anything smaller) and
 //   touch-action: manipulation (no double-tap zoom).
 // - Every page here is private to its person: none is indexed. The tab's title, in a browser, is the brand alone.
@@ -49,7 +54,8 @@ export default async function AppLayout({ children, params }: { children: React.
   return (
     <html lang={locale} dir={locale === 'he' ? 'rtl' : 'ltr'}>
       <head>
-        <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
+        <script dangerouslySetInnerHTML={{ __html: LAUNCH_THEME_SCRIPT }} />
+        <Script src={TELEGRAM_SDK_URL} strategy="beforeInteractive" />
         <style>{`
           /* Prevent iOS auto-zoom on input focus (requires 16px minimum) */
           input, select, textarea {
@@ -62,6 +68,7 @@ export default async function AppLayout({ children, params }: { children: React.
         `}</style>
       </head>
       <body>
+        <TelegramSdkCheck />
         <NextIntlClientProvider messages={messages}>{children}</NextIntlClientProvider>
       </body>
     </html>

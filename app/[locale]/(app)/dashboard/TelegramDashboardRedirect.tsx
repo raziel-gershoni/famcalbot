@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { NoCredentialCard, PageLoader, startMiniApp } from '../PageGate';
 import type { GateLinks } from '@/src/lib/gate-links';
-import { readInitData } from '@/src/lib/read-init-data';
+import { initDataUserId, readInitData } from '@/src/lib/read-init-data';
+import { ensureTelegramSdk } from '@/src/lib/telegram-sdk';
 
 interface TelegramDashboardRedirectProps {
   locale: string;
@@ -18,43 +19,36 @@ export default function TelegramDashboardRedirect({ locale, links }: TelegramDas
   const [gate, setGate] = useState<'browser' | 'telegram' | null>(null);
 
   useEffect(() => {
-    // Call ready() IMMEDIATELY to remove Telegram's loading screen
-    if (typeof window !== 'undefined' && window.Telegram?.WebApp) {
-      const tg = window.Telegram.WebApp;
-
-      // MUST call ready() first thing; full height before the dashboard loads. The dashboard's own look,
-      // the app's: no colour of ours on Telegram's header (its AppScreen takes the theme's bg_color).
-      startMiniApp();
-
-      // Get user ID from initData
-      const userId = tg.initDataUnsafe?.user?.id;
-
+    // With Telegram's SDK: ready() first thing (full height before the dashboard loads; the dashboard's own look, no
+    // colour of ours on Telegram's header: its AppScreen takes the theme's bg_color), then the user on to their dashboard
+    const go = () => {
+      const tg = window.Telegram?.WebApp;
+      if (tg) startMiniApp();
+      // The SDK's user, or with no SDK (it did not load, even on its one more try) the launch's signed initData's: the
+      // dashboard's PageGate proves that initData as it does with the SDK
+      const initData = readInitData();
+      const userId = tg ? tg.initDataUnsafe?.user?.id : initDataUserId(initData);
       if (userId) {
-        // Redirect to dashboard with user ID
         router.push(`/${locale}/dashboard?user_id=${userId}`);
-      } else {
-        // No Telegram user: a browser (a stale or used WhatsApp magic link lands here),
-        // or a launch without one. The SDK defines Telegram.WebApp in any browser.
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- window.Telegram exists only on the client: the gate is read in the mount step that calls ready() and sends a Telegram user on
-        setGate(readInitData() ? 'telegram' : 'browser');
+        return;
       }
-    } else {
-      // Not opened from Telegram - wait for SDK to load
-      let attempts = 0;
-      const checkInterval = setInterval(() => {
-        attempts++;
+      // No Telegram user: a browser (a stale or used WhatsApp magic link lands here), or a launch without one. The SDK
+      // defines Telegram.WebApp in any browser.
+      setGate(initData ? 'telegram' : 'browser');
+    };
 
-        if (window.Telegram?.WebApp) {
-          clearInterval(checkInterval);
-          window.location.reload(); // Reload to re-run useEffect with SDK available
-        } else if (attempts >= 10) {
-          clearInterval(checkInterval);
-          setGate('browser');
-        }
-      }, 200);
-
-      return () => clearInterval(checkInterval);
+    if (window.Telegram?.WebApp) {
+      go();
+      return;
     }
+    // The SDK did not load (Next hydrates after a failed load): its one more try (src/lib/telegram-sdk.ts), then the same steps
+    let cancelled = false;
+    void ensureTelegramSdk().then(() => {
+      if (!cancelled) go();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [router, locale]);
 
   if (gate) {
