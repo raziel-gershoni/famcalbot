@@ -8,7 +8,9 @@
 //   (html:has(.ch-screen)) follows it, in the app's own grounds (APP_TOKENS: the light ground through globals.css's
 //   --bg-white, the grouped and the dark one written out, as html has no --ch-* tokens above it).
 // - overflow-x: clip (never overflow: hidden), and no transform or filter on the frame:
-//   the sheets are position: fixed, and Plan E's Month bar is sticky.
+//   the sheets are position: fixed, and Plan E's Month bar is sticky. The frame is positioned
+//   and isolated (a stacking context, which keeps fixed children on the viewport): the sky band
+//   (./sky-css.ts) sits at its top, behind its content, above its own background.
 // - Logical properties only; directional icons flip in RTL (.ch-flip); nothing under
 //   11 px; every tap at least 44 px; no hover styles (touch only).
 // - The shared parts: the 44 px icon buttons (.ch-icon-btn), a sheet's heading and
@@ -38,6 +40,8 @@ export const TG_SIDE_INSET =
 
 export const APP_SCREEN_CSS = `
 .ch-screen {
+  position: relative;
+  isolation: isolate;
   min-height: var(--tg-viewport-stable-height, 100dvh);
   padding-block-start: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
   padding-inline: ${TG_SIDE_INSET};

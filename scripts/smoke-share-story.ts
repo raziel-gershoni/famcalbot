@@ -86,7 +86,7 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   throw new Error(`an unexpected request: ${url}`);
 }) as typeof fetch;
 
-/** The page's own timers (every setTimeout with a delay of a second or more): held, not run, until the test says. */
+/** The page's own timers (every setTimeout with a delay of a second or more; the sky's minute timer is not here): held, not run, until the test says. */
 const held: { fn: () => void; delay: number }[] = [];
 const realSetTimeout = globalThis.setTimeout;
 globalThis.setTimeout = ((fn: () => void, delay?: number, ...rest: unknown[]) => {
@@ -218,6 +218,13 @@ const signCalls = () => fetchCalls.filter((c) => c.url.startsWith('/api/weather-
 
 async function main() {
   ShareStory = (await import('../app/[locale]/(app)/share-story/page')).default as unknown as () => ReactElement;
+  // The sky's minute timer (AppScreen's band, src/lib/sky/use-sky.ts; smoke-sky-band pins it) is not the page's: it runs on the
+  // real timer, so `held` keeps the page's own timers only.
+  const { DOM_SKY_CLOCK } = await import('../src/lib/sky/use-sky');
+  DOM_SKY_CLOCK.setTimer = (run, ms) => {
+    const id = realSetTimeout(run, ms);
+    return () => clearTimeout(id);
+  };
 
   await check('H1 the way it goes, in en, he and ru, mounted fresh and hydrated from the server\'s markup (Telegram 7.8): ready() is called (never expand()), one request to /api/weather-image/sign with the page\'s user, source and message and the initData header, shareToStory with the image it gave and the FamCal widget link, and the window closes 5 seconds later, not before; no pop-up, nothing logged', async () => {
     const cases: [string, string][] = [

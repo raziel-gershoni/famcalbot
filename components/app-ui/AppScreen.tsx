@@ -11,16 +11,25 @@
 //   useTelegramBackButton. Telegram's header takes the sky's top colour, and its background and
 //   bottom bar the page's ground (a grouped screen, ground="grouped": the soft surface in a
 //   light page), all hex colours of the app's own (useTelegramTheme).
+// - The sky (spec 2026-12-21-sky-revamp-design.md §6.3): the top of every screen is sky, so the
+//   colour Telegram's header gets is what is under its status bar. The sky is the clock's, once a
+//   minute (useScreenSky, src/lib/sky/use-sky.ts), over the device's stored times; the root
+//   carries its ink (data-sky-ink, the --ch-sky-* tokens of ./sky-css.ts), SkyContext hands it
+//   down (useSky), and one SkyBand paints it after the style sheets, behind the content: the two
+//   top insets high, or down to the screen's header (ScreenHeader puts --ch-sky-h on the root).
+//   `sun` marks the home's band. Before the client knows the clock (the server, a hydration)
+//   there is no ink and no colour, so both render the same markup.
 // - useAppScheme() gives a part of a screen the scheme the root renders ('light' | 'dark').
 //
 // Client-safe: nothing here reaches a server module.
 
-import { createContext, useContext, useMemo, useState, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, type ReactNode, type Ref } from 'react';
 import { useLocale } from 'next-intl';
-import { skyAt } from '@/src/lib/sky/sky';
-import { useStoredSky } from '@/src/lib/sky/sky-times';
+import { SkyContext, useScreenSky } from '@/src/lib/sky/use-sky';
 import { useTelegramBackButton, useTelegramTheme } from '@/src/lib/telegram-ui';
 import { APP_SCREEN_CSS } from './screen';
+import { SkyBand } from './SkyBand';
+import { SKY_CSS } from './sky-css';
 import { APP_THEME_CSS } from './theme';
 
 type Scheme = 'light' | 'dark';
@@ -46,25 +55,28 @@ export interface AppScreenProps {
   onBack?: (() => void) | null;
   /** The root element, for a screen that sets a custom property on it. */
   rootRef?: Ref<HTMLDivElement>;
+  /** The home's band: the one the logo's sun is drawn on. Default false. */
+  sun?: boolean;
   children: ReactNode;
 }
 
-export function AppScreen({ className, ground = 'plain', onBack, rootRef, children }: AppScreenProps) {
+export function AppScreen({ className, ground = 'plain', onBack, rootRef, sun = false, children }: AppScreenProps) {
   const locale = useLocale();
-  // The sky's top colour is Telegram's header; the band itself and the minute ticker come with the sky screens (Task 5)
-  const stored = useStoredSky();
-  const [opened] = useState(() => Date.now());
-  const skyTop = useMemo(() => skyAt(opened, stored?.times ?? null, stored?.zone ?? null).top, [opened, stored]);
-  const scheme = useTelegramTheme(ground, skyTop);
+  const sky = useScreenSky();
+  const scheme = useTelegramTheme(ground, sky?.top ?? null);
   useTelegramBackButton(onBack != null, onBack ?? noop);
   const classes = ['ch-app', 'ch-screen', ground === 'grouped' ? 'ch-grouped' : '', className ?? ''].filter(Boolean).join(' ');
   return (
     <SchemeContext value={scheme}>
-      <div ref={rootRef} className={classes} data-theme={scheme} dir={dirOf(locale)} lang={locale}>
-        <style>{APP_THEME_CSS}</style>
-        <style>{APP_SCREEN_CSS}</style>
-        {children}
-      </div>
+      <SkyContext value={sky}>
+        <div ref={rootRef} className={classes} data-theme={scheme} dir={dirOf(locale)} lang={locale} data-sky-ink={sky?.ink}>
+          <style>{APP_THEME_CSS}</style>
+          <style>{APP_SCREEN_CSS}</style>
+          <style>{SKY_CSS}</style>
+          <SkyBand sun={sun} />
+          {children}
+        </div>
+      </SkyContext>
     </SchemeContext>
   );
 }

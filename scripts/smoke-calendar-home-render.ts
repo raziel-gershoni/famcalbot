@@ -1849,7 +1849,7 @@ async function main() {
       assert(first.headers['X-Telegram-Init-Data'] === tg.webApp.initData && !/hash=|auth_date|query_id/.test(first.url), 'the init data in the header, never in the URL');
       assert(first.method === 'GET' && first.credentials === 'same-origin' && first.cache === 'no-store', `request: ${show({ method: first.method, credentials: first.credentials, cache: first.cache })}`);
       const before = m.html();
-      assert(/^<div class="ch-app ch-screen ch-home" data-theme="dark" dir="ltr" lang="en">/.test(before), `the root: ${before.slice(0, 120)}`);
+      assert(/^<div class="ch-app ch-screen ch-home" data-theme="dark" dir="ltr" lang="en" data-sky-ink="(?:day|night)">/.test(before), `the root (the sky's ink by the clock, smoke-sky-band): ${before.slice(0, 120)}`);
       assert(before.includes('class="ch-head-ghost"') && before.includes('aria-busy="true"') && !before.includes('<h1'), 'placeholders until the answer, no made-up day');
       byLabel(m.container, 'Send to chat');
       byLabel(m.container, 'Menu');
@@ -1881,7 +1881,7 @@ async function main() {
     const he = await mountHome('he');
     try {
       const html = he.html();
-      assert(/^<div class="ch-app ch-screen ch-home" data-theme="light" dir="rtl" lang="he">/.test(html), `the he root: ${html.slice(0, 120)}`);
+      assert(/^<div class="ch-app ch-screen ch-home" data-theme="light" dir="rtl" lang="he" data-sky-ink="(?:day|night)">/.test(html), `the he root: ${html.slice(0, 120)}`);
       assertHas(textOf(html), [`${dayLong('he-IL', TODAY)} ד׳ בחשון תשפ״ז`, 'היום חמישי 15 באוק׳', 'להציג את השבוע הבא'], 'he');
       byLabel(he.container, 'שליחה לצ׳אט');
       byLabel(he.container, 'תפריט');
@@ -2520,7 +2520,7 @@ async function main() {
     const a = crash('he', new TypeError('x is undefined'));
     try {
       const html = innerHtml(a.container);
-      assert(/^<div class="ch-app ch-screen ch-home" data-theme="light" dir="rtl" lang="he">/.test(html), `the card's root: ${html.slice(0, 120)}`);
+      assert(/^<div class="ch-app ch-screen ch-home" data-theme="light" dir="rtl" lang="he" data-sky-ink="(?:day|night)">/.test(html), `the card's root: ${html.slice(0, 120)}`);
       assertHas(textOf(html), ['משהו השתבש היומן נתקע. טעינה מחדש בדרך כלל עוזרת. לטעון מחדש'], 'the he card');
       assert(reloads.length === 0, 'a plain error never reloads by itself');
       a.click(button(a.container, 'לטעון מחדש'));

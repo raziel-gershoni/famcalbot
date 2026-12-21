@@ -10,12 +10,17 @@
 // - The server renders what a Telegram client gets (no in-page back), and the client's snapshot
 //   replaces it after hydration where it differs, so a Telegram page never hydrates against a
 //   button that is not there.
+// - It sits on the sky (spec 2026-12-21-sky-revamp-design.md §6.3): its bottom edge, from the
+//   screen's top, goes on the screen root as --ch-sky-h (useSkyHeight), so AppScreen's band
+//   reaches down behind the title, and the title and the back button take the sky's ink
+//   (--ch-sky-text, ./sky-css.ts).
 // - SectionLabel is the h2 above a card or a group of cards.
 //
-// Client-safe: it reads only src/lib/telegram-ui.ts. The strings come in already translated.
+// Client-safe: it reads only src/lib/telegram-ui.ts and src/lib/sky/use-sky.ts. The strings come in already translated.
 
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { hasTelegramBackButton } from '@/src/lib/telegram-ui';
+import { useSkyHeight } from '@/src/lib/sky/use-sky';
 
 // What decides it (the SDK's presence and version) does not change while the page is open.
 const subscribe = () => () => {};
@@ -33,8 +38,10 @@ export interface ScreenHeaderProps {
 
 export function ScreenHeader({ title, backLabel, onBack }: ScreenHeaderProps) {
   const inPage = useSyncExternalStore(subscribe, needsInPageBack, serverNeedsInPageBack);
+  const ref = useRef<HTMLElement | null>(null);
+  useSkyHeight(ref);
   return (
-    <header className="ch-screen-head">
+    <header ref={ref} className="ch-screen-head">
       {onBack && inPage ? (
         <button type="button" className="ch-icon-btn ch-icon-btn-plain" aria-label={backLabel} onClick={onBack}>
           <svg className="ch-flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

@@ -360,16 +360,18 @@ function browserThemeColor(): { set: (colour: string) => void; restore: () => vo
  * The page's colours for Telegram and the browser (spec 2026-12-21-sky-revamp §8). On mount, whenever `skyTop` changes
  * (at most once a minute) and on every themeChanged: the header takes the sky's top colour, the background and the
  * bottom bar the page's ground (the scheme is read when the event fires). Telegram gives light or dark only; no
- * colour of its theme is read. In a browser the theme-color meta follows `skyTop`. Returns the scheme to render:
- * Telegram's colorScheme, following themeChanged, inside Telegram; prefers-color-scheme in a browser; 'light' on
- * the server.
+ * colour of its theme is read. In a browser the theme-color meta follows `skyTop`. A null `skyTop` (the client does
+ * not know the clock yet: a hydration of the server's markup) asks no header colour; the ground is asked as ever.
+ * Returns the scheme to render: Telegram's colorScheme, following themeChanged, inside Telegram;
+ * prefers-color-scheme in a browser; 'light' on the server.
  */
-export function useTelegramTheme(ground: 'plain' | 'grouped', skyTop: string): ColorScheme {
+export function useTelegramTheme(ground: 'plain' | 'grouped', skyTop: string | null): ColorScheme {
   const latestSky = useRef(skyTop);
   const browserBar = useRef<ReturnType<typeof browserThemeColor> | null>(null);
   // The sky moves: only the header (and the browser's bar) is asked again
   useEffect(() => {
     latestSky.current = skyTop;
+    if (skyTop === null) return;
     applyTelegramHeader(skyTop);
     if (!isInTelegram()) {
       browserBar.current ??= browserThemeColor();
@@ -386,7 +388,11 @@ export function useTelegramTheme(ground: 'plain' | 'grouped', skyTop: string): C
     // registered once and the first unmount would remove it for every other user.
     const background = () => groundHex(ground, colorSchemeNow());
     applyTelegramBackground(background());
-    return onTelegramEvent('themeChanged', () => applyTelegramColours({ header: latestSky.current, background: background() }));
+    return onTelegramEvent('themeChanged', () => {
+      const header = latestSky.current;
+      if (header === null) applyTelegramBackground(background());
+      else applyTelegramColours({ header, background: background() });
+    });
   }, [ground]);
   return useSyncExternalStore(subscribeColorScheme, colorSchemeNow, serverColorScheme);
 }

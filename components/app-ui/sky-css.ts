@@ -1,0 +1,59 @@
+// The sky's style sheet (spec 2026-12-21-sky-revamp-design.md §6.3): the band at the top of every screen and the ink
+// for what sits on it. AppScreen (./AppScreen.tsx) renders it after the theme and the screen.
+//
+// - The band (.ch-sky-band, ./SkyBand.tsx) is AppScreen's: absolute at the screen's top, full width, behind the content
+//   (z-index -1 inside .ch-screen, which is its positioned stacking context, ./screen.ts) and takes no taps. Its height
+//   is --ch-sky-h, which ScreenHeader puts on the root (src/lib/sky/use-sky.ts, publishSkyHeight); with none it is the
+//   two top insets, a strip behind Telegram's buttons (0 in a browser and under Telegram's own header bar). Its colours
+//   are the sky's three stops, an inline gradient from the clock (skyAt, src/lib/sky/sky.ts).
+// - The ink: AppScreen writes the sky's ink on the root (data-sky-ink, day or night) and these tokens follow it:
+//   --ch-sky-text and --ch-sky-text2 (the text on the sky), --ch-sky-round (a round button's ground), --ch-sky-plus-bg
+//   and --ch-sky-plus-fg (the filled Add button). Their values are SKY_INK's, which smoke-sky holds at 4.5:1 over every
+//   minute of the band. Before the client knows the sky (the server's render, a hydration) there is no ink and no
+//   colour on the band, and the tokens are the page's own, so the title reads on the ground as it did before the sky.
+// - A screen's header (ScreenHeader) sits on the band: its title and its in-page back button take the sky's text, the
+//   button's focus ring too (the accent does not reach 3:1 on a night sky).
+
+import { SKY_INK, type SkyInk } from '@/src/lib/sky/sky';
+
+/** The two top insets: Telegram's safe area and its content safe area (its fullscreen buttons), 0 without them. */
+export const SKY_TOP_INSETS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
+
+const inkTokens = (ink: SkyInk) => `  --ch-sky-text: ${SKY_INK[ink].text};
+  --ch-sky-text2: ${SKY_INK[ink].text2};
+  --ch-sky-round: ${SKY_INK[ink].round};
+  --ch-sky-plus-bg: ${SKY_INK[ink].plusBg};
+  --ch-sky-plus-fg: ${SKY_INK[ink].plusFg};`;
+
+export const SKY_CSS = `
+.ch-screen {
+  --ch-sky-text: var(--ch-text);
+  --ch-sky-text2: var(--ch-muted);
+  --ch-sky-round: var(--ch-surface);
+  --ch-sky-plus-bg: var(--ch-button);
+  --ch-sky-plus-fg: var(--ch-button-text);
+}
+.ch-screen[data-sky-ink='day'] {
+${inkTokens('day')}
+}
+.ch-screen[data-sky-ink='night'] {
+${inkTokens('night')}
+}
+.ch-sky-band {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: var(--ch-sky-h, calc(${SKY_TOP_INSETS}));
+  z-index: -1;
+  pointer-events: none;
+}
+.ch-screen-head {
+  color: var(--ch-sky-text);
+}
+.ch-screen-head .ch-icon-btn {
+  color: var(--ch-sky-text);
+}
+.ch-screen-head .ch-icon-btn:focus-visible {
+  outline-color: var(--ch-sky-text);
+}
+`;
