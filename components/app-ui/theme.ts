@@ -289,6 +289,10 @@ export const APP_THEME_CSS = `
   flex-direction: column;
   justify-content: flex-end;
 }
+.ch-sheet-layer:not(:has(> .ch-sheet-full)) {
+  padding-block-start: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  padding-inline: calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)) calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
+}
 .ch-sheet-backdrop {
   position: absolute;
   inset: 0;
@@ -297,7 +301,7 @@ export const APP_THEME_CSS = `
 }
 .ch-sheet {
   position: relative;
-  max-block-size: 88vh;
+  max-block-size: min(88vh, 100%);
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--ch-section);
@@ -334,6 +338,7 @@ export const APP_THEME_CSS = `
   max-block-size: none;
   overflow: hidden;
   padding: 0;
+  padding-inline: calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)) calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
   border-radius: 0;
   background: var(--ch-surface);
 }
@@ -345,11 +350,13 @@ export const APP_THEME_CSS = `
     justify-content: center;
     align-items: center;
     padding: 16px;
+    padding-block-start: calc(16px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+    padding-inline: calc(16px + var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)) calc(16px + var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
   }
   .ch-sheet-card:not(.is-full) > .ch-sheet {
     inline-size: 480px;
     max-inline-size: 100%;
-    max-block-size: 85vh;
+    max-block-size: min(85vh, 100%);
     border-radius: 20px;
     padding-block-end: 16px;
     animation: ch-card-in 180ms ease-out;
@@ -363,13 +370,15 @@ export const APP_THEME_CSS = `
     justify-content: center;
     align-items: center;
     padding: 16px;
+    padding-block-start: calc(16px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+    padding-inline: calc(16px + var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)) calc(16px + var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
   }
   .ch-sheet-card.is-full > .ch-sheet-full {
     flex: none;
     inline-size: 640px;
     max-inline-size: 100%;
-    block-size: 85vh;
-    max-block-size: 85vh;
+    block-size: min(85vh, 100%);
+    max-block-size: min(85vh, 100%);
     padding: 0;
     border-radius: 20px;
     overflow: hidden;

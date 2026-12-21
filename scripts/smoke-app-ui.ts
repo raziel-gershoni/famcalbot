@@ -713,6 +713,26 @@ async function main() {
     }
   });
 
+  await check("#9c the sheets stay clear of Telegram's floating buttons and the notch (fullscreen, spec 2026-12-21): a sheet that is not full height starts below both top insets and keeps off the side insets; its panel is at most the room left; the full sheet keeps off the side insets (its header already clears the top); the wide cards (a phone on its side is over 600 px wide) add the same insets to their 16 px and cap their panels at the room left", () => {
+    const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const bodies = (selector: string) => [...APP_THEME_CSS.matchAll(new RegExp(`(?:^|\\n)\\s*${esc(selector)} \\{([^}]*)\\}`, 'g'))].map((m) => m[1]);
+    const has = (selector: string, decl: string) => bodies(selector).some((b) => b.includes(decl));
+    const TOPS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
+    const LEFT = 'var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)';
+    const RIGHT = 'var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)';
+    const layer = '.ch-sheet-layer:not(:has(> .ch-sheet-full))';
+    assert(has(layer, `padding-block-start: calc(${TOPS});`), `the layer of a sheet that is not full: ${show(bodies(layer))}`);
+    assert(has(layer, `padding-inline: calc(${LEFT}) calc(${RIGHT});`), `its sides: ${show(bodies(layer))}`);
+    assert(has('.ch-sheet', 'max-block-size: min(88vh, 100%);'), `the panel's cap: ${show(bodies('.ch-sheet'))}`);
+    assert(has('.ch-sheet-full', 'max-block-size: none;') && has('.ch-sheet-full', `padding-inline: calc(${LEFT}) calc(${RIGHT});`), `the full sheet: ${show(bodies('.ch-sheet-full'))}`);
+    for (const card of ['.ch-sheet-card:not(.is-full)', '.ch-sheet-card.is-full']) {
+      assert(has(card, `padding-block-start: calc(16px + ${TOPS});`) && has(card, `padding-inline: calc(16px + ${LEFT}) calc(16px + ${RIGHT});`), `${card}: ${show(bodies(card))}`);
+    }
+    assert(has('.ch-sheet-card:not(.is-full) > .ch-sheet', 'max-block-size: min(85vh, 100%);'), `the card's panel: ${show(bodies('.ch-sheet-card:not(.is-full) > .ch-sheet'))}`);
+    const full = '.ch-sheet-card.is-full > .ch-sheet-full';
+    assert(has(full, 'block-size: min(85vh, 100%);') && has(full, 'max-block-size: min(85vh, 100%);'), `the full card: ${show(bodies(full))}`);
+  });
+
   await check("#10 --ch-top-h goes on the home's root, rounded up (126.4 → 127 px, so the Month's region never makes the page scroll by a fraction; final review M5): through the ref once it is attached; on the first commit React has not attached it yet (a root's ref comes after its children's layout effects), and the wrapper's parent, the same element, takes it; nothing to set it on, nothing thrown", () => {
     const fakeRoot = (): Row => {
       const set: Record<string, string> = {};
@@ -940,7 +960,7 @@ async function main() {
     }
   });
 
-  await check("K9b BottomSheet card: without it the markup is as it was (the layer's class is 'ch-sheet-layer', the full variant's too); with it the layer is 'ch-sheet-layer ch-sheet-card' ('… ch-sheet-card is-full' for the editor's full variant) and nothing else changes; the theme's @media (min-width: 600px) block centres a small sheet's layer and sizes its card (480 px, 20 px corners, no grab handle, a 180 ms ch-card-in entry) and never the full variant; the editor's full card (640 px by 85vh) only under (min-width: 600px) and (min-height: 521px), so a sideways phone keeps the full-height drawer (final review M9); both pass #2's lint; only the home's sheets pass card (Settings, Calendars, Select calendars, Pair, admin and the site's menu do not)", () => {
+  await check("K9b BottomSheet card: without it the markup is as it was (the layer's class is 'ch-sheet-layer', the full variant's too); with it the layer is 'ch-sheet-layer ch-sheet-card' ('… ch-sheet-card is-full' for the editor's full variant) and nothing else changes; the theme's @media (min-width: 600px) block centres a small sheet's layer and sizes its card (480 px, 20 px corners, no grab handle, a 180 ms ch-card-in entry) and never the full variant; the editor's full card (640 px by 85vh, or the room left below Telegram's buttons) only under (min-width: 600px) and (min-height: 521px), so a sideways phone keeps the full-height drawer (final review M9); both pass #2's lint; only the home's sheets pass card (Settings, Calendars, Select calendars, Pair, admin and the site's menu do not)", () => {
     installWindow();
     const markup = (props: Record<string, unknown>) => renderToString(createElement(SheetProbe, { label: 'Sheet', closeLabel: 'Close', onClose: noop, ...props }));
     const plain = markup({});
@@ -966,12 +986,12 @@ async function main() {
     const layer = inBlock('.ch-sheet-card:not(.is-full)');
     assert(/justify-content:\s*center/.test(layer) && /align-items:\s*center/.test(layer) && /padding:\s*16px/.test(layer), `layer: ${layer}`);
     const panel = inBlock('.ch-sheet-card:not(.is-full) > .ch-sheet');
-    assert(/inline-size:\s*480px/.test(panel) && /max-inline-size:\s*100%/.test(panel) && /max-block-size:\s*85vh/.test(panel) && /border-radius:\s*20px/.test(panel) && /padding-block-end:\s*16px/.test(panel) && /animation:\s*ch-card-in 180ms/.test(panel), `panel: ${panel}`);
+    assert(/inline-size:\s*480px/.test(panel) && /max-inline-size:\s*100%/.test(panel) && /max-block-size:\s*min\(85vh, 100%\)/.test(panel) && /border-radius:\s*20px/.test(panel) && /padding-block-end:\s*16px/.test(panel) && /animation:\s*ch-card-in 180ms/.test(panel), `panel: ${panel}`);
     assert(!/ch-sheet-full|\.is-full[^)]/.test(block), `the width-only block never styles the full variant: ${block}`);
     const fullLayer = ruleIn(tall, '.ch-sheet-card.is-full');
     assert(/justify-content:\s*center/.test(fullLayer) && /align-items:\s*center/.test(fullLayer) && /padding:\s*16px/.test(fullLayer), `the full card's layer: ${fullLayer}`);
     const full = ruleIn(tall, '.ch-sheet-card.is-full > .ch-sheet-full');
-    assert(/flex:\s*none/.test(full) && /inline-size:\s*640px/.test(full) && /max-inline-size:\s*100%/.test(full) && /block-size:\s*85vh/.test(full) && /padding:\s*0/.test(full) && /border-radius:\s*20px/.test(full) && /overflow:\s*hidden/.test(full) && /animation:\s*ch-card-in 180ms/.test(full), `full: ${full}`);
+    assert(/flex:\s*none/.test(full) && /inline-size:\s*640px/.test(full) && /max-inline-size:\s*100%/.test(full) && /block-size:\s*min\(85vh, 100%\)/.test(full) && /padding:\s*0/.test(full) && /border-radius:\s*20px/.test(full) && /overflow:\s*hidden/.test(full) && /animation:\s*ch-card-in 180ms/.test(full), `full: ${full}`);
     assert(SHORT_QUERY === '(max-height: 520px) and (orientation: landscape)', `the short window the full card leaves alone starts below 521 px: ${SHORT_QUERY}`);
     assert(/display:\s*none/.test(inBlock('.ch-sheet-card .ch-sheet-grab')), 'no grab handle on a card');
     const keyframes = /@keyframes ch-card-in \{[\s\S]*?\n\}/.exec(APP_THEME_CSS)?.[0] ?? '';

@@ -5,8 +5,9 @@
  * Why: every colour of the app reads Telegram's --tg-theme-* variables, and only the SDK writes them. The SDK comes from
  * telegram.org through next/script's beforeInteractive (the (app) layout and ConnectShell), which Next loads only after
  * its own chunks and which, when it fails, Next reports to the console alone and hydrates without (app-bootstrap.js).
- * Until it runs, and for a whole open when it never does, every colour took the brand fallback (the purple), and the
- * owner saw whole opens in purple on an iPhone (2026-12-21).
+ * Until it runs, and for a whole open when it never does, every colour would take the brand fallback. (The whole opens
+ * in purple the owner saw on an iPhone on 2026-12-21 were not this: the SDK had loaded, and Telegram itself hands a
+ * different theme by where the app is opened, purple from the chat list and blue from inside the chat.)
  *
  * - LAUNCH_THEME_SCRIPT, inline in <head> as the first of the document's own head children (React puts charset, viewport,
  *   stylesheets, async chunks and the title ahead of those), so before the SDK's script and the body: it writes the theme
