@@ -148,7 +148,9 @@ async function main() {
     answers.clear();
     pushes.length = 0;
   };
-  const T0 = new Date();
+  // A fixed moment in the middle of a UTC day: the checks step up to 25 hours from it, and the 401/403 report is once a
+  // UTC day, so a start on the real clock just before midnight reported twice (CI, 2026-12-20). The pause is a fake.
+  const T0 = new Date('2026-10-20T12:00:00.000Z');
 
   await check('W1 the payload: one declarative JSON (web_push 8030; title, body, navigate, lang, dir rtl for Hebrew and ltr otherwise, tag, silent); at most 2048 bytes of UTF-8, a long title cut first but never below half the room, then the body, each with "…" and never half a character; the Topic is 32 base64url characters of the tag\'s SHA-256, the same for the same tag and none of its text', () => {
     const parsed = JSON.parse(payload.buildPushPayload(MESSAGE));
