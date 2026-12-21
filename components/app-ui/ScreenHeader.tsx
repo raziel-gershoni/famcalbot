@@ -13,7 +13,7 @@
 // - It sits on the sky (spec 2026-12-21-sky-revamp-design.md §6.3): its bottom edge, from the
 //   screen's top, goes on the screen root as --ch-sky-h (useSkyHeight), so AppScreen's band
 //   reaches down behind the title, and the title and the back button take the sky's ink
-//   (--ch-sky-text, ./sky-css.ts).
+//   (--ch-sky-text, ./sky-css.ts) while it does (the root's data-sky-head, set with the height).
 // - SectionLabel is the h2 above a card or a group of cards.
 //
 // Client-safe: it reads only src/lib/telegram-ui.ts and src/lib/sky/use-sky.ts. The strings come in already translated.

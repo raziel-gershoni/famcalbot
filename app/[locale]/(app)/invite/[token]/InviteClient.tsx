@@ -137,7 +137,7 @@ export default function InviteClient(props: Props) {
     : { label: t('openCalendar'), href: localeHref(locale, `/dashboard?user_id=${props.sessionUserId}`) };
 
   return (
-    <AppScreen>
+    <AppScreen fallbackSky>
       <style>{INVITE_CSS}</style>
       <div className="ch-invite-page">
         {state === 'success' ? (

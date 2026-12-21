@@ -31,7 +31,7 @@ export default async function RefreshTokenPage({ searchParams }: PageProps) {
     // No user, no language yet: the card in English
     return (
       <ConnectShell locale="en" namespaces={[]} title={enMessages.ui.missingParameter.title} telegram>
-        <MissingParameterCard />
+        <MissingParameterCard fallbackSky />
       </ConnectShell>
     );
   }

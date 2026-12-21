@@ -11,7 +11,8 @@
 //   button. A second, quieter action sits under it (the browser card's "Open the bot"), and a
 //   third under that (the browser card: Sign in, then WhatsApp, then the bot).
 // - A card needs the app's tokens above it: inside an AppScreen. MissingParameterCard and
-//   NotFoundCard bring their own.
+//   NotFoundCard bring their own (MissingParameterCard passes `fallbackSky` to it on a connect page, spec 2026-12-21
+//   §6.1).
 // - MissingParameterCard outside Telegram (a browser; an account made on famcal.bot has no bot, 6c-1) names no chat and
 //   offers Sign in: /signin opens the calendar of a browser that is still signed in. On the server, and in the render
 //   that hydrates its markup, it is the card inside Telegram, as it always was.
@@ -86,13 +87,13 @@ export function StateCard({ title, body, action, secondary, tertiary, tone = 'pl
  * A page opened without the parameter its link carries (user_id): one card in the app's look, in the page's language.
  * Inside Telegram it says to open the link again from the bot's message; in a browser it says to sign in, with Sign in.
  */
-export function MissingParameterCard() {
+export function MissingParameterCard({ fallbackSky = false }: { fallbackSky?: boolean }) {
   const t = useTranslations('ui.missingParameter');
   const gate = useTranslations('pageGate');
   const locale = useLocale();
   const inTelegram = useSyncExternalStore(subscribeNothing, isInTelegram, assumeTelegram);
   return (
-    <AppScreen>
+    <AppScreen fallbackSky={fallbackSky}>
       {inTelegram ? (
         <StateCard tone="crash" title={t('title')} body={t('body')} />
       ) : (

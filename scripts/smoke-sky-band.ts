@@ -9,6 +9,12 @@
 //   var(--ch-sky-h) high and the two top insets (a strip behind Telegram's buttons) by default.
 // - screen-band: ScreenHeader puts its bottom edge (from the screen's top, the insets in CSS) on the root as --ch-sky-h,
 //   follows its own resize, and takes it back when it goes; its title and back button read the sky's ink.
+// - head-ink: the header takes the sky's ink only while the band reaches under it (data-sky-head on the root, set with a
+//   published height); a height that cannot be measured, at once or later, takes both back (the title in the page's ink).
+// - fallback-sky: an AppScreen with fallbackSky (a page that is not the person's own) draws the fallback day and never
+//   reads the device's stored times, which are there; the person's own screen on the same device draws them.
+// - fallback-pages: every screen of the connect pages and invite passes fallbackSky, and no other page does.
+// - boundary: src/lib/sky imports nothing from components/; the band's top insets are the model's (SKY_TOP_INSETS).
 // - stops: the band carries the stored sky's three stops, the root its ink (data-sky-ink and the --ch-sky-* tokens), the
 //   band is aria-hidden and takes no taps, and Telegram's header takes the sky's top, again when the sky moves.
 // - no-store: with nothing stored the band draws the fallback day.
@@ -16,7 +22,7 @@
 //   colour and no ink (the client's first render matches it), and the page's own ink under the title.
 // - no-sky: before the client knows the sky, Telegram gets the page's ground and no header colour.
 // - css: the sky's sheet passes the CSS lint; the ink tokens are SKY_INK's.
-// React must log no warning. No network, no DB, no Redis.
+// React must log no warning, and the sky none but head-ink's. No network, no DB, no Redis.
 //
 // Run with the fake env (no dotenv):
 //   npx tsx scripts/smoke-sky-band.ts
@@ -27,6 +33,7 @@ import { act, createElement, type ComponentProps, type ReactElement } from 'reac
 import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { lintCss } from './lib/css-lint';
+import { cssBlocks } from './lib/css-resolve';
 import { elements, FakeElement, FakeResizeObserver, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, type Row } from './lib/fake-dom';
 import { wallTimeToInstant } from '../src/utils/wall-time';
 import { skyAt, SKY_INK, type SkyTimes } from '../src/lib/sky/sky';
@@ -52,6 +59,8 @@ const MIN = 60_000;
 const TLV = 'Asia/Jerusalem';
 const at = (wall: string) => wallTimeToInstant(wall, TLV).getTime();
 const INSETS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
+/** The root of a screen whose band reaches under its header (publishSkyHeight marks it). */
+const ON_SKY = '.ch-screen[data-sky-head]';
 
 const messages: Record<string, Row> = {
   en: JSON.parse(fs.readFileSync(path.join(ROOT, 'messages/en.json'), 'utf8')),
@@ -63,11 +72,14 @@ function inIntl(locale: string, el: ReactElement): ReactElement {
 
 // ---- React must not warn ----
 const reactWarnings: string[] = [];
+// The sky's own lines ([sky] ...): only head-ink expects them (it takes its own out); any other is a failure at the end.
+const skyLogs: string[] = [];
 for (const level of ['error', 'warn'] as const) {
   const original = console[level].bind(console);
   console[level] = (...args: unknown[]) => {
     const text = args.map(String).join(' ');
     if (text.startsWith('[telegram-ui]') || text.startsWith('(node:')) return original(...args);
+    if (text.startsWith('[sky]')) return void skyLogs.push(text.slice(0, 300));
     reactWarnings.push(text.slice(0, 300));
   };
 }
@@ -105,6 +117,34 @@ async function atClock<T>(ms: number | (() => number), fn: () => T | Promise<T>)
 const gradient = (stops: readonly string[]) => `linear-gradient(180deg, ${stops[0]}, ${stops[1]}, ${stops[2]})`;
 const minuteOf = (ms: number) => Math.floor(ms / MIN) * MIN;
 
+/** Every .tsx file under `dir` (relative to the repo). */
+function tsxFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...tsxFiles(rel));
+    else if (entry.name.endsWith('.tsx')) out.push(rel);
+  }
+  return out;
+}
+
+/** The opening JSX tags `<Name ...>` of the named components in `src`, each up to its own `>` (braces skipped). */
+function openingTags(src: string, names: readonly string[]): { name: string; tag: string }[] {
+  const out: { name: string; tag: string }[] = [];
+  for (const m of src.matchAll(new RegExp(`<(${names.join('|')})\\b`, 'g'))) {
+    let depth = 0;
+    let i = m.index + m[0].length;
+    for (; i < src.length; i++) {
+      const ch = src[i];
+      if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+      else if (ch === '>' && depth === 0) break;
+    }
+    out.push({ name: m[1], tag: src.slice(m.index, i + 1) });
+  }
+  return out;
+}
+
 /** The rule whose selector is exactly `selector`, in `css`. */
 function rule(css: string, selector: string): string {
   const m = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css);
@@ -116,7 +156,7 @@ async function main() {
   installWindow();
   const { AppScreen } = await import('../components/app-ui/AppScreen');
   const { ScreenHeader } = await import('../components/app-ui/ScreenHeader');
-  const { NotFoundCard } = await import('../components/app-ui/StateCard');
+  const { MissingParameterCard, NotFoundCard } = await import('../components/app-ui/StateCard');
   const { BottomSheet } = await import('../components/app-ui/BottomSheet');
   const { PageLoader } = await import('../app/[locale]/(app)/PageGate');
   const { SKY_CSS } = await import('../components/app-ui/sky-css');
@@ -278,9 +318,143 @@ async function main() {
       fakeWindow.getComputedStyle = realGcs;
       fakeWindow.Telegram = undefined;
     }
-    assert(/color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, '.ch-screen-head')), `the title's ink: ${rule(SKY_CSS, '.ch-screen-head')}`);
-    assert(/color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, '.ch-screen-head .ch-icon-btn')), "the back button's ink");
-    assert(/outline-color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, '.ch-screen-head .ch-icon-btn:focus-visible')), "the back button's focus ring on the sky");
+    // The ink is the sky's only where the band reaches under the header (head-ink checks the scope)
+    assert(/color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, `${ON_SKY} .ch-screen-head`)), `the title's ink: ${rule(SKY_CSS, `${ON_SKY} .ch-screen-head`)}`);
+    assert(/color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, `${ON_SKY} .ch-screen-head .ch-icon-btn`)), "the back button's ink");
+    assert(/outline-color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, `${ON_SKY} .ch-screen-head .ch-icon-btn:focus-visible`)), "the back button's focus ring on the sky");
+  });
+
+  // ---- head-ink ----
+  await check('head-ink: the header takes the sky\'s ink only while the band reaches under it (the root\'s data-sky-head, set with a published height); a height that cannot be published, or no longer, takes both back, so a night ink never lands on a light page', async () => {
+    store();
+    telegram();
+    const realGcs = fakeWindow.getComputedStyle;
+    let broken = false;
+    fakeWindow.ResizeObserver = FakeResizeObserver;
+    FakeResizeObserver.all = [];
+    fakeWindow.getComputedStyle = (el: FakeElement) => ({ paddingTop: el.className.split(' ').includes('ch-screen') ? '93px' : '0px', getPropertyValue: () => '' });
+    FakeElement.layout = (el) => (el.localName === 'header' ? { height: 157, clientHeight: 157 } : null);
+    // The header's box cannot be read while `broken` (its size still can: the observer's entry reads it)
+    const realRect = FakeElement.prototype.getBoundingClientRect;
+    FakeElement.prototype.getBoundingClientRect = function (this: FakeElement) {
+      if (broken && this.localName === 'header') throw new Error('no box');
+      return realRect.call(this);
+    };
+    const page = () => inIntl('en', createElement(Screen, {}, createElement(ScreenHeader, { title: 'Settings', backLabel: 'Back', onBack: () => undefined }), createElement('p', null, 'body')));
+    const before = skyLogs.length;
+    const night = at(`${DAY}T03:00:00`);
+    try {
+      const m = await atClock(night, () => mount(page()));
+      try {
+        const root = screenRoot(m.container);
+        assert(root, 'no screen root');
+        assert(root.getAttribute('data-sky-ink') === 'night', `the ink: ${root.getAttribute('data-sky-ink')}`);
+        assert(root.style['--ch-sky-h'] === `calc(${INSETS} + 64px)` && root.hasAttribute('data-sky-head'), `published: --ch-sky-h ${root.style['--ch-sky-h']}, data-sky-head ${root.getAttribute('data-sky-head')}`);
+        // The header's box can no longer be read (a resize that fails): the band is the strip again and the title the page's
+        broken = true;
+        const ro = FakeResizeObserver.all.find((o) => [...o.observed].some((e) => e.localName === 'header'));
+        assert(ro, 'no ResizeObserver on the header');
+        ro.trigger();
+        assert(root.style['--ch-sky-h'] === undefined && !root.hasAttribute('data-sky-head'), `after a failed publish: --ch-sky-h ${root.style['--ch-sky-h']}, data-sky-head ${root.getAttribute('data-sky-head')}`);
+      } finally {
+        m.unmount();
+      }
+      // A screen that opens while the box cannot be read never marks its header as on the sky
+      const failing = await atClock(night, () => mount(page()));
+      try {
+        const root = screenRoot(failing.container);
+        assert(root && root.style['--ch-sky-h'] === undefined && !root.hasAttribute('data-sky-head'), `opened failing: --ch-sky-h ${root?.style['--ch-sky-h']}, data-sky-head ${root?.getAttribute('data-sky-head')}`);
+      } finally {
+        failing.unmount();
+      }
+    } finally {
+      FakeElement.prototype.getBoundingClientRect = realRect;
+      FakeElement.layout = null;
+      fakeWindow.ResizeObserver = undefined;
+      fakeWindow.getComputedStyle = realGcs;
+      fakeWindow.Telegram = undefined;
+    }
+    const logged = skyLogs.splice(before);
+    assert(logged.length >= 2 && logged.every((l) => l.startsWith("[sky] the band's height could not be published")), `the failures' log lines: ${show(logged)}`);
+    // Every rule of the sky's sheet that paints the header is scoped to a root whose band reaches under it
+    const headRules = cssBlocks(SKY_CSS).flatMap(([prelude]) => prelude.split(',').map((s) => s.trim())).filter((s) => s.includes('.ch-screen-head'));
+    assert(headRules.length >= 3, `the header's rules: ${show(headRules)}`);
+    const loose = headRules.filter((s) => !s.startsWith(`${ON_SKY} `));
+    assert(loose.length === 0, `the header takes the sky's ink with no band under it: ${show(loose)}`);
+  });
+
+  // ---- fallback-sky ----
+  await check('fallback-sky: a page that is not the person\'s own (AppScreen fallbackSky) draws the fallback day and never reads the stored times, though the device holds them; the person\'s own screen still does', async () => {
+    store();
+    const saved = fakeWindow.localStorage as Row;
+    let reads = 0;
+    fakeWindow.localStorage = {
+      ...saved,
+      getItem: (k: string) => {
+        if (k === SKY_STORAGE_KEY) reads++;
+        return saved.getItem(k);
+      },
+    };
+    const now = at(`${DAY}T09:00:40`);
+    const fallback = skyAt(minuteOf(now), null, null);
+    const own = skyAt(minuteOf(now), TIMES, TLV);
+    assert(gradient(fallback.stops) !== gradient(own.stops), 'the fallback and the stored day agree here: a weak check');
+    const { calls } = telegram();
+    const m = await atClock(now, () => mount(inIntl('en', createElement(Screen, { fallbackSky: true }, createElement('p', null, 'x')))));
+    try {
+      const band = bands(m.container)[0];
+      assert(band.style.backgroundImage === gradient(fallback.stops), `the band ${band.style.backgroundImage}, want the fallback ${gradient(fallback.stops)}`);
+      assert(screenRoot(m.container)?.getAttribute('data-sky-ink') === fallback.ink, 'the fallback ink');
+      assert(calls.includes(`setHeaderColor(${fallback.top})`), `Telegram's header: ${show(calls.filter((c) => c.startsWith('set')))}`);
+      assert(reads === 0, `the stored times were read ${reads} times`);
+    } finally {
+      m.unmount();
+    }
+    // The card a connect page draws without its parameter passes it on to its own AppScreen
+    const card = await atClock(now, () => mount(inIntl('en', createElement(MissingParameterCard, { fallbackSky: true }))));
+    try {
+      assert(bands(card.container)[0]?.style.backgroundImage === gradient(fallback.stops), `the missing-parameter card: ${bands(card.container)[0]?.style.backgroundImage}`);
+      assert(reads === 0, `the card read the stored times ${reads} times`);
+    } finally {
+      card.unmount();
+    }
+    // The person's own screen on the same device reads them
+    const mine = await atClock(now, () => mount(inIntl('en', createElement(Screen, {}, createElement('p', null, 'x')))));
+    try {
+      assert(bands(mine.container)[0].style.backgroundImage === gradient(own.stops), 'the own screen does not draw the stored day');
+      assert(reads > 0, 'the own screen did not read the store');
+    } finally {
+      mine.unmount();
+      fakeWindow.localStorage = saved;
+      fakeWindow.Telegram = undefined;
+    }
+  });
+
+  // ---- fallback-pages ----
+  await check('fallback-pages: every screen of the connect pages and invite passes fallbackSky (an AppScreen, or a card that draws one), and no other page does', () => {
+    const SCREENS = ['AppScreen', 'MissingParameterCard', 'NotFoundCard', 'PageLoader', 'PageGate'] as const;
+    const notOwn = ['app/(connect)', 'app/[locale]/(app)/invite'];
+    const tags = notOwn.flatMap((dir) => tsxFiles(dir)).flatMap((file) => openingTags(fs.readFileSync(path.join(ROOT, file), 'utf8'), SCREENS).map((t) => ({ file, ...t })));
+    assert(tags.length >= 12, `the screens found: ${tags.length}`);
+    const missing = tags.filter((t) => !/\sfallbackSky\b/.test(t.tag)).map((t) => `${t.file}: ${t.tag.slice(0, 80)}`);
+    assert(missing.length === 0, `screens that read the person's stored sky: ${show(missing)}`);
+    // Only those pages, and the two components that take the prop, name it
+    const own = [...tsxFiles('app'), ...tsxFiles('components')].filter((f) => !notOwn.some((d) => f.startsWith(`${d}/`)));
+    const named = own.filter((f) => /\bfallbackSky\b/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    assert(show(named.sort()) === show(['components/app-ui/AppScreen.tsx', 'components/app-ui/StateCard.tsx']), `fallbackSky outside the pages that are not the person's own: ${show(named)}`);
+  });
+
+  // ---- boundary ----
+  await check('boundary: the sky\'s modules (src/lib/sky) import nothing from components/ (the band\'s sheet reads the model, never the reverse); the top insets are the model\'s', async () => {
+    const dir = path.join(ROOT, 'src/lib/sky');
+    const bad = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.ts') || f.endsWith('.tsx'))
+      .flatMap((f) => [...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((x) => `${f}: ${x[1]}`))
+      .filter((s) => /(^|[\s/@])components\//.test(s));
+    assert(bad.length === 0, `src/lib/sky imports from components/: ${show(bad)}`);
+    const model = (await import('../src/lib/sky/sky')) as Row;
+    assert(model.SKY_TOP_INSETS === INSETS, `the model's top insets: ${show(model.SKY_TOP_INSETS)}`);
   });
 
   // ---- stops ----
@@ -422,8 +596,9 @@ async function main() {
     assert(problems.length === 0, show(problems));
   });
 
-  await check('React logged no warning', () => {
+  await check('React logged no warning, and the sky none outside head-ink', () => {
     assert(reactWarnings.length === 0, show(reactWarnings.slice(0, 5)));
+    assert(skyLogs.length === 0, show(skyLogs.slice(0, 5)));
   });
 
   const failed = results.filter((r) => !r.ok);

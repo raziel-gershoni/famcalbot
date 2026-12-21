@@ -384,7 +384,7 @@ export default function RefreshTokenClient({ userId, locale, translations: t }: 
   const preparing = !oauthUrl && !retry;
 
   return (
-    <AppScreen ground="grouped" onBack={back}>
+    <AppScreen fallbackSky ground="grouped" onBack={back}>
       <style>{FORM_CSS}</style>
       <style>{CONNECT_CSS}</style>
       <ScreenHeader title={t.title} backLabel={t.back} onBack={back} />

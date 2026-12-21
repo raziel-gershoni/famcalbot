@@ -187,9 +187,15 @@ function getSnapshot(): StoredSky | null {
   return snapshot;
 }
 
-/** The stored entry, live: a screen redraws when the times arrive. Null on the server and before any. */
-export function useStoredSky(): StoredSky | null {
-  return useSyncExternalStore(subscribe, getSnapshot, () => null);
+const subscribeNothing = () => () => {};
+const nothingStored = (): StoredSky | null => null;
+
+/**
+ * The stored entry, live: a screen redraws when the times arrive. Null on the server and before any. With `read` false
+ * (a page that is not the person's own) the device's storage is neither read nor listened to, and it is null.
+ */
+export function useStoredSky(read = true): StoredSky | null {
+  return useSyncExternalStore(read ? subscribe : subscribeNothing, read ? getSnapshot : nothingStored, nothingStored);
 }
 
 /** Subscribes to changes of the stored entry (for code outside React). */

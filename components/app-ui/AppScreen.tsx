@@ -17,8 +17,10 @@
 //   carries its ink (data-sky-ink, the --ch-sky-* tokens of ./sky-css.ts), SkyContext hands it
 //   down (useSky), and one SkyBand paints it after the style sheets, behind the content: the two
 //   top insets high, or down to the screen's header (ScreenHeader puts --ch-sky-h on the root).
-//   `sun` marks the home's band. Before the client knows the clock (the server, a hydration)
-//   there is no ink and no colour, so both render the same markup.
+//   `sun` marks the home's band. `fallbackSky` is for the pages that are not the person's own (the
+//   connect pages, invite: spec §6.1): the fallback day, and the device's stored times (another
+//   account's, on a shared browser) are never read. Before the client knows the clock (the server,
+//   a hydration) there is no ink and no colour, so both render the same markup.
 // - useAppScheme() gives a part of a screen the scheme the root renders ('light' | 'dark').
 //
 // Client-safe: nothing here reaches a server module.
@@ -57,12 +59,14 @@ export interface AppScreenProps {
   rootRef?: Ref<HTMLDivElement>;
   /** The home's band: the one the logo's sun is drawn on. Default false. */
   sun?: boolean;
+  /** A page that is not the person's own (the connect pages, invite): the fallback sky, the stored times unread. Default false. */
+  fallbackSky?: boolean;
   children: ReactNode;
 }
 
-export function AppScreen({ className, ground = 'plain', onBack, rootRef, sun = false, children }: AppScreenProps) {
+export function AppScreen({ className, ground = 'plain', onBack, rootRef, sun = false, fallbackSky = false, children }: AppScreenProps) {
   const locale = useLocale();
-  const sky = useScreenSky();
+  const sky = useScreenSky({ fallback: fallbackSky });
   const scheme = useTelegramTheme(ground, sky?.top ?? null);
   useTelegramBackButton(onBack != null, onBack ?? noop);
   const classes = ['ch-app', 'ch-screen', ground === 'grouped' ? 'ch-grouped' : '', className ?? ''].filter(Boolean).join(' ');

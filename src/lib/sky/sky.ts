@@ -25,6 +25,12 @@ export type SunPlace = { phase: 'arc' | 'setting' | 'resting'; x: number; y: num
 
 export type SkyState = { stops: [string, string, string]; top: string; ink: SkyInk; sun: SunPlace };
 
+/**
+ * The band's top (spec §6.3), as CSS: Telegram's safe area and its content safe area (its fullscreen buttons), 0 without
+ * them. The band's sheet (components/app-ui/sky-css.ts) and the height a screen's header publishes (use-sky.ts) share it.
+ */
+export const SKY_TOP_INSETS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
+
 /** What the ink is drawn in, over the band. The round and plus values are the header buttons' (spec §5). */
 export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: string; plusBg: string; plusFg: string; pill: string }> = {
   day: {

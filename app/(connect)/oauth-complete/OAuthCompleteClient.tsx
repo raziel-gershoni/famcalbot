@@ -217,7 +217,7 @@ export default function OAuthCompleteClient({ botUsername, waNumber }: OAuthComp
 
   if (hash === null || (params && seen === null)) {
     return (
-      <AppScreen ground="grouped">
+      <AppScreen fallbackSky ground="grouped">
         <ConnectLoader label={gate('loading')} />
       </AppScreen>
     );
@@ -227,7 +227,7 @@ export default function OAuthCompleteClient({ botUsername, waNumber }: OAuthComp
   const chat = Boolean(links.telegram || links.whatsapp);
   if (!params) {
     return (
-      <AppScreen>
+      <AppScreen fallbackSky>
         <StateCard tone="crash" title={t('incompleteTitle')} body={t('incompleteBody')} />
       </AppScreen>
     );
@@ -238,7 +238,7 @@ export default function OAuthCompleteClient({ botUsername, waNumber }: OAuthComp
     if (seen?.stale && seen.whatsapp) {
       // A WhatsApp link's session: no web way to sign in again with, so the card points to a fresh link from the chat
       return (
-        <AppScreen>
+        <AppScreen fallbackSky>
           <StateCard
             tone="crash"
             title={t('staleTitle')}
@@ -255,14 +255,14 @@ export default function OAuthCompleteClient({ botUsername, waNumber }: OAuthComp
     }
     if (seen?.stale) {
       return (
-        <AppScreen>
+        <AppScreen fallbackSky>
           <StateCard tone="crash" title={t('staleTitle')} body={t('staleBody')} action={{ label: t('staleButton'), onClick: leave, busy: leaving }} />
           {leaveFailed ? <Notice tone="error">{t('hereNetwork')}</Notice> : null}
         </AppScreen>
       );
     }
     return (
-      <AppScreen>
+      <AppScreen fallbackSky>
         <StateCard tone="crash" title={t('signInTitle')} body={t('signInBody')} action={{ label: t('signInButton'), href: signInHref(locale) }} />
       </AppScreen>
     );
@@ -313,7 +313,7 @@ export default function OAuthCompleteClient({ botUsername, waNumber }: OAuthComp
   };
 
   return (
-    <AppScreen ground="grouped">
+    <AppScreen fallbackSky ground="grouped">
       <style>{FORM_CSS}</style>
       <style>{CONNECT_CSS}</style>
       <div className="ch-form-page ch-form-page-grouped">

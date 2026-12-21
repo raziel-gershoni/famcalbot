@@ -12,12 +12,11 @@
 //   minute of the band. Before the client knows the sky (the server's render, a hydration) there is no ink and no
 //   colour on the band, and the tokens are the page's own, so the title reads on the ground as it did before the sky.
 // - A screen's header (ScreenHeader) sits on the band: its title and its in-page back button take the sky's text, the
-//   button's focus ring too (the accent does not reach 3:1 on a night sky).
+//   button's focus ring too (the accent does not reach 3:1 on a night sky). Only while the band reaches under it: the
+//   root's data-sky-head, which publishSkyHeight sets with the height and takes back with it (a height that cannot be
+//   published leaves the band the strip, and the title on the page's ground in the page's ink).
 
-import { SKY_INK, type SkyInk } from '@/src/lib/sky/sky';
-
-/** The two top insets: Telegram's safe area and its content safe area (its fullscreen buttons), 0 without them. */
-export const SKY_TOP_INSETS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
+import { SKY_INK, SKY_TOP_INSETS, type SkyInk } from '@/src/lib/sky/sky';
 
 const inkTokens = (ink: SkyInk) => `  --ch-sky-text: ${SKY_INK[ink].text};
   --ch-sky-text2: ${SKY_INK[ink].text2};
@@ -47,13 +46,13 @@ ${inkTokens('night')}
   z-index: -1;
   pointer-events: none;
 }
-.ch-screen-head {
+.ch-screen[data-sky-head] .ch-screen-head {
   color: var(--ch-sky-text);
 }
-.ch-screen-head .ch-icon-btn {
+.ch-screen[data-sky-head] .ch-screen-head .ch-icon-btn {
   color: var(--ch-sky-text);
 }
-.ch-screen-head .ch-icon-btn:focus-visible {
+.ch-screen[data-sky-head] .ch-screen-head .ch-icon-btn:focus-visible {
   outline-color: var(--ch-sky-text);
 }
 `;

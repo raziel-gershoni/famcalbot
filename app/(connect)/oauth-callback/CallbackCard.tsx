@@ -30,7 +30,7 @@ export function CallbackCard({ kind, retryHref }: { kind: CallbackKind; retryHre
   const t = useTranslations('oauth');
   if (kind === 'insufficientScopes') {
     return (
-      <AppScreen ground="grouped">
+      <AppScreen fallbackSky ground="grouped">
         <style>{FORM_CSS}</style>
         <style>{CONNECT_CSS}</style>
         <div className="ch-form-page ch-form-page-grouped">
@@ -59,7 +59,7 @@ export function CallbackCard({ kind, retryHref }: { kind: CallbackKind; retryHre
       ? { title: t('exchangeFailed.title'), body: t('exchangeFailed.message'), label: t('exchangeFailed.tryAgain') }
       : { title: t(`${kind}.title`), body: t(`${kind}.body`), label: t('backToFamcal') };
   return (
-    <AppScreen>
+    <AppScreen fallbackSky>
       <StateCard tone="crash" title={card.title} body={card.body} action={{ label: card.label, href: retryHref }} />
     </AppScreen>
   );

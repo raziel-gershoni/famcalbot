@@ -64,7 +64,7 @@ export default async function InvitePage({ params }: PageProps) {
 
   if (!result) {
     return (
-      <AppScreen>
+      <AppScreen fallbackSky>
         <style>{INVITE_CSS}</style>
         <div className="ch-invite-page">
           <StateCard tone="crash" title={t('invalid.title')} body={t('invalid.body')} action={{ label: t('invalid.home'), href: `/${locale}` }} />

@@ -7,17 +7,20 @@
 //   the server's markup, know no clock (null), so both draw the same band (no colour, no ink) and the client fills it
 //   in after. Nothing loops and nothing is asked of the network.
 // - The sky (useScreenSky): skyAt over that minute and the device's stored times (sky-times.ts), the fallback day with
-//   none. AppScreen puts it in SkyContext; useSky reads it (null before the client knows the clock).
+//   none. A page that is not the person's own (the connect pages, invite: spec §6.1) asks for the fallback day and
+//   never reads the store, so a browser shared with another account never shows that person's day. AppScreen puts it
+//   in SkyContext; useSky reads it (null before the client knows the clock).
 // - The band's height (useSkyHeight, publishSkyHeight): ScreenHeader's bottom edge from its screen's top goes on the
 //   root as --ch-sky-h, the insets in CSS (so a change of Telegram's safe areas needs no new measure) and its own part
-//   in px, on every commit and on its own resize (fonts, a rotation), and is taken back when the header goes.
+//   in px, on every commit and on its own resize (fonts, a rotation), and is taken back when the header goes. With it
+//   the root gets data-sky-head, which gives the header the sky's ink (sky-css.ts); a height that cannot be measured
+//   takes both back, so the title is never in the sky's ink on the page's ground.
 //
 // Client-safe: it counts no zman (the instants come from the device store) and touches window only in effects.
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from 'react';
-import { SKY_TOP_INSETS } from '../../../components/app-ui/sky-css';
 import { onTelegramEvent } from '../telegram-ui';
-import { skyAt, type SkyState } from './sky';
+import { SKY_TOP_INSETS, skyAt, type SkyState } from './sky';
 import { useStoredSky } from './sky-times';
 
 const MINUTE = 60_000;
@@ -107,9 +110,15 @@ export function useSkyNow(clock: SkyClock = DOM_SKY_CLOCK): number | null {
   return useSyncExternalStore<number | null>(store.subscribe, store.getSnapshot, noClock);
 }
 
-/** The sky now, from the device's stored times (the fallback day with none); null before the client knows the clock. */
-export function useScreenSky(clock: SkyClock = DOM_SKY_CLOCK): SkyState | null {
-  const stored = useStoredSky();
+export interface ScreenSkyOptions {
+  /** A page that is not the person's own: the fallback day, and the device's stored times are never read. */
+  fallback?: boolean;
+  clock?: SkyClock;
+}
+
+/** The sky now, from the device's stored times (the fallback day with none, or with `fallback`); null before the client knows the clock. */
+export function useScreenSky({ fallback = false, clock = DOM_SKY_CLOCK }: ScreenSkyOptions = {}): SkyState | null {
+  const stored = useStoredSky(!fallback);
   const now = useSkyNow(clock);
   return useMemo(() => (now === null ? null : skyAt(now, stored?.times ?? null, stored?.zone ?? null)), [now, stored]);
 }
@@ -137,29 +146,41 @@ function topPadding(root: HTMLElement): number {
   return Number.isFinite(px) ? px : 0;
 }
 
+/** The root's mark that the band reaches under its header: the header's rules in the sky's ink apply (sky-css.ts). */
+const ON_SKY = 'data-sky-head';
+
 /**
  * Puts `el`'s bottom edge, from its screen's top, on the screen root as --ch-sky-h: the two top insets in CSS and the
- * rest in whole px (rounded up, so the band never stops a pixel short of the header). Returns the root it wrote on.
+ * rest in whole px (rounded up, so the band never stops a pixel short of the header), and marks the root data-sky-head.
+ * Returns the root it wrote on; null when the edge cannot be measured, and then the root's height and mark are taken
+ * back (the band is the strip, and the header keeps the page's ink on the page's ground).
  */
 export function publishSkyHeight(el: HTMLElement | null): HTMLElement | null {
+  let root: HTMLElement | null = null;
   try {
-    const root = screenRootOf(el);
-    if (!el || !root || typeof el.getBoundingClientRect !== 'function' || typeof root.getBoundingClientRect !== 'function') return null;
+    root = screenRootOf(el);
+    if (!el || !root || typeof el.getBoundingClientRect !== 'function' || typeof root.getBoundingClientRect !== 'function') {
+      clearSkyHeight(root);
+      return null;
+    }
     const below = Math.max(0, Math.ceil(el.getBoundingClientRect().bottom - root.getBoundingClientRect().top - topPadding(root)));
+    if (!Number.isFinite(below)) throw new Error('the header has no box');
     const height = `calc(${SKY_TOP_INSETS} + ${below}px)`;
     if (root.style.getPropertyValue?.('--ch-sky-h') !== height) root.style.setProperty('--ch-sky-h', height);
+    if (!root.hasAttribute(ON_SKY)) root.setAttribute(ON_SKY, '');
     return root;
   } catch (err) {
-    // Without it the band is the strip behind Telegram's buttons only, and the title sits on the page's ground.
-    console.warn("[sky] the band's height could not be published:", err);
+    console.warn("[sky] the band's height could not be published; the header stays on the page's ground:", err);
+    clearSkyHeight(root);
     return null;
   }
 }
 
-/** Takes --ch-sky-h back from `root`: the band is the default strip again. */
+/** Takes --ch-sky-h and the mark back from `root`: the band is the default strip again, the header in the page's ink. */
 function clearSkyHeight(root: HTMLElement | null): void {
   try {
     root?.style.removeProperty('--ch-sky-h');
+    root?.removeAttribute(ON_SKY);
   } catch (err) {
     console.warn("[sky] the band's height could not be taken back:", err);
   }
