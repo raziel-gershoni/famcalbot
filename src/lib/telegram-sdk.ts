@@ -29,7 +29,6 @@
  * touches window only when called.
  */
 
-import { captureError, captureWarning } from './error-capture';
 import { readInitData } from './read-init-data';
 
 export const TELEGRAM_SDK_URL = 'https://telegram.org/js/telegram-web-app.js';
@@ -133,6 +132,19 @@ let retry: Promise<TelegramSdkState> | null = null;
 let reported = false;
 
 /**
+ * A report to Sentry through error-capture, loaded on the first report (as CalendarHome's reportToSentry), so the
+ * pages' graphs hold no @sentry/nextjs (it reaches OpenTelemetry; CalendarHome reaches this file through PageGate's
+ * card). A warning names what happened; an error carries the error itself. A report that cannot be sent is logged.
+ */
+function report(kind: 'warning' | 'error', what: unknown, extra: Record<string, unknown>): void {
+  import('./error-capture')
+    .then((m) =>
+      kind === 'warning' ? m.captureWarning(String(what), 'telegram-sdk', extra) : m.captureError(what, 'telegram-sdk', extra),
+    )
+    .catch((err: unknown) => console.error('[telegram-sdk] The report could not be sent:', err, what, extra));
+}
+
+/**
  * The client's platform and Bot API version from the launch, and what the launch theme script did (none of it personal:
  * 'ios', '8.0', 'hash'), for the report.
  */
@@ -170,7 +182,7 @@ function sdkMissingInTelegram(): boolean {
 export function reportMissingTelegramSdk(): void {
   if (reported || !sdkMissingInTelegram()) return;
   reported = true;
-  captureWarning('The Telegram SDK did not load', 'telegram-sdk', { stage: 'first-load', ...launchFacts() });
+  report('warning', 'The Telegram SDK did not load', { stage: 'first-load', ...launchFacts() });
 }
 
 /**
@@ -195,20 +207,20 @@ export function ensureTelegramSdk(): Promise<TelegramSdkState> {
       script.src = TELEGRAM_SDK_URL;
       script.onload = () => {
         if (window.Telegram?.WebApp) {
-          captureWarning('The Telegram SDK loaded on the second try', 'telegram-sdk', { stage: 'retry', ...facts });
+          report('warning', 'The Telegram SDK loaded on the second try', { stage: 'retry', ...facts });
           resolve('loaded');
         } else {
-          captureError(new Error('The Telegram SDK loaded on the second try but defined no Telegram.WebApp'), 'telegram-sdk', { stage: 'retry', ...facts });
+          report('error', new Error('The Telegram SDK loaded on the second try but defined no Telegram.WebApp'), { stage: 'retry', ...facts });
           resolve('missing');
         }
       };
       script.onerror = () => {
-        captureError(new Error('The Telegram SDK did not load on the second try either'), 'telegram-sdk', { stage: 'retry', ...facts });
+        report('error', new Error('The Telegram SDK did not load on the second try either'), { stage: 'retry', ...facts });
         resolve('missing');
       };
       (document.head ?? document.documentElement).appendChild(script);
     } catch (error) {
-      captureError(error, 'telegram-sdk', { stage: 'retry', ...facts });
+      report('error', error, { stage: 'retry', ...facts });
       resolve('missing');
     }
   });

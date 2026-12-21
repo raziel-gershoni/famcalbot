@@ -116,6 +116,11 @@ function installPage(hash: string, telegram: Row | undefined, session: Row = sto
   g.document = { head, documentElement: head, createElement: (tag: string) => (assert(tag === 'script', `created a <${tag}>`), {} as FakeScript) };
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+/** The reports, once the queued work has run: a report loads error-capture with import() first (no server module in the pages' graphs). */
+async function reported(): Promise<typeof reports> {
+  for (let i = 0; i < 20; i++) await flush();
+  return reports;
+}
 /** A promise's value once the queued work has run, or 'pending': a check never waits on one that does not settle. */
 async function settled<T>(promise: Promise<T>): Promise<T | 'pending'> {
   let value: T | 'pending' = 'pending';
@@ -245,7 +250,7 @@ async function main() {
     assertSame(await settled(sdk.ensureTelegramSdk()), 'present', 'with the SDK');
     installPage('', undefined);
     assertSame(await settled(sdk.ensureTelegramSdk()), 'missing', 'a browser');
-    assertSame([appended.length, reports.length], [0, 0], 'loads and reports');
+    assertSame([appended.length, (await reported()).length], [0, 0], 'loads and reports');
   });
 
   await check('T7 inside Telegram without the SDK: one warning (platform, version and the launch theme\'s outcome, no initData), one more load of the SDK\'s URL shared by every caller, and loaded once it defines Telegram.WebApp, reported as a warning too; after that it is present', async () => {
@@ -254,14 +259,14 @@ async function main() {
     const second = sdk.ensureTelegramSdk();
     assertSame(appended.map((s) => s.src), [sdk.TELEGRAM_SDK_URL], 'the scripts added');
     const facts = { platform: 'ios', version: '8.0', launchTheme: 'hash' };
-    assertSame(reports, [{ kind: 'warning', message: 'The Telegram SDK did not load', context: 'telegram-sdk', extra: { stage: 'first-load', ...facts } }], 'the report');
+    assertSame(await reported(), [{ kind: 'warning', message: 'The Telegram SDK did not load', context: 'telegram-sdk', extra: { stage: 'first-load', ...facts } }], 'the report');
     assert(!show(reports).includes('query_id'), 'initData in the report');
     ((globalThis as Row).window as Row).Telegram = { WebApp: {} };
     await quiet(async () => appended[0].onload?.());
     assertSame([await settled(first), await settled(second)], ['loaded', 'loaded'], 'both callers');
     assertSame(await settled(sdk.ensureTelegramSdk()), 'present', 'a later call');
     assertSame(appended.length, 1, 'loads after');
-    assertSame(reports.slice(1), [{ kind: 'warning', message: 'The Telegram SDK loaded on the second try', context: 'telegram-sdk', extra: { stage: 'retry', ...facts } }], 'the second try\'s report');
+    assertSame((await reported()).slice(1), [{ kind: 'warning', message: 'The Telegram SDK loaded on the second try', context: 'telegram-sdk', extra: { stage: 'retry', ...facts } }], 'the second try\'s report');
   });
 
   await check('T8 the second load fails too: one error, missing for every caller, and no third load on that page; a full page load inside the webview (initData only in the SDK\'s stored copy) counts as Telegram', async () => {
@@ -272,7 +277,7 @@ async function main() {
     assertSame(await settled(first), 'missing', 'after the error');
     assertSame(await settled(sdk.ensureTelegramSdk()), 'missing', 'a later call');
     assertSame(appended.length, 1, 'a third load');
-    assertSame(reports.map((r) => [r.kind, r.message, r.extra]), [
+    assertSame((await reported()).map((r) => [r.kind, r.message, r.extra]), [
       ['warning', 'The Telegram SDK did not load', { stage: 'first-load', platform: 'android', version: '7.10', launchTheme: 'unknown' }],
       ['error', 'The Telegram SDK did not load on the second try either', { stage: 'retry', platform: 'android', version: '7.10', launchTheme: 'unknown' }],
     ], 'the reports');
@@ -283,7 +288,7 @@ async function main() {
     const pending = sdk.ensureTelegramSdk();
     appended[0].onload?.();
     assertSame(await settled(pending), 'missing', 'after the load');
-    assertSame(reports.map((r) => r.kind), ['warning', 'error'], 'the reports');
+    assertSame((await reported()).map((r) => r.kind), ['warning', 'error'], 'the reports');
     installPage(launchHash(IOS_LIGHT), undefined);
     (globalThis as Row).document = { createElement: () => { throw new Error('no DOM'); } };
     assertSame(await settled(sdk.ensureTelegramSdk()), 'missing', 'a DOM that throws');
@@ -339,17 +344,17 @@ async function main() {
     installPage(launchHash(IOS_LIGHT), undefined, storage(), 'stored');
     sdk.reportMissingTelegramSdk();
     sdk.reportMissingTelegramSdk();
-    assertSame([appended.length, reports.map((r) => [r.kind, r.message, r.extra])], [0, [['warning', 'The Telegram SDK did not load', { stage: 'first-load', platform: 'ios', version: '8.0', launchTheme: 'stored' }]]], 'the report alone');
+    assertSame([appended.length, (await reported()).map((r) => [r.kind, r.message, r.extra])], [0, [['warning', 'The Telegram SDK did not load', { stage: 'first-load', platform: 'ios', version: '8.0', launchTheme: 'stored' }]]], 'the report alone');
     const pending = sdk.ensureTelegramSdk();
-    assertSame([appended.length, reports.length], [1, 1], 'the waiting page\'s try');
+    assertSame([appended.length, (await reported()).length], [1, 1], 'the waiting page\'s try');
     appended[0].onerror?.();
     assertSame(await settled(pending), 'missing', 'after the error');
-    assertSame(reports.map((r) => r.kind), ['warning', 'error'], 'the reports');
+    assertSame((await reported()).map((r) => r.kind), ['warning', 'error'], 'the reports');
     installPage(launchHash(IOS_LIGHT), { WebApp: {} });
     sdk.reportMissingTelegramSdk();
     installPage('', undefined);
     sdk.reportMissingTelegramSdk();
-    assertSame([appended.length, reports.length], [0, 0], 'with the SDK, and in a browser');
+    assertSame([appended.length, (await reported()).length], [0, 0], 'with the SDK, and in a browser');
   });
 
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.ok ? '' : `\n     ${r.reason}`}`);
