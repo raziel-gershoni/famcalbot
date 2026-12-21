@@ -31,7 +31,7 @@ interface TelegramWebAppInitData {
   hash: string;
 }
 
-/** Mini App events (activated, deactivated and the two safe-area events need Bot API 8.0). */
+/** Mini App events (activated, deactivated, the two safe-area events and the two fullscreen events need Bot API 8.0). */
 type TelegramWebAppEventType =
   | 'themeChanged'
   | 'viewportChanged'
@@ -44,7 +44,9 @@ type TelegramWebAppEventType =
   | 'deactivated'
   | 'safeAreaChanged'
   | 'contentSafeAreaChanged'
-  | 'shareMessageFailed';
+  | 'shareMessageFailed'
+  | 'fullscreenChanged'
+  | 'fullscreenFailed';
 
 /** Insets in px (Bot API 8.0); the SDK also sets them as --tg-safe-area-inset-* and --tg-content-safe-area-inset-*. */
 interface TelegramWebAppSafeAreaInset {
@@ -97,6 +99,11 @@ interface TelegramWebApp {
   /** Bot API 7.7+. Never read isVerticalSwipesEnabled: it is wrong after a reload. */
   enableVerticalSwipes: () => void;
   disableVerticalSwipes: () => void;
+  /** Bot API 8.0+. True while the Mini App is fullscreen (a fullscreen launch sets it before the first script runs). */
+  isFullscreen: boolean;
+  /** Bot API 8.0+ (throws below it). A refusal fires `fullscreenFailed` with `{ error }` (UNSUPPORTED, ALREADY_FULLSCREEN); a change fires `fullscreenChanged`. */
+  requestFullscreen: () => void;
+  exitFullscreen: () => void;
   onEvent: (eventType: TelegramWebAppEventType, eventHandler: (...args: never[]) => void) => void;
   offEvent: (eventType: TelegramWebAppEventType, eventHandler: (...args: never[]) => void) => void;
   openLink: (url: string, options?: { try_instant_view?: boolean }) => void;

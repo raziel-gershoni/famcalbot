@@ -19,6 +19,7 @@ const OPEN_LINK = '6.1';
 const HAPTIC = '6.1';
 const VERTICAL_SWIPES = '7.7';
 const SHARE_MESSAGE = '8.0';
+const FULLSCREEN = '8.0';
 
 /** Events newer than the first SDK (6.0). */
 const EVENT_VERSION: Partial<Record<TelegramWebAppEventType, string>> = {
@@ -28,6 +29,8 @@ const EVENT_VERSION: Partial<Record<TelegramWebAppEventType, string>> = {
   safeAreaChanged: '8.0',
   contentSafeAreaChanged: '8.0',
   shareMessageFailed: '8.0',
+  fullscreenChanged: '8.0',
+  fullscreenFailed: '8.0',
 };
 
 /** The SDK object once telegram-web-app.js has run, else null (server, script blocked). */
@@ -177,6 +180,77 @@ export function releaseTelegramControls(): void {
  */
 export function enableTelegramVerticalSwipes(): void {
   setVerticalSwipes(true);
+}
+
+/** The platforms Telegram calls a phone (iPad included): fullscreen is asked there only (owner 2026-12-21). */
+const PHONE_PLATFORMS = new Set(['ios', 'android', 'android_x']);
+/** Set in the launch's sessionStorage once fullscreen was asked: another page or a reload in the same launch asks nothing. */
+const FULLSCREEN_ASKED_KEY = 'tg-fullscreen-asked';
+/** Stands in for the key only where sessionStorage throws (this page load's own memory). */
+let fullscreenAskedWithoutStorage = false;
+
+function fullscreenAsked(): boolean {
+  try {
+    return window.sessionStorage.getItem(FULLSCREEN_ASKED_KEY) === '1';
+  } catch (err) {
+    console.warn('[telegram-ui] fullscreen flag unavailable:', err);
+    return fullscreenAskedWithoutStorage;
+  }
+}
+
+function markFullscreenAsked(): void {
+  try {
+    window.sessionStorage.setItem(FULLSCREEN_ASKED_KEY, '1');
+  } catch (err) {
+    console.warn('[telegram-ui] fullscreen flag unavailable:', err);
+    fullscreenAskedWithoutStorage = true;
+  }
+}
+
+/**
+ * One fullscreen request per launch, on a phone at Bot API 8.0+, when the app is not
+ * fullscreen already (a fullscreen launch). It is never asked again in that launch, so a
+ * person who left fullscreen stays out of it. A refusal is logged with its code and never
+ * retried; both events are let go after the first answer.
+ */
+function requestPhoneFullscreen(tg: TelegramWebApp): void {
+  if (!PHONE_PLATFORMS.has(tg.platform) || tg.isFullscreen === true || !telegramSupports(FULLSCREEN)) return;
+  if (fullscreenAsked()) return;
+  let stopFailed = () => {};
+  let stopChanged = () => {};
+  const letGo = () => {
+    stopFailed();
+    stopChanged();
+  };
+  stopFailed = onTelegramEvent('fullscreenFailed', (data?: { error?: string }) => {
+    console.warn('[telegram-ui] fullscreen refused:', data?.error ?? 'no error code');
+    letGo();
+  });
+  stopChanged = onTelegramEvent('fullscreenChanged', letGo);
+  markFullscreenAsked();
+  if (!tgCall(FULLSCREEN, 'requestFullscreen', (t) => t.requestFullscreen())) letGo();
+}
+
+/**
+ * The one start of every Mini App page (spec docs/superpowers/specs/2026-12-21-fullscreen-no-swipe-design.md):
+ * ready() and expand(), Telegram's swipe-down off (Bot API 7.7+, on every screen in both
+ * orientations: owner 2026-12-21), then on a phone one fullscreen request per launch.
+ * Every call is its own try: a throw is logged, never raised, and the next call still runs.
+ * Swipes are only ever turned off, at every start, never read (isVerticalSwipesEnabled is
+ * wrong after a reload) and never turned back on.
+ */
+export function startTelegramView(): void {
+  const tg = telegramWebApp();
+  if (!tg) return;
+  for (const [what, call] of [['ready', () => tg.ready()], ['expand', () => tg.expand()]] as const) {
+    try {
+      call();
+    } catch (err) {
+      console.warn(`[telegram-ui] ${what} failed:`, err);
+    }
+  }
+  setVerticalSwipes(false);
+  requestPhoneFullscreen(tg);
 }
 
 export type ColorScheme = 'light' | 'dark';

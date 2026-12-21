@@ -260,23 +260,23 @@ async function main() {
     const effects = pageGateEffects(src);
     const fetchAt = effects.findIndex(e => e.includes("fetch('/api/page-data'"));
     assert(fetchAt >= 0, 'no effect fetches /api/page-data');
-    // The effect either makes the calls itself or calls startMiniApp, which must make them
+    // The effect either makes the calls itself or calls startMiniApp, which makes them through startTelegramView (#2 runs it)
     const helper = src.match(/export function startMiniApp\([\s\S]*?\n}\n/)?.[0] ?? '';
     const lifecycleAt = effects.findIndex(e => {
       const calls = e.includes('startMiniApp(') ? helper : e.slice(0, e.indexOf('}, ['));
-      return calls.includes('.ready()') && calls.includes('.expand()');
+      return calls.includes('startTelegramView()') || (calls.includes('.ready()') && calls.includes('.expand()'));
     });
     assert(lifecycleAt >= 0, 'no PageGate effect calls ready() and expand()');
     assert(lifecycleAt < fetchAt, `the ready/expand effect is #${lifecycleAt + 1}, the fetch effect #${fetchAt + 1}`);
   });
 
-  await check('#2 startMiniApp: ready + expand always, swipes on a 7.7+ client, and never a colour of ours (the page\'s AppScreen takes the theme\'s bg_color for Telegram\'s header and background); no WebApp is no throw', async () => {
+  await check('#2 startMiniApp: ready + expand always, swipes off on a 7.7+ client (startTelegramView, owner 2026-12-21), and never a colour of ours (the page\'s AppScreen takes the theme\'s bg_color for Telegram\'s header and background); no WebApp is no throw', async () => {
     const { startMiniApp } = await load('app/[locale]/(app)/PageGate.tsx');
     assert(typeof startMiniApp === 'function', 'PageGate exports no startMiniApp');
 
     const app = fakeWebApp([], '7.7');
     await withWindow(app.webApp, () => startMiniApp());
-    assert(show(app.calls) === show(['ready()', 'expand()', 'enableVerticalSwipes()']), `7.7: ${show(app.calls)}`);
+    assert(show(app.calls) === show(['ready()', 'expand()', 'disableVerticalSwipes()']), `7.7: ${show(app.calls)}`);
     const appOld = fakeWebApp();
     await withWindow(appOld.webApp, () => startMiniApp());
     assert(show(appOld.calls) === show(['ready()', 'expand()']), `without the 7.x members: ${show(appOld.calls)}`);
@@ -289,18 +289,18 @@ async function main() {
     assert(!/setHeaderColor|setBackgroundColor|#667eea|#ffffff|linear-gradient|GateCard|GateActions|function GateAction\b|<GateAction\b|AlertTriangle|telegramLoader|\bLook\b|\bLOOK\b/.test(code), `a trace of the purple look is left in PageGate: ${code.match(/setHeaderColor|setBackgroundColor|#667eea|#ffffff|linear-gradient|GateCard|GateActions|function GateAction\b|<GateAction\b|AlertTriangle|telegramLoader|\bLook\b|\bLOOK\b/)?.[0]}`);
   });
 
-  await check('#2b startMiniApp: a 7.7+ client gets enableVerticalSwipes() once and never disable; 7.6 gets none; a throw there costs nothing', async () => {
+  await check('#2b startMiniApp: a 7.7+ client gets disableVerticalSwipes() once and never enable; 7.6 gets none; a throw there costs nothing', async () => {
     const { startMiniApp } = await load('app/[locale]/(app)/PageGate.tsx');
     const modern = fakeWebApp([], '7.7');
     await withWindow(modern.webApp, () => startMiniApp());
-    assert(modern.calls.filter(c => c === 'enableVerticalSwipes()').length === 1, `7.7: ${show(modern.calls)}`);
-    assert(!modern.calls.includes('disableVerticalSwipes()'), `7.7 disabled swipes: ${show(modern.calls)}`);
+    assert(modern.calls.filter(c => c === 'disableVerticalSwipes()').length === 1, `7.7: ${show(modern.calls)}`);
+    assert(!modern.calls.includes('enableVerticalSwipes()'), `7.7 enabled swipes: ${show(modern.calls)}`);
 
     const old = fakeWebApp([], '7.6');
     await withWindow(old.webApp, () => startMiniApp());
     assert(!old.calls.some(c => c.includes('VerticalSwipes')), `7.6: ${show(old.calls)}`);
 
-    const throws = fakeWebApp(['enableVerticalSwipes'], '8.0');
+    const throws = fakeWebApp(['disableVerticalSwipes'], '8.0');
     const logged = console.warn;
     console.warn = () => undefined;
     try {
@@ -319,7 +319,7 @@ async function main() {
     assert(!/expand\s*\(/.test(src), 'share-story calls expand()');
   });
 
-  await check("#4 the global menu button path (TelegramDashboardRedirect) is the dashboard's own, in the app look: it makes startMiniApp()'s calls (ready, expand, swipes, and no colour) through PageGate's function, shows PageGate's app loader before its effect runs (no purple), and its gate card is the app's; the user is still pushed on", async () => {
+  await check("#4 the global menu button path (TelegramDashboardRedirect) is the dashboard's own, in the app look: it makes startMiniApp()'s calls (ready, expand, swipes off, and no colour) through PageGate's function, shows PageGate's app loader before its effect runs (no purple), and its gate card is the app's; the user is still pushed on", async () => {
     const src = readSource('app/[locale]/(app)/dashboard/TelegramDashboardRedirect.tsx');
     assert(src.includes('startMiniApp()'), 'it does not call startMiniApp()');
     assert(!/setHeaderColor|setBackgroundColor|#667eea|linear-gradient|Loader2/.test(src), 'a purple header, background or loader is still there');

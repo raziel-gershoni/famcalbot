@@ -31,6 +31,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarSync } from 'lucide-react';
 import { readInitData } from '@/src/lib/read-init-data';
+import { startTelegramView } from '@/src/lib/telegram-ui';
 import { signInAgain } from '@/src/lib/sign-in-again';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { FORM_CSS } from '@/components/app-ui/form-kit';
@@ -338,11 +339,8 @@ export default function RefreshTokenClient({ userId, locale, translations: t }: 
   }, [start, retry, userId, prepare]);
 
   useEffect(() => {
-    // Initialize Telegram WebApp if available
-    if (typeof window !== 'undefined' && window.Telegram?.WebApp) {
-      window.Telegram.WebApp.ready();
-      window.Telegram.WebApp.expand();
-    }
+    // Telegram's start, the same as every Mini App page's (a no-op without the SDK)
+    startTelegramView();
 
     // Listen for visibility changes to detect return from OAuth
     const handleVisibilityChange = () => {

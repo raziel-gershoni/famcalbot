@@ -62,8 +62,13 @@ const INIT_DATA = 'query_id=AAE&user=%7B%22id%22%3A5550001%7D&auth_date=17920000
 
 function typedMembers(tg: TelegramWebApp): unknown[] {
   const event: TelegramWebAppEventType = 'activated';
+  const fullscreenEvents: TelegramWebAppEventType[] = ['fullscreenChanged', 'fullscreenFailed'];
   const inset: TelegramWebAppSafeAreaInset = tg.safeAreaInset;
   return [
+    tg.requestFullscreen,
+    tg.exitFullscreen,
+    tg.isFullscreen,
+    fullscreenEvents,
     tg.isVersionAtLeast('8.0'),
     tg.disableVerticalSwipes,
     tg.enableVerticalSwipes,
@@ -154,11 +159,11 @@ function versionAtLeast(have: string, want: string): boolean {
  * a getter that counts the read and throws: the home must never read it (spec §7.6).
  * `swipes()` is what the calls left them at (null before any call).
  */
-function fakeTelegram(o: { version: string; initData?: string; colorScheme?: 'light' | 'dark'; throwOn?: string[] }) {
+function fakeTelegram(o: { version: string; initData?: string; colorScheme?: 'light' | 'dark'; throwOn?: string[]; platform?: string; isFullscreen?: boolean }) {
   const calls: string[] = [];
   let swipes: boolean | null = null;
   let flagReads = 0;
-  const handlers = new Map<string, Set<() => void>>();
+  const handlers = new Map<string, Set<(...args: unknown[]) => void>>();
   const ids = new Map<unknown, string>();
   const label = (a: unknown) => {
     if (typeof a !== 'function') return String(a);
@@ -179,7 +184,12 @@ function fakeTelegram(o: { version: string; initData?: string; colorScheme?: 'li
     initData: o.initData ?? INIT_DATA,
     initDataUnsafe: {},
     version: o.version,
+    platform: o.platform ?? 'unknown',
+    isFullscreen: o.isFullscreen ?? false,
     colorScheme: o.colorScheme ?? 'light',
+    ready: rec('ready'),
+    expand: rec('expand'),
+    requestFullscreen: rec('requestFullscreen'),
     isVersionAtLeast: (v: string) => versionAtLeast(o.version, v),
     setHeaderColor: rec('setHeaderColor'),
     setBackgroundColor: rec('setBackgroundColor'),
@@ -205,7 +215,7 @@ function fakeTelegram(o: { version: string; initData?: string; colorScheme?: 'li
   return {
     webApp,
     calls,
-    fire: (type: string) => [...(handlers.get(type) ?? [])].forEach(h => h()),
+    fire: (type: string, ...args: unknown[]) => [...(handlers.get(type) ?? [])].forEach(h => h(...args)),
     count: (type: string) => handlers.get(type)?.size ?? 0,
     swipes: () => swipes,
     flagReads: () => flagReads,
@@ -235,7 +245,7 @@ function fakeMatchMedia(dark: boolean) {
 
 /** Runs fn with this Telegram SDK (null: none), launch hash and matchMedia; console.warn collected. */
 async function withEnv(
-  o: { webApp?: Row | null; hash?: string; matchMedia?: (q: string) => Row },
+  o: { webApp?: Row | null; hash?: string; matchMedia?: (q: string) => Row; storage?: Row },
   fn: (warnings: string[]) => void | Promise<void>
 ) {
   const warnings: string[] = [];
@@ -243,6 +253,7 @@ async function withEnv(
   if (o.webApp) fakeWindow.Telegram = { WebApp: o.webApp };
   else delete fakeWindow.Telegram;
   fakeWindow.location = { hash: o.hash ?? '' };
+  fakeWindow.sessionStorage = o.storage ?? { getItem: () => null, setItem: noop };
   if (o.matchMedia) fakeWindow.matchMedia = o.matchMedia;
   else delete fakeWindow.matchMedia;
   delete fakeWindow.open;
@@ -257,11 +268,18 @@ async function withEnv(
     delete fakeWindow.matchMedia;
     delete fakeWindow.open;
     fakeWindow.location = { hash: '' };
+    fakeWindow.sessionStorage = { getItem: () => null, setItem: noop };
   }
 }
 
+/** A sessionStorage that keeps what is set, as a launch's does (a reload or another page keeps it). */
+function launchStorage() {
+  const kept = new Map<string, string>();
+  return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, String(v)) };
+}
+
 async function main() {
-  const { useTelegramBackButton, useTelegramTheme, useTelegramVerticalSwipes, releaseTelegramControls } = await ui().catch(() => ({} as Row));
+  const { useTelegramBackButton, useTelegramTheme, useTelegramVerticalSwipes, releaseTelegramControls, startTelegramView } = await ui().catch(() => ({} as Row));
 
   function BackProbe(props: { active: boolean; onBack: () => void }) {
     useTelegramBackButton(props.active, props.onBack);
@@ -287,7 +305,7 @@ async function main() {
     return null;
   }
 
-  await check('#1 [types] isVersionAtLeast, vertical swipes, onEvent/offEvent, the safe-area insets and the section colours are typed', () => {
+  await check('#1 [types] isVersionAtLeast, vertical swipes, fullscreen (Bot API 8.0), onEvent/offEvent, the safe-area insets and the section colours are typed', () => {
     const typed = typedMembers({
       isVersionAtLeast: () => true,
       safeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
@@ -295,7 +313,7 @@ async function main() {
       themeParams: {},
       BackButton: {},
     } as unknown as TelegramWebApp);
-    assert(typed.length === 14, `${typed.length} members`);
+    assert(typed.length === 18, `${typed.length} members`);
   });
 
   await check('#2 BackButton (8.0 client): mounted inactive it only hides; active, one handler and show(); a tap calls onBack', async () => {
@@ -705,6 +723,108 @@ async function main() {
       assert(warnings.some(w => w.includes('BackButton.hide threw')), `warnings ${show(warnings)}`);
     });
     await withEnv({ webApp: null }, () => releaseTelegramControls());
+  });
+
+  const START = ['ready()', 'expand()', 'disableVerticalSwipes()'];
+  const ASK = ['onEvent(fullscreenFailed,fn1)', 'onEvent(fullscreenChanged,fn2)', 'requestFullscreen()'];
+  const started = () => assert(typeof startTelegramView === 'function', 'startTelegramView is not exported');
+
+  await check('#20 startTelegramView on a phone (ios, android, android_x) at 8.0: ready, expand, swipes off, then one fullscreen request with its two events watched', async () => {
+    await ui();
+    started();
+    for (const platform of ['ios', 'android', 'android_x']) {
+      const tg = fakeTelegram({ version: '8.0', platform });
+      await withEnv({ webApp: tg.webApp, storage: launchStorage() }, warnings => {
+        startTelegramView();
+        assert(show(tg.calls) === show([...START, ...ASK]), `${platform}: ${show(tg.calls)}`);
+        assert(warnings.length === 0, `${platform} warnings ${show(warnings)}`);
+      });
+    }
+  });
+
+  await check('#21 startTelegramView asks no fullscreen off a phone (tdesktop, macos, weba, webk, unknown) or below 8.0; a 7.6 client gets no swipe call; no SDK throws nothing', async () => {
+    await ui();
+    started();
+    for (const platform of ['tdesktop', 'macos', 'weba', 'webk', 'unknown']) {
+      const tg = fakeTelegram({ version: '8.0', platform });
+      await withEnv({ webApp: tg.webApp, storage: launchStorage() }, () => {
+        startTelegramView();
+        assert(show(tg.calls) === show(START), `${platform}: ${show(tg.calls)}`);
+      });
+    }
+    const seven = fakeTelegram({ version: '7.10', platform: 'ios' });
+    await withEnv({ webApp: seven.webApp, storage: launchStorage() }, () => {
+      startTelegramView();
+      assert(show(seven.calls) === show(START), `7.10 ios: ${show(seven.calls)}`);
+    });
+    const old = fakeTelegram({ version: '7.6', platform: 'ios' });
+    await withEnv({ webApp: old.webApp, storage: launchStorage() }, () => {
+      startTelegramView();
+      assert(show(old.calls) === show(['ready()', 'expand()']), `7.6 ios: ${show(old.calls)}`);
+    });
+    await withEnv({ webApp: null }, () => startTelegramView());
+  });
+
+  await check('#22 fullscreen is asked once per launch: another page or a reload in the same launch asks nothing, nor after the person left fullscreen; swipes go off at every start', async () => {
+    await ui();
+    started();
+    const storage = launchStorage();
+    const tg = fakeTelegram({ version: '8.0', platform: 'ios' });
+    await withEnv({ webApp: tg.webApp, storage }, () => {
+      startTelegramView();
+      tg.webApp.isFullscreen = true;
+      tg.fire('fullscreenChanged');
+      assert(tg.count('fullscreenChanged') === 0 && tg.count('fullscreenFailed') === 0, 'the events still watched after the change');
+      tg.webApp.isFullscreen = false; // the person left fullscreen
+      const before = tg.calls.length;
+      startTelegramView(); // the next page, or a reload
+      startTelegramView();
+      assert(show(tg.calls.slice(before)) === show([...START, ...START]), `later starts: ${show(tg.calls.slice(before))}`);
+    });
+  });
+
+  await check('#23 an app opened already fullscreen (isFullscreen true) asks nothing', async () => {
+    await ui();
+    started();
+    const tg = fakeTelegram({ version: '8.0', platform: 'ios', isFullscreen: true });
+    await withEnv({ webApp: tg.webApp, storage: launchStorage() }, () => {
+      startTelegramView();
+      assert(show(tg.calls) === show(START), show(tg.calls));
+    });
+  });
+
+  await check('#24 a refusal (fullscreenFailed) is logged once with its code, both events let go, never retried; a throwing requestFullscreen is logged, its events let go, nothing raised', async () => {
+    await ui();
+    started();
+    const tg = fakeTelegram({ version: '8.0', platform: 'android' });
+    await withEnv({ webApp: tg.webApp, storage: launchStorage() }, warnings => {
+      startTelegramView();
+      tg.fire('fullscreenFailed', { error: 'UNSUPPORTED' });
+      assert(warnings.filter(w => w.startsWith('[telegram-ui] fullscreen refused:') && w.includes('UNSUPPORTED')).length === 1, `warnings ${show(warnings)}`);
+      assert(tg.count('fullscreenFailed') === 0 && tg.count('fullscreenChanged') === 0, 'the events still watched');
+      assert(tg.calls.filter(c => c === 'requestFullscreen()').length === 1, `retried: ${show(tg.calls)}`);
+      startTelegramView();
+      assert(tg.calls.filter(c => c === 'requestFullscreen()').length === 1, `asked again: ${show(tg.calls)}`);
+    });
+    const throws = fakeTelegram({ version: '8.0', platform: 'ios', throwOn: ['requestFullscreen'] });
+    await withEnv({ webApp: throws.webApp, storage: launchStorage() }, warnings => {
+      startTelegramView();
+      assert(warnings.some(w => w.startsWith('[telegram-ui] requestFullscreen failed:')), `warnings ${show(warnings)}`);
+      assert(throws.count('fullscreenFailed') === 0 && throws.count('fullscreenChanged') === 0, 'the events still watched after a throw');
+    });
+  });
+
+  await check('#25 a sessionStorage that throws: the first start asks, the next asks nothing, the failure is logged, nothing raised', async () => {
+    await ui();
+    started();
+    const broken = { getItem: () => { throw new Error('storage blocked'); }, setItem: () => { throw new Error('storage blocked'); } };
+    const tg = fakeTelegram({ version: '8.0', platform: 'ios' });
+    await withEnv({ webApp: tg.webApp, storage: broken }, warnings => {
+      startTelegramView();
+      startTelegramView();
+      assert(tg.calls.filter(c => c === 'requestFullscreen()').length === 1, `requests: ${show(tg.calls)}`);
+      assert(warnings.some(w => w.startsWith('[telegram-ui] fullscreen flag unavailable:') && w.includes('storage blocked')), `warnings ${show(warnings)}`);
+    });
   });
 
   let failed = 0;

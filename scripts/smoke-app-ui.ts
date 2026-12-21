@@ -523,7 +523,7 @@ async function main() {
     assert(/NotFoundCard/.test(gone), 'the 404 is the card');
   });
 
-  await check("#9 TelegramDashboardRedirect is in the app look: a Telegram user gets ready, expand and swipes (no setHeaderColor, no setBackgroundColor), the app loader and a push to their dashboard; with no user the gate card is the app's, in a browser (WhatsApp then Telegram link) and in Telegram (close); no purple anywhere", () => {
+  await check("#9 TelegramDashboardRedirect is in the app look: a Telegram user gets ready, expand and swipes off (no setHeaderColor, no setBackgroundColor), the app loader and a push to their dashboard; with no user the gate card is the app's, in a browser (WhatsApp then Telegram link) and in Telegram (close); no purple anywhere", () => {
     installWindow();
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const pushes: string[] = [];
@@ -548,7 +548,7 @@ async function main() {
       tg.initDataUnsafe = { user: { id: 5550001 } };
     });
     try {
-      assert(show(user.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes|disableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'enableVerticalSwipes()']), `the calls: ${show(user.calls)}`);
+      assert(show(user.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes|disableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'disableVerticalSwipes()']), `the calls: ${show(user.calls)}`);
       assert(show(colourCalls(user.calls)) === show([]) && user.calls.includes('setHeaderColor(bg_color)'), `a colour of ours: ${show(user.calls)}`);
       assert(show(pushes) === show(['/he/dashboard?user_id=5550001']), `the push: ${show(pushes)}`);
       const loader = user.html.find((e) => e.className === 'ch-loader');
@@ -624,7 +624,7 @@ async function main() {
     try {
       const came = await run(true);
       try {
-        assert(show(came.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'enableVerticalSwipes()']), `the calls: ${show(came.calls)}`);
+        assert(show(came.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes|disableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'disableVerticalSwipes()']), `the calls: ${show(came.calls)}`);
         assert(show(pushes) === show(['/he/dashboard?user_id=5550001']), `the push: ${show(pushes)}`);
         const logs = [...telegramSdkLogs];
         assert(logs.length === 2 && logs[0].includes('did not load') && logs[1].includes('loaded on the second try'), `the reports: ${show(logs)}`);

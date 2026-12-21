@@ -20,7 +20,7 @@ import { StateCard } from '@/components/app-ui/StateCard';
 import type { PageDataResult, PageName, PageNotice, PagePropsMap } from '@/src/lib/page-data';
 import type { CalendarHomeProps } from '@/src/lib/calendar-view/home-props';
 import type { GateLinks } from '@/src/lib/gate-links';
-import { enableTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
+import { startTelegramView } from '@/src/lib/telegram-ui';
 import { ensureTelegramSdk } from '@/src/lib/telegram-sdk';
 import { readInitData } from '@/src/lib/read-init-data';
 import { signInHref } from '@/src/site/signin';
@@ -54,17 +54,14 @@ export function PageLoader({ label, ground }: { label?: string; ground?: Ground 
 }
 
 /**
- * Full height and the page's Telegram chrome at once, not after the data round trip. ready() and expand()
- * are idempotent. The page sets no colour of its own: its AppScreen takes the theme's bg_color for Telegram's header and
- * background (secondary_bg_color in a light theme for a grouped screen, whose loader is grouped too).
+ * Telegram's start at once, not after the data round trip: startTelegramView (ready, expand,
+ * swipe-down off, and on a phone one fullscreen request per launch), the one start of every
+ * Mini App page. The page sets no colour of its own: its AppScreen takes the theme's bg_color
+ * for Telegram's header and background (secondary_bg_color in a light theme for a grouped
+ * screen, whose loader is grouped too).
  */
 export function startMiniApp() {
-  const tg = window.Telegram?.WebApp;
-  if (!tg) return;
-  tg.ready();
-  tg.expand();
-  // A reload keeps swipes off if the page before it (Month browse) turned them off
-  enableTelegramVerticalSwipes();
+  startTelegramView();
 }
 
 const appLoader = () => <PageLoader />;

@@ -27,6 +27,7 @@ import { captureError } from '@/src/lib/error-capture';
 import { formatDeviceDayTime } from '@/src/lib/calendar-view/device-time';
 import { cleanInviteToken } from '@/src/lib/invite-token';
 import { signInHref } from '@/src/site/signin';
+import { startTelegramView } from '@/src/lib/telegram-ui';
 import { localeHref } from '@/src/site/zmanim/links';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { Notice } from '@/components/app-ui/Notice';
@@ -86,8 +87,7 @@ export default function InviteClient(props: Props) {
     // Detect TG WebApp environment
     const tg = window.Telegram?.WebApp;
     if (tg?.initData && tg.initDataUnsafe?.user?.id) {
-      tg.ready?.();
-      tg.expand?.();
+      startTelegramView();
       // eslint-disable-next-line react-hooks/set-state-in-effect -- window.Telegram exists only on the client, so this must run after mount
       setTgInitData(tg.initData);
       setTgUser(tg.initDataUnsafe.user.id);

@@ -9,7 +9,7 @@
 //  - F3 the request: one POST to /api/feedback with the text trimmed, the user the page was opened for and the SDK's initData ('' in a browser);
 //  - F4 the outcomes: 429 or rateLimit is the daily limit; 401, 403 and 404 say to open the page from the chat; tooShort and tooLong say
 //    their numbers; anything else, or a throw (logged), is "couldn't send"; the text is kept and Send comes back; typing clears the error;
-//  - F5 success: the thanks card in the same screen, its button back to the calendar, startMiniApp('app') run once (ready, expand, swipes);
+//  - F5 success: the thanks card in the same screen, its button back to the calendar, startMiniApp('app') run once (ready, expand, swipes off);
 //  - F5b Back by `from`: from=settings both backs go to Settings, else the dashboard; "Back to calendar" after a send is always the dashboard;
 //  - F6 TextField: maxLength, rows (default 3) and describedBy render, and a field that uses none of them is byte for byte what it was;
 //  - F7 the route reads its limits from the shared constant; the messages: every key read, the old namespace gone, the old page's parts gone;
@@ -322,12 +322,12 @@ async function main() {
     }
   });
 
-  await check('F5 success: the thanks card takes the form\'s place in the same screen (the header stays), with a button back to the calendar that goes to /<locale>/dashboard?user_id=5; startMiniApp(\'app\') ran once on mount (ready, expand, swipes) and no colour of ours went to Telegram', async () => {
+  await check('F5 success: the thanks card takes the form\'s place in the same screen (the header stays), with a button back to the calendar that goes to /<locale>/dashboard?user_id=5; startMiniApp(\'app\') ran once on mount (ready, expand, swipes off) and no colour of ours went to Telegram', async () => {
     for (const locale of LOCALES) {
       reset();
       const o = open(locale, { version: '7.7' });
       try {
-        assert(show(o.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes|disableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'enableVerticalSwipes()']), `${locale}: the mount's calls ${show(o.calls)}`);
+        assert(show(o.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes|disableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'disableVerticalSwipes()']), `${locale}: the mount's calls ${show(o.calls)}`);
         await send(o, 'a message that is long enough');
         assert(posts().length === 1, `${locale}: one request`);
         const card = elements(o.m.container).find((e) => classes(e).includes('ch-home-card'));
@@ -339,7 +339,7 @@ async function main() {
         assert(back && classes(back).includes('ch-btn-primary'), `${locale}: the way back`);
         o.m.click(back);
         assert(show(pushes) === show([`/${locale}/dashboard?user_id=5`]), `${locale}: back goes to ${show(pushes)}`);
-        assert(show(o.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'enableVerticalSwipes()']), `${locale}: the calls after the send ${show(o.calls)}`);
+        assert(show(o.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes|disableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'disableVerticalSwipes()']), `${locale}: the calls after the send ${show(o.calls)}`);
         assert(!o.calls.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), `${locale}: a colour of ours: ${show(o.calls)}`);
         // Telegram's BackButton is AppScreen's and goes to the same place
         pushes.length = 0;
