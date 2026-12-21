@@ -32,6 +32,7 @@ import { act, createElement, type ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { byRole, elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { colourProblem } from './lib/telegram-colours';
 import { parseMarkup } from './lib/fake-markup';
 import { lintCss } from './lib/css-lint';
 
@@ -336,7 +337,7 @@ async function main() {
         try {
           const root = elements(o.m.container).find((e) => e.className === 'ch-app ch-screen');
           assert(root && root.getAttribute('data-theme') === scheme && root.getAttribute('dir') === dir && root.getAttribute('lang') === locale, `${locale} ${scheme}: the root`);
-          assert(o.calls.includes('setHeaderColor(bg_color)') && o.calls.includes('setBackgroundColor(bg_color)') && !o.calls.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), `${locale} ${scheme}: ${show(o.calls.filter((c) => /Color/.test(c)))}`);
+          assert(colourProblem(o.calls, 'plain', scheme) === null, `${locale} ${scheme}: ${colourProblem(o.calls, 'plain', scheme)}`);
         } finally {
           close(o);
         }

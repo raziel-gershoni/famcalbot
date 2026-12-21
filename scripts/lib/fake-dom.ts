@@ -356,6 +356,9 @@ export const fakeDocument: Row = {
 fakeDocument.oninput = null;
 fakeDocument.body = new FakeElement('body', HTML_NS);
 fakeDocument.activeElement = fakeDocument.body;
+// <head>, for what a page puts there (the browser's theme-color meta)
+fakeDocument.head = new FakeElement('head', HTML_NS);
+fakeDocument.querySelectorAll = (selector: string) => [...fakeDocument.head.querySelectorAll(selector), ...fakeDocument.body.querySelectorAll(selector)];
 
 /** A Storage-like object over a Map. */
 export function memoryStorage(saved = new Map<string, string>()): Row {
@@ -505,6 +508,7 @@ export function fakeTelegram(calls: string[], version: string): Row {
     isVersionAtLeast: (v: string) => versionAtLeast(version, v),
     setHeaderColor: rec('setHeaderColor'),
     setBackgroundColor: rec('setBackgroundColor'),
+    setBottomBarColor: rec('setBottomBarColor'),
     onEvent: (event: string, fn: () => void) => {
       rec('onEvent')(event, fn);
       (eventHandlers[event] ??= []).push(fn);

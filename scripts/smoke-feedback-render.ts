@@ -28,6 +28,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { FORM_CSS, TextField } from '../components/app-ui/form-kit';
 import { FEEDBACK_LIMITS } from '../src/lib/feedback-limits';
 import { byRole, elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { colourProblem } from './lib/telegram-colours';
 
 const ROOT = path.resolve(__dirname, '..');
 const nodeRequire = createRequire(__filename);
@@ -205,7 +206,7 @@ async function main() {
       try {
         const root = elements(dark.m.container).find((e) => e.className === 'ch-app ch-screen ch-grouped');
         assert(root && root.getAttribute('data-theme') === 'dark' && root.getAttribute('dir') === dir && root.getAttribute('lang') === locale, `${locale}: the dark root`);
-        assert(dark.calls.includes('setHeaderColor(bg_color)') && dark.calls.includes('setBackgroundColor(bg_color)') && !dark.calls.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), `${locale}: dark colours ${show(dark.calls)}`);
+        assert(colourProblem(dark.calls, 'grouped', 'dark') === null, `${locale}: dark colours ${colourProblem(dark.calls, 'grouped', 'dark')}`);
       } finally {
         close(dark);
       }
@@ -340,7 +341,7 @@ async function main() {
         o.m.click(back);
         assert(show(pushes) === show([`/${locale}/dashboard?user_id=5`]), `${locale}: back goes to ${show(pushes)}`);
         assert(show(o.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes|disableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'disableVerticalSwipes()']), `${locale}: the calls after the send ${show(o.calls)}`);
-        assert(!o.calls.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), `${locale}: a colour of ours: ${show(o.calls)}`);
+        assert(colourProblem(o.calls, 'grouped', 'light') === null, `${locale}: Telegram's colours: ${colourProblem(o.calls, 'grouped', 'light')}`);
         // Telegram's BackButton is AppScreen's and goes to the same place
         pushes.length = 0;
         o.tg?.backHandlers[0]();

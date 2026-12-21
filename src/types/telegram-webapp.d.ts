@@ -92,6 +92,8 @@ interface TelegramWebApp {
   close: () => void;
   setHeaderColor: (color: string) => void;
   setBackgroundColor: (color: string) => void;
+  /** Bot API 7.10+. */
+  setBottomBarColor: (color: string) => void;
   enableClosingConfirmation: () => void;
   disableClosingConfirmation: () => void;
   /** Whether the client supports Bot API `version`. The SDK reports 6.0 in a plain browser. */

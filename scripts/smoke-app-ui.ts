@@ -93,6 +93,7 @@ import { SHORT_QUERY } from '../src/lib/calendar-view/month-layout';
 import { contrast, MARK_PAIRS, resolver, TEXT_PAIRS, TG_ALL, type Theme } from './lib/css-resolve';
 import { lintCss } from './lib/css-lint';
 import { byRole, elements, fakeDocument, fakeTelegram, fakeWindow, installWindow, mount, type Row } from './lib/fake-dom';
+import { colourProblem } from './lib/telegram-colours';
 
 const ROOT = path.resolve(__dirname, '..');
 const ROOT_SELECTOR = '.ch-app';
@@ -392,7 +393,7 @@ async function main() {
       const home = elements(m.container).find((e) => e.className === 'ch-app ch-screen ch-home');
       assert(home && home.getAttribute('data-theme') === 'dark' && home.getAttribute('dir') === 'rtl' && home.getAttribute('lang') === 'he', 'the mounted root');
       assert(elements(m.container).find((e) => e.getAttribute('data-probe') === 'scheme')?.textContent === 'dark', "useAppScheme gives Telegram's scheme");
-      assert(calls.includes('setHeaderColor(bg_color)') && calls.includes('setBackgroundColor(bg_color)'), `Telegram takes the theme's colours: ${show(calls)}`);
+      assert(colourProblem(calls, 'plain', 'dark') === null, `Telegram takes the sky's top and the page's ground: ${colourProblem(calls, 'plain', 'dark')}`);
       assert((rootRef.current as unknown) === home, 'rootRef is the root element');
     } finally {
       m.unmount();
@@ -582,7 +583,7 @@ async function main() {
     assert(/NotFoundCard/.test(gone), 'the 404 is the card');
   });
 
-  await check("#9 TelegramDashboardRedirect is in the app look: a Telegram user gets ready, expand and swipes off (no setHeaderColor, no setBackgroundColor), the app loader and a push to their dashboard; with no user the gate card is the app's, in a browser (WhatsApp then Telegram link) and in Telegram (close); no purple anywhere", () => {
+  await check("#9 TelegramDashboardRedirect is in the app look: a Telegram user gets ready, expand and swipes off (and only the AppScreen's colours: the sky's top and the page's ground), the app loader and a push to their dashboard; with no user the gate card is the app's, in a browser (WhatsApp then Telegram link) and in Telegram (close); no purple anywhere", () => {
     installWindow();
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const pushes: string[] = [];
@@ -590,8 +591,8 @@ async function main() {
     const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
     const el = () =>
       createElement(AppRouterContext.Provider, { value: router }, inIntl('he', createElement(TelegramDashboardRedirect as unknown as (props: Row) => ReactElement, { locale: 'he', links })));
-    // AppScreen asks Telegram for the theme's own 'bg_color'; a hex argument is a colour of ours (the old purple was #667eea)
-    const colourCalls = (calls: string[]) => calls.filter((c) => /^set(?:Header|Background)Color\(#/.test(c));
+    // AppScreen gives Telegram the sky's top (a hex) and the page's ground; no page of its own sets a colour (the old purple was #667eea)
+    const purple = (calls: string[]) => calls.filter((c) => /#667eea/i.test(c));
     const run = (setup: (tg: Row) => void) => {
       const calls: string[] = [];
       const tg = fakeTelegram(calls, '7.7');
@@ -608,7 +609,7 @@ async function main() {
     });
     try {
       assert(show(user.calls.filter((c) => /^(?:ready|expand|enableVerticalSwipes|disableVerticalSwipes)\(/.test(c))) === show(['ready()', 'expand()', 'disableVerticalSwipes()']), `the calls: ${show(user.calls)}`);
-      assert(show(colourCalls(user.calls)) === show([]) && user.calls.includes('setHeaderColor(bg_color)'), `a colour of ours: ${show(user.calls)}`);
+      assert(show(purple(user.calls)) === show([]) && colourProblem(user.calls, 'plain', 'light') === null, `colours: ${colourProblem(user.calls, 'plain', 'light')}`);
       assert(show(pushes) === show(['/he/dashboard?user_id=5550001']), `the push: ${show(pushes)}`);
       const loader = user.html.find((e) => e.className === 'ch-loader');
       assert(loader && user.html.some((e) => e.className === 'ch-app ch-screen') && user.html.some((e) => /ch-spin/.test(e.getAttribute('class') ?? '')), 'the app loader');
@@ -622,7 +623,7 @@ async function main() {
       tg.initData = '';
     });
     try {
-      assert(show(colourCalls(browser.calls)) === show([]), `colours: ${show(browser.calls)}`);
+      assert(show(purple(browser.calls)) === show([]) && colourProblem(browser.calls, 'plain', 'light') === null, `colours: ${colourProblem(browser.calls, 'plain', 'light')}`);
       const anchors = elements(browser.m.container).filter((e) => e.localName === 'a');
       assert(show(anchors.map((a) => [a.getAttribute('href'), a.className])) === show([['/he/signin', 'ch-btn ch-btn-primary ch-home-card-action'], [links.whatsapp, 'ch-btn ch-home-card-action'], [links.telegram, 'ch-btn ch-home-card-action']]), `the browser card: ${show(anchors.map((a) => a.getAttribute('href')))}`);
       assert(elements(browser.m.container).some((e) => e.localName === 'h1' && e.textContent === messages.he.pageGate.signInTitle) && pushes.length === 0, 'the browser title, no push');
@@ -634,7 +635,7 @@ async function main() {
     // Inside Telegram with no user: the close card
     const inside = run(noop);
     try {
-      assert(show(colourCalls(inside.calls)) === show([]), `colours: ${show(inside.calls)}`);
+      assert(show(purple(inside.calls)) === show([]) && colourProblem(inside.calls, 'plain', 'light') === null, `colours: ${colourProblem(inside.calls, 'plain', 'light')}`);
       const buttons = elements(inside.m.container).filter((e) => e.localName === 'button');
       assert(buttons.length === 1 && buttons[0].textContent === messages.he.pageGate.close, `the in-Telegram card: ${show(buttons.map((b) => b.textContent))}`);
       assert(elements(inside.m.container).some((e) => e.localName === 'h1' && e.textContent === messages.he.pageGate.telegramTitle), 'the Telegram title');
@@ -928,15 +929,15 @@ async function main() {
     }
   });
 
-  await check("K5 AppScreen ground=\"grouped\": the root has ch-grouped; Telegram's header and background take secondary_bg_color in a light theme and bg_color in a dark one, and a themeChanged gives the colour of the scheme it changed to; a plain screen asks bg_color in both", () => {
+  await check("K5 AppScreen ground=\"grouped\": the root has ch-grouped; Telegram's header takes the sky's top (a hex), its background and (from 7.10) bottom bar the page's ground: the soft surface in a light theme and the page's own in a dark one, and a themeChanged gives the ground of the scheme it changed to; a plain screen asks its own ground in both", () => {
     const html = renderToString(inIntl('en', createElement(ScreenProbe, { ground: 'grouped', className: 'ch-settings' }, createElement('i'))));
     assert(html.startsWith('<div class="ch-app ch-screen ch-grouped ch-settings" data-theme="light" dir="ltr" lang="en">'), `the grouped root: ${html.slice(0, 120)}`);
     assert(renderToString(inIntl('en', createElement(ScreenProbe, { ground: 'plain' }, createElement('i')))).startsWith('<div class="ch-app ch-screen" '), 'plain has no ch-grouped');
     installWindow();
-    const colourCalls = (calls: string[]) => calls.filter((c) => /^set(?:Header|Background)Color\(/.test(c));
+    const colourCalls = (calls: string[]) => calls.filter((c) => /^set(?:Header|Background|BottomBar)Color\(/.test(c)).map((c) => c.replace(/^setHeaderColor\(#[0-9A-Fa-f]{6}\)$/, 'setHeaderColor(<sky>)'));
     const run = (ground: 'plain' | 'grouped', scheme: 'light' | 'dark') => {
       const calls: string[] = [];
-      const tg = fakeTelegram(calls, '7.7');
+      const tg = fakeTelegram(calls, '7.10');
       tg.colorScheme = scheme;
       fakeWindow.Telegram = { WebApp: tg };
       const m = mount(inIntl('en', createElement(ScreenProbe, { ground }, createElement('i'))));
@@ -944,20 +945,20 @@ async function main() {
     };
     const light = run('grouped', 'light');
     try {
-      assert(show(colourCalls(light.calls)) === show(['setHeaderColor(secondary_bg_color)', 'setBackgroundColor(secondary_bg_color)']), `grouped, light: ${show(colourCalls(light.calls))}`);
+      assert(show(colourCalls(light.calls)) === show(['setHeaderColor(<sky>)', 'setBackgroundColor(#F4ECF3)', 'setBottomBarColor(#F4ECF3)']), `grouped, light: ${show(colourCalls(light.calls))}`);
       // The user switches Telegram to a dark theme: the handler asks again, with the scheme of that moment
       light.calls.length = 0;
       light.tg.colorScheme = 'dark';
       act(() => {
         for (const handler of light.tg.eventHandlers.themeChanged ?? []) handler();
       });
-      assert(show(colourCalls(light.calls)) === show(['setHeaderColor(bg_color)', 'setBackgroundColor(bg_color)']), `grouped, themeChanged to dark: ${show(colourCalls(light.calls))}`);
+      assert(show(colourCalls(light.calls)) === show(['setHeaderColor(<sky>)', 'setBackgroundColor(#1D1736)', 'setBottomBarColor(#1D1736)']), `grouped, themeChanged to dark: ${show(colourCalls(light.calls))}`);
       light.calls.length = 0;
       light.tg.colorScheme = 'light';
       act(() => {
         for (const handler of light.tg.eventHandlers.themeChanged ?? []) handler();
       });
-      assert(show(colourCalls(light.calls)) === show(['setHeaderColor(secondary_bg_color)', 'setBackgroundColor(secondary_bg_color)']), `grouped, themeChanged back to light: ${show(colourCalls(light.calls))}`);
+      assert(show(colourCalls(light.calls)) === show(['setHeaderColor(<sky>)', 'setBackgroundColor(#F4ECF3)', 'setBottomBarColor(#F4ECF3)']), `grouped, themeChanged back to light: ${show(colourCalls(light.calls))}`);
     } finally {
       light.m.unmount();
       fakeWindow.Telegram = undefined;
@@ -965,7 +966,8 @@ async function main() {
     for (const [ground, scheme] of [['grouped', 'dark'], ['plain', 'light'], ['plain', 'dark']] as const) {
       const r = run(ground, scheme);
       try {
-        assert(show(colourCalls(r.calls)) === show(['setHeaderColor(bg_color)', 'setBackgroundColor(bg_color)']), `${ground}, ${scheme}: ${show(colourCalls(r.calls))}`);
+        const own = ground === 'plain' && scheme === 'light' ? '#FCF9FB' : '#1D1736';
+        assert(show(colourCalls(r.calls)) === show(['setHeaderColor(<sky>)', `setBackgroundColor(${own})`, `setBottomBarColor(${own})`]), `${ground}, ${scheme}: ${show(colourCalls(r.calls))}`);
       } finally {
         r.m.unmount();
         fakeWindow.Telegram = undefined;
@@ -1256,7 +1258,7 @@ async function main() {
     }
   });
 
-  await check("K12 the loader is on the page's ground: PageGate's own (while the data is on its way) and the dynamic() fallback of Settings, of Subscription, of Pair, of Calendars and of Select calendars draw the grouped screen, and in a light Telegram 7.7 ask secondary_bg_color, so the header does not change colour when the page arrives; the dashboard's loader stays plain (bg_color)", () => {
+  await check("K12 the loader is on the page's ground: PageGate's own (while the data is on its way) and the dynamic() fallback of Settings, of Subscription, of Pair, of Calendars and of Select calendars draw the grouped screen, and in a light Telegram 7.7 ask the soft surface for the background, so the background does not change colour when the page arrives; the dashboard's loader stays plain (the page's own ground)", () => {
     installWindow();
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const router = { push: noop, replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
@@ -1274,9 +1276,7 @@ async function main() {
         try {
           const root = elements(m.container).find((e) => e.className.startsWith('ch-app ch-screen'));
           assert(root && root.className === (grouped ? 'ch-app ch-screen ch-grouped' : 'ch-app ch-screen') && elements(m.container).some((e) => e.className === 'ch-loader'), `${page}: the gate's loader: ${root?.className}`);
-          const colour = grouped ? 'secondary_bg_color' : 'bg_color';
-          assert(calls.includes(`setHeaderColor(${colour})`) && calls.includes(`setBackgroundColor(${colour})`), `${page}: ${show(calls.filter((c) => /Color/.test(c)))}`);
-          assert(!calls.some((c) => c === `setHeaderColor(${grouped ? 'bg_color' : 'secondary_bg_color'})`), `${page}: the other colour was asked too: ${show(calls)}`);
+          assert(colourProblem(calls, grouped ? 'grouped' : 'plain', 'light') === null, `${page}: ${colourProblem(calls, grouped ? 'grouped' : 'plain', 'light')}`);
         } finally {
           m.unmount();
           fakeWindow.Telegram = undefined;

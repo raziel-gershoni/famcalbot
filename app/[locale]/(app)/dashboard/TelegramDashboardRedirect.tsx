@@ -20,7 +20,7 @@ export default function TelegramDashboardRedirect({ locale, links }: TelegramDas
 
   useEffect(() => {
     // With Telegram's SDK: ready() first thing (full height before the dashboard loads; the dashboard's own look, no
-    // colour of ours on Telegram's header: its AppScreen takes the theme's bg_color), then the user on to their dashboard
+    // colour of ours on Telegram's header: its AppScreen gives Telegram the sky's colours), then the user on to their dashboard
     const go = () => {
       const tg = window.Telegram?.WebApp;
       if (tg) startMiniApp();

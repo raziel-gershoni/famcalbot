@@ -14,8 +14,8 @@
 //   retries once after about 5 s;
 // - the answers: 401, 403 and any 404 show PageGate's NoCredentialCard; 429 is busy and a 500
 //   is a retry, as a state row once the facts are pinned, else as a card;
-// - the shell: the theme (AppScreen's, with D4's useTelegramTheme: Telegram's bg_color for the header and
-//   background, data-theme for the tokens), the direction, document-level scroll on the Agenda (the
+// - the shell: the theme (AppScreen's, with D4's useTelegramTheme: the sky's top colour for Telegram's header, the page's
+//   ground for its background, data-theme for the tokens), the direction, document-level scroll on the Agenda (the
 //   Month is a fixed region with two inner scrollers, MonthView) and the safe areas
 //   (components/app-ui/screen.ts, the home's own ./home-shell), the header, the buttons (wide), the banners, the view on
 //   screen (AgendaView, or the Month's MonthView), and the send and menu sheets;

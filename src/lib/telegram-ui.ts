@@ -10,12 +10,15 @@
  * the server the hooks make no call (the theme is 'light').
  */
 
-import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react';
+import { APP_TOKENS } from '@/components/app-ui/tokens';
 import { readInitData } from './read-init-data';
 
 /** The Bot API version each call needs. */
 const BACK_BUTTON = '6.1';
-const COLOURS = '6.1';
+/** A hex colour in setHeaderColor / setBackgroundColor (below 6.9 they take the theme's keywords only, and the app takes none from Telegram). */
+const COLOURS = '6.9';
+const BOTTOM_BAR = '7.10';
 const OPEN_LINK = '6.1';
 const HAPTIC = '6.1';
 const VERTICAL_SWIPES = '7.7';
@@ -288,28 +291,70 @@ function subscribeColorScheme(onChange: () => void): () => void {
 
 const serverColorScheme = (): ColorScheme => 'light';
 
-/** Telegram's header and the area behind the page in one of the theme's colours (6.1+), each call on its own. */
-export function applyTelegramColours(key: 'bg_color' | 'secondary_bg_color' = 'bg_color'): void {
-  tgCall(COLOURS, `setHeaderColor('${key}')`, (tg) => tg.setHeaderColor(key));
-  tgCall(COLOURS, `setBackgroundColor('${key}')`, (tg) => tg.setBackgroundColor(key));
+/** The page's own ground, as Telegram's background and bottom bar get it: the grouped one is the soft surface in a light page. */
+export function groundHex(ground: 'plain' | 'grouped', scheme: ColorScheme): string {
+  if (scheme === 'dark') return APP_TOKENS.dark.bg;
+  return ground === 'grouped' ? APP_TOKENS.light.surface : APP_TOKENS.light.bg;
+}
+
+/** Telegram's header (and the status bar and floating buttons, which take their light or dark from it) in one hex colour, 6.9+. */
+export function applyTelegramHeader(header: string): void {
+  tgCall(COLOURS, `setHeaderColor(${header})`, (tg) => tg.setHeaderColor(header));
 }
 
 /**
- * The home's look (spec §7.1). On mount, and again on every themeChanged, Telegram's
- * header and background take the theme's bg_color (no page sets a colour of its own
- * any more). A grouped screen (cards on a ground, Settings) takes secondary_bg_color in a
- * light theme, the ground its cards sit on, and bg_color in a dark one, where the ground
- * is the page's own; the scheme is read when the event fires. Returns the scheme to
- * render: Telegram's colorScheme, following themeChanged, inside Telegram;
- * prefers-color-scheme in a browser; 'light' on the server.
+ * Telegram's header, the area behind the page and, from 7.10, its bottom bar, in hex colours of the app's own (no
+ * Telegram theme key), each call on its own. Below 6.9 no call.
  */
-export function useTelegramTheme(ground: 'plain' | 'grouped' = 'plain'): ColorScheme {
+export function applyTelegramColours({ header, background }: { header: string; background: string }): void {
+  applyTelegramHeader(header);
+  applyTelegramBackground(background);
+}
+
+function applyTelegramBackground(background: string): void {
+  tgCall(COLOURS, `setBackgroundColor(${background})`, (tg) => tg.setBackgroundColor(background));
+  tgCall(BOTTOM_BAR, `setBottomBarColor(${background})`, (tg) => tg.setBottomBarColor(background));
+}
+
+/** In a browser, the address bar's colour follows the sky's top (spec §8); inside Telegram its own header does. */
+function setBrowserThemeColor(colour: string): void {
+  try {
+    const metas = document.querySelectorAll('meta[name="theme-color"]');
+    if (metas.length === 0) {
+      const meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      meta.setAttribute('content', colour);
+      document.head.appendChild(meta);
+      return;
+    }
+    metas.forEach((meta) => meta.setAttribute('content', colour));
+  } catch (err) {
+    console.warn('[telegram-ui] theme-color failed:', err);
+  }
+}
+
+/**
+ * The page's colours for Telegram and the browser (spec 2026-12-21-sky-revamp §8). On mount, whenever `skyTop` changes
+ * (at most once a minute) and on every themeChanged: the header takes the sky's top colour, the background and the
+ * bottom bar the page's ground (the scheme is read when the event fires). Telegram gives light or dark only; no
+ * colour of its theme is read. In a browser the theme-color meta follows `skyTop`. Returns the scheme to render:
+ * Telegram's colorScheme, following themeChanged, inside Telegram; prefers-color-scheme in a browser; 'light' on
+ * the server.
+ */
+export function useTelegramTheme(ground: 'plain' | 'grouped', skyTop: string): ColorScheme {
+  const latestSky = useRef(skyTop);
+  // The sky moves: only the header (and the browser's bar) is asked again
+  useEffect(() => {
+    latestSky.current = skyTop;
+    applyTelegramHeader(skyTop);
+    if (!isInTelegram()) setBrowserThemeColor(skyTop);
+  }, [skyTop]);
   useEffect(() => {
     // Its own handler: the SDK keys handlers by function, so a shared one would be
     // registered once and the first unmount would remove it for every other user.
-    const apply = () => applyTelegramColours(ground === 'grouped' && colorSchemeNow() === 'light' ? 'secondary_bg_color' : 'bg_color');
-    apply();
-    return onTelegramEvent('themeChanged', apply);
+    const background = () => groundHex(ground, colorSchemeNow());
+    applyTelegramBackground(background());
+    return onTelegramEvent('themeChanged', () => applyTelegramColours({ header: latestSky.current, background: background() }));
   }, [ground]);
   return useSyncExternalStore(subscribeColorScheme, colorSchemeNow, serverColorScheme);
 }

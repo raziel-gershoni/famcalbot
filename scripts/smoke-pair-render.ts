@@ -27,6 +27,7 @@ import { act, createElement, type ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { byRole, elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { colourProblem } from './lib/telegram-colours';
 
 const ROOT = path.resolve(__dirname, '..');
 const nodeRequire = createRequire(__filename);
@@ -250,8 +251,7 @@ async function main() {
         try {
           const rootEl = elements(opened.m.container).find((e) => e.className === 'ch-app ch-screen ch-grouped');
           assert(rootEl && rootEl.getAttribute('data-theme') === scheme && rootEl.getAttribute('dir') === dir && rootEl.getAttribute('lang') === locale, `${locale} ${scheme}: the root`);
-          const colour = scheme === 'dark' ? 'bg_color' : 'secondary_bg_color';
-          assert(opened.calls.includes(`setHeaderColor(${colour})`) && opened.calls.includes(`setBackgroundColor(${colour})`) && !opened.calls.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), `${locale} ${scheme}: ${show(opened.calls.filter((c) => /Color/.test(c)))}`);
+          assert(colourProblem(opened.calls, 'grouped', scheme) === null, `${locale} ${scheme}: ${colourProblem(opened.calls, 'grouped', scheme)}`);
           const input = linkInput(opened.m);
           assert(input?.getAttribute('dir') === 'ltr', `${locale} ${scheme}: the link field is left to right`);
         } finally {

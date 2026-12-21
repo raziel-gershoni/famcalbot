@@ -4,8 +4,9 @@
 // - useTelegramBackButton(active, onBack): hide() on mount, since the client keeps the
 //   button across reloads; while active, one handler and show(); whenever it stops
 //   being needed (inactive, unmount), offClick(that handler) and hide().
-// - useTelegramTheme(): setHeaderColor('bg_color') and setBackgroundColor('bg_color') on
-//   mount and on every themeChanged; the scheme follows Telegram's colorScheme inside
+// - useTelegramTheme(ground, skyTop): setHeaderColor(<the sky's top hex>), setBackgroundColor(<the page's ground hex>) and, from
+//   7.10, setBottomBarColor(<the ground>) on mount and on every themeChanged; a new skyTop asks the header only; no colour
+//   call below 6.9; the scheme follows Telegram's colorScheme inside
 //   Telegram and prefers-color-scheme in a browser.
 // - onTelegramEvent and openExternalLink, for the home's foreground refetch and
 //   "Open in Google Calendar".
@@ -218,6 +219,7 @@ function fakeTelegram(o: { version: string; initData?: string; colorScheme?: 'li
     isVersionAtLeast: (v: string) => versionAtLeast(o.version, v),
     setHeaderColor: rec('setHeaderColor'),
     setBackgroundColor: rec('setBackgroundColor'),
+    setBottomBarColor: rec('setBottomBarColor'),
     onEvent: rec('onEvent', (type, h) => on(String(type), h as unknown as () => void)),
     offEvent: rec('offEvent', (type, h) => off(String(type), h as unknown as () => void)),
     openLink: rec('openLink'),
@@ -315,8 +317,10 @@ async function main() {
   const back = (active: boolean, onBack: () => void) => React.createElement(BackProbe, { active, onBack });
 
 
-  function ThemeProbe(props: { seen: string[] }) {
-    props.seen.push(useTelegramTheme());
+  // The sky's top and the pages' grounds, written out here (tokens: light #FCF9FB, grouped light #F4ECF3, dark #1D1736)
+  const SKY = '#E9C3D9';
+  function ThemeProbe(props: { seen: string[]; sky?: string; ground?: 'plain' | 'grouped' }) {
+    props.seen.push(useTelegramTheme(props.ground ?? 'plain', props.sky ?? SKY));
     return null;
   }
 
@@ -431,20 +435,20 @@ async function main() {
     });
   });
 
-  await check('#8 theme (8.0 client): setHeaderColor(bg_color) and setBackgroundColor(bg_color) on mount; Telegram\'s colorScheme; themeChanged re-applies and re-renders; unmount unsubscribes', async () => {
+  await check('#8 theme (8.0 client): setHeaderColor(<sky hex>), setBackgroundColor(<ground hex>) and setBottomBarColor(<ground hex>) on mount; Telegram\'s colorScheme; themeChanged re-applies and re-renders; unmount unsubscribes', async () => {
     await ui();
     const tg = fakeTelegram({ version: '8.0', colorScheme: 'dark' });
     await withEnv({ webApp: tg.webApp }, () => {
       const seen: string[] = [];
       const view = mount(React.createElement(ThemeProbe, { seen }));
       const colours = () => tg.calls.filter(c => c.startsWith('set'));
-      assert(show(colours()) === show(['setHeaderColor(bg_color)', 'setBackgroundColor(bg_color)']), `mount: ${show(tg.calls)}`);
+      assert(show(colours()) === show([`setHeaderColor(${SKY})`, 'setBackgroundColor(#1D1736)', 'setBottomBarColor(#1D1736)']), `mount: ${show(tg.calls)}`);
       assert(seen[seen.length - 1] === 'dark', `scheme ${show(seen)}`);
       assert(tg.count('themeChanged') === 2, `${tg.count('themeChanged')} themeChanged handlers (colours + scheme)`);
       tg.webApp.colorScheme = 'light';
       act(() => tg.fire('themeChanged'));
       assert(seen[seen.length - 1] === 'light', `after themeChanged: ${show(seen)}`);
-      assert(colours().length === 4, `colours after themeChanged: ${show(colours())}`);
+      assert(show(colours().slice(3)) === show([`setHeaderColor(${SKY})`, 'setBackgroundColor(#FCF9FB)', 'setBottomBarColor(#FCF9FB)']), `colours after themeChanged (the other ground): ${show(colours())}`);
       view.unmount();
       assert(tg.count('themeChanged') === 0, `${tg.count('themeChanged')} handlers left`);
     });
@@ -462,13 +466,13 @@ async function main() {
       const before = tg.calls.filter(c => c.startsWith('set')).length;
       act(() => tg.fire('themeChanged'));
       const after = tg.calls.filter(c => c.startsWith('set')).slice(before);
-      assert(show(after) === show(['setHeaderColor(bg_color)', 'setBackgroundColor(bg_color)']), `after the first unmount: ${show(after)}`);
+      assert(show(after) === show([`setHeaderColor(${SKY})`, 'setBackgroundColor(#FCF9FB)', 'setBottomBarColor(#FCF9FB)']), `after the first unmount: ${show(after)}`);
       b.unmount();
       assert(tg.count('themeChanged') === 0, `${tg.count('themeChanged')} handlers left`);
     });
   });
 
-  await check('#9 theme on a 6.0 client: no colour call (the scheme still follows colorScheme); a setHeaderColor that throws still lets setBackgroundColor run', async () => {
+  await check('#9 theme below 6.9 (6.0 and 6.8): no colour call (the scheme still follows colorScheme); a setHeaderColor that throws still lets setBackgroundColor run', async () => {
     await ui();
     const old = fakeTelegram({ version: '6.0', colorScheme: 'dark' });
     await withEnv({ webApp: old.webApp }, () => {
@@ -478,13 +482,95 @@ async function main() {
       assert(seen[seen.length - 1] === 'dark', `6.0 scheme ${show(seen)}`);
       view.unmount();
     });
-    const throws = fakeTelegram({ version: '6.1', throwOn: ['setHeaderColor'] });
+    const mid = fakeTelegram({ version: '6.8', colorScheme: 'dark' });
+    await withEnv({ webApp: mid.webApp }, () => {
+      const view = mount(React.createElement(ThemeProbe, { seen: [] }));
+      assert(!mid.calls.some(c => c.startsWith('set')), `6.8: ${show(mid.calls)}`);
+      view.unmount();
+    });
+    const throws = fakeTelegram({ version: '6.9', throwOn: ['setHeaderColor'] });
     await withEnv({ webApp: throws.webApp }, warnings => {
       const view = mount(React.createElement(ThemeProbe, { seen: [] }));
-      assert(throws.calls.includes('setBackgroundColor(bg_color)'), `after a throw: ${show(throws.calls)}`);
+      assert(throws.calls.includes('setBackgroundColor(#FCF9FB)'), `after a throw: ${show(throws.calls)}`);
       assert(warnings.some(w => w.includes('setHeaderColor threw')), `warnings ${show(warnings)}`);
       view.unmount();
     });
+  });
+
+  await check('#8d theme: a new skyTop asks the header once and nothing else; a themeChanged re-applies the header with the latest sky; 7.0 has no bottom bar call, 7.10 has; a grouped light page\'s ground is the soft surface; no \'bg_color\' key is asked', async () => {
+    await ui();
+    const tg = fakeTelegram({ version: '7.10', colorScheme: 'light' });
+    await withEnv({ webApp: tg.webApp }, () => {
+      const seen: string[] = [];
+      const view = mount(React.createElement(ThemeProbe, { seen, ground: 'grouped' }));
+      const colours = () => tg.calls.filter(c => c.startsWith('set'));
+      assert(show(colours()) === show([`setHeaderColor(${SKY})`, 'setBackgroundColor(#F4ECF3)', 'setBottomBarColor(#F4ECF3)']), `mount: ${show(colours())}`);
+      tg.calls.length = 0;
+      view.render(React.createElement(ThemeProbe, { seen, ground: 'grouped', sky: '#3B2C70' }));
+      assert(show(colours()) === show(['setHeaderColor(#3B2C70)']), `a new sky: ${show(colours())}`);
+      tg.calls.length = 0;
+      view.render(React.createElement(ThemeProbe, { seen, ground: 'grouped', sky: '#3B2C70' }));
+      assert(colours().length === 0, `the same sky again: ${show(colours())}`);
+      tg.webApp.colorScheme = 'dark';
+      act(() => tg.fire('themeChanged'));
+      assert(show(colours()) === show(['setHeaderColor(#3B2C70)', 'setBackgroundColor(#1D1736)', 'setBottomBarColor(#1D1736)']), `themeChanged: ${show(colours())}`);
+      assert(!tg.calls.some(c => /bg_color/.test(c)), `a theme key: ${show(tg.calls)}`);
+      view.unmount();
+    });
+    const seven = fakeTelegram({ version: '7.0' });
+    await withEnv({ webApp: seven.webApp }, () => {
+      const view = mount(React.createElement(ThemeProbe, { seen: [] }));
+      assert(show(seven.calls.filter(c => c.startsWith('set'))) === show([`setHeaderColor(${SKY})`, 'setBackgroundColor(#FCF9FB)']), `7.0: ${show(seven.calls)}`);
+      view.unmount();
+    });
+  });
+
+  await check('#8e theme in a browser (no initData): the <meta name="theme-color"> tags follow the sky\'s top, one is made when there is none; inside Telegram they are left alone', async () => {
+    await ui();
+    const metas: Row[] = [];
+    const mk = (content: string) => ({ content, setAttribute(k: string, v: string) { if (k === 'content') this.content = v; } });
+    fakeDocument.querySelectorAll = () => ({ length: metas.length, forEach: (f: (m: Row) => void) => metas.forEach(f) });
+    fakeDocument.createElement = () => mk('');
+    fakeDocument.head = { appendChild: (m: Row) => void metas.push(m) };
+    try {
+      await withEnv({}, () => {
+        const view = mount(React.createElement(ThemeProbe, { seen: [] }));
+        assert(metas.length === 1 && metas[0].content === SKY, `made: ${show(metas.map(m => m.content))}`);
+        metas.push(mk('#000000'));
+        view.render(React.createElement(ThemeProbe, { seen: [], sky: '#3B2C70' }));
+        assert(metas.every(m => m.content === '#3B2C70'), `followed: ${show(metas.map(m => m.content))}`);
+        view.unmount();
+      });
+      metas.length = 0;
+      metas.push(mk('#111111'));
+      const tg = fakeTelegram({ version: '8.0' });
+      await withEnv({ webApp: tg.webApp }, () => {
+        const view = mount(React.createElement(ThemeProbe, { seen: [] }));
+        assert(metas[0].content === '#111111', `touched inside Telegram: ${metas[0].content}`);
+        view.unmount();
+      });
+    } finally {
+      delete fakeDocument.querySelectorAll;
+      delete fakeDocument.createElement;
+      delete fakeDocument.head;
+    }
+  });
+
+  await check('#8f no theme key is left in the app\'s code: nothing hands Telegram \'bg_color\' or \'secondary_bg_color\' (only the launch script reads them, to write the variables)', () => {
+    const root = path.join(__dirname, '..');
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(e.name) && !full.endsWith(path.join('src', 'lib', 'telegram-sdk.ts')) && !full.endsWith('telegram-webapp.d.ts')) {
+          const code = fs.readFileSync(full, 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n');
+          if (/['"`](?:secondary_)?bg_color['"`]/.test(code)) hits.push(path.relative(root, full));
+        }
+      }
+    };
+    for (const d of ['src', 'app', 'components']) walk(path.join(root, d));
+    assert(hits.length === 0, `a theme key: ${show(hits)}`);
   });
 
   await check('#8c theme inside Telegram with no SDK (it did not load): the scheme is the launch theme\'s (--tg-color-scheme on <html>, written by LAUNCH_THEME_SCRIPT), not the device\'s; with no launch scheme, and in a browser, the device\'s', async () => {

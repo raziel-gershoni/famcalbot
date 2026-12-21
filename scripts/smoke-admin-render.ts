@@ -36,6 +36,7 @@ import { act, createElement, type ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createTranslator, NextIntlClientProvider } from 'next-intl';
 import { byRole, elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted } from './lib/fake-dom';
+import { colourProblem } from './lib/telegram-colours';
 import { lintCss } from './lib/css-lint';
 import { ADMIN_CSS } from '../app/[locale]/(app)/admin-panel/admin-css';
 import { UserProfile } from '../app/[locale]/(app)/admin-panel/views/UserProfile';
@@ -499,8 +500,7 @@ async function main() {
         try {
           const rootEl = elements(o.m.container).find((e) => e.className === 'ch-app ch-screen ch-grouped');
           assert(rootEl && rootEl.getAttribute('data-theme') === scheme && rootEl.getAttribute('dir') === dir, `${locale} ${scheme}: the root`);
-          const colour = scheme === 'dark' ? 'bg_color' : 'secondary_bg_color';
-          assert(o.calls.includes(`setHeaderColor(${colour})`) && !o.calls.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), `${locale} ${scheme}: ${show(o.calls.filter((c) => /Color/.test(c)))}`);
+          assert(colourProblem(o.calls, 'grouped', scheme) === null, `${locale} ${scheme}: ${colourProblem(o.calls, 'grouped', scheme)}`);
           assert(tilesOf(o.m).filter((t) => t.localName === 'button').length === 2 && switches(o.m).length === 5, `${locale} ${scheme}: tiles and switches`);
         } finally {
           close(o);
@@ -999,7 +999,7 @@ async function main() {
         assert(flat(elements(card).find((e) => e.localName === 'h1') as FakeElement) === word(locale, 'unauthorized.title') && flat(card).includes(word(locale, 'unauthorized.body')), `${locale}: its text: ${flat(card)}`);
         assert(elements(denied.container).some((e) => e.className === `ch-app ch-screen`) && !elements(denied.container).some((e) => classes(e).includes('ch-grouped')), `${locale}: the denied card is a plain AppScreen`);
         assert(switches(denied).length === 0 && listRows(denied).length === 0, `${locale}: the panel shows for a non-admin`);
-        assert(calls2.includes('ready()') && calls2.includes('expand()') && !calls2.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), `${locale}: startMiniApp: ${show(calls2)}`);
+        assert(calls2.includes('ready()') && calls2.includes('expand()'), `${locale}: startMiniApp: ${show(calls2)}`);
         assert(show(calls.map((c) => c.url).sort()) === show(['/api/admin/settings', '/api/admin/stats']), `${locale}: the loader asked ${show(calls.map((c) => c.url))}`);
         assert(calls.every((c) => c.headers['x-telegram-init-data'] === (tg as Row).initData && !/initData/i.test(c.url)), `${locale}: the header, never the URL`);
       } finally {

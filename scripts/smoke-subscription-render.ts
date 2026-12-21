@@ -37,6 +37,7 @@ import { SELLER } from '../src/lib/seller';
 import { SUBSCRIPTION_CSS } from '../app/[locale]/(app)/subscription/subscription-css';
 import { lintCss } from './lib/css-lint';
 import { byRole, elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { colourProblem } from './lib/telegram-colours';
 
 const ROOT = path.resolve(__dirname, '..');
 const nodeRequire = createRequire(__filename);
@@ -360,8 +361,7 @@ async function main() {
       try {
         const root = elements(dark.m.container).find((e) => e.className === 'ch-app ch-screen ch-grouped');
         assert(root && root.getAttribute('data-theme') === 'dark' && root.getAttribute('dir') === dir && root.getAttribute('lang') === locale, `${locale}: the dark root`);
-        assert(dark.calls.includes('setHeaderColor(bg_color)') && dark.calls.includes('setBackgroundColor(bg_color)'), `${locale}: dark colours: ${show(dark.calls)}`);
-        assert(!dark.calls.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), 'no colour of ours on Telegram');
+        assert(colourProblem(dark.calls, 'grouped', 'dark') === null, `${locale}: dark colours: ${colourProblem(dark.calls, 'grouped', 'dark')}`);
         assert(show(chooseLabels(dark.m)) === show([payLabel(locale), payLabel(locale)]) && cardButton(dark.m, 'basic') && cardButton(dark.m, 'pro'), `${locale}: the dark buttons ${show(chooseLabels(dark.m))}`);
         // In the mounted tree: no element a meter's count sits in, up to the root, forces left to right (it would read "10 of 7" in Hebrew)
         const counts = elements(dark.m.container).filter((e) => e.className === 'ch-meter-value');
@@ -375,10 +375,10 @@ async function main() {
         close(dark);
       }
     }
-    // A light Telegram theme paints Telegram's header with the ground the cards sit on
+    // A light Telegram theme: the background is the ground the cards sit on
     const light = open('en', propsOf('free'), { version: '7.7', scheme: 'light' });
     try {
-      assert(light.calls.includes('setHeaderColor(secondary_bg_color)') && light.calls.includes('setBackgroundColor(secondary_bg_color)'), `light colours: ${show(light.calls)}`);
+      assert(colourProblem(light.calls, 'grouped', 'light') === null, `light colours: ${colourProblem(light.calls, 'grouped', 'light')}`);
     } finally {
       close(light);
     }

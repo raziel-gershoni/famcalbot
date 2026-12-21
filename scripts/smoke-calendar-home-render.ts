@@ -99,6 +99,7 @@
 //   TZ=Pacific/Kiritimati npx tsx scripts/smoke-calendar-home-render.ts
 
 // The views first: the import-rule checks walk what these load.
+import { colourProblem } from './lib/telegram-colours';
 import CalendarHome, { CalendarHomeContainer, DRAG_BAR_MS, GONE_NOTE_MS, HOME_TOP_CSS, type HomeDeps } from '../app/[locale]/(app)/dashboard/CalendarHome';
 import { AgendaView, AGENDA_CSS, type AgendaViewProps } from '../app/[locale]/(app)/dashboard/AgendaView';
 import { ItemSheet, type SheetActions } from '../app/[locale]/(app)/dashboard/ItemSheet';
@@ -1074,6 +1075,7 @@ function fakeTelegramHome(o: { version?: string; scheme?: 'light' | 'dark'; clos
     isVersionAtLeast: (v: string) => Number(v) <= Number(version),
     setHeaderColor: (c: string) => calls.push(`setHeaderColor(${c})`),
     setBackgroundColor: (c: string) => calls.push(`setBackgroundColor(${c})`),
+    setBottomBarColor: (c: string) => calls.push(`setBottomBarColor(${c})`),
     onEvent: (e: string, h: () => void) => {
       calls.push(`onEvent(${e})`);
       if (!events.has(e)) events.set(e, new Set());
@@ -1851,9 +1853,11 @@ async function main() {
       assert(before.includes('class="ch-head-ghost"') && before.includes('aria-busy="true"') && !before.includes('<h1'), 'placeholders until the answer, no made-up day');
       byLabel(m.container, 'Send to chat');
       byLabel(m.container, 'Menu');
-      for (const call of ['BackButton.hide()', 'setHeaderColor(bg_color)', 'setBackgroundColor(bg_color)', 'onEvent(themeChanged)']) {
+      for (const call of ['BackButton.hide()', 'onEvent(themeChanged)']) {
         assert(tg.calls.includes(call), `no ${call} on mount: ${show(tg.calls)}`);
       }
+      // Telegram's header is the sky's top (a hex), its background and bottom bar the dark page's ground; no theme key
+      assert(colourProblem(tg.calls, 'plain', 'dark', true) === null, `Telegram's colours on mount: ${colourProblem(tg.calls, 'plain', 'dark', true)}`);
       await React.act(async () => release(ok200(answer({ items: WEEK, carryOvers: [CARRY_PLUMBER, CARRY_BILL, CARRY_OLD] }))));
       await settle();
       const after = m.html();

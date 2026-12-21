@@ -33,6 +33,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { buildSettingsBody, defaultsForCulture, toggleSummaryDay, type SettingsValues } from '../app/[locale]/(app)/settings/settings-body';
 import { checkFromHits } from '../src/lib/location-place';
 import { byRole, elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { colourProblem } from './lib/telegram-colours';
 
 const ROOT = path.resolve(__dirname, '..');
 const nodeRequire = createRequire(__filename);
@@ -274,17 +275,16 @@ async function main() {
       try {
         const root = elements(dark.m.container).find((e) => e.className === 'ch-app ch-screen ch-grouped');
         assert(root && root.getAttribute('data-theme') === 'dark' && root.getAttribute('dir') === dir && root.getAttribute('lang') === locale, `${locale}: the dark root`);
-        assert(dark.calls.includes('setHeaderColor(bg_color)') && dark.calls.includes('setBackgroundColor(bg_color)'), `${locale}: dark colours: ${show(dark.calls)}`);
-        assert(!dark.calls.some((c) => /^set(?:Header|Background)Color\(#/.test(c)), 'no colour of ours on Telegram');
+        assert(colourProblem(dark.calls, 'grouped', 'dark') === null, `${locale}: dark colours: ${colourProblem(dark.calls, 'grouped', 'dark')}`);
         assert(show(elements(dark.m.container).filter((e) => e.className === 'ch-section-label').map(flat)) === show(sections), `${locale}: the dark sections`);
       } finally {
         close(dark);
       }
     }
-    // A light Telegram theme paints Telegram's header with the ground the cards sit on
+    // A light Telegram theme: the background is the ground the cards sit on
     const light = open('en', propsOf(), { version: '7.7', scheme: 'light' });
     try {
-      assert(light.calls.includes('setHeaderColor(secondary_bg_color)') && light.calls.includes('setBackgroundColor(secondary_bg_color)'), `light colours: ${show(light.calls)}`);
+      assert(colourProblem(light.calls, 'grouped', 'light') === null, `light colours: ${colourProblem(light.calls, 'grouped', 'light')}`);
     } finally {
       close(light);
     }
