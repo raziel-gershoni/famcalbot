@@ -40,7 +40,9 @@ Telegram footer), 6.7 times the Utility price. Research: the "WhatsApp message t
    ״צפייה״ כדי לראות אותו."), the summary template uses them with {{1}} = the day in the person's language and zone
    (e.g. "Monday, December 21", "יום שני, 21 בדצמבר"). Russian's first Utility text failed Meta's pre-check; the
    owner's second wording, `zehayom_summary_ru` («…сводка событий на {{1}} готова…», the weekday in the accusative:
-   "среду, 23 декабря"), was approved with the other two on 2026-12-21, so all three languages use it. Every other notice keeps `famcal_notify_*`. The Telegram button stays on the summary sent after the tap.
+   "среду, 23 декабря"), was approved with the other two on 2026-12-21, so all three languages use it. The button carries the day it
+   names ("summary 2026-12-22"): a tap makes tomorrow's summary when that day is the tap's tomorrow, today's when it
+   is today or already past, so "for Tuesday" sent Monday evening and tapped Tuesday morning opens Tuesday. Every other notice keeps `famcal_notify_*`. The Telegram button stays on the summary sent after the tap.
 
 ## Not doing
 

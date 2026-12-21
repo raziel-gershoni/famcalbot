@@ -805,7 +805,7 @@ async function assertSummaryTemplate(chatId: string, language: string, payload: 
   const { buildWhatsAppSummaryTemplate } = await import('../src/services/messaging/whatsapp-template');
   const { localDate, nextDate } = await import('../src/utils/day-events');
   const dayAt = (at: Date) => (payload === 'summary tmrw' ? nextDate(localDate(at, personZone)) : localDate(at, personZone));
-  const wants = await Promise.all([startedAt, new Date()].map(at => buildWhatsAppSummaryTemplate(language, payload, dayAt(at))));
+  const wants = await Promise.all([startedAt, new Date()].map(at => buildWhatsAppSummaryTemplate(language, dayAt(at))));
   const got = templatesTo(chatId).map(s => s.options?.whatsappTemplate);
   assert(got.length === 1 && wants.some(w => show(w) === show(got[0])), `the template: got ${show(got)}, want ${show(wants[0])}`);
 }
@@ -1035,6 +1035,19 @@ async function windowRecording() {
     assertSame(redisStore.get('wa:window:5'), String(ts * 1000 + DAY_MS), 'the window');
   });
 
+  await check('a tap on the summary template\'s button makes the day it names: tomorrow\'s when that is tomorrow, today\'s when it is today or past', async () => {
+    const { localDate, addDaysToDate } = await import('../src/utils/day-events');
+    const today = localDate(new Date(), personZone);
+    const made: string[] = [];
+    for (const day of [addDaysToDate(today, 1), today, addDaysToDate(today, -1)]) {
+      tracked.length = 0;
+      await whatsappMessage(WA_HE, { type: 'button', button: { payload: `summary ${day}`, text: 'View' } });
+      await until(() => tracked.some(t => t.action === 'command_completed'), `the summary for ${day}`);
+      made.push(String(tracked.find(t => t.action === 'command_completed')!.metadata?.command));
+    }
+    assertSame(made, ['summary_tomorrow', 'summary', 'summary'], 'the summaries made');
+  });
+
   await check('window: a tap on a template button stores it too', async () => {
     const ts = sentSeconds();
     await whatsappMessage(WA_RU, { type: 'button', button: { payload: 'summary', text: 'View' }, timestamp: String(ts) });
@@ -1085,8 +1098,9 @@ async function windowSends() {
   await check('window: with 9 minutes left it is the template, as before', async () => {
     scheduled = [4];
     openWindow(4, 9);
+    const startedAt = new Date();
     await runBatch(false);
-    assertSame(templatesTo(WA_RU).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['summary'], 'the template');
+    await assertSummaryTemplate(WA_RU, 'ru', 'summary', startedAt);
     assertSame(generated, [], 'summaries made');
     assert(logs.includes('[wa-window] user 4: summary template'), `the decision line: ${show(logs.filter(l => l.includes('wa-window')))}`);
   });
@@ -1210,8 +1224,9 @@ async function windowSends() {
     scheduled = [6];
     openWindow(6, 9);
     DB.user.find(u => u.id === 6)!.voiceSummaryEnabled = true;
+    const startedAt = new Date();
     await runBatch(false);
-    assertSame(templatesTo(WA_BOTH).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['summary'], 'the template');
+    await assertSummaryTemplate(WA_BOTH, 'en', 'summary', startedAt);
     assertSame(textsTo(WA_BOTH), [], 'WhatsApp texts');
     assertSame(voiceChats, ['1006'], 'voice notes');
   });

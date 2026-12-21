@@ -222,7 +222,9 @@ export async function handleStartCommand(
 
 /**
  * Handle /summary command
- * Supports: /summary (today), /summary tmrw
+ * Supports: /summary (today), /summary tmrw, and /summary <yyyy-MM-dd>, which the WhatsApp summary template's button
+ * sends: tomorrow's summary when that day is the tap's tomorrow on the person's clock, today's otherwise (the day itself,
+ * or an old message's day already past).
  */
 export async function handleSummaryCommand(
   chatId: number | string,
@@ -273,7 +275,13 @@ export async function handleSummaryCommand(
   }
 
   // Use the original chatId (telegramId for TG, phone string for WA)
-  const tomorrow = args?.toLowerCase().trim() === 'tmrw';
+  const arg = args?.toLowerCase().trim() ?? '';
+  let tomorrow = arg === 'tmrw';
+  const { SUMMARY_DAY_ARG, summaryDayIsTomorrow, summaryZone } = await import('../messaging/whatsapp-template');
+  if (SUMMARY_DAY_ARG.test(arg)) {
+    tomorrow = summaryDayIsTomorrow(arg, new Date(), await summaryZone(user));
+    console.log(`[wa-summary] user ${user.id}: a tap for ${arg} makes ${tomorrow ? 'tomorrow' : 'today'}'s summary`);
+  }
   const completed = tomorrow
     ? await sendTomorrowSummaryToUser(chatId, platform, streamHandle)
     : await sendDailySummaryToUser(chatId, platform, streamHandle);

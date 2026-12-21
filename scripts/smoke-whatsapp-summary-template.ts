@@ -1,13 +1,17 @@
 // Smoke test for the summary's tap-to-open WhatsApp template (spec docs/superpowers/specs/2026-12-20-whatsapp-window-sending-design.md §4).
 //  - S1 the template is zehayom_summary_<en|he|ru> (Meta approved all three as Utility on 2026-12-21), its button the
-//       command the tap runs, its one body parameter the day in the person's words (Russian in the accusative after
-//       «на»: «на среду, 23 декабря»; Hebrew «לשבת, 26 בדצמבר»); any other language is the English one
+//       summary command with the day it names ("summary 2026-12-22"), its one body parameter the day in the person's
+//       words, set off by commas inside the sentence (Russian in the accusative after «на»: «на среду, 23 декабря,
+//       готова»; Hebrew «לשבת, 26 בדצמבר, מוכן»); any other language is the English one
 //  - S2 the day is the person's today on their zone's clock, the next day for "summary tmrw"
 //  - S3 the adapter sends the parameter as the body's one text parameter beside the quick-reply button; a template
 //       with neither (the notices) is sent as before
 //  - S4 every other template stays famcal_notify_<lang>, with no body parameter
+//  - S5 a tap on the button makes the day it names: tomorrow's summary when that day is the tap's tomorrow on the
+//       person's clock, today's when it is today, or already past (an old message), or further ahead
+//  - S6 the person's zone for both: the lookup's answer, or the default zone (logged) when the lookup throws
 // Real: whatsapp-template.ts, the bot catalogue (messages/*.json), whatsapp-adapter.ts, fetch-retry.ts. Faked: fetch,
-// error capture. No network.
+// error capture, the zone lookup. No network.
 //
 // Run: $RUN smoke-whatsapp-summary-template
 
@@ -16,13 +20,18 @@ import Module from 'node:module';
 
 const ROOT = path.resolve(__dirname, '..');
 
-{
-  const filename = path.join(ROOT, 'src/lib/error-capture.ts');
+const captured: string[] = [];
+let zoneLookup: () => Promise<string> = async () => 'Asia/Jerusalem';
+/** A module served to require() from its cache, before anything loads the real one. */
+function fake(relative: string, exports: Record<string, unknown>): void {
+  const filename = path.join(ROOT, relative);
   const ModuleClass = Module as unknown as new (id: string) => Record<string, unknown>;
   const mod = new ModuleClass(filename);
-  Object.assign(mod, { filename, loaded: true, exports: { captureError: () => undefined, captureWarning: () => undefined, captureInfo: () => undefined } });
+  Object.assign(mod, { filename, loaded: true, exports });
   (Module as unknown as { _cache: Record<string, unknown> })._cache[filename] = mod;
 }
+fake('src/lib/error-capture.ts', { captureError: (_e: unknown, context: string) => void captured.push(context), captureWarning: () => undefined, captureInfo: () => undefined });
+fake('src/lib/timezone.ts', { resolveUserTimezone: () => zoneLookup() });
 /* eslint-disable @typescript-eslint/no-require-imports */
 const tpl = require('../src/services/messaging/whatsapp-template') as typeof import('../src/services/messaging/whatsapp-template');
 const { WhatsAppAdapter } = require('../src/services/messaging/whatsapp-adapter') as typeof import('../src/services/messaging/whatsapp-adapter');
@@ -38,6 +47,9 @@ async function check(name: string, fn: () => void | Promise<void>) {
   }
 }
 const show = (v: unknown) => JSON.stringify(v);
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message);
+}
 function assertSame(got: unknown, want: unknown, what: string): void {
   if (show(got) !== show(want)) throw new Error(`${what}: got ${show(got)}, want ${show(want)}`);
 }
@@ -49,22 +61,27 @@ globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
 }) as typeof fetch;
 
 async function main() {
-  await check('S1 the summary template: zehayom_summary_<lang>, the tap\'s command on its button, the day in the person\'s words', async () => {
-    const cases: [string, string, string, string][] = [
-      ['en', 'summary', '2026-12-21', 'Monday, December 21'],
-      ['en', 'summary tmrw', '2026-12-27', 'Sunday, December 27'],
-      ['he', 'summary', '2026-12-21', 'יום שני, 21 בדצמבר'],
-      ['he', 'summary tmrw', '2026-12-26', 'שבת, 26 בדצמבר'],
-      ['ru', 'summary', '2026-12-21', 'понедельник, 21 декабря'],
-      ['ru', 'summary', '2026-12-23', 'среду, 23 декабря'],
-      ['ru', 'summary tmrw', '2026-12-25', 'пятницу, 25 декабря'],
-      ['ru', 'summary', '2026-12-26', 'субботу, 26 декабря'],
-      ['ru', 'summary', '2027-01-03', 'воскресенье, 3 января'],
+  await check('S1 the summary template: zehayom_summary_<lang>, the day on its button, the day in the person\'s words', async () => {
+    const cases: [string, string, string][] = [
+      ['en', '2026-12-21', 'Monday, December 21,'],
+      ['en', '2026-12-27', 'Sunday, December 27,'],
+      ['he', '2026-12-21', 'יום שני, 21 בדצמבר,'],
+      ['he', '2026-12-26', 'שבת, 26 בדצמבר,'],
+      ['ru', '2026-12-21', 'понедельник, 21 декабря,'],
+      ['ru', '2026-12-23', 'среду, 23 декабря,'],
+      ['ru', '2026-12-25', 'пятницу, 25 декабря,'],
+      ['ru', '2026-12-26', 'субботу, 26 декабря,'],
+      ['ru', '2027-01-03', 'воскресенье, 3 января,'],
     ];
-    for (const [language, payload, day, words] of cases) {
-      assertSame(await tpl.buildWhatsAppSummaryTemplate(language, payload, day), { name: `zehayom_summary_${language}`, language, buttonPayload: payload, bodyParams: [words] }, `${language} ${day}`);
+    for (const [language, day, words] of cases) {
+      assertSame(await tpl.buildWhatsAppSummaryTemplate(language, day), { name: `zehayom_summary_${language}`, language, buttonPayload: `summary ${day}`, bodyParams: [words] }, `${language} ${day}`);
     }
-    assertSame(await tpl.buildWhatsAppSummaryTemplate('fr', 'summary', '2026-12-22'), { name: 'zehayom_summary_en', language: 'en', buttonPayload: 'summary', bodyParams: ['Tuesday, December 22'] }, 'another language');
+    assertSame(await tpl.buildWhatsAppSummaryTemplate('fr', '2026-12-22'), { name: 'zehayom_summary_en', language: 'en', buttonPayload: 'summary 2026-12-22', bodyParams: ['Tuesday, December 22,'] }, 'another language');
+    // The filled sentences, as people read them
+    const filled = async (language: string, day: string, body: string) => body.replace('{{1}}', (await tpl.buildWhatsAppSummaryTemplate(language, day)).bodyParams![0]);
+    assertSame(await filled('ru', '2026-12-23', 'сводка событий на {{1}} готова.'), 'сводка событий на среду, 23 декабря, готова.', 'the Russian sentence');
+    assertSame(await filled('he', '2026-12-26', 'סיכום היומן שלכם ל{{1}} מוכן.'), 'סיכום היומן שלכם לשבת, 26 בדצמבר, מוכן.', 'the Hebrew sentence');
+    assertSame(await filled('en', '2026-12-21', 'Your calendar summary for {{1}} is ready.'), 'Your calendar summary for Monday, December 21, is ready.', 'the English sentence');
   });
 
   await check('S2 the day is the person\'s today on their zone\'s clock, the next day for "summary tmrw"', () => {
@@ -98,6 +115,38 @@ async function main() {
   await check('S4 every other template stays famcal_notify_<lang>, with no body parameter', () => {
     assertSame(tpl.buildWhatsAppTemplate('ru', 'weather'), { name: 'famcal_notify_ru', language: 'ru', buttonPayload: 'weather' }, 'the weather template');
     assertSame(tpl.buildWhatsAppTemplate('de'), { name: 'famcal_notify_en', language: 'en' }, 'a notice in another language');
+  });
+
+  await check('S5 a tap makes the day its button names: tomorrow\'s summary when that is the tap\'s tomorrow, today\'s otherwise', () => {
+    const lateEvening = new Date('2026-12-20T22:30:00Z'); // 00:30 on the 21st in Jerusalem, 17:30 on the 20th in New York
+    const cases: [string, string, boolean][] = [
+      ['2026-12-22', 'Asia/Jerusalem', true], // the evening's "for Tuesday", tapped after midnight: still Tuesday
+      ['2026-12-21', 'Asia/Jerusalem', false], // the day itself: today's
+      ['2026-12-20', 'Asia/Jerusalem', false], // an old message: today's
+      ['2026-12-23', 'Asia/Jerusalem', false], // further ahead (never sent): today's
+      ['2026-12-21', 'America/New_York', true], // the same moment is the 20th in New York
+      ['2027-01-01', 'Asia/Jerusalem', false],
+    ];
+    for (const [day, zone, tomorrow] of cases) assertSame(tpl.summaryDayIsTomorrow(day, lateEvening, zone), tomorrow, `${day} in ${zone}`);
+    assertSame(tpl.summaryDayIsTomorrow('2027-01-01', new Date('2026-12-31T08:00:00Z'), 'Asia/Jerusalem'), true, 'tomorrow across the year');
+  });
+
+  await check('S6 the person\'s zone: the lookup\'s answer, or the default zone with one logged warning when it throws', async () => {
+    zoneLookup = async () => 'America/New_York';
+    assertSame(await tpl.summaryZone({ id: 77, location: '' }), 'America/New_York', 'the answer');
+    const lines: string[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+    zoneLookup = async () => { throw new Error('redis down (smoke)'); };
+    captured.length = 0;
+    try {
+      assertSame(await tpl.summaryZone({ id: 77, location: '' }), 'Asia/Jerusalem', 'the default zone');
+    } finally {
+      console.warn = warn;
+      zoneLookup = async () => 'Asia/Jerusalem';
+    }
+    assert(lines.length === 1 && lines[0].includes('user 77'), `the warning: ${show(lines)}`);
+    assertSame(captured, ['whatsapp-summary-zone'], 'the report');
   });
 
   const failed = results.filter((r) => !r.ok);

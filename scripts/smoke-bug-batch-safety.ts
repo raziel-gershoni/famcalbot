@@ -995,7 +995,9 @@ async function fix3() {
     addDelivery(12, 'telegram', { telegram: false, whatsapp: true });
     scheduled = [12];
     const result = await runBatch();
-    assertSame(templatesTo(WA_PHONE(12)).map(s => (s.options?.whatsappTemplate as Row).buttonPayload), ['summary'], 'the template');
+    // The summary template, its button the summary command with the day (smoke-bug-batch-commands pins which day)
+    const sentTemplates = templatesTo(WA_PHONE(12)).map(s => s.options?.whatsappTemplate as Row);
+    assert(sentTemplates.length === 1 && /^zehayom_summary_(en|he|ru)$/.test(String(sentTemplates[0].name)) && /^summary \d{4}-\d{2}-\d{2}$/.test(String(sentTemplates[0].buttonPayload)), `the template: ${show(sentTemplates)}`);
     assertSame(generated, [], 'the summary was generated');
     assertSame(usage, [], 'a summary was counted');
     assertSame(sentTo('telegram'), [], 'a Telegram send to a person with no Telegram');

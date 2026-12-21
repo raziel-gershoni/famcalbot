@@ -1953,7 +1953,7 @@
       "openSettings": "Открыть настройки"
     },
     "whatsapp": {
-      "summaryDay": "{weekday}, {date}",
+      "summaryDay": "{weekday}, {date},",
       "summaryWeekday": {
         "sun": "воскресенье",
         "mon": "понедельник",
