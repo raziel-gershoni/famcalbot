@@ -22,7 +22,6 @@ import { useTranslations } from 'next-intl';
 import { Link as LinkIcon } from 'lucide-react';
 import { readInitData } from '@/src/lib/read-init-data';
 import { formatDeviceDate, formatDeviceDayTime } from '@/src/lib/calendar-view/device-time';
-import { useTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { CopyField } from '@/components/app-ui/CopyField';
@@ -57,8 +56,6 @@ export default function PairClient({ userId, locale, initial }: Props) {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [unlinkOpen, setUnlinkOpen] = useState(false);
   const [unlinkFailed, setUnlinkFailed] = useState(false);
-  // A swipe down in the sheet must not minimize the app.
-  useTelegramVerticalSwipes(unlinkOpen);
 
   const unlinking = busy === 'unlink';
 

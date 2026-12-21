@@ -18,8 +18,9 @@
 //    theme params where one fits (resolved with every param set); the contrast floor on
 //    the fallbacks, with and without color-mix (4.5:1 for text, 3:1 for the marks that
 //    tell the viewer's items from the partner's);
-//  - HomeErrorBoundary: a chunk-load error lets Telegram's BackButton and vertical swipes
-//    go before its one reload (releaseTelegramControls), and its card turns swipes back on.
+//  - HomeErrorBoundary: a chunk-load error lets Telegram's BackButton go before its one
+//    reload (releaseTelegramControls), and neither it nor its card makes a swipe call
+//    (swipe-down stays off on every screen: owner 2026-12-21).
 // React must log no warning. No network, no DB, no Redis.
 //
 // Run with the fake env from the task brief (no dotenv), under two clocks:
@@ -444,7 +445,7 @@ async function main() {
     assert(low.length === 0, `under the floor: ${show(low)}`);
   });
 
-  await check('#10 HomeErrorBoundary: a chunk-load error lets Telegram\'s controls go before its one reload (offClick of the live handler, hide(), then enableVerticalSwipes()), and its card hides the BackButton and turns swipes back on', () => {
+  await check('#10 HomeErrorBoundary: a chunk-load error lets Telegram\'s BackButton go before its one reload (offClick of the live handler, then hide()), and its card hides the BackButton; no swipe call anywhere (swipe-down stays off: owner 2026-12-21)', () => {
     installWindow();
     const calls: string[] = [];
     const savedLocation = fakeWindow.location;
@@ -468,9 +469,9 @@ async function main() {
       const steps = controls();
       const reload = steps.indexOf('location.reload()');
       assert(reload >= 0 && steps.filter((c) => c === 'location.reload()').length === 1, `one reload: ${show(steps)}`);
-      assert(show(steps.slice(0, reload)) === show(['BackButton.offClick(fn1)', 'BackButton.hide()', 'enableVerticalSwipes()']), `before the reload: ${show(steps)}`);
+      assert(show(steps.slice(0, reload)) === show(['BackButton.offClick(fn1)', 'BackButton.hide()']), `before the reload: ${show(steps)}`);
       const card = steps.slice(reload + 1);
-      assert(card.includes('BackButton.hide()') && card.includes('enableVerticalSwipes()') && !card.includes('disableVerticalSwipes()'), `the card: ${show(card)}`);
+      assert(card.includes('BackButton.hide()') && !card.some((c) => /VerticalSwipes/.test(c)), `the card: ${show(card)}`);
       assert(fakeWindow.sessionStorage.getItem(CHUNK_RELOAD_KEY) !== null, 'the reload guard is set');
       assert(appLogs.some((l) => l.startsWith('[calendar-home] The home failed to render')), `logged: ${show(appLogs)}`);
     } finally {

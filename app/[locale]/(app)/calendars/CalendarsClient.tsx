@@ -29,7 +29,7 @@ import { Plus } from 'lucide-react';
 import { initDataHeaders, readInitData } from '@/src/lib/read-init-data';
 import { CALENDAR_PALETTE, displayColours } from '@/src/lib/calendar-colours';
 import type { GoogleState } from '@/src/lib/google-state';
-import { isInTelegram, openExternalLink, useTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
+import { isInTelegram, openExternalLink } from '@/src/lib/telegram-ui';
 import { startVisiblePoll } from '@/src/lib/visibility-timers';
 import { sessionEndedKey, signInAgain } from '@/src/lib/sign-in-again';
 import { AppScreen } from '@/components/app-ui/AppScreen';
@@ -168,8 +168,6 @@ export default function CalendarsClient(props: Props) {
   const [busy, setBusy] = useState<Busy | null>(null);
   /** The same as `busy`, readable in the handler that runs right after another (two taps in one frame). */
   const running = useRef(false);
-  // A swipe down in a sheet must not minimize the app.
-  useTelegramVerticalSwipes(sheet !== null);
 
   // The colours as drawn on every screen (displayColours): a FamCal calendar too close to
   // another is shifted here too. The saved colour, and the picker below, stay as saved.

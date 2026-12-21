@@ -52,7 +52,6 @@ import { planStatusWords } from '@/src/lib/plan-status-words';
 import type { PlanId } from '@/src/config/plans';
 import { readInitData } from '@/src/lib/read-init-data';
 import type { PushPageProps } from '@/src/lib/web-push-props';
-import { useTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
 import { connectButtonKey, connectLineKey, useTelegramConnect } from '@/src/lib/telegram-connect-client';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { DayChips, type DayChip } from '@/components/app-ui/DayChips';
@@ -211,8 +210,6 @@ export default function SettingsClient({ userId, currentSettings, weekStart, rem
   const [locationDraft, setLocationDraft] = useState('');
   const [signInClose, setSignInClose] = useState<(() => void) | null>(null);
   const [deleteClose, setDeleteClose] = useState<(() => void) | null>(null);
-  // A wheel dragged down in a sheet must not minimize the app.
-  useTelegramVerticalSwipes(timeOpen || locationOpen || signInClose !== null || deleteClose !== null);
 
   // The check of a changed place. Save waits for it; a later edit makes an earlier answer stale.
   const [locationChecking, setLocationChecking] = useState(false);

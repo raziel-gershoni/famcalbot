@@ -10,7 +10,7 @@
 //    the copy button says Copied;
 //  - P3 unlinking: the row opens a sheet and window.confirm is never called; Telegram's Back closes the sheet, and does
 //    nothing while the unlink works (so do Escape, the scrim and Cancel); a 500 keeps the sheet open with the error; an OK
-//    answer shows the not-paired view; the sheet locks Telegram's swipe down while it is open;
+//    answer shows the not-paired view; the screen makes no swipe call (swipe-down stays off: owner 2026-12-21);
 //  - P4 the requests are the ones the screen has always sent: the same URLs, methods and the { initData } body;
 //  - P5 Back: AppScreen is the only BackButton caller; with no sheet it returns to the calendar, from Telegram's button and
 //    from the header's own in a browser;
@@ -386,9 +386,9 @@ async function main() {
       const w = (key: string, args?: Row) => word(locale, key, 'pair', args);
       const o = open(locale, propsOf(locale, 'paired'), { version: '7.7' });
       const back = () => act(() => void (o.tg as Row).backHandlers[0]());
-      const swipes = () => o.calls.filter((c) => /VerticalSwipes/.test(c)).at(-1);
+      const swipes = () => o.calls.filter((c) => /VerticalSwipes/.test(c)).length;
       try {
-        assert(dialogs(o.m).length === 0 && swipes() === 'enableVerticalSwipes()', `${locale}: no sheet at the start, swipes ${swipes()}`);
+        assert(dialogs(o.m).length === 0 && swipes() === 0, `${locale}: no sheet at the start, swipe calls ${swipes()}`);
         o.m.click(unlinkRowOf(o.m, locale) as FakeElement);
         const sheet = dialogs(o.m)[0];
         assert(sheet && sheet.getAttribute('aria-label') === w('unlinkTitle', { name }), `${locale}: the sheet's name: ${sheet?.getAttribute('aria-label')}`);
@@ -396,10 +396,10 @@ async function main() {
         const heading = inSheet(o.m, (e) => e.localName === 'h2');
         assert(heading && classes(heading).includes('ch-sheet-heading') && flat(heading) === w('unlinkTitle', { name }), `${locale}: the heading`);
         assert(confirms === 0 && unlinks().length === 0, `${locale}: window.confirm was called (${confirms}) or a request went out`);
-        assert(swipes() === 'disableVerticalSwipes()', `${locale}: the open sheet locks the swipe, last call ${swipes()}`);
+        assert(swipes() === 0, `${locale}: the open sheet makes no swipe call: ${swipes()}`);
         // Back closes only the sheet
         back();
-        assert(dialogs(o.m).length === 0 && pushes.length === 0 && swipes() === 'enableVerticalSwipes()', `${locale}: Back with the sheet open: ${dialogs(o.m).length} dialog(s), pushes ${show(pushes)}, swipes ${swipes()}`);
+        assert(dialogs(o.m).length === 0 && pushes.length === 0 && swipes() === 0, `${locale}: Back with the sheet open: ${dialogs(o.m).length} dialog(s), pushes ${show(pushes)}, swipes ${swipes()}`);
         // Cancel closes it too; the sheet comes back clean
         o.m.click(unlinkRowOf(o.m, locale) as FakeElement);
         o.m.click(cancelOf(o.m) as FakeElement);
@@ -443,7 +443,7 @@ async function main() {
         world.unlink = () => json({ success: true, partnerUserId: 2 });
         o.m.click(confirmOf(o.m) as FakeElement);
         await settle();
-        assert(dialogs(o.m).length === 0 && swipes() === 'enableVerticalSwipes()', `${locale}: the sheet is still open after OK`);
+        assert(dialogs(o.m).length === 0 && swipes() === 0, `${locale}: the sheet is still open after OK, or a swipe call`);
         const now = page(o.m);
         assert(now.includes(w('notPairedSubtitle')) && !!generateOf(o.m, locale) && !now.includes(name) && !unlinkRowOf(o.m, locale), `${locale}: the not-paired view: ${now}`);
         assert(confirms === 0, `${locale}: window.confirm was called`);

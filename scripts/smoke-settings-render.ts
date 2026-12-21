@@ -768,21 +768,21 @@ async function main() {
     reset();
     const o = open('en', propsOf(), { version: '7.7' });
     const back = () => act(() => void (o.tg as Row).backHandlers[0]());
-    // A sheet that is open locks Telegram's swipe down; closing it lets it go
-    const swipes = () => o.calls.filter((c) => /VerticalSwipes/.test(c)).at(-1);
+    // No sheet touches Telegram's swipe down (off on every screen, set once by startTelegramView: owner 2026-12-21)
+    const swipes = () => o.calls.filter((c) => /VerticalSwipes/.test(c)).length;
     try {
       assert((o.tg as Row).backHandlers.length === 1, `one BackButton handler: ${(o.tg as Row).backHandlers.length}`);
-      assert(swipes() === 'enableVerticalSwipes()', `swipes at the start: ${swipes()}`);
+      assert(swipes() === 0, `swipe calls at the start: ${swipes()}`);
       // The reminder time sheet
       o.m.click(rowOf(o.m, word('en', 'reminderTime')) as FakeElement);
-      assert(dialogs(o.m).length === 1 && swipes() === 'disableVerticalSwipes()', `the time sheet opens, swipes ${swipes()}`);
+      assert(dialogs(o.m).length === 1 && swipes() === 0, `the time sheet opens, swipe calls ${swipes()}`);
       back();
-      assert(dialogs(o.m).length === 0 && pushes.length === 0 && swipes() === 'enableVerticalSwipes()', `Back closes the time sheet only: ${dialogs(o.m).length} dialog(s), ${show(pushes)}, swipes ${swipes()}`);
+      assert(dialogs(o.m).length === 0 && pushes.length === 0 && swipes() === 0, `Back closes the time sheet only: ${dialogs(o.m).length} dialog(s), ${show(pushes)}, swipes ${swipes()}`);
       // The location sheet
       o.m.click(rowOf(o.m, word('en', 'location.label')) as FakeElement);
-      assert(dialogs(o.m).length === 1 && swipes() === 'disableVerticalSwipes()', `the location sheet opens, swipes ${swipes()}`);
+      assert(dialogs(o.m).length === 1 && swipes() === 0, `the location sheet opens, swipe calls ${swipes()}`);
       back();
-      assert(dialogs(o.m).length === 0 && pushes.length === 0 && swipes() === 'enableVerticalSwipes()', `Back closes the location sheet only: ${show(pushes)}, swipes ${swipes()}`);
+      assert(dialogs(o.m).length === 0 && pushes.length === 0 && swipes() === 0, `Back closes the location sheet only: ${show(pushes)}, swipes ${swipes()}`);
       // None open: the calendar, in the saved language (a language picked and not saved does not count)
       o.m.change(selectOf(o.m, word('en', 'language.label')) as FakeElement, 'ru');
       back();

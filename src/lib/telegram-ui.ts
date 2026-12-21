@@ -1,6 +1,7 @@
 /**
- * The Telegram Mini App calls the calendar home makes (spec §7.1 Look, §7.6; the vertical
- * swipes follow Plan E Ruling 9). Every SDK call is gated with isVersionAtLeast and
+ * The Telegram Mini App calls the calendar home makes (spec §7.1 Look, §7.6), and every
+ * page's start (startTelegramView: swipe-down off, fullscreen on a phone; spec
+ * 2026-12-21-fullscreen-no-swipe). Every SDK call is gated with isVersionAtLeast and
  * wrapped in try/catch, so a 6.0 client, a plain browser (the SDK defines Telegram.WebApp
  * there too, at version 6.0) or a method that throws never breaks the page; in a browser
  * the in-page buttons do the same jobs.
@@ -134,52 +135,19 @@ export function releaseTelegramBackButton(): void {
   tgCall(BACK_BUTTON, 'BackButton.hide', (tg) => tg.BackButton.hide());
 }
 
-/** enableVerticalSwipes() or disableVerticalSwipes() on a 7.7+ client; a throw is logged. */
-function setVerticalSwipes(enabled: boolean): void {
-  if (enabled) tgCall(VERTICAL_SWIPES, 'enableVerticalSwipes', (tg) => tg.enableVerticalSwipes());
-  else tgCall(VERTICAL_SWIPES, 'disableVerticalSwipes', (tg) => tg.disableVerticalSwipes());
+/** Telegram's swipe-down off on a 7.7+ client (never on again, never read: isVerticalSwipesEnabled is wrong after a reload); a throw is logged. */
+function disableVerticalSwipes(): void {
+  tgCall(VERTICAL_SWIPES, 'disableVerticalSwipes', (tg) => tg.disableVerticalSwipes());
 }
 
 /**
- * Telegram's swipe down to minimize or close (Bot API 7.7+; spec §7.6, Plan E Ruling 9):
- * off while `locked`, on otherwise. The home locks it while the Month shows browse, where
- * a drag down at the top would take the app away instead of scrolling the months.
- * - Each change of `locked` makes one call: disableVerticalSwipes() when it locks,
- *   enableVerticalSwipes() when it unlocks. A re-render with the same value makes none.
- * - On mount it makes the call for its `locked`, so an unlocked mount enables: a reload
- *   can leave swipes off.
- * - On unmount it enables.
- * - It only sets, never reads isVerticalSwipesEnabled, which is wrong after a reload.
- * One mounted component owns it at a time (the home's container, or the error card in its
- * place): another one's unmount would turn swipes back on under the first one's lock.
- */
-export function useTelegramVerticalSwipes(locked: boolean): void {
-  useEffect(() => {
-    setVerticalSwipes(!locked);
-  }, [locked]);
-
-  useEffect(() => () => setVerticalSwipes(true), []);
-}
-
-/**
- * Lets Telegram's controls go at once, outside React, before a page reload (spec §5: a
- * chunk-load error): releaseTelegramBackButton(), then
- * enableVerticalSwipes(). A reload runs no React cleanup, and the client can keep both
- * across it, so the page after it could otherwise show a back button that does nothing,
- * or keep swipes off where nothing locks them.
+ * Lets Telegram's BackButton go at once, outside React, before a page reload (spec §5: a
+ * chunk-load error): a reload runs no React cleanup and the client keeps the button, so
+ * the page after it could otherwise show a back button that does nothing. Swipe-down needs
+ * nothing here: it stays off, and the next page's start turns it off again.
  */
 export function releaseTelegramControls(): void {
   releaseTelegramBackButton();
-  setVerticalSwipes(true);
-}
-
-/**
- * Swipe-to-close back on, for the pages that never lock it: PageGate calls this at start,
- * because a reload keeps the client's setting and a page that locked it (the home's Month
- * browse) may be the one before it. The home locks again when it shows Month.
- */
-export function enableTelegramVerticalSwipes(): void {
-  setVerticalSwipes(true);
 }
 
 /** The platforms Telegram calls a phone (iPad included): fullscreen is asked there only (owner 2026-12-21). */
@@ -249,7 +217,7 @@ export function startTelegramView(): void {
       console.warn(`[telegram-ui] ${what} failed:`, err);
     }
   }
-  setVerticalSwipes(false);
+  disableVerticalSwipes();
   requestPhoneFullscreen(tg);
 }
 

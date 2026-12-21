@@ -1084,12 +1084,12 @@ async function main() {
     const o = await open('en', {}, TELEGRAM);
     try {
       assert(!buttonsOf(o.m.container).some((b) => b.getAttribute('aria-label') === ui('en', 'back')), 'an in-page back inside Telegram 7.7');
-      const swipes = () => o.tgCalls.filter((c) => /VerticalSwipes/.test(c)).at(-1);
-      assert(swipes() === 'enableVerticalSwipes()', `swipes ${swipes()}`);
+      const swipes = () => o.tgCalls.filter((c) => /VerticalSwipes/.test(c)).length;
+      assert(swipes() === 0, `swipe calls ${swipes()}`);
       await openRow(o, 'Dana');
-      assert(swipes() === 'disableVerticalSwipes()', `a sheet open: ${swipes()}`);
+      assert(swipes() === 0, `a sheet open makes no swipe call: ${swipes()}`);
       await back(o);
-      assert(!sheetOf(o.m) && pushes.length === 0 && swipes() === 'enableVerticalSwipes()', 'Back with the sheet open');
+      assert(!sheetOf(o.m) && pushes.length === 0 && swipes() === 0, 'Back with the sheet open');
       o.m.click(notesRow(o.m));
       await settle();
       await back(o);
@@ -1665,12 +1665,12 @@ async function main() {
         await hold(json({ success: true }));
         await settle();
         // Disconnect: its sheet, which Back closes without leaving the page
-        const swipes = () => o.tgCalls.filter((c) => /VerticalSwipes/.test(c)).at(-1);
+        const swipes = () => o.tgCalls.filter((c) => /VerticalSwipes/.test(c)).length;
         o.m.click(mustButton(o.m.container, gdw(locale, 'button')));
         await settle();
-        assert(sheetOf(o.m) && flat(sheetOf(o.m) as FakeNode).includes(gdw(locale, 'confirmTitle')) && swipes() === 'disableVerticalSwipes()', `${locale}: the disconnect sheet, swipes ${swipes()}`);
+        assert(sheetOf(o.m) && flat(sheetOf(o.m) as FakeNode).includes(gdw(locale, 'confirmTitle')) && swipes() === 0, `${locale}: the disconnect sheet, swipe calls ${swipes()}`);
         await back(o);
-        assert(!sheetOf(o.m) && pushes.length === 0 && swipes() === 'enableVerticalSwipes()', `${locale}: Back with the disconnect sheet open: ${show(pushes)}, swipes ${swipes()}`);
+        assert(!sheetOf(o.m) && pushes.length === 0 && swipes() === 0, `${locale}: Back with the disconnect sheet open: ${show(pushes)}, swipes ${swipes()}`);
         // Confirm: the request, the result, and Done goes to Calendars
         o.m.click(mustButton(o.m.container, gdw(locale, 'button')));
         await settle();

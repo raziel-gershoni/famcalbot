@@ -61,8 +61,8 @@
 // and above the banners, its tab kept for the session, and the header and tab bar never
 // sticking; the Month opening on today's month with today selected and its list; its
 // windows, a month's own days, at most 2 in flight and each asked once, the selected day's
-// month among them however far the pane is; Telegram's swipes off on the whole Month tab on
-// a 7.7 client and never touched on a 7.0 one; the split's handle, kept on the device (v2,
+// month among them however far the pane is; Telegram's swipes never touched by the home
+// (startTelegramView turns them off once at a page's start: owner 2026-12-21); the split's handle, kept on the device (v2,
 // v1 mapped once), with no BackButton, and the item sheet over the list closing first; the
 // wide layout side by side; the foreground and Refresh asking the Month's windows; a failed
 // month's Retry; midnight on the Month; the tab bar for a Google user with no token; only
@@ -3130,7 +3130,7 @@ async function main() {
     }
   });
 
-  await check('#45 the Month opens on today\'s month with today selected and its list (spec §3: a new visit selects today): placeholders and swipes off before the first answer; then the pane at October at once (its index × the collapsed split\'s height, no animated scroll), today\'s square current and pressed, "Today · Thursday, 15 October" over its rows, the handle collapsed, no Today button; its windows are a month\'s own days ([2026-10-01, 2026-11-01) first), at most 2 in flight, each asked once; a month coming into view is asked at once', async () => {
+  await check('#45 the Month opens on today\'s month with today selected and its list (spec §3: a new visit selects today): placeholders (and no swipe call) before the first answer; then the pane at October at once (its index × the collapsed split\'s height, no animated scroll), today\'s square current and pressed, "Today · Thursday, 15 October" over its rows, the handle collapsed, no Today button; its windows are a month\'s own days ([2026-10-01, 2026-11-01) first), at most 2 in flight, each asked once; a month coming into view is asked at once', async () => {
     resetHome();
     fakeWindow.sessionStorage.setItem(homeViewKey(5550001), 'split');
     const tg = fakeTelegramHome({ version: '7.7' });
@@ -3155,7 +3155,7 @@ async function main() {
     try {
       assertHas(m.text(), ['Loading your calendar…'], 'before the first answer: the Month\'s placeholders');
       assert(!monthShown(m) && !/class="ch-sq/.test(m.html()), 'no squares, so no free-looking day, before the facts');
-      assert(show(swipeCalls(tg.calls)) === show(['disableVerticalSwipes()']), `swipes off while the Month loads: ${show(swipeCalls(tg.calls))}`);
+      assert(show(swipeCalls(tg.calls)) === show([]), `the home makes no swipe call while the Month loads: ${show(swipeCalls(tg.calls))}`);
       await React.act(async () => first(answerFor({ query: new URLSearchParams() } as FetchCall, { items: WEEK })));
       await settle();
       assert(monthShown(m), 'the Month tab, kept for the session, opens');
@@ -3197,7 +3197,7 @@ async function main() {
     }
   });
 
-  await check('#46 swipes (spec §1; owner 2026-12-06): on a 7.7 client they go off whenever the upright region shows (the Agenda step from the mount, the split, grown, a tap while grown) and on a wide Month, on only on a wide Agenda (the page scrolls) and after unmount, enabled on mount, isVerticalSwipesEnabled never read; a 7.0 client gets no swipe call', async () => {
+  await check('#46 swipes (owner 2026-12-21: off on every screen, set once by startTelegramView): the home makes no swipe call in any state, on a 7.7 client or a 7.0 one (the Agenda step from the mount, the split, grown, a tap while grown, wide, the wide Agenda, the wide Month, the Agenda step and the Month again, unmount), and isVerticalSwipesEnabled is never read', async () => {
     for (const version of ['7.7', '7.0']) {
       resetHome();
       const tg = fakeTelegramHome({ version });
@@ -3244,10 +3244,7 @@ async function main() {
         fakeWindow.Telegram = undefined;
       }
       step(); // unmount
-      const want =
-        version === '7.7'
-          ? [['disableVerticalSwipes()'], [], [], [], [], ['enableVerticalSwipes()'], ['disableVerticalSwipes()'], [], [], ['enableVerticalSwipes()']]
-          : [[], [], [], [], [], [], [], [], [], []];
+      const want = [[], [], [], [], [], [], [], [], [], []];
       assert(show(steps) === show(want), `${version}: ${show(steps)}`);
       assert(reads === 0, `${version}: isVerticalSwipesEnabled was read ${reads} times`);
     }
@@ -4010,7 +4007,7 @@ async function main() {
       assert(m.html().includes('data-banner="reconnect"') && m.text().includes('Your Google connection expired'), 'the Reconnect banner, with no Google answer asking for it');
       assert(ranges().length > 0 && ranges().every((r) => r.startsWith('famcal ')), `FamCal alone is asked, the Month\'s windows too: ${show(ranges())}`);
       assert(fakeWindow.sessionStorage.getItem(homeViewKey(5550002)) === 'split', 'the stored view is kept');
-      assert(swipeCalls(tg.calls).includes('disableVerticalSwipes()'), `the Month turns swipes off as for any home: ${show(swipeCalls(tg.calls))}`);
+      assert(swipeCalls(tg.calls).length === 0, `the home makes no swipe call: ${show(swipeCalls(tg.calls))}`);
       m.click(byData(m.container, 'banner', 'reconnect'));
       assert(show(pushes) === show(['/refresh-token?user_id=5550002']), `Reconnect opens the token page: ${show(pushes)}`);
     } finally {
@@ -4287,7 +4284,7 @@ async function main() {
     assert(show(lintCss(HOME_SHELL_CSS)) === '[]', `lint: ${show(lintCss(HOME_SHELL_CSS))}`);
   });
 
-  await check('#57 a tab switch and back, wide (spec §7.1, §7.6): the Agenda leaves the BackButton hidden and turns swipes on; back on the Month the pane opens on the month that was in view and the selected day is kept, with swipes off again and no BackButton', async () => {
+  await check('#57 a tab switch and back, wide (spec §7.1, §7.6): the Agenda leaves the BackButton hidden; back on the Month the pane opens on the month that was in view and the selected day is kept, with no BackButton; no swipe call either way', async () => {
     resetHome();
     media.set(WIDE_QUERY, true); // the buttons are a wide screen's (owner 2026-12-06)
     const tg = fakeTelegramHome({ version: '7.7' });
@@ -4304,12 +4301,12 @@ async function main() {
       await showAgenda(m);
       await settle();
       assert(backCalls(tg.calls).length === 0 && tg.backHandlers() === 0, `the Agenda: ${show(backCalls(tg.calls))}`);
-      assert(show(swipeCalls(tg.calls)) === show(['enableVerticalSwipes()']), `swipes on: ${show(swipeCalls(tg.calls))}`);
+      assert(show(swipeCalls(tg.calls)) === show([]), `no swipe call on the Agenda: ${show(swipeCalls(tg.calls))}`);
       tg.calls.length = 0;
       await openMonth(m);
       assert(scroller(m).scrollTop === shownMonths(m).indexOf('2027-01') * scroller(m).clientHeight && barMonth(m) === 'January 2027', `back on January: ${barMonth(m)} at ${scroller(m).scrollTop}`);
       assert(listDay(m)?.startsWith('Tuesday, 20 October') && todayButton(m) !== null, `the 20th still selected: ${listDay(m)}`);
-      assert(show(swipeCalls(tg.calls)) === show(['disableVerticalSwipes()']) && backCalls(tg.calls).length === 0, `swipes off, no BackButton: ${show(tg.calls)}`);
+      assert(show(swipeCalls(tg.calls)) === show([]) && backCalls(tg.calls).length === 0, `no swipe call, no BackButton: ${show(tg.calls)}`);
     } finally {
       m.unmount();
       fakeWindow.Telegram = undefined;
@@ -5821,7 +5818,7 @@ async function main() {
     }
   });
 
-  await check('#d2 a drop on another day: the item leaves the selected day at once, the editor\'s PATCH goes out (its info read first, the start shifted, the same body), then the source is asked again; the bar says where, with Undo; swipes stay locked while it is lifted and after (the Month locks them); every square takes a drop, the small ones too; haptics', async () => {
+  await check('#d2 a drop on another day: the item leaves the selected day at once, the editor\'s PATCH goes out (its info read first, the start shifted, the same body), then the source is asked again; the bar says where, with Undo; no swipe call while it is lifted or after; every square takes a drop, the small ones too; haptics', async () => {
     let moved = 0;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -5834,11 +5831,11 @@ async function main() {
     });
     try {
       assert(dgRowTitles(m).some((t) => t.includes('Dentist')), 'listed on the selected day');
-      assert(swipeCalls(tg.calls).at(-1) === 'disableVerticalSwipes()', `the Month locks the swipes: ${swipeCalls(tg.calls)}`);
+      assert(swipeCalls(tg.calls).length === 0, `the home makes no swipe call: ${swipeCalls(tg.calls)}`);
       const before = swipeCalls(tg.calls).length;
       await dgLift(m, DENTIST, TODAY);
       assert(tg.calls.includes('haptic(impact medium)'), 'a medium impact on the lift');
-      assert(swipeCalls(tg.calls).length === before, `still locked, no new call: ${swipeCalls(tg.calls).slice(before)}`);
+      assert(swipeCalls(tg.calls).length === before, `a lift makes no swipe call: ${swipeCalls(tg.calls).slice(before)}`);
       // Every day square is a drop target while lifted: the small ones (dots) too, each with its own node.
       assert(byClass(byData(m.container, 'month', '2026-10'), 'ch-sq-grid')[0]?.className === 'ch-sq-grid is-small', 'small squares');
       const target = dgTargets(m).get(dgDay(day(2)));
@@ -5856,7 +5853,7 @@ async function main() {
       assert(DRAG_CSS.includes('.ch-drag-overlay {\n  pointer-events: none;'), 'the wrapper takes no pointer events in CSS either');
       await React.act(async () => dgDnd(m).onDragEnd({ over: { id: dgDay(day(2)) } }));
       await settle();
-      assert(swipeCalls(tg.calls).length === before, `swipes stay off at the drop: ${swipeCalls(tg.calls).slice(before)}`);
+      assert(swipeCalls(tg.calls).length === before, `a drop makes no swipe call: ${swipeCalls(tg.calls).slice(before)}`);
       assert(dgDnd(m).autoScroll === false, 'no auto-scroll once dropped');
       // The PATCH is in flight: the item has left the selected day and stands on the target, pending.
       assert(!dgRowTitles(m).some((t) => t.includes('Dentist')), `still on the selected day: ${dgRowTitles(m)}`);
@@ -6041,7 +6038,7 @@ async function main() {
     }
   });
 
-  await check('#d7 the BackButton cancels a lift (Escape, the library\'s own cancel, and nothing dropped), shown while lifted (the Month shows none otherwise); a tab switch while lifted lets the swipe lock go', async () => {
+  await check('#d7 the BackButton cancels a lift (Escape, the library\'s own cancel, and nothing dropped), shown while lifted (the Month shows none otherwise); a tab switch while lifted lets the lift go with no swipe call', async () => {
     const { m, tg } = await editingHome('en', { item: () => ok200(dgDentistInfo(0)) }, {}, dgWeek());
     try {
       await openMonth(m);
@@ -6057,12 +6054,12 @@ async function main() {
       await React.act(async () => dgDnd(m).onDragCancel());
       assert(backCalls(tg.calls).at(-1) === 'BackButton.hide()', 'hidden again');
       // To the Agenda step while lifted (owner 2026-12-06): the Month goes and the lift with it; the BackButton hides, and
-      // the swipes stay locked (the Agenda step scrolls inside the region, so they are off there too).
+      // no swipe call is made (swipe-down stays off on every screen: owner 2026-12-21).
       await dgLift(m, DENTIST, TODAY);
       tg.calls.length = 0;
       await showAgenda(m);
       await settle();
-      assert(!swipeCalls(tg.calls).includes('enableVerticalSwipes()') && backCalls(tg.calls).at(-1) === 'BackButton.hide()', `after the step to the Agenda: ${show(swipeCalls(tg.calls))}, ${backCalls(tg.calls).at(-1)}`);
+      assert(swipeCalls(tg.calls).length === 0 && backCalls(tg.calls).at(-1) === 'BackButton.hide()', `after the step to the Agenda: ${show(swipeCalls(tg.calls))}, ${backCalls(tg.calls).at(-1)}`);
     } finally {
       m.unmount();
     }
@@ -9548,10 +9545,10 @@ async function main() {
   const swipeLog = (tg: { calls: string[] }) => tg.calls.filter((c) => /VerticalSwipes/.test(c));
   const editorSheetName = (m: Home) => topDialog(m).getAttribute('aria-label');
 
-  await check('P1 a date pill opens the date sheet on the chosen day (focus on it, a grid with one tab stop); Escape and Telegram\'s Back close the sheet before the editor; swipes are off while it is open and on after; a pick closes it, sets the day and ticks', async () => {
+  await check('P1 a date pill opens the date sheet on the chosen day (focus on it, a grid with one tab stop); Escape and Telegram\'s Back close the sheet before the editor; no swipe call, open or closed; a pick closes it, sets the day and ticks', async () => {
     const tg = fakeTelegramHome({ version: '8.0' });
     resetHome();
-    media.set(WIDE_QUERY, true); // a wide Agenda: swipes on there, so the sheet's lock shows
+    media.set(WIDE_QUERY, true); // a wide Agenda, where the page scrolls: still no swipe call
     fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
     serveEditingWith();
@@ -9568,7 +9565,7 @@ async function main() {
       await clickEl(pill);
       await settle();
       assert(editorSheetName(m) === 'Start date', `the date sheet: ${editorSheetName(m)}`);
-      assert(swipeLog(tg).at(-1) === 'disableVerticalSwipes()' && swipeLog(tg).length > before, `swipes off while open: ${show(swipeLog(tg))}`);
+      assert(swipeLog(tg).length === before && before === 0, `no swipe call while open: ${show(swipeLog(tg))}`);
       const grid = byRole(topDialog(m), 'grid');
       assert(grid.length === 1 && cellsOf(m).length === 31, `one grid of October's 31 days: ${cellsOf(m).length}`);
       const chosen = cellsOf(m).filter((e) => e.getAttribute('aria-selected') === 'true');
@@ -9580,7 +9577,7 @@ async function main() {
       m.key(topDialog(m), 'Escape');
       await settle();
       assert(editorSheetName(m) === 'New', `Escape closed only the sheet: ${editorSheetName(m)}`);
-      assert(swipeLog(tg).at(-1) === 'enableVerticalSwipes()', `swipes on again: ${show(swipeLog(tg))}`);
+      assert(swipeLog(tg).length === 0, `no swipe call after: ${show(swipeLog(tg))}`);
       assert(fakeDocument.activeElement !== null && (fakeDocument.activeElement as Fake).getAttribute('data-pill') === 'date', 'focus is back on the pill');
       // Telegram's Back: the sheet first, then the editor.
       await clickEl(inDialog(m, 'Start date'));
@@ -9770,14 +9767,14 @@ async function main() {
   const SHEET_TG = async (locale: Locale = 'en') => {
     const tg = fakeTelegramHome({ version: '8.0' });
     resetHome();
-    // A wide Agenda: the page scrolls there, so the swipes are on and a sheet's lock shows (upright they are always off).
+    // A wide Agenda, where the page scrolls: a sheet makes no swipe call there either (swipe-down is off on every screen).
     media.set(WIDE_QUERY, true);
     fakeWindow.Telegram = { WebApp: tg.webApp };
     answerFetch = (c) => answerFor(c, { items: WEEK });
     return { tg, mount: () => mountHome(locale, {}, fakeClock('2026-10-15T07:00:00Z')) };
   };
 
-  await check('S1 the Repeat row opens the Repeat sheet over the editor (swipes off while it is open): the summary is the row\'s value; Never shows the frequency card alone; Weekly adds "Every [-] N [+] weeks" (44px buttons, clamped 1..99) and the week\'s chips in the week-start order with the start\'s day on and disabled (with its reason as text); Done applies and closes, and the body sends the spec', async () => {
+  await check('S1 the Repeat row opens the Repeat sheet over the editor (no swipe call while it is open): the summary is the row\'s value; Never shows the frequency card alone; Weekly adds "Every [-] N [+] weeks" (44px buttons, clamped 1..99) and the week\'s chips in the week-start order with the start\'s day on and disabled (with its reason as text); Done applies and closes, and the body sends the spec', async () => {
     const { tg, mount } = await SHEET_TG();
     serveEditingWith({ write: () => ok200({ status: 'ok', key: 'famcal|new' }) });
     const m = await mount();
@@ -9787,7 +9784,7 @@ async function main() {
       assert(repeatShown(m) === 'Never' && repeatRow(m).getAttribute('aria-haspopup') === 'dialog', 'the row is a button showing Never');
       const before = swipeLog(tg).length;
       await openRepeat(m);
-      assert(swipeLog(tg).at(-1) === 'disableVerticalSwipes()' && swipeLog(tg).length > before, `swipes off while the sheet is open: ${show(swipeLog(tg))}`);
+      assert(swipeLog(tg).length === before && before === 0, `no swipe call while the sheet is open: ${show(swipeLog(tg))}`);
       assert(summaryOf(m) === 'Never', `the summary: ${summaryOf(m)}`);
       assert(show(freqTexts(m)) === show(['Never', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'Every year on the Hebrew date']), 'the frequencies');
       assert(radiosOf(m, 'How often')[0].getAttribute('aria-checked') === 'true' && stepValues(m).length === 0 && chipsOf(m).length === 0, 'Never: the frequency card alone');
@@ -9821,7 +9818,7 @@ async function main() {
       assert(show(elements(m.container).filter((e) => e.className.includes('ch-save')).length) !== '0', 'the editor is still behind');
       await sheetDone(m);
       assert(editorSheetName(m) === 'New' && repeatShown(m) === 'Every 2 weeks on Sun and Thu', `the row after Done: ${show(repeatShown(m))}`);
-      assert(swipeLog(tg).at(-1) === 'enableVerticalSwipes()', 'swipes on again');
+      assert(swipeLog(tg).length === 0, 'no swipe call after');
       await typeInto(inDialog(m, 'Title'), 'Pool');
       m.click(saveButton(m));
       await settle();
@@ -9843,7 +9840,7 @@ async function main() {
       React.act(() => tg.fire('backButtonClicked'));
       await settle();
       assert(editorSheetName(m) === 'New' && repeatShown(m) === 'Never', `Back closed the sheet only: ${editorSheetName(m)} ${repeatShown(m)}`);
-      assert(swipeLog(tg).at(-1) === 'enableVerticalSwipes()', 'swipes on again');
+      assert(swipeLog(tg).length === 0, 'no swipe call after');
       await openRepeat(m);
       assert(summaryOf(m) === 'Never', 'the draft was dropped');
       chooseIn(m, 'How often', 'Daily');
@@ -9941,7 +9938,7 @@ async function main() {
       // The date sheet: nothing before the start; Escape and Back close it first.
       await clickEl(pill);
       await settle();
-      assert(editorSheetName(m) === 'Repeat end date' && swipeLog(tg).at(-1) === 'disableVerticalSwipes()', `the date sheet: ${editorSheetName(m)}`);
+      assert(editorSheetName(m) === 'Repeat end date' && swipeLog(tg).length === 0, `the date sheet, no swipe call: ${editorSheetName(m)}`);
       const disabled = (k: string) => cell(m, k).getAttribute('aria-disabled') === 'true';
       assert(disabled(day(-1)) && !disabled(TODAY) && !disabled(day(1)), 'days before the start are greyed, the start\'s own day is not');
       m.key(topDialog(m), 'Escape');

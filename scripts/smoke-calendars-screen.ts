@@ -1182,12 +1182,12 @@ async function main() {
         const handlers = (o.tg as Row).backHandlers as unknown[];
         assert(handlers.length === 1 && o.tgCalls.includes('BackButton.show()'), `${locale}: ${handlers.length} BackButton handler(s)`);
         assert(!buttonsOf(o.m.container).some((b) => b.getAttribute('aria-label') === ui(locale, 'back')), `${locale}: an in-page back inside Telegram 7.7`);
-        const swipes = () => o.tgCalls.filter((c) => /VerticalSwipes/.test(c)).at(-1);
-        assert(swipes() === 'enableVerticalSwipes()', `${locale}: swipes ${swipes()}`);
+        const swipes = () => o.tgCalls.filter((c) => /VerticalSwipes/.test(c)).length;
+        assert(swipes() === 0, `${locale}: the screen makes no swipe call (startTelegramView sets them once): ${swipes()}`);
         await openRow(o, NAMES[locale].home);
-        assert(swipes() === 'disableVerticalSwipes()', `${locale}: the open sheet does not lock the swipe: ${swipes()}`);
+        assert(swipes() === 0, `${locale}: the open sheet makes no swipe call: ${swipes()}`);
         await back(o);
-        assert(!sheetOf(o.m) && pushes.length === 0 && swipes() === 'enableVerticalSwipes()', `${locale}: Back with the sheet open: ${dialogs(o.m).length} dialogs, pushes ${show(pushes)}`);
+        assert(!sheetOf(o.m) && pushes.length === 0 && swipes() === 0, `${locale}: Back with the sheet open: ${dialogs(o.m).length} dialogs, pushes ${show(pushes)}`);
         await back(o);
         assert(show(pushes) === show([`/${locale}/dashboard?user_id=5`]), `${locale}: Back with no sheet: ${show(pushes)}`);
       } finally {

@@ -4,7 +4,7 @@
 // sheet of the panel does, and the confirmation most of them are.
 //
 // - AdminSheet: Back closes it (the shell's registry, ./navigation.tsx), and does nothing while `working`; the Close button,
-//   Escape and the scrim are disabled meanwhile (BottomSheet's closeDisabled). A swipe down in it must not minimize the app.
+//   Escape and the scrim are disabled meanwhile (BottomSheet's closeDisabled). Swipe-down is off on every screen (startTelegramView).
 // - ConfirmSheet: a heading, a line of what will happen, what the caller puts in between (a reason field), the failure if the
 //   last try failed, and the one button that does it. `tone="danger"` is the red button of a step that cannot be undone
 //   or takes something away. Cancel is the sheet's own Close button; it sends nothing.
@@ -12,7 +12,6 @@
 // Strings come in already translated.
 
 import type { ReactNode } from 'react';
-import { useTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
 import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { Notice } from '@/components/app-ui/Notice';
 import { useBackClose } from './navigation';
@@ -31,7 +30,6 @@ export interface AdminSheetProps {
 
 export function AdminSheet({ label, closeLabel, onClose, working = false, children }: AdminSheetProps) {
   useBackClose(working ? noop : onClose);
-  useTelegramVerticalSwipes(true);
   return (
     <BottomSheet label={label} closeLabel={closeLabel} closeDisabled={working} onClose={onClose}>
       {children}

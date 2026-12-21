@@ -15,7 +15,7 @@
 //  - the CSS: the home's tokens only (no colour of its own), logical properties, no hover,
 //    nothing under 11 px, 44 px targets, the reduced-motion rule, the page slide;
 //  - Settings: the reminder-time <select> is gone, the time sheet is its picker (15-minute steps,
-//    inside the screen's own scope, the vertical swipes locked while it is open), and its row reads the time left to right.
+//    inside the screen's own scope, no swipe lock of its own: swipe-down is off on every screen), and its row reads the time left to right.
 //
 // Run with the fake env from the task brief (no dotenv), under two clocks:
 //   TZ=UTC npx tsx scripts/smoke-date-picker-render.ts
@@ -244,11 +244,11 @@ async function main() {
     assert(/\.ch-wheel-band \{[^}]*var\(--ch-surface\)/.test(PICKER_CSS), 'the wheel band is --ch-surface');
   });
 
-  await check("Settings: the reminder time is a row that opens the time sheet in 15-minute steps; the <select> is gone; the sheet brings no scope of its own inside the screen; the swipe lock follows the sheets and Back is the screen's", () => {
+  await check("Settings: the reminder time is a row that opens the time sheet in 15-minute steps; the <select> is gone; the sheet brings no scope of its own inside the screen; no swipe lock of its own (off on every screen) and Back is the screen's", () => {
     const src = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/settings/SettingsClient.tsx'), 'utf8');
     assert(!/name="reminderTime"/.test(src) && !/REMINDER_TIME_OPTIONS/.test(src), 'no <select> of times');
     assert(/<TimePickerSheet[\s\S]*?step=\{REMINDER_TIME_STEP_MINUTES\}/.test(src) && !/standalone/.test(src), "the dashboard's time sheet, on the 15-minute step, with no scope of its own");
-    assert(/useTelegramVerticalSwipes\(timeOpen \|\|/.test(src) && !/useTelegramBackButton\(/.test(src.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')), "the swipe lock follows the sheets, and Back is AppScreen's");
+    assert(!/useTelegramVerticalSwipes\(/.test(src) && !/useTelegramBackButton\(/.test(src.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')), "no swipe lock of its own, and Back is AppScreen's");
     const sheet = createElement(TimePickerSheet, { label: 'Reminder time', value: '09:15', step: 15, onPick: () => undefined, onClose: () => undefined });
     assert(count(render('en', 'light', sheet, true), /class="ch-app/g) === 1, 'the sheet alone brings no scope of its own: only the root it is put in');
     const html = render('en', 'light', createElement(AppScreen, null, sheet), true);

@@ -38,7 +38,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { initDataHeaders } from '@/src/lib/read-init-data';
-import { isInTelegram, useTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
+import { isInTelegram } from '@/src/lib/telegram-ui';
 import { sessionEndedKey, signInAgain } from '@/src/lib/sign-in-again';
 import type { CalendarLabel } from '@/src/types';
 import { AppScreen } from '@/components/app-ui/AppScreen';
@@ -271,8 +271,6 @@ export default function SelectCalendarsClient({ userId, availableCalendars, unli
   const locked = busy !== null;
   // The disconnect sheet's closer while it is open (GoogleDisconnect reports it), for Back
   const [googleClose, setGoogleClose] = useState<(() => void) | null>(null);
-  // A swipe down in a sheet must not minimize the app.
-  useTelegramVerticalSwipes(sheet !== null || googleClose !== null);
 
   /** One request at a time: `kind` is busy while `work` runs; a throw is logged and `fail` tells the person. */
   const run = async (kind: Busy, work: () => Promise<void>, fail: () => void) => {

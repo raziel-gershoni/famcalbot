@@ -121,8 +121,6 @@ export interface EditorSheetProps {
   /** The server's today and the week's first day, for the date sheet. */
   today?: string;
   weekStart?: WeekStart;
-  /** A date or time sheet opened or closed: the container locks Telegram's vertical swipes while one is open. */
-  onPickerChange?: (open: boolean) => void;
   /** Edit: the item's edit info and key. */
   info?: ItemEditInfoResponse;
   itemKey?: string;
@@ -151,7 +149,7 @@ const INLINE_NOTE_KEY = {
 } as const;
 type InlineNote = keyof typeof INLINE_NOTE_KEY;
 
-export function EditorSheet({ mode, initial, kinds, calendars = [], partner, hebrewDates = false, reminderTime = DEFAULT_REMINDER_TIME, alertsOn = false, defaultLead = 0, zmanim, tz: userTz, onOpenSettings, today = '', weekStart = 0, onPickerChange, info, itemKey, prefill, onFill, onSave, onClose, cancelRef }: EditorSheetProps) {
+export function EditorSheet({ mode, initial, kinds, calendars = [], partner, hebrewDates = false, reminderTime = DEFAULT_REMINDER_TIME, alertsOn = false, defaultLead = 0, zmanim, tz: userTz, onOpenSettings, today = '', weekStart = 0, info, itemKey, prefill, onFill, onSave, onClose, cancelRef }: EditorSheetProps) {
   const t = useTranslations('calendarHome');
   const locale = useLocale();
   const [start] = useState(initial);
@@ -165,17 +163,12 @@ export function EditorSheet({ mode, initial, kinds, calendars = [], partner, heb
   const [discardOpen, setDiscardOpen] = useState(false);
   /** The date or time sheet that is open, and for which row: it closes before the scope sheet and the editor do. */
   const [picker, setPicker] = useState<{ row: 'start' | 'end' | 'repeatEnd'; which: 'date' | 'time' } | null>(null);
-  /** The Repeat sheet is open. It counts as an open picker (the container locks Telegram's swipes), and closes first on Back. */
+  /** The Repeat sheet is open. It closes first on Back. */
   const [repeatOpen, setRepeatOpen] = useState(false);
-  const pickerIsOpen = picker !== null || repeatOpen;
   // The first tap on a pill finds the sheets already loaded.
   useEffect(() => {
     preloadPickers();
   }, []);
-  useEffect(() => {
-    onPickerChange?.(pickerIsOpen);
-    return () => onPickerChange?.(false);
-  }, [pickerIsOpen, onPickerChange]);
   /** The inline line Save shows when it can't save as it is (a day move beside a calendar or recipient change). */
   const [inlineNote, setInlineNote] = useState<InlineNote | null>(null);
   const errorText = useErrorText(error);

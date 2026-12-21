@@ -16,7 +16,6 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { FORM_CSS } from '@/components/app-ui/form-kit';
 import { ScreenHeader } from '@/components/app-ui/ScreenHeader';
@@ -35,8 +34,6 @@ export default function GoogleReconnectNotice({ userId, locale }: GoogleReconnec
   const router = useRouter();
   // The disconnect sheet's closer while it is open (GoogleDisconnect reports it), for Back
   const [googleClose, setGoogleClose] = useState<(() => void) | null>(null);
-  // A swipe down in the sheet must not minimize the app.
-  useTelegramVerticalSwipes(googleClose !== null);
 
   const toCalendars = () => router.push(`/${locale}/calendars?user_id=${userId}`);
   const back = () => {

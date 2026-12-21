@@ -3,10 +3,9 @@
 // The error boundary around the calendar home (spec §5): a render error shows a calm
 // card with Reload instead of a blank Mini App. A failed chunk load (a deploy replaced
 // the files while the app was open) reloads the page once by itself, letting Telegram's
-// BackButton and vertical swipes go first (releaseTelegramControls); the guard in
-// sessionStorage keeps that from looping. The fallback carries the home's own look,
-// hides a Telegram BackButton the client kept from before and turns vertical swipes back
-// on, which a reload on the Month can leave off (spec 2026-11-19 §1). The home's
+// BackButton go first (releaseTelegramControls); the guard in sessionStorage keeps that
+// from looping. The fallback carries the home's own look and hides a Telegram BackButton
+// the client kept from before. Swipe-down stays off (startTelegramView, at every start). The home's
 // own chunk failing to load is PageGate's boundary's (D7): this one lives inside that
 // chunk.
 
@@ -15,7 +14,7 @@ import { useTranslations } from 'next-intl';
 import { CHUNK_RELOAD_KEY, isChunkLoadError, reloadOnce } from '@/src/lib/calendar-view/reload-guard';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { StateCard } from '@/components/app-ui/StateCard';
-import { releaseTelegramControls, useTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
+import { releaseTelegramControls } from '@/src/lib/telegram-ui';
 
 /** The guard's sessionStorage key for the chunk-load reload (reload-guard's, shared with PageGate's boundary). */
 export { CHUNK_RELOAD_KEY };
@@ -31,7 +30,6 @@ function reloadPage() {
 /** The boundary's card, in the home's look and the page's language. */
 export function HomeCrash() {
   const t = useTranslations('calendarHome');
-  useTelegramVerticalSwipes(false);
   // No onBack: AppScreen hides a BackButton the client kept from before.
   return (
     <AppScreen className="ch-home">

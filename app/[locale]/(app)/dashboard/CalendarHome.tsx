@@ -59,10 +59,10 @@
 //   left the store closes a moment after its note;
 // - Telegram's one BackButton (spec §7.6; AppScreen's onBack, set while it should show): shown while the item sheet, the Send sheet or
 //   the ⋯ menu is open (the split's collapsed and grown are no back step, spec §3). A tap closes the sheet on top,
-//   else the item sheet (Android's back gesture too). Vertical swipes are off while the Month
-//   shows, its loading included (spec §1), and on the upright Agenda step (it scrolls inside the
-//   region), on only on a wide Agenda. Before a reload (a chunk-load error) both are let go,
-//   since a reload runs no cleanup and the client keeps them;
+//   else the item sheet (Android's back gesture too). Telegram's swipe-down is off on every screen,
+//   set once at the page's start (startTelegramView; owner 2026-12-21), so the home never touches it.
+//   Before a reload (a chunk-load error) the BackButton is let go, since a reload runs no cleanup and
+//   the client keeps it;
 // - a return to the foreground after the day has ended in tz (iOS suspends the midnight
 //   timer with the app) drops the store at once, rather than asking for yesterday's
 //   windows and labelling yesterday "Today" until they answer;
@@ -92,7 +92,7 @@
 //   on its target day at once (the store's shiftItem) with a pending look; a repeating one asks which
 //   occurrences first (the editor's ScopeSheet), and cancelling puts it back. A failure puts it back too,
 //   with the editor's error copy in the bar; a success asks the source's windows again and offers Undo
-//   (not after "this one and the ones after"). The swipe lock and the BackButton count a lift;
+//   (not after "this one and the ones after"). The BackButton counts a lift;
 // - an error boundary around all of it; a chunk-load error reloads once.
 //
 // user.id is the page's own user_id (a Telegram id or a DB id), sent as it is to the
@@ -128,7 +128,7 @@ import type { EditScope, EditorInfoResponse, ItemEditInfoResponse } from '@/src/
 import type { DayKey, ItemDTO, ItemReminderDTO, SourceName } from '@/src/lib/calendar-view/types';
 import { DEFAULT_BOT_USERNAME, DEFAULT_WA_NUMBER, type GateLinks } from '@/src/lib/gate-links';
 import { sendEventCopy, type SendCopyOutcome } from '@/src/lib/calendar-view/copy-client';
-import { hapticError, hapticImpact, hapticSelection, hapticSuccess, hapticWarning, isInTelegram, onTelegramEvent, useTelegramVerticalSwipes } from '@/src/lib/telegram-ui';
+import { hapticError, hapticImpact, hapticSelection, hapticSuccess, hapticWarning, isInTelegram, onTelegramEvent } from '@/src/lib/telegram-ui';
 import { usePushDevice } from '@/src/lib/use-push-device';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { StateCard } from '@/components/app-ui/StateCard';
@@ -463,8 +463,6 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const fillListCancel = useRef<(() => void) | null>(null);
   /** Mounts the editor afresh when Fill from text replaces its form. */
   const editorNonce = useRef(0);
-  /** A date or time sheet of the editor is open: a wheel dragged down would otherwise minimize the app. */
-  const [pickerOpen, setPickerOpen] = useState(false);
   /** Drag to move: an item is lifted (the BackButton counts it). */
   const [dragging, setDragging] = useState(false);
   /** The item whose move is saving (the pending look), and the drop waiting for which occurrences. */
@@ -1583,10 +1581,6 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     else if (itemOpen) setSelected(null);
   };
   const backActive = itemOpen || dragging || jumpShown || scopeAsk !== null || (blocked !== 'noCredential' && (sheet !== null || editor !== null || deleting !== null || fillOpen || fillList !== null));
-  // No swipe-down to minimize while the Month shows (spec §1; its loading included) or the upright Agenda
-  // step does (owner 2026-12-06): there a drag down scrolls the months or a list inside the region. An open date or time sheet locks them too (editor
-  // upgrades spec §1), and so does a lifted item (drag to move, spec §4): the finger is dragging it.
-  useTelegramVerticalSwipes(activeTab === 'month' || agendaStep || pickerOpen || jumpShown || dragging);
 
   // The Month's chunk, once the first answer is in and the tab bar shows, so the first
   // tap on Month rarely waits for it. A failed fetch is tried again by that tap.
@@ -1762,7 +1756,6 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           onOpenSettings={() => navigate(`/${locale}/settings?user_id=${userId}`)}
           today={facts?.today}
           weekStart={facts?.weekStart}
-          onPickerChange={setPickerOpen}
           {...(editor.mode === 'create'
             ? { kinds: editor.kinds, calendars: editor.info.calendars, partner: editor.info.partner }
             : { info: editor.info, itemKey: editor.key, calendars: editorInfo?.calendars, partner: editorInfo?.partner })}
