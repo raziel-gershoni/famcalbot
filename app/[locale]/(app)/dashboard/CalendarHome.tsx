@@ -111,7 +111,7 @@ import { deviceTimeZone, isPastDay, msUntilAheadCheck, msUntilDayCheck, zoneDiff
 import { createHomeLoader, type HomeLoader } from '@/src/lib/calendar-view/home-loader';
 import type { CalendarHomeProps, HomeHints } from '@/src/lib/calendar-view/home-props';
 import { readConnectBannerClosed, readHomeView, writeConnectBannerClosed, writeHomeView, type HomeTab, type HomeView } from '@/src/lib/calendar-view/home-storage';
-import { WIDE_QUERY } from '@/src/lib/calendar-view/month-layout';
+import { SHORT_QUERY, SHORT_UPRIGHT_QUERY, WIDE_QUERY } from '@/src/lib/calendar-view/month-layout';
 import { useMediaQuery } from '@/src/lib/calendar-view/use-media';
 import { clampFocus, dayNotices, dayRows, focusInMode, focusJump, focusMonth, focusToday, focusWeek, initialFocus, monthModels, selectDay, wantedFocusMonths, weekModels, type MonthFocus } from '@/src/lib/calendar-view/month';
 import { dayDelta, moveBody, planMove, undoBody, undoable, type CantLift, type MovePlan } from '@/src/lib/calendar-view/drag-model';
@@ -137,6 +137,7 @@ import { usePushDevice } from '@/src/lib/use-push-device';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { TG_SIDE_INSET } from '@/components/app-ui/screen';
 import { StateCard } from '@/components/app-ui/StateCard';
+import { SUN_ROOM } from '@/components/app-ui/SunLayer';
 import { NoCredentialCard } from '../PageGate';
 import { AGENDA_CSS, AgendaView } from './AgendaView';
 import { PlaceholderRows } from './DayList';
@@ -342,6 +343,13 @@ type MonthWants = { tab: HomeTab; focus: MonthFocus | null; near: readonly Month
  * shows in the sheet's two corners. The lip is 4 px taller than the band's reach: the band's end comes from the height
  * rounded up, up to a pixel past the wrapper's own bottom, and no sliver of sky may show under the lip. Before the height
  * is known the band is the strip behind Telegram's buttons.
+ *
+ * The room for the whole sun (owner 2026-12-22, spec §11 D2): the wrapper's bottom padding is SUN_ROOM (SunLayer: the
+ * sun's reach over its centre and the margin it keeps under the text, 36 px), under the header's last line (the tab bar
+ * on a wide screen), so by night the sun rests and sets whole under the text in every language and width. It is inside
+ * the published height, so the horizon, the band, the lip and the region under it follow; it is there at every hour and
+ * before the sky is known, so nothing moves at sunset or nightfall. The one-line headers (the short Month upright, a
+ * phone held sideways: HOME_SHELL_CSS's media queries) have no sun, and take it back.
  */
 export const HOME_TOP_CSS = `
 .ch-home {
@@ -354,6 +362,17 @@ export const HOME_TOP_CSS = `
   position: relative;
   display: flow-root;
   container-type: inline-size;
+  padding-block-end: ${SUN_ROOM}px;
+}
+@media ${SHORT_UPRIGHT_QUERY} {
+  .ch-home-top.is-month {
+    padding-block-end: 0;
+  }
+}
+@media ${SHORT_QUERY} {
+  .ch-home-top {
+    padding-block-end: 0;
+  }
 }
 .ch-home-top::after {
   content: '';

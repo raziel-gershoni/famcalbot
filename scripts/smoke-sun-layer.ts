@@ -26,6 +26,11 @@
 //   minute over the round grounds; the buttons are round, the Add button filled.
 // - sheet: the band reaches 28 px under the horizon, the region under the header has a 28 px top, and so has the lip
 //   that gives every other state the sheet's top; the band reaches under the header only once its height is published.
+// - room (owner 2026-12-22, spec §11 D2 option a): the home's header has the whole night sun's room under its last line
+//   (SUN_ROOM: the drawing's highest reach over its centre, from SUN_GEOMETRY, and the margin), the least room the fit
+//   draws the day sun's size in; it is the wrapper's own bottom padding, at every hour, in every layout with a sun, and
+//   taken back in the one-line headers (the same media queries HOME_SHELL_CSS makes them one line by); no other screen
+//   and no line of the header moves.
 // React must log no warning. No network, no DB, no Redis.
 //
 // Run with the fake env (no dotenv):
@@ -42,6 +47,7 @@ import { elements, fakeDocument, FakeElement, FakeNode, FakeResizeObserver, Fake
 import { wallTimeToInstant } from '../src/utils/wall-time';
 import { skyAt, SKY_INK, SKY_TOP_INSETS, SUN_LOOK, type SkyTimes } from '../src/lib/sky/sky';
 import { SKY_STORAGE_KEY, resetSkyTimesMemory } from '../src/lib/sky/sky-times';
+import { SHORT_QUERY, SHORT_UPRIGHT_QUERY, WIDE_QUERY } from '../src/lib/calendar-view/month-layout';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -1036,6 +1042,107 @@ async function main() {
     const none = fakeRoot();
     publishTopHeight(null, asRef(none));
     assert(Object.keys(none.set).length === 0 && none.attrs.size === 0, 'marked with no height');
+  });
+
+  // ---- room ----
+  // The home's header has the whole night sun's room under its last line (SUN_ROOM: the highest of the rays, the disc and
+  // the night glow over the centre, and the margin), the least room the fit draws the day sun's size in; it is the
+  // wrapper's bottom padding, at every hour, in every layout with a sun, taken back in the one-line headers (the media
+  // queries HOME_SHELL_CSS makes them one line by); no other screen and no line of the header moves.
+  await check('room: SUN_ROOM (the whole night sun and its margin) under the home header\'s last line, in every layout with a sun', () => {
+    const { SUN_ROOM, fitNightSun } = sunModule as { SUN_ROOM: unknown; fitNightSun: (frame: Row, sun: { x: number; y: number }) => { scale: number } | null };
+    assert(typeof SUN_ROOM === 'number', `SUN_ROOM is not exported from components/app-ui/SunLayer.tsx: ${show(SUN_ROOM)}`);
+    // The drawing's reach over its centre (which rests on the horizon by night): the rays fade out at rayFade, the disc is
+    // its radius, the night glow half its size
+    const nightGlow = Number.parseFloat(decl(rule(SUN_CSS, ".ch-sun-sky[data-ink='night']"), '--ch-sun-glow') ?? '');
+    const reach = Math.max(SUN_GEOMETRY.rayFade as number, SUN_GEOMETRY.disc as number, nightGlow / 2);
+    assert(Number.isFinite(reach) && SUN_ROOM === reach + (SUN_GEOMETRY.margin as number), `SUN_ROOM ${SUN_ROOM}, want the reach ${reach} and the margin ${SUN_GEOMETRY.margin}`);
+    // The owner chose about 36 px of list for it (2026-12-22): a larger sun costs more list, which is the owner's call again
+    assert(SUN_ROOM <= 40, `SUN_ROOM ${SUN_ROOM} px is more list than the owner approved (about 36)`);
+    // The least room for the whole sun: a line of text SUN_ROOM over the horizon, over the sun, leaves it the day sun's
+    // size on both sides in both directions; a quarter pixel less makes it smaller
+    const H = BAND.horizon;
+    for (const rtl of [false, true]) {
+      const start = rtl ? BAND.width - BAND.arcSide : BAND.arcSide;
+      const end = rtl ? BAND.arcSide : BAND.width - BAND.arcSide;
+      for (const x of [0, 1]) {
+        const cx = start + x * (end - start);
+        const frame = (gap: number) => ({ horizon: H, ceiling: BAND.arcTop, start, end, boxes: [{ left: cx - 60, right: cx + 60, top: H - gap - 17, bottom: H - gap }] });
+        const whole = fitNightSun(frame(SUN_ROOM), { x, y: 0 });
+        const less = fitNightSun(frame(SUN_ROOM - 0.25), { x, y: 0 });
+        assert(whole?.scale === 1, `${rtl ? 'rtl' : 'ltr'} x ${x}: with SUN_ROOM under the text the sun is ${show(whole)}, want scale 1`);
+        assert(less !== null && less.scale < 1, `${rtl ? 'rtl' : 'ltr'} x ${x}: SUN_ROOM is more than the least room: ${show(less)}`);
+      }
+    }
+    // The wrapper's bottom padding is the room, written from SUN_ROOM
+    const home = rulesOf(HOME_TOP_CSS);
+    const base = home.filter((r) => r.at === '' && r.selectors.includes('.ch-home-top'));
+    assert(base.length === 1 && decl(base[0].body, 'padding-block-end') === `${SUN_ROOM}px`, `the wrapper's room: ${show(base.map((r) => r.body))}`);
+    // Every rule that sets the wrapper's padding, in any sheet of the home: in HOME_TOP_CSS only, on the wrapper itself
+    // (no ancestor, no attribute: it never waits for the sky, its ink or its phase, so nothing jumps at sunset, at
+    // nightfall or when the sky becomes known), in no @container or @supports block
+    const PADDING = /(?:^|[;{\s])padding(?:-block(?:-end)?|-bottom)?\s*:/;
+    const wrapperRules = (css: string) => rulesOf(css).filter((r) => r.selectors.some((s) => /\.ch-home-top(?![\w-])/.test(s.split(/[\s>+~]+/).filter(Boolean).at(-1) ?? '')) && PADDING.test(r.body));
+    for (const [name, css] of Object.entries({ APP_SCREEN_CSS, HOME_SHELL_CSS, TABS_CSS, REGION_DECLS: `.x {${REGION_DECLS}}`, AGENDA_REGION_CSS, MONTH_VIEW_CSS, SUN_CSS })) {
+      assert(wrapperRules(css).length === 0, `${name} sets the wrapper's padding: ${show(wrapperRules(css))}`);
+    }
+    const padded = wrapperRules(HOME_TOP_CSS);
+    for (const r of padded) {
+      assert(r.at === '' || r.at.startsWith('@media '), `a padding rule for the wrapper in ${r.at}`);
+      for (const s of r.selectors) assert(/^\.ch-home-top(?:\.is-month)?$/.test(s), `the wrapper's padding hangs on more than the wrapper: ${s}`);
+    }
+    /** The wrapper's bottom padding in a layout: the media queries that match, and the Month (is-month) or not. */
+    const roomIn = (media: readonly string[], month: boolean): string => {
+      let won: { spec: number; value: string } | null = null;
+      for (const r of padded) {
+        if (r.at !== '' && !media.includes(r.at.slice('@media '.length))) continue;
+        for (const s of r.selectors) {
+          if (s.includes('is-month') && !month) continue;
+          const spec = (s.match(/\./g) ?? []).length;
+          const value = decl(r.body, 'padding-block-end');
+          assert(value !== undefined && !/(?:^|[;{\s])padding(?:-block|-bottom)?\s*:/.test(r.body), `the wrapper's padding other than padding-block-end: ${r.body}`);
+          if (!won || spec >= won.spec) won = { spec, value };
+        }
+      }
+      return won?.value ?? '0';
+    };
+    const room = `${SUN_ROOM}px`;
+    const layouts: [string, string[], boolean, string][] = [
+      ['a tall phone upright, the Agenda', [], false, room],
+      ['a tall phone upright, the Month', [], true, room],
+      ['a short phone upright, the Agenda (the full header)', [SHORT_UPRIGHT_QUERY], false, room],
+      ['a short phone upright, the Month (the one-line header)', [SHORT_UPRIGHT_QUERY], true, '0'],
+      ['a phone held sideways, wide (one line)', [SHORT_QUERY, WIDE_QUERY], false, '0'],
+      ['a phone held sideways, wide, the Month (one line)', [SHORT_QUERY, WIDE_QUERY], true, '0'],
+      ['a small phone held sideways, not wide (one line)', [SHORT_QUERY], false, '0'],
+      ['a tablet held sideways, the Agenda', [WIDE_QUERY], false, room],
+      ['a tablet held sideways, the Month', [WIDE_QUERY], true, room],
+    ];
+    for (const [name, media, month, want] of layouts) {
+      const got = roomIn(media, month);
+      assert(got === want, `${name}: the room under the header ${got}, want ${want}`);
+    }
+    // The one-line headers are where HOME_SHELL_CSS makes the header one line (.ch-head flex-wrap: nowrap, a sun's band
+    // under 150 px): the room is taken back in exactly those media queries, for exactly the wrapper they scope
+    const shell = rulesOf(HOME_SHELL_CSS);
+    const oneLine = shell.filter((r) => r.at.startsWith('@media ') && decl(r.body, 'flex-wrap') === 'nowrap' && r.selectors.some((s) => /(?:^|\s)\.ch-head$/.test(s)));
+    assert(show(oneLine.map((r) => r.at).sort()) === show([`@media ${SHORT_QUERY}`, `@media ${SHORT_UPRIGHT_QUERY}`].sort()), `the one-line headers: ${show(oneLine.map((r) => [r.at, r.selectors]))}`);
+    for (const r of oneLine) {
+      const scope = r.selectors.find((s) => /(?:^|\s)\.ch-head$/.test(s))!.replace(/\s*\.ch-head$/, '') || '.ch-home-top';
+      const back = padded.filter((p) => p.at === r.at && p.selectors.includes(scope));
+      assert(back.length === 1 && decl(back[0].body, 'padding-block-end') === '0', `${r.at}: the one-line header (${scope}) keeps the room: ${show(back)}`);
+    }
+    assert(padded.length === 1 + oneLine.length, `the wrapper's padding rules: ${show(padded.map((r) => [r.at, r.selectors]))}`);
+    // No line of the header moves: the header keeps its own padding, the room is the wrapper's, under the tab bar too
+    assert(decl(rule(HOME_SHELL_CSS, '.ch-head'), 'padding') === '16px 16px 12px', `the header's own padding: ${rule(HOME_SHELL_CSS, '.ch-head')}`);
+    // Only the home: SUN_ROOM is read by the home's top and nothing else, and only HomeTop draws the wrapper
+    const files = (dir: string): string[] =>
+      fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? (d.name === 'node_modules' ? [] : files(path.join(dir, d.name))) : /\.(ts|tsx)$/.test(d.name) ? [path.join(dir, d.name)] : []));
+    const sources = ['app', 'components', 'src'].flatMap(files);
+    const readers = sources.filter((f) => /\bSUN_ROOM\b/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))).sort();
+    assert(show(readers) === show(['app/[locale]/(app)/dashboard/CalendarHome.tsx', 'components/app-ui/SunLayer.tsx']), `SUN_ROOM's readers: ${show(readers)}`);
+    const drawers = sources.filter((f) => /className=\{?[^}\n]*['"`][^'"`\n]*\bch-home-top\b/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    assert(show(drawers) === show(['app/[locale]/(app)/dashboard/CalendarHome.tsx']), `the files that draw .ch-home-top: ${show(drawers)}`);
   });
 
   // ---- css ----

@@ -27,7 +27,7 @@ Owner, 2026-12-21. Part 2 of the fullscreen work (`2026-12-21-fullscreen-no-swip
 
 ## 4. Anti-goals
 
-- A header taller than today's. The sky costs no height: it is drawn behind what is already there.
+- A header taller than today's, but for the home's sky header: it gets the room for the whole sun under its text (owner, 2026-12-22, D2 option a: `SUN_ROOM`, 36 px, under its last line in every layout with a sun). Every other header keeps its height, and there the sky costs no height: it is drawn behind what is already there.
 - Text on the sky below 4.5:1 contrast at any minute of any day.
 - Zmanim counted in a `'use client'` file, or any extra database query or network call per page for the sky.
 - Anything that animates all the time. The sun moves once a minute; nothing loops.
@@ -51,7 +51,7 @@ The mockups are the reference. Values below come from them. The builder maps the
 - Where a mockup and this table differ, the table wins. A filled button and an ON switch take the filled button's ink (`--ch-button`, `#2B1F45` light, `#FFF6EC` dark), so the settings mockups' magenta Save and switch were not taken. The accent stays for links, "open" and the week button.
 - The Agenda's rows keep today's weight, separators and chips: a regular title, a regular start time, a hairline between rows and the filled person chip. The mockups' semibold rows, missing separators and outlined chip with a person icon were not taken (§3: layouts and icons stay).
 - `--ch-*` tokens stop reading `--tg-theme-*`. Every colour is the app's own.
-- **Type:** Rubik as a variable font (300 to 700) with Hebrew, Latin and Cyrillic, served from the app's own build. There is no request to Google at runtime: use an npm font package or committed files under the OFL. Use `font-display: swap` with today's system stack as the fallback. The sizes and wrapping stay as today: the date title keeps its 22 px and wraps on its own, in weight 600. The mockup's 26 px two-line title was a mockup's. The header may not get taller and the narrow thresholds (348/364 px) may not move. Where Rubik's wider letters would push a line over, a smoke measures the longest weekday and date per language with the font's own metrics against the room the header gives them, and the sizes are trimmed until they fit. Nothing goes under 11 px (`lintCss`).
+- **Type:** Rubik as a variable font (300 to 700) with Hebrew, Latin and Cyrillic, served from the app's own build. There is no request to Google at runtime: use an npm font package or committed files under the OFL. Use `font-display: swap` with today's system stack as the fallback. The sizes and wrapping stay as today: the date title keeps its 22 px and wraps on its own, in weight 600. The mockup's 26 px two-line title was a mockup's. The header's lines keep their sizes and gaps, and the narrow thresholds (348/364 px) may not move. The only height a header gains is the home's room for the whole sun under its last line (§4, D2); every other header keeps its height. Where Rubik's wider letters would push a line over, a smoke measures the longest weekday and date per language with the font's own metrics against the room the header gives them, and the sizes are trimmed until they fit. Nothing goes under 11 px (`lintCss`).
 - **The home:** the header (and the Agenda/Month buttons on a wide screen) sits on the sky. The region below it (Agenda, Month, week) is a sheet with a 28 px top radius. Its top edge is the horizon. No grabber is added: the existing handle stays where it is today (at the sheet's top on the Agenda step, between the month and the day list on the others) and works as today.
 - **Round header buttons (44 px):** translucent on the sky. On a day sky `rgba(255,246,236,.6)` with dark ink. On a night sky `rgba(255,255,255,.14)` with light ink. The Add button is filled with the band's ink, and its icon takes the other colour.
 - Day bands get a 14 to 15 px radius. Cards (`FormCard`, `StateCard`, `Notice`) get about 18 px. Sheets (`BottomSheet`, the editor) get 28 px at the top with the grabber. Pills, chips and the "next week" button are fully round. Radii become tokens instead of today's scattered literals.
@@ -158,28 +158,21 @@ One pure function, client-safe, in its own module (no zmanim import): `skyAt(now
 ## 11. Owner decisions in this spec
 
 - **D1 (settled 2026-12-21: the owner approved the spec with the recommendation; the site and the link preview take the new palette and Rubik, with no sky):** the public website and the link-preview image read the same colour tokens. Recommended: they take the new palette and Rubik too, with no sky, because one brand and one token source is what the code already does. The other way: freeze the site's current values in tokens of its own.
-- **D2 (open, for the owner): the setting sun in the real header.**
-  - The mockup's header leaves about 54 px of sky under the weather, where the setting sun sits whole. The built header may not grow (§4, §5), and it leaves about 12 px under the weather days on the end side.
-  - So from sunset to nightfall there is no sun in Hebrew at 390 and 348 px, nor in English and Russian at 348 px.
-  - Elsewhere the night sun is drawn smaller than the mockup's, mostly behind the sheet:
-    - the setting sun at 0.65 in English and Russian at 390 px
-    - the resting sun at 0.87 in Hebrew and 0.58 in English and Russian
-    - full size only where the header stacks (Russian at 348 px)
-  - Measured in headless Chrome on the real header, Tel Aviv 2026-12-21.
-  - Options:
-    - (a) Give the sky header about 36 px of room under its text. The sun is as in the mockup, but this overrules the anti-goal "a header taller than today's", and every screen loses that much list.
-    - (b) Accept no setting sun in those layouts, about 40 minutes a day. The resting sun shows in every layout.
-  - A lower floor is not an option: a smaller sun reads as the moon.
-  - Recommended: (b), since the header's height is a stated anti-goal. Once decided, the choice moves to §12.
+- **D2 (settled 2026-12-22: the owner chose option a): room for the whole sun under the home's header.**
+  - The mockup's header leaves about 54 px of sky under the weather, where the setting sun sits whole; the built header left about 12 px, so the night and setting sun were drawn small or not at all.
+  - The home's sky header now has `SUN_ROOM` of sky under its last line: the sun's reach over its centre and the 2 px margin, from `SUN_GEOMETRY` (36 px). It is there in every layout with a sun, at every hour, so nothing moves at sunset or nightfall. The one-line headers have no sun and keep their height, and so does every other screen. It costs 36 px of list on the home.
+  - Measured in headless Chrome on the real header (Tel Aviv 2026-12-21; he, en and ru at 390 and 348 px, light and dark, today with four later weather days; and a wide 1024 px screen): every resting (03:00) and setting (17:00) sun is drawn whole, at scale 1, at least 19.9 px under the text it meets. Before, they were 0.58 to 0.87, or none. No line of the header moved: every text and icon box sits where it did, and the header is exactly 36 px taller.
+  - The night fit and its half-size floor stay as the guard for any layout with less room.
 - Settled 2026-12-21: A + C as the sun alone; the sky by the clock with the page by the phone; the bright night sun.
 
 ## 12. Settled after the builder check (my calls, for the owner to check)
 
 - The sky's times come from the sun sheet's route once a day per device, not from `page-data` on every page (§6.1).
-- The title keeps today's size; the header may not grow (§5).
+- The title keeps today's size, and the header's lines keep their sizes and gaps (§5).
 - No new grabber; the handle stays (§5).
 - Today's gold disc gets a deeper ring on the light page (§5).
-- The night and setting sun are the logo's sun, scaled to the room under the header's text on its side; no sun when the room is too small (the layouts with none are D2, §11).
+- The night and setting sun are the logo's sun, scaled to the room under the header's text on its side; no sun when the room is too small.
+- The home's room for the whole sun (D2, §11) is the header wrapper's own bottom padding (`SUN_ROOM`, in `HOME_TOP_CSS`), added in full under the header's own 12 px, so the whole sun stays about 14 px or more under the text. The one-line headers take it back in the same media queries that make them one line.
 - The glide at nightfall is exempt from the contrast rule for its one second (§7).
 - Hex colour calls from Bot API 6.9 (§8).
 - A fixed strip of the sky over the two top insets (SkyBand's `.ch-sky-strip`, z-index 45, under the sheets) keeps Telegram's status bar and buttons on the sky while a page scrolls; the home's (the sun's glow reaches the insets, and its page scrolls on a wide Agenda only) is hidden at rest and fades in over the first 8 px of scroll.

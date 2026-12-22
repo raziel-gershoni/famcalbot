@@ -20,7 +20,7 @@
 - **Zmanim are never counted in a client file.** The sky's instants come only from `GET /api/zmanim` rows `ALOT`, `NETZ`, `CHATZOT`, `SHKIA`, `TZEIT`.
 - **Wall time to instant only through `wallTimeToInstant`** (`src/utils/wall-time.ts`). Never `setHours`/`setDate`.
 - **Contrast:** text 4.5:1 and marks 3:1 on every ground, in light and dark. Text on the sky reaches 4.5:1 at every minute over the plain band; the sun never reaches the text by night (spec §7: fitted to the room under it, no sun below half size; the nightfall glide is the one exception).
-- **The header never gets taller.** The narrow thresholds (348/364 px) and the title's 22 px stay.
+- **The header never gets taller,** but for the home's room for the whole sun under its last line (`SUN_ROOM`, 36 px, in every layout with a sun; owner 2026-12-22, spec §11 D2). The narrow thresholds (348/364 px), the title's 22 px and the header's own lines stay.
 - **Telegram calls** live only in `src/lib/telegram-ui.ts`. Hex colours need Bot API 6.9, and `setBottomBarColor` needs 7.10. Below those, no call.
 - **No timers while hidden.** The sky updates at most once a minute, and nothing loops.
 - **`localStorage` holds no place name and no coordinates:** user id, day, zone and five instants only. No console line holds a time with a place.

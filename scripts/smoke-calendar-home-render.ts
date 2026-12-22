@@ -148,6 +148,8 @@ import { monthWindow, spanMonths, defaultSpan, type MonthKey } from '../src/lib/
 import { monthBarPx } from '../src/lib/calendar-view/month';
 import { GRID_PAD_PX, SETTLE_MS, SHORT_UPRIGHT_QUERY, WIDE_QUERY, splitHeights } from '../src/lib/calendar-view/month-layout';
 import { lintCss } from './lib/css-lint';
+import { cssBlocks } from './lib/css-resolve';
+import { SUN_ROOM } from '../components/app-ui/SunLayer';
 import { formatDayLong } from '../src/lib/calendar-view/format';
 import { calendarVars } from '../src/lib/calendar-view/colours';
 import { postReminderAction } from '../src/lib/calendar-view/reminder-client';
@@ -4205,8 +4207,11 @@ async function main() {
       assert(top().hasAttribute('data-sun-clear'), 'the header is not what the night sun keeps clear of (data-sun-clear)');
       const css = pageCss(m);
       assert(!/is-sticky/.test(css) && !/\.ch-home-top[^{}]*\{[^}]*position:\s*sticky/.test(css), 'no sticky rule for the header');
-      assert(elements(m.container).some((e) => e.localName === 'style' && e.textContent === HOME_TOP_CSS) && decl(cssRule(css, '.ch-home-top'), 'display') === 'flow-root', `the wrapper is a flow root: ${HOME_TOP_CSS}`);
-      assert(decl(cssRule(css, '.ch-home-top'), 'container-type') === 'inline-size', `the wrapper is the header's container (its spacing is measured on it): ${HOME_TOP_CSS}`);
+      // The wrapper's own rule (the top level; the one-line headers' media blocks only take its room back)
+      const wrapper = cssBlocks(css).filter(([prelude]) => prelude === '.ch-home-top').map(([, body]) => body);
+      assert(new Set(wrapper).size === 1, `the wrapper's top-level rules: ${show(wrapper)}`);
+      assert(elements(m.container).some((e) => e.localName === 'style' && e.textContent === HOME_TOP_CSS) && decl(wrapper[0], 'display') === 'flow-root', `the wrapper is a flow root: ${HOME_TOP_CSS}`);
+      assert(decl(wrapper[0], 'container-type') === 'inline-size', `the wrapper is the header's container (its spacing is measured on it): ${HOME_TOP_CSS}`);
       const mv = cssRule(css, '.ch-mv');
       assert(
         decl(mv, 'block-size') === 'calc(var(--tg-viewport-stable-height, 100dvh) - var(--ch-top-h, 0px) - var(--tg-safe-area-inset-top, 0px) - var(--tg-content-safe-area-inset-top, 0px))',
@@ -4233,6 +4238,16 @@ async function main() {
       m.unmount();
       fakeWindow.Telegram = undefined;
     }
+  });
+
+  await check('#56r the room for the whole night sun under the header (spec §11 D2)', () => {
+    // The wrapper's bottom padding is SUN_ROOM (owner 2026-12-22; smoke-sun-layer's room check derives it and the
+    // layouts): inside the height published as --ch-top-h (#56), so the horizon, the band, the lip and the region follow
+    // it. Any other .ch-home-top rule only takes the room back (the one-line headers).
+    const wrapper = cssBlocks(HOME_TOP_CSS).filter(([prelude]) => prelude === '.ch-home-top').map(([, body]) => body);
+    assert(typeof SUN_ROOM === 'number' && wrapper.length === 1 && decl(wrapper[0], 'padding-block-end') === `${SUN_ROOM}px`, `the wrapper's room: ${decl(wrapper[0] ?? '', 'padding-block-end')}, want ${SUN_ROOM}px`);
+    const others = [...HOME_TOP_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((r) => /^\.ch-home-top(?:\.is-month)?$/.test(r[1].trim()) && r[2] !== wrapper[0]);
+    assert(others.length > 0 && others.every((r) => /^\s*padding-block-end: 0;\s*$/.test(r[2])), `the other .ch-home-top rules: ${show(others.map((r) => r[0].trim()))}`);
   });
 
   await check('#56s a short phone held upright, on the Month tab (owner 2026-11-26): the header\'s wrapper is .ch-home-top.is-month there and plain on the Agenda; the header holds the day\'s short form, aria-hidden, before its heading, in each language; and under SHORT_UPRIGHT_QUERY the Month\'s header is one line: the short day over the Hebrew date beside the buttons, the long day hidden but for screen readers, and the holiday, zman lines, parasha and countdown and weather gone; elsewhere the short form never shows', async () => {

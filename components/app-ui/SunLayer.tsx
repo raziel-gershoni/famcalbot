@@ -19,10 +19,12 @@
 //   horizon until nightfall; resting: half under the horizon on the start side), scaled down only as far as the room on
 //   its side needs (fitNightSun: the band between the horizon and the lowest text or icon box of the header it meets, less
 //   SUN_GEOMETRY.margin), its glow inside that room. With room for less than SUN_GEOMETRY.floor of it there is no sun: a
-//   sliver reads as the moon. The room is read from the layout (readSunFrame: the header marked data-sun-clear, rects
-//   relative to the band) on mount, on the header's resize, on a change inside it that keeps its size (a line, a text, a
-//   class), after the fonts load and on a change of side; never while the page is hidden, never on a timer of its own.
-//   By day nothing is read and the last night's fit is dropped.
+//   sliver reads as the moon. The home's header keeps SUN_ROOM of sky under its last line in every layout with a sun
+//   (HOME_TOP_CSS; owner 2026-12-22), so there the fit gives the whole sun; the fit stays the guard for any layout with
+//   less. The room is read from the layout (readSunFrame: the header marked data-sun-clear, rects relative to the band)
+//   on mount, on the header's resize, on a change inside it that keeps its size (a line, a text, a class), after the
+//   fonts load and on a change of side; never while the page is hidden, never on a timer of its own. By day nothing is
+//   read and the last night's fit is dropped.
 // - It moves once a minute, with the sky; the move is a one-second transform transition (at nightfall it glides along the
 //   horizon to the start side: the element is kept, hidden, until the start side's room is read), none under
 //   prefers-reduced-motion. Nothing loops. The glide is fitted at its ends only: for that second the sun crosses the
@@ -65,8 +67,19 @@ export const SUN_GEOMETRY = {
   glow: { day: 300 },
 } as const;
 
-/** The drawing's reach at full size: nothing it draws is farther from its centre. */
-const REACH = SUN_GEOMETRY.rayFade;
+/**
+ * The drawing's reach at full size: nothing it draws is farther from its centre (the rays fade out at rayFade, the disc
+ * is inside it, and by night the glow is the drawing's own size, SUN_CSS).
+ */
+const REACH = Math.max(SUN_GEOMETRY.rayFade, SUN_GEOMETRY.disc);
+
+/**
+ * The sky the whole night sun needs between the header's lowest text or icon and the horizon: its reach over its
+ * centre, which rests on the horizon by night (and sinks from it after sunset), and the margin it keeps under the text.
+ * The home's header has this much room under its last line in every layout with a sun (HOME_TOP_CSS; owner 2026-12-22,
+ * spec §11 D2), so by night the fit draws the day sun's size there; the fit stays the guard for any layout with less.
+ */
+export const SUN_ROOM = REACH + SUN_GEOMETRY.margin;
 
 /** The home's header carries it: by night the sun keeps clear of the text and icons inside it. */
 export const SUN_CLEAR = 'data-sun-clear';
