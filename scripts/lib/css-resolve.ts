@@ -215,6 +215,10 @@ export const TEXT_PAIRS: [string, string][] = [
   ['--ch-danger', '--ch-danger-soft'],
   // W4-3: a primary button's label on its fill (Back to FamCal, Finish in Telegram on the browser pages, in the dark too)
   ['--ch-button-text', '--ch-button'],
+  // The sky revamp: a done item's title (the hint, struck through) on the page, the day band and a card
+  ['--ch-hint', '--ch-bg'],
+  ['--ch-hint', '--ch-surface'],
+  ['--ch-hint', '--ch-section'],
 ];
 /** The marks that tell whose an item is without colour, and the solid fills: 3:1 (WCAG 1.4.11). */
 export const MARK_PAIRS: [string, string][] = [

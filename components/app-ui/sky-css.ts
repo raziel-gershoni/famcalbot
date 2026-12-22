@@ -77,6 +77,17 @@ ${inkTokens('night')}
     animation-range: 0 8px;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  @supports (animation-timeline: scroll()) {
+    /* A fade tied to the scroll is no motion: it stays under the theme's rule that turns every animation off (.ch-app *,
+       which this selector outranks), so a page that scrolls under Telegram's buttons still gets the sky behind them */
+    .ch-sky-strip[data-sun='true'] {
+      animation: ch-sky-strip-in linear both !important;
+      animation-timeline: scroll(root block) !important;
+      animation-range: 0 8px !important;
+    }
+  }
+}
 .ch-screen[data-sky-head] .ch-screen-head {
   color: var(--ch-sky-text);
 }

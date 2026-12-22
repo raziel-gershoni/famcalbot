@@ -391,14 +391,16 @@ async function main() {
     }
   });
 
-  await check('H7 the story image (src/services/summary-card.tsx) is the morning sky (spec 2026-12-21 §8): a gradient #FFD36E → #FFBE98 → #EE93B5 under the ink #2B1F45, which reads at 4.5:1 on every stop; none of the old purple or its white text', () => {
-    const code = fs.readFileSync(path.join(ROOT, 'src/services/summary-card.tsx'), 'utf8');
-    const gradient = /background: 'linear-gradient\(135deg, (#[0-9A-F]{6}) 0%, (#[0-9A-F]{6}) 50%, (#[0-9A-F]{6}) 100%\)'/.exec(code);
-    assert(gradient && show(gradient.slice(1)) === show(['#FFD36E', '#FFBE98', '#EE93B5']), `the gradient: ${gradient?.[0]}`);
-    const ink = /fontFamily: 'Noto Sans',\s*color: '(#[0-9A-F]{6})'/.exec(code)?.[1];
-    assert(ink === '#2B1F45', `the ink: ${ink}`);
+  await check('H7 the story image (src/services/summary-card.tsx) is the morning sky (spec 2026-12-21 §8): the sky\'s own STORY_SKY (src/lib/sky/sky.ts), the morning\'s stops #FFD36E → #FFBE98 → #EE93B5 under the day ink #2B1F45, which reads at 4.5:1 on every stop, its card a cream glass; the card writes none of these colours itself (a palette change moves the story with the app), and none of the old purple or its white text', async () => {
+    const { STORY_SKY } = (await import('../src/lib/sky/sky')) as { STORY_SKY?: { stops: readonly string[]; ink: string; glass: string } };
+    assert(STORY_SKY, 'sky.ts exports no STORY_SKY');
+    assert(show(STORY_SKY.stops) === show(['#FFD36E', '#FFBE98', '#EE93B5']) && STORY_SKY.ink === '#2B1F45' && /^rgba\(255, 246, 236, 0\.35\)$/.test(STORY_SKY.glass), `the story's sky: ${show(STORY_SKY)}`);
     const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-    for (const stop of gradient.slice(1)) assert(contrast(rgbOf(ink), rgbOf(stop)) >= 4.5, `the ink on ${stop}: ${contrast(rgbOf(ink), rgbOf(stop)).toFixed(2)}`);
+    for (const stop of STORY_SKY.stops) assert(contrast(rgbOf(STORY_SKY.ink), rgbOf(stop)) >= 4.5, `the ink on ${stop}: ${contrast(rgbOf(STORY_SKY.ink), rgbOf(stop)).toFixed(2)}`);
+    const code = fs.readFileSync(path.join(ROOT, 'src/services/summary-card.tsx'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    assert(/background: `linear-gradient\(135deg, \$\{STORY_SKY\.stops\[0\]\} 0%, \$\{STORY_SKY\.stops\[1\]\} 50%, \$\{STORY_SKY\.stops\[2\]\} 100%\)`/.test(code) && /color: STORY_SKY\.ink/.test(code) && /background: STORY_SKY\.glass/.test(code), 'the card does not draw STORY_SKY');
+    const literals = code.match(/#[0-9A-Fa-f]{6}\b|rgba\(255, 246, 236/g) ?? [];
+    assert(literals.length === 0, `the card writes colours of its own: ${show(literals)}`);
     assert(!/#667eea|#764ba2|color: 'white'/i.test(code), 'the old purple or its white text is still there');
   });
 

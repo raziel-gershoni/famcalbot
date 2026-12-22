@@ -67,6 +67,9 @@ export const SUN_LOOK: Record<SkyInk, { glow: string; glowAlpha: number; rayAlph
   night: { glow: '#FFEFD2', glowAlpha: 0.42, rayAlpha: 0.95, sink: 0.25 },
 };
 
+/** The sun's disc: the mockup's cream by day, the same bright sun by night. */
+export const SUN_DISC: Record<SkyInk, string> = { day: '#FFF8EE', night: '#FFF6EC' };
+
 type Stops = readonly [string, string, string];
 
 const NIGHT: Stops = ['#141030', '#231C48', '#3B2C70'];
@@ -77,6 +80,12 @@ const MIDDAY: Stops = ['#FFE4A3', '#FFD2B8', '#F5BACF'];
 const LAST_LIGHT: Stops = ['#C9A6E0', '#F4A3B8', '#FFB48C'];
 const DUSK: Stops = ['#3A2D7A', '#5E4696', '#7E4782'];
 const NIGHTFALL: Stops = ['#231C48', '#3B2C70', '#5E3E7E'];
+
+/**
+ * The story image's sky (src/services/summary-card.tsx, spec §8): the morning's stops under the day ink, which reads at
+ * 6.8:1 or more on every stop, its card a glass of the cream the day's round buttons use.
+ */
+export const STORY_SKY = { stops: MORNING, ink: SKY_INK.day.text, glass: 'rgba(255, 246, 236, 0.35)' } as const;
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;

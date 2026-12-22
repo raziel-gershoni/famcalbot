@@ -390,7 +390,8 @@ const zone = () =>
 async function main() {
   installWindow();
   const sunModule = (await import('../components/app-ui/SunLayer')) as Row;
-  const { SUN_CSS, SUN_GEOMETRY, SUN_DISC } = sunModule as { SUN_CSS: string; SUN_GEOMETRY: Row; SUN_DISC: Record<string, string> };
+  const { SUN_CSS, SUN_GEOMETRY } = sunModule as { SUN_CSS: string; SUN_GEOMETRY: Row };
+  const { SUN_DISC } = (await import('../src/lib/sky/sky')) as { SUN_DISC: Record<string, string> };
   const { AppScreen } = await import('../components/app-ui/AppScreen');
   const { APP_SCREEN_CSS, TG_SIDE_INSET } = await import('../components/app-ui/screen');
   const { HOME_SHELL_CSS } = await import('../app/[locale]/(app)/dashboard/home-shell');
@@ -898,6 +899,14 @@ async function main() {
       fakeWindow.Telegram = undefined;
       layout.restore();
     }
+  });
+
+  // ---- palette ----
+  await check('palette: SunLayer.tsx writes no colour of its own: its disc (SUN_DISC), glow and rays come from the sky\'s module (src/lib/sky/sky.ts, beside SUN_LOOK), so a palette change moves the sun with the sky', () => {
+    const code = fs.readFileSync(path.join(ROOT, 'components/app-ui/SunLayer.tsx'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const literals = code.match(/#[0-9A-Fa-f]{3,8}\b/g) ?? [];
+    assert(literals.length === 0, `SunLayer writes colours: ${show(literals)}`);
+    assert(/SUN_DISC/.test(code) && /from '@\/src\/lib\/sky\/sky'/.test(code), 'SunLayer does not read SUN_DISC from the sky\'s module');
   });
 
   // ---- day-contrast ----

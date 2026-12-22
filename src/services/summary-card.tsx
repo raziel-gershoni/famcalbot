@@ -10,6 +10,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { wrapAndBidi } from '../lib/bidi-lines';
 import { APP_HOST } from '../config/brand';
+import { STORY_SKY } from '../lib/sky/sky';
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
@@ -96,10 +97,10 @@ export async function generateSummaryCard(config: SummaryCardConfig): Promise<Bu
       width: WIDTH,
       height: HEIGHT,
       // The morning sky with the app's dark ink (the sky revamp, spec 2026-12-21 §8): the ink reads at 6.8:1 or more on every stop
-      background: 'linear-gradient(135deg, #FFD36E 0%, #FFBE98 50%, #EE93B5 100%)',
+      background: `linear-gradient(135deg, ${STORY_SKY.stops[0]} 0%, ${STORY_SKY.stops[1]} 50%, ${STORY_SKY.stops[2]} 100%)`,
       padding: '40px 40px',
       fontFamily: 'Noto Sans',
-      color: '#2B1F45',
+      color: STORY_SKY.ink,
     }}>
       {/* Header — compact logo */}
       <div style={{
@@ -114,7 +115,7 @@ export async function generateSummaryCard(config: SummaryCardConfig): Promise<Bu
       {/* Summary content — maximized space */}
       <div style={{
         flexGrow: 1,
-        background: 'rgba(255, 246, 236, 0.35)',
+        background: STORY_SKY.glass,
         borderRadius: '20px',
         padding: '32px',
         overflow: 'hidden',

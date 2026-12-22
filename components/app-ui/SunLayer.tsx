@@ -30,7 +30,7 @@
 // - Decorative: aria-hidden, and it takes no taps.
 
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { SKY_TOP_INSETS, SUN_LOOK, type SkyInk, type SkyState } from '@/src/lib/sky/sky';
+import { SKY_TOP_INSETS, SUN_DISC, SUN_LOOK, type SkyInk, type SkyState } from '@/src/lib/sky/sky';
 import { DOM_SKY_CLOCK } from '@/src/lib/sky/use-sky';
 import { TG_SIDE_INSET } from './screen';
 
@@ -73,9 +73,6 @@ export const SUN_CLEAR = 'data-sun-clear';
 
 /** The attributes inside that header that can show, hide or move a line without its box changing size. */
 const SUN_CLEAR_ATTRIBUTES = ['class', 'hidden', 'style'];
-
-/** The disc: the mockup's cream by day, the same bright sun by night. */
-export const SUN_DISC: Record<SkyInk, string> = { day: '#FFF8EE', night: '#FFF6EC' };
 
 /** The 16 rays, one every 22.5°, long and short in turn. */
 const RAYS = Array.from({ length: 16 }, (_, k) => {

@@ -37,8 +37,9 @@
 //   - picked's dots: a filled --ch-dot-mine, or a 1.5 px --ch-dot-partner ring.
 //   The partner's shades are fixed (orange, as D's person chip). The marks (the lines, rings, dots and the solid fill)
 //   keep 3:1 against what they sit on, and every text colour 4.5:1.
-// - Today's number on --ch-today with --ch-today-text, the button pair. As plain
-//   text on the page (picked, when today isn't selected) it reads --ch-accent.
+// - Today's number: a sun-gold disc (--ch-today) under --ch-today-text, ringed in --ch-today-ring (a deeper gold on
+//   the light page, where the gold alone is under 3:1; the disc's own gold on the dark one). As plain text on the
+//   page (picked, when today isn't selected) it reads --ch-accent.
 // - The selected day: --ch-selected with --ch-selected-text (the theme's text and
 //   background, swapped).
 // - The Today pill: --ch-pill-bg, --ch-pill-line and --ch-pill-text. Month titles:
@@ -94,6 +95,7 @@ const tokenBlock = (P: Palette, brand: { bg: string; text: string; accent: strin
   --ch-tab-on: ${P.tabOn};
   --ch-tab-on-text: var(--ch-text);
   --ch-tab-shadow: ${P.tabShadow};
+  --ch-pill-shadow: ${P.pillShadow};
   --ch-mine-soft: ${P.mineSoft};
   --ch-mine-soft-text: ${P.mineSoftText};
   --ch-mine-solid: var(--ch-button);
@@ -121,6 +123,15 @@ const tokenBlock = (P: Palette, brand: { bg: string; text: string; accent: strin
   --ch-warn: ${P.warn};
   --ch-warn-text: ${P.warnText};`;
 
+/**
+ * The kit's corner radii (spec 2026-12-21 §5): cards, sheets, day bands and pills. Declared on .ch-app and on the
+ * website's :root, which draws the kit's sheet outside any .ch-app (its phone menu).
+ */
+export const APP_RADII = `  --ch-r-card: 18px;
+  --ch-r-sheet: 28px;
+  --ch-r-band: 15px;
+  --ch-r-pill: 999px;`;
+
 export const APP_THEME_CSS = `
 .ch-app {
 ${tokenBlock(L, { bg: 'var(--bg-white)', text: 'var(--text-primary)', accent: 'var(--brand-primary-dark)' })}
@@ -128,10 +139,7 @@ ${tokenBlock(L, { bg: 'var(--bg-white)', text: 'var(--text-primary)', accent: 'v
   background: var(--ch-bg);
   color: var(--ch-text);
   font-family: ${APP_FONT_STACK};
-  --ch-r-card: 18px;
-  --ch-r-sheet: 28px;
-  --ch-r-band: 15px;
-  --ch-r-pill: 999px;
+${APP_RADII}
   font-size: 16px;
   line-height: 1.4;
   -webkit-text-size-adjust: 100%;
@@ -203,7 +211,7 @@ ${tokenBlock(D, D)}
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-radius: 6px;
+  border-radius: var(--ch-r-pill);
   padding: 1px 7px;
   font-size: 12px;
   font-weight: 500;

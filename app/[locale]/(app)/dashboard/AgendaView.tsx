@@ -391,9 +391,10 @@ export const AGENDA_CSS = `
   white-space: nowrap;
   vertical-align: 1px;
 }
+/* A done title is still read (to check it or undo it): the hint's 4.5:1, with the line-through as the done cue */
 .is-done .ch-title,
 .is-done .ch-sheet-title {
-  color: var(--ch-done);
+  color: var(--ch-hint);
   text-decoration: line-through;
 }
 .ch-meta {
@@ -448,7 +449,7 @@ export const AGENDA_CSS = `
 }
 .ch-badge {
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--ch-r-pill);
   font-size: 12px;
   line-height: 18px;
   background: var(--ch-surface);

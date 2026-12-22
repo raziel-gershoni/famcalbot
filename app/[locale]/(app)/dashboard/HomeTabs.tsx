@@ -142,7 +142,8 @@ export const TABS_CSS = `
   justify-content: center;
   min-width: 0;
   padding-inline: 8px;
-  border-radius: 9px;
+  /* Concentric with the tab around it: 4 px inside its corners */
+  border-radius: calc(var(--ch-r-band) - 4px);
 }
 .ch-tab[aria-selected='true'] {
   color: var(--ch-tab-on-text);

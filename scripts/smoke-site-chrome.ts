@@ -256,6 +256,39 @@ async function main() {
     assert(/overflow-wrap:\s*break-word/.test(rule('.site-page-title') ?? ''), 'a page title\'s long word can overflow');
   });
 
+  await check('H6 the kit\'s parts the site draws outside any .ch-app (the phone menu\'s BottomSheet: its sheet, layer, grabber, Close button, and .ch-btn) read only tokens the site declares on :root: every var(--ch-*) in their rules is declared there, so no corner or colour falls back to nothing (the radii were .ch-app\'s only, December 2026: a square sheet and Close button)', () => {
+    const blocks = (css: string): [string, string][] => {
+      const out: [string, string][] = [];
+      const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+      let depth = 0;
+      let start = 0;
+      let prelude = '';
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === '{') {
+          if (depth === 0) prelude = text.slice(start, i).trim();
+          depth++;
+          if (depth === 1) start = i + 1;
+        } else if (text[i] === '}') {
+          depth--;
+          if (depth === 0) {
+            out.push([prelude, text.slice(start, i)]);
+            start = i + 1;
+          }
+        }
+      }
+      return out;
+    };
+    // The rules of the kit's parts in the site's sheet (top level and inside its @media blocks)
+    const flat = blocks(SITE_CSS).flatMap(([prelude, body]) => (prelude.startsWith('@media') || prelude.startsWith('@supports') ? blocks(body) : [[prelude, body] as [string, string]]));
+    const kit = flat.filter(([prelude]) => !prelude.startsWith('@') && prelude.split(',').some((sel) => /^\.ch-(?:sheet|btn)\b/.test(sel.trim())));
+    assert(kit.length >= 8, `the kit's sheet and button rules: ${kit.length}`);
+    const read = new Set(kit.flatMap(([, body]) => [...body.matchAll(/var\((--ch-[\w-]+)/g)].map((m) => m[1])));
+    const declared = new Set(flat.filter(([prelude]) => prelude === ':root').flatMap(([, body]) => [...body.matchAll(/(--ch-[\w-]+)\s*:/g)].map((m) => m[1])));
+    const missing = [...read].filter((name) => !declared.has(name)).sort();
+    assert(missing.length === 0, `read by the kit's sheet and buttons but not declared on the site's :root: ${show(missing)}`);
+    assert(['--ch-r-sheet', '--ch-r-band'].every((name) => read.has(name)), `the radii are not read: ${show([...read])}`);
+  });
+
   finish();
 }
 

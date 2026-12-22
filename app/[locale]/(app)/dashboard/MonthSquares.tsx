@@ -635,7 +635,7 @@ button.ch-sq:active {
   display: none;
   flex: none;
   padding-inline: 4px;
-  border-radius: 6px;
+  border-radius: var(--ch-r-pill);
   background: color-mix(in srgb, currentColor 18%, transparent);
   font-size: 11px;
   line-height: 14px;
@@ -772,7 +772,7 @@ button.ch-sq:active {
   border-radius: var(--ch-r-pill);
   background: var(--ch-section);
   color: var(--ch-text);
-  box-shadow: 0 2px 8px rgba(18, 18, 32, 0.12);
+  box-shadow: var(--ch-pill-shadow);
   font-size: 14px;
   line-height: 1.3;
   pointer-events: auto;

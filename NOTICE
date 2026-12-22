@@ -1,8 +1,8 @@
-Third-party data in this repository
+Third-party data and fonts in this repository
 
-FamCal's own code is under the MIT licence in LICENSE. The data files below are not covered by that
-licence: each keeps its own licence, and anyone who copies or redistributes one must keep its notice
-and follow its licence.
+FamCal's own code is under the MIT licence in LICENSE. The data files and fonts below are not covered
+by that licence: each keeps its own licence, and anyone who copies or redistributes one must keep its
+notice and follow its licence.
 
 1. data/israel-heights-3s.i16.br, and the heights (elevationM) in src/site/cities.ts whose heightSource
    is 'copernicus'
@@ -39,3 +39,18 @@ and follow its licence.
    data it contains. Read from Open-Meteo's open data (https://open-meteo.com/, s3://openmeteo),
    CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Recorded requests and answers, used as a
    test input.
+
+5. Rubik, the app's and the website's typeface
+   Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+   Licence: SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+   The font files and their licence come from the npm package @fontsource/rubik (5.3.1), not from this
+   repository: the Mini App, connect and site layouts serve them from the app's own build, and
+   app/og/[file]/route.tsx reads them for the share images. Used unchanged.
+
+6. public/fonts/NotoSans-Regular.ttf, public/fonts/NotoSans-Bold.ttf
+   Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+   public/fonts/NotoSansHebrew-Regular.ttf, public/fonts/NotoSansHebrew-Bold.ttf
+   Copyright 2024 The Noto Project Authors (https://github.com/notofonts/hebrew)
+   Licence: SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+   Drawn into the story image (src/services/summary-card.tsx) and the weather photo
+   (src/services/weather/infographic.tsx). Used unchanged.

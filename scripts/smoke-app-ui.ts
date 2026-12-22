@@ -1638,6 +1638,7 @@ async function main() {
     };
     concentric(CSS, '.ch-segment', 'band', 3, "the segmented control's inner segment");
     concentric(DRAG_BAR_CSS, '.ch-dbar-undo', 'card', 4, "the drag bar's undo button");
+    concentric(TABS_CSS, '.ch-tab-pill', 'band', 4, "the Agenda/Month tab's selected pill (4 px inside its tab)");
     const uses = (css: string, selector: string, token: string) => {
       const m = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css);
       assert(m, `no rule ${selector}`);
@@ -1653,7 +1654,51 @@ async function main() {
     uses(AGENDA_CSS, '.ch-state', 'band');
     uses(AGENDA_CSS, '.ch-fold', 'band');
     uses(MONTH_SQUARES_CSS, '.ch-sq-pill', 'pill');
+    // Chips are fully round (spec §5): the calendar, invitation and partner chips, the item badge and the month square's +N
+    uses(APP_THEME_CSS, '.ch-chip', 'pill');
+    uses(AGENDA_CSS, '.ch-badge', 'pill');
+    uses(MONTH_SQUARES_CSS, '.ch-sq-count', 'pill');
     assert(/border-start-start-radius:\s*var\(--ch-r-sheet\)/.test(fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/region-css.ts'), 'utf8')), "the home's region has no sheet radius");
+  });
+
+  await check("#2h a done item's title is text a person still reads (to check it or undo it): the colour the Agenda's done rule gives it reaches 4.5:1 on every ground a row sits on (the page, the day band, the card), in light and dark, with color-mix on and off; the line-through is the done cue, and --ch-done stays a mark (the ring, the grabber)", () => {
+    const body = /\.is-done \.ch-title,\s*\.is-done \.ch-sheet-title \{([^}]*)\}/.exec(AGENDA_CSS)?.[1];
+    assert(body && /text-decoration:\s*line-through;/.test(body), `the done rule: ${body}`);
+    const token = /(?:^|\s)color:\s*var\((--ch-[\w-]+)\);/.exec(body)?.[1];
+    assert(token, `the done title's colour is not a token: ${body}`);
+    const low: string[] = [];
+    for (const theme of ['light', 'dark'] as const) {
+      for (const colorMix of [false, true]) {
+        const r = resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, colorMix);
+        for (const ground of ['--ch-bg', '--ch-surface', '--ch-section']) {
+          const ratio = contrast(r.colour(token), r.colour(ground));
+          if (ratio < 4.5) low.push(`${theme}${colorMix ? '+mix' : ''} ${token} on ${ground}: ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+    assert(low.length === 0, `a done title under 4.5:1: ${show(low)}`);
+    for (const ground of ['--ch-bg', '--ch-surface', '--ch-section']) assert(TEXT_PAIRS.some(([fg, bg]) => fg === token && bg === ground), `TEXT_PAIRS has no ${token} on ${ground}`);
+  });
+
+  await check("#2i the Month's floating pill casts the palette's shadow (spec §5: shadows come from the palette, the plum the sheet and the tabs use): .ch-sq-pill reads --ch-pill-shadow, declared in both looks from APP_TOKENS (pillShadow), and no CSS of the app's casts the old navy shadow", () => {
+    const pill = /(?:^|\n)\.ch-sq-pill \{([^}]*)\}/.exec(MONTH_SQUARES_CSS)?.[1];
+    assert(pill && /box-shadow:\s*var\(--ch-pill-shadow\);/.test(pill), `the pill's shadow: ${pill?.match(/box-shadow:[^;]*/)}`);
+    const tokens = APP_TOKENS as unknown as Record<'light' | 'dark', Record<string, string>>;
+    assert(tokens.light.pillShadow === '0 2px 8px rgba(43, 31, 69, 0.12)' && tokens.dark.pillShadow === '0 2px 8px rgba(0, 0, 0, 0.4)', `the tokens: ${tokens.light.pillShadow} / ${tokens.dark.pillShadow}`);
+    for (const theme of ['light', 'dark'] as const) {
+      const r = resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, true);
+      assert(r.props.has('--ch-pill-shadow') && (r.value('--ch-pill-shadow') as { text: string }).text === tokens[theme].pillShadow, `${theme}: --ch-pill-shadow is ${r.props.has('--ch-pill-shadow') ? (r.value('--ch-pill-shadow') as { text: string }).text : 'missing'}`);
+    }
+    const navy: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(rel);
+        else if (/\.tsx?$/.test(entry.name) && /rgba\(18,\s*18,\s*32/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) navy.push(rel);
+      }
+    };
+    for (const dir of ['components/app-ui', 'app/[locale]/(app)', 'app/(connect)', 'src/lib/calendar-view']) walk(dir);
+    assert(navy.length === 0, `the old navy shadow: ${show(navy)}`);
   });
 
   await check("#2f today is a sun-gold disc (spec §5): --ch-today is #FFD36E in both looks with the ink --ch-today-text (4.5:1 on it, in TEXT_PAIRS); on the light page the disc has a ring in --ch-today-ring, a deeper gold that reaches 3:1 against the ground and against the day band (MARK_PAIRS, measured with color-mix on and off), on the dark page the disc alone passes and the ring is the disc's own gold; the month's today number draws the ring as an inset shadow, a selected day that is today keeps both, and the week pane's today is the same cell", () => {

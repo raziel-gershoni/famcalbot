@@ -335,6 +335,49 @@ async function main() {
     }
   });
 
+  // ---- strip-reduced-motion ----
+  await check('strip-reduced-motion: under prefers-reduced-motion the home\'s strip keeps its scroll-linked fade (a fade tied to the scroll is no motion): resolved over the theme\'s sheet and the sky\'s, by importance, specificity and order, the strip\'s animation is ch-sky-strip-in on the root\'s scroll, where the scroll timeline is supported', async () => {
+    const { APP_THEME_CSS } = await import('../components/app-ui/theme');
+    // Every rule with the at-rules around it, in source order
+    type Flat = { sel: string; body: string; media: string[]; supports: string[]; order: number };
+    let flat: Flat[] = [];
+    const walk = (css: string, media: string[], supports: string[]) => {
+      for (const [prelude, body] of cssBlocks(css)) {
+        if (prelude.startsWith('@media')) walk(body, [...media, prelude], supports);
+        else if (prelude.startsWith('@supports')) walk(body, media, [...supports, prelude]);
+        else if (!prelude.startsWith('@')) for (const sel of prelude.split(',')) flat.push({ sel: sel.trim(), body, media, supports, order: flat.length });
+      }
+    };
+    // The strip: <div class="ch-sky-strip" data-sun="true"> inside the .ch-app root; the selectors that can reach it
+    const MATCHES = new Set(['.ch-app *', '.ch-sky-strip', ".ch-sky-strip[data-sun='true']"]);
+    const specificity = (sel: string) => (sel.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) ?? []).length * 100 + (sel.match(/(?:^|[\s>+~])[a-z][\w-]*|::[\w-]+/g) ?? []).length;
+    const winner = (property: string, reduce: boolean, scrollTimeline: boolean) => {
+      const applies = flat.filter((r) => MATCHES.has(r.sel) && r.media.every((m) => (m.includes('prefers-reduced-motion: reduce') ? reduce : m.includes('prefers-reduced-motion: no-preference') ? !reduce : true)) && r.supports.every((x) => (x.includes('animation-timeline') ? scrollTimeline : true)));
+      const decls = applies.flatMap((r) =>
+        [...r.body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].flatMap(([, name, raw], i) => {
+          const value = raw.replace(/!important\s*$/, '').trim();
+          // The animation shorthand sets the name, and resets the timeline
+          const v = name === property ? value : name !== 'animation' ? null : property === 'animation-name' ? value.split(/\s+/)[0] : property === 'animation-timeline' ? 'auto' : null;
+          return v === null ? [] : [{ v, important: /!important\s*$/.test(raw), spec: specificity(r.sel), order: r.order * 100 + i }];
+        }),
+      );
+      decls.sort((a, b) => Number(a.important) - Number(b.important) || a.spec - b.spec || a.order - b.order);
+      return decls.at(-1)?.v ?? null;
+    };
+    // Whichever sheet comes first in the page: the strip's rule wins by its specificity, not by its place
+    for (const [order, css] of [['theme first', APP_THEME_CSS + SKY_CSS], ['sky first', SKY_CSS + APP_THEME_CSS]] as const) {
+      flat = [];
+      walk(css, [], []);
+      for (const reduce of [false, true]) {
+        const name = winner('animation-name', reduce, true);
+        const timeline = winner('animation-timeline', reduce, true);
+        assert(name === 'ch-sky-strip-in' && timeline === 'scroll(root block)', `${order}, reduced motion ${reduce}: the strip's animation ${name} on ${timeline}`);
+      }
+      // With no scroll timeline the strip stays hidden at rest, reduced motion or not (as before: no time-based fade)
+      for (const reduce of [false, true]) assert(winner('animation-name', reduce, false) === (reduce ? 'none' : null), `${order}, no scroll timeline, reduced motion ${reduce}: ${winner('animation-name', reduce, false)}`);
+    }
+  });
+
   // ---- screen-band ----
   await check('screen-band: ScreenHeader puts its bottom edge on the root as --ch-sky-h (the insets in CSS, its own part in px), follows its resize, and takes it back when it goes; its title and back button read the sky\'s ink', async () => {
     store();

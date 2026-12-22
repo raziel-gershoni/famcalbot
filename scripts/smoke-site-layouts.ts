@@ -180,6 +180,21 @@ async function main() {
     }
   });
 
+  await check('L6 the fonts the app serves and draws keep their notices (SIL Open Font License 1.1): NOTICE carries Rubik\'s copyright (served from @fontsource/rubik by the layouts and read by the share images) as its package states it, and each committed Noto Sans file\'s (public/fonts, the story image and the weather photo) as the file itself states it, with the licence', () => {
+    const notice = fs.readFileSync(path.join(ROOT, 'NOTICE'), 'utf8');
+    const flat = notice.replace(/\s+/g, ' ');
+    assert(/SIL Open Font License,? (?:Version )?1\.1/.test(flat) && flat.includes('https://openfontlicense.org'), 'NOTICE names no SIL Open Font License 1.1');
+    const rubik = /Copyright \d{4} The Rubik Project Authors \(https:\/\/github\.com\/googlefonts\/rubik\)/.exec(fs.readFileSync(path.join(ROOT, 'node_modules/@fontsource/rubik/LICENSE'), 'utf8'))?.[0];
+    assert(rubik && flat.includes(rubik) && flat.includes('@fontsource/rubik'), `NOTICE lacks Rubik's notice: ${rubik}`);
+    const fonts = fs.readdirSync(path.join(ROOT, 'public/fonts')).filter((f) => /\.(?:ttf|otf|woff2?)$/.test(f));
+    assert(fonts.length >= 4, `the committed fonts: ${show(fonts)}`);
+    for (const file of fonts) {
+      // The font's own copyright line, from its name table (UTF-16BE)
+      const own = /Copyright \d{4} The Noto Project Authors \(https:\/\/github\.com\/notofonts\/[\w-]+\)/.exec(fs.readFileSync(path.join(ROOT, 'public/fonts', file)).swap16().toString('utf16le'))?.[0];
+      assert(own && flat.includes(own) && flat.includes(`public/fonts/${file.replace(/-(?:Regular|Bold)\.ttf$/, '')}`), `NOTICE lacks ${file}'s notice: ${own}`);
+    }
+  });
+
   finish();
 }
 

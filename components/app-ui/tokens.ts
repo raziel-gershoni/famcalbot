@@ -9,7 +9,8 @@
 // Both looks have the same keys. The base values are the spec's table:
 // - bg (the ground), text, muted (secondary text), hint, surface (the day band and the soft surfaces: the grouped ground in
 //   light, the cards on the dark ground), accent (links, "open", the week button), button and buttonText (the filled
-//   button), done (the handle and grabber shade: a mark at 3:1, also the switch's off ring and a done item);
+//   button), done (the handle and grabber shade: a mark at 3:1, also the switch's off ring and a done item's ring; a done
+//   item's title is the hint, struck through, since it is read);
 // - section is the cards' ground: the page in light, the soft surface in dark.
 // The rest are picked within the palette: the danger, warn and partner shades (fixed hues, kept from before), the
 // separators, scrims and shadows, and the shades the theme used to mix in the browser (color-mix) from Telegram's colours,
@@ -67,6 +68,8 @@ export const APP_TOKENS = {
     sheetShadow: '0 -8px 24px rgba(43, 31, 69, 0.18)',
     tabOn: LIGHT.bg,
     tabShadow: '0 1px 2px rgba(43, 31, 69, 0.14)',
+    // The Month's floating pill
+    pillShadow: '0 2px 8px rgba(43, 31, 69, 0.12)',
     mineSoft: mix(LIGHT.accent, 0.12, LIGHT.bg),
     mineSoftText: mix(LIGHT.accent, 0.55, LIGHT.text),
     partnerSoft: '#ffd9b8',
@@ -103,6 +106,7 @@ export const APP_TOKENS = {
     // The selected tab on the soft surface's track: a step lighter
     tabOn: mix(DARK.text, 0.14, DARK.surface),
     tabShadow: 'none',
+    pillShadow: '0 2px 8px rgba(0, 0, 0, 0.4)',
     mineSoft: mix(DARK.accent, 0.22, DARK.bg),
     mineSoftText: mix(DARK.accent, 0.55, DARK.text),
     partnerSoft: '#4a2b12',

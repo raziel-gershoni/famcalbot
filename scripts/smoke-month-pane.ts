@@ -904,9 +904,9 @@ async function main() {
     assert(declOf(ruleOf(css, '.ch-sq-chip-title'), 'text-overflow') === 'ellipsis', 'the title truncates');
   });
 
-  await check('#15 the CSS: lintCss clean (nothing under 11 px, every size in px, logical properties only, no hover, colours only in tokens; browse\'s pill shadow is the one exemption); the 44 px floor waived for .ch-sq alone (no minimum height; the pill and its .ch-btn keep 44); only tokens the theme defines; today on --ch-today, the selected day on --ch-selected, both on --ch-today; failed dimmed; the drop outline left to DRAG_CSS; the placeholders\' pulse stops under reduced motion', () => {
+  await check('#15 the CSS: lintCss clean (nothing under 11 px, every size in px, logical properties only, no hover, colours only in tokens, the pill\'s shadow too); the 44 px floor waived for .ch-sq alone (no minimum height; the pill and its .ch-btn keep 44); only tokens the theme defines; today on --ch-today, the selected day on --ch-selected, both on --ch-today; failed dimmed; the drop outline left to DRAG_CSS; the placeholders\' pulse stops under reduced motion', () => {
     const css = MONTH_SQUARES_CSS;
-    const problems = lintCss(css, { exempt: ['box-shadow: 0 2px 8px rgba(18, 18, 32, 0.12);'] });
+    const problems = lintCss(css);
     assert(problems.length === 0, `lintCss: ${show(problems)}`);
     const sizes = [...css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
     assert(sizes.length >= 10 && Math.min(...sizes) >= 11, `font sizes: ${show(sizes)}`);

@@ -21,7 +21,7 @@
 
 import { createHash } from 'node:crypto';
 import { APP_TOKENS } from '@/components/app-ui/tokens';
-import { APP_FONT_STACK, APP_THEME_CSS } from '@/components/app-ui/theme';
+import { APP_FONT_STACK, APP_RADII, APP_THEME_CSS } from '@/components/app-ui/theme';
 import { ZMANIM_SHEET_CSS } from '@/src/lib/calendar-view/zmanim-sheet-css';
 
 const L = APP_TOKENS.light;
@@ -101,6 +101,7 @@ const TOKENS_CSS = `
   --site-google-border: ${GOOGLE_BUTTON.light.border};
   --site-shadow-bubble: 0 6px 20px rgba(43, 31, 69, 0.08);
   --site-shadow-phone: 0 18px 48px rgba(43, 31, 69, 0.14);
+${APP_RADII}
 ${declarations(SITE_PALETTE.light)}
 }
 @media (prefers-color-scheme: dark) {
