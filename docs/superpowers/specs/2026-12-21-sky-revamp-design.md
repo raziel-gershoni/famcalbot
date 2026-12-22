@@ -100,10 +100,16 @@ One pure function, client-safe, in its own module (no zmanim import): `skyAt(now
 - **Sunrise to sunset:** on an arc from the start side at sunrise to the end side at sunset, highest halfway. Its x is linear in time and its height is sin(π·t). The start side is the right in Hebrew and the left in English and Russian.
 - **Sunset to nightfall:** at the end side, sinking under the horizon.
 - **Nightfall to sunrise:** resting half under the horizon on the start side, where it will rise. At nightfall it glides there along the horizon, over about a second. With `prefers-reduced-motion` it moves without gliding.
+- **The glide is the one exception to the contrast rule below.** Its size is fitted at the two ends only, so for that one second the sun crosses the band at the start side's size and can pass under the header's text. It happens at most once a day, and only when the home is open at nightfall. Fading the rays and glow during the glide was weighed and left out: it hides the glide this bullet asks for, and it needs state that a hidden page or a sun hidden in a small band can leave stuck.
 - **The arc:** spans the band between its side insets (`TG_SIDE_INSET`). Its bottom is the horizon, and its top sits just under Telegram's buttons (the band's top inset).
 - In a band under 150 px (the narrow one-line headers: the short Month header, landscape on a short phone) there is no sun, and the sky stays.
 - In the light page's daytime the sun is the cream disc of the mockup. In the dark page it stays the same bright sun: by day the sky is light in both modes, so the dark page's red disc of the first mockup is gone.
-- **The sun never costs the text its contrast.** The 4.5:1 rule is measured over the sky with the sun and its glow drawn. By day the light sun sits under dark text and only helps. On a night sky (sunset to sunrise) light text over a bright sun would fail: there the glow is dimmed and the disc sits low enough under the horizon (rays and the top of the disc showing) that the composite under every line of text holds 4.5:1, for both the setting side and the rising side, in all three languages' layouts.
+- **The sun never costs the text its contrast.** The 4.5:1 rule is measured over the plain sky (`smoke-sky`).
+  - By day the light sun sits under dark text and only helps: its disc, rays and glow are lighter than every day sky.
+  - By night (sunset to sunrise) light text over a bright sun would fail, so the sun never reaches the text. It is the logo's bright sun at its place, scaled down only as far as the room under the header's text and icons on its side needs. It is never larger than the day sun, and its rays, disc and glow stay 2 px under every text or icon box they meet (`smoke-sun-layer` night-fit).
+  - When that room holds less than half of the sun there is no sun: a smaller one reads as the moon.
+  - The room is read from the layout whenever the header can have changed: on mount, a resize, a change inside it that keeps its size, the fonts loading and a change of side. It is never read while the page is hidden, and a night that starts on a hidden page shows no sun until the room is read.
+  - The one exception is the glide at nightfall (above).
 
 ## 8. Telegram, the browser, the manifest
 
@@ -144,6 +150,19 @@ One pure function, client-safe, in its own module (no zmanim import): `skyAt(now
 ## 11. Owner decisions in this spec
 
 - **D1 (open, for the owner):** the public website and the link-preview image read the same colour tokens. Recommended: they take the new palette and Rubik too, with no sky, because one brand and one token source is what the code already does. The other way: freeze the site's current values in tokens of its own.
+- **D2 (open, for the owner): the setting sun in the real header.**
+  - The mockup's header leaves about 54 px of sky under the weather, where the setting sun sits whole. The built header may not grow (§4, §5), and it leaves about 12 px under the weather days on the end side.
+  - So from sunset to nightfall there is no sun in Hebrew at 390 and 348 px, nor in English and Russian at 348 px.
+  - Elsewhere the night sun is drawn smaller than the mockup's, mostly behind the sheet:
+    - the setting sun at 0.65 in English and Russian at 390 px
+    - the resting sun at 0.87 in Hebrew and 0.58 in English and Russian
+    - full size only where the header stacks (Russian at 348 px)
+  - Measured in headless Chrome on the real header, Tel Aviv 2026-12-21.
+  - Options:
+    - (a) Give the sky header about 36 px of room under its text. The sun is as in the mockup, but this overrules the anti-goal "a header taller than today's", and every screen loses that much list.
+    - (b) Accept no setting sun in those layouts, about 40 minutes a day. The resting sun shows in every layout.
+  - A lower floor is not an option: a smaller sun reads as the moon.
+  - Recommended: (b), since the header's height is a stated anti-goal. Once decided, the choice moves to §12.
 - Settled 2026-12-21: A + C as the sun alone; the sky by the clock with the page by the phone; the bright night sun.
 
 ## 12. Settled after the builder check (my calls, for the owner to check)
@@ -152,7 +171,8 @@ One pure function, client-safe, in its own module (no zmanim import): `skyAt(now
 - The title keeps today's size; the header may not grow (§5).
 - No new grabber; the handle stays (§5).
 - Today's gold disc gets a deeper ring on the light page (§5).
-- The night and setting sun are the logo's sun, scaled to the room under the header's text on its side; no sun when the room is too small.
+- The night and setting sun are the logo's sun, scaled to the room under the header's text on its side; no sun when the room is too small (the layouts with none are D2, §11).
+- The glide at nightfall is exempt from the contrast rule for its one second (§7).
 - Hex colour calls from Bot API 6.9 (§8).
 
 ## 13. Left to the builder

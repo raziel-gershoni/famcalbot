@@ -20,11 +20,13 @@
 //   its side needs (fitNightSun: the band between the horizon and the lowest text or icon box of the header it meets, less
 //   SUN_GEOMETRY.margin), its glow inside that room. With room for less than SUN_GEOMETRY.floor of it there is no sun: a
 //   sliver reads as the moon. The room is read from the layout (readSunFrame: the header marked data-sun-clear, rects
-//   relative to the band) on mount, on the header's resize, after the fonts load and on a change of side; never while the
-//   page is hidden, never on a timer of its own.
+//   relative to the band) on mount, on the header's resize, on a change inside it that keeps its size (a line, a text, a
+//   class), after the fonts load and on a change of side; never while the page is hidden, never on a timer of its own.
+//   By day nothing is read and the last night's fit is dropped.
 // - It moves once a minute, with the sky; the move is a one-second transform transition (at nightfall it glides along the
 //   horizon to the start side: the element is kept, hidden, until the start side's room is read), none under
-//   prefers-reduced-motion. Nothing loops.
+//   prefers-reduced-motion. Nothing loops. The glide is fitted at its ends only: for that second the sun crosses the
+//   band at the start side's scale and may pass under the header's text (spec §7 exempts it).
 // - Decorative: aria-hidden, and it takes no taps.
 
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
@@ -68,6 +70,9 @@ const REACH = SUN_GEOMETRY.rayFade;
 
 /** The home's header carries it: by night the sun keeps clear of the text and icons inside it. */
 export const SUN_CLEAR = 'data-sun-clear';
+
+/** The attributes inside that header that can show, hide or move a line without its box changing size. */
+const SUN_CLEAR_ATTRIBUTES = ['class', 'hidden', 'style'];
 
 /** The disc: the mockup's cream by day, the same bright sun by night. */
 export const SUN_DISC: Record<SkyInk, string> = { day: '#FFF8EE', night: '#FFF6EC' };
@@ -182,12 +187,16 @@ type Fitted = { side: number; fit: NightSunFit | null };
 
 /**
  * By night, the room on the sun's side, read (readSunFrame, fitNightSun) on mount and on a change of side, on the
- * header's resize and after the fonts load; never while the page is hidden (a read asked for then is made when it shows
- * again), never on a timer. A layout effect, so a new side is fitted before the sun is drawn there. It gives the last
- * side read, which the caller holds (hidden) until the new one is.
+ * header's resize, on a change inside the header (MutationObserver: one read per commit) and after the fonts load; never
+ * while the page is hidden (a read asked for then is made when it shows again), never on a timer. A layout effect, so a
+ * new side is fitted before the sun is drawn there. It gives the last side read, which the caller holds (hidden) until
+ * the new one is; by day it gives none.
  */
 function useNightFit(layerRef: RefObject<HTMLDivElement | null>, arcRef: RefObject<HTMLDivElement | null>, side: number | null): Fitted | null {
   const [fitted, setFitted] = useState<Fitted | null>(null);
+  // By day the last night's fit is dropped: the next night starts with none, so a night that begins on a hidden page
+  // draws no sun until its room is read (the header may have changed since: a rotation, another language).
+  if (side === null && fitted !== null) setFitted(null);
   useLayoutEffect(() => {
     const layer = layerRef.current;
     const arc = arcRef.current;
@@ -226,6 +235,18 @@ function useNightFit(layerRef: RefObject<HTMLDivElement | null>, arcRef: RefObje
         console.warn('[sun] ResizeObserver failed; the night sun is fitted on mount, the fonts and a change of side only:', err);
       }
     }
+    // What changes inside the header while its box keeps its size (a line arriving into reserved room, a label that
+    // changes or wraps, a class that shows or hides a line): the observer gets every record of a commit in one callback,
+    // at the microtask checkpoint after it, so a commit is one read however many nodes it touches.
+    let mutations: MutationObserver | null = null;
+    if (typeof window.MutationObserver === 'function') {
+      try {
+        mutations = new window.MutationObserver(read);
+        mutations.observe(zone, { childList: true, characterData: true, subtree: true, attributeFilter: SUN_CLEAR_ATTRIBUTES });
+      } catch (err) {
+        console.warn('[sun] MutationObserver failed; the night sun is not fitted again when the header\'s text changes in place:', err);
+      }
+    }
     document.fonts?.ready.then(read, (err: unknown) => console.warn('[sun] The fonts did not load; the night sun keeps its first fit:', err));
     const offVisibility = DOM_SKY_CLOCK.onVisibilityChange(() => {
       if (waiting && !DOM_SKY_CLOCK.isHidden()) read();
@@ -233,6 +254,7 @@ function useNightFit(layerRef: RefObject<HTMLDivElement | null>, arcRef: RefObje
     return () => {
       live = false;
       observer?.disconnect();
+      mutations?.disconnect();
       offVisibility();
     };
   }, [layerRef, arcRef, side]);

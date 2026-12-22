@@ -16,7 +16,10 @@
 //   no sun under the floor (SUN_GEOMETRY.floor). This is what keeps the night text at 4.5:1 (smoke-sky measures the text
 //   over the plain band).
 // - night-measure: the room is read from the layout (rects relative to the band) on mount, on the header's resize, after
-//   the fonts load and on a change of phase or side; never while the page is hidden, never on a timer of its own.
+//   the fonts load and on a change of phase or side; never while the page is hidden, never on a timer of its own; a night
+//   that starts on a hidden page draws no sun (not last night's) until its room is read.
+// - night-content: the room is read again when the header's content changes in a box that keeps its size (a text, a
+//   class, a line arriving or leaving: a MutationObserver over the header), once per commit, never while hidden, not by day.
 // - day-contrast: by day the sun's disc, rays and glow are lighter than every day sky, so the dark ink only gains.
 // - ink: on the sky (the band under the header: data-sky-head, and the sky known: data-sky-ink) every colour the header,
 //   its round buttons and the tab bar read is the sky's (the --ch-sky-* tokens), and their text holds 4.5:1 at every
@@ -35,7 +38,7 @@ import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { lintCss } from './lib/css-lint';
 import { cssBlocks } from './lib/css-resolve';
-import { elements, fakeDocument, FakeElement, FakeResizeObserver, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, type Row } from './lib/fake-dom';
+import { elements, fakeDocument, FakeElement, FakeNode, FakeResizeObserver, FakeText, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, type Row } from './lib/fake-dom';
 import { wallTimeToInstant } from '../src/utils/wall-time';
 import { skyAt, SKY_INK, SKY_TOP_INSETS, SUN_LOOK, type SkyTimes } from '../src/lib/sky/sky';
 import { SKY_STORAGE_KEY, resetSkyTimesMemory } from '../src/lib/sky/sky-times';
@@ -165,13 +168,59 @@ const bandAt = (stops: readonly string[], f: number): Rgb => {
 
 // ---- a browser's layout for the night sun's measure, on the fake DOM ----
 type Rect = { left: number; top: number; right: number; bottom: number };
+type FakeRecord = { type: 'childList' | 'characterData' | 'attributes'; target: FakeNode; attributeName?: string };
+/**
+ * A MutationObserver over the fake DOM: what React does to the nodes (a child added or removed, a text's data, an
+ * attribute) is queued for each observer whose options and target (with subtree, an ancestor) take it, and delivered
+ * by `deliver`, one callback per observer with every record queued since: the microtask checkpoint a browser makes
+ * after a commit.
+ */
+class FakeMutationObserver {
+  static all: FakeMutationObserver[] = [];
+  watched: { node: FakeNode; options: Row }[] = [];
+  queue: FakeRecord[] = [];
+  disconnected = false;
+  constructor(public callback: (records: FakeRecord[], observer: FakeMutationObserver) => void) {
+    FakeMutationObserver.all.push(this);
+  }
+  observe(node: FakeNode, options: Row = {}) {
+    this.watched.push({ node, options });
+  }
+  disconnect() {
+    this.disconnected = true;
+    this.watched = [];
+    this.queue = [];
+  }
+  takeRecords() {
+    const q = this.queue;
+    this.queue = [];
+    return q;
+  }
+  note(record: FakeRecord) {
+    for (const { node, options } of this.watched) {
+      if (record.type === 'childList' && !options.childList) continue;
+      if (record.type === 'characterData' && !options.characterData) continue;
+      if (record.type === 'attributes' && !(options.attributes || options.attributeFilter)) continue;
+      if (record.type === 'attributes' && options.attributeFilter && !options.attributeFilter.includes(record.attributeName)) continue;
+      let inside = record.target === node;
+      for (let p = record.target.parentNode; !inside && options.subtree && p; p = p.parentNode) inside = p === node;
+      if (inside) {
+        this.queue.push(record);
+        return;
+      }
+    }
+  }
+}
 /**
  * Each element's rect from `rectOf` (none: an empty box at the origin), a text's line box its parent's (what
  * Range.getClientRects gives), closest() by class, document.fonts with a ready promise the check resolves, the page's
- * visibility with its listeners, and the fake ResizeObserver. `measures` counts the ranges made: one per measure.
+ * visibility with its listeners, the fake ResizeObserver and the fake MutationObserver (fed by what React does to the
+ * nodes). `measures` counts the ranges made: one per measure.
  */
 function browserLayout(rectOf: (el: FakeElement) => Rect | null) {
   const proto = FakeElement.prototype as unknown as Row;
+  const nodeProto = FakeNode.prototype as unknown as Row;
+  const own = (o: object, k: string) => Object.getOwnPropertyDescriptor(o, k) as PropertyDescriptor;
   const saved = {
     rect: proto.getBoundingClientRect,
     closest: proto.closest,
@@ -181,7 +230,54 @@ function browserLayout(rectOf: (el: FakeElement) => Rect | null) {
     add: fakeDocument.addEventListener,
     remove: fakeDocument.removeEventListener,
     observer: fakeWindow.ResizeObserver,
+    mutations: fakeWindow.MutationObserver,
+    appendChild: nodeProto.appendChild,
+    insertBefore: nodeProto.insertBefore,
+    removeChild: nodeProto.removeChild,
+    nodeText: own(FakeNode.prototype, 'textContent'),
+    textValue: own(FakeText.prototype, 'nodeValue'),
+    textText: own(FakeText.prototype, 'textContent'),
+    setAttribute: proto.setAttribute,
+    removeAttribute: proto.removeAttribute,
   };
+  // What React does to the nodes, to every live fake MutationObserver
+  const tell = (record: FakeRecord) => {
+    for (const o of FakeMutationObserver.all) if (!o.disconnected) o.note(record);
+  };
+  for (const k of ['appendChild', 'insertBefore', 'removeChild'] as const) {
+    const original = saved[k];
+    nodeProto[k] = function (this: FakeNode, ...args: unknown[]) {
+      const out = original.apply(this, args);
+      tell({ type: 'childList', target: this });
+      return out;
+    };
+  }
+  Object.defineProperty(FakeNode.prototype, 'textContent', {
+    ...saved.nodeText,
+    set(this: FakeNode, value: string) {
+      saved.nodeText.set!.call(this, value);
+      tell({ type: 'childList', target: this });
+    },
+  });
+  for (const [k, d] of [['nodeValue', saved.textValue], ['textContent', saved.textText]] as const) {
+    Object.defineProperty(FakeText.prototype, k, {
+      ...d,
+      set(this: FakeNode, value: string) {
+        d.set!.call(this, value);
+        tell({ type: 'characterData', target: this });
+      },
+    });
+  }
+  proto.setAttribute = function (this: FakeElement, name: string, value: unknown) {
+    saved.setAttribute.call(this, name, value);
+    tell({ type: 'attributes', target: this, attributeName: name });
+  };
+  proto.removeAttribute = function (this: FakeElement, name: string) {
+    saved.removeAttribute.call(this, name);
+    tell({ type: 'attributes', target: this, attributeName: name });
+  };
+  fakeWindow.MutationObserver = FakeMutationObserver;
+  FakeMutationObserver.all = [];
   const box = (r: Rect | null) => {
     const b = r ?? { left: 0, top: 0, right: 0, bottom: 0 };
     return { ...b, x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top };
@@ -219,6 +315,20 @@ function browserLayout(rectOf: (el: FakeElement) => Rect | null) {
   return {
     measures: () => ranges,
     listeners: () => visibility.size,
+    /** The microtask checkpoint after a commit: each observer's records, in one callback. Returns how many there were. */
+    deliver: () => {
+      let count = 0;
+      act(() => {
+        for (const o of FakeMutationObserver.all) {
+          const records = o.disconnected ? [] : o.takeRecords();
+          count += records.length;
+          if (records.length) o.callback(records, o);
+        }
+      });
+      return count;
+    },
+    /** Every fake MutationObserver made, live or not. */
+    mutationObservers: () => FakeMutationObserver.all,
     /** The fonts load: document.fonts.ready resolves (and its callbacks run). */
     fontsLoad: async () => {
       await act(async () => {
@@ -242,6 +352,15 @@ function browserLayout(rectOf: (el: FakeElement) => Rect | null) {
       fakeDocument.addEventListener = saved.add;
       fakeDocument.removeEventListener = saved.remove;
       fakeWindow.ResizeObserver = saved.observer;
+      fakeWindow.MutationObserver = saved.mutations;
+      nodeProto.appendChild = saved.appendChild;
+      nodeProto.insertBefore = saved.insertBefore;
+      nodeProto.removeChild = saved.removeChild;
+      Object.defineProperty(FakeNode.prototype, 'textContent', saved.nodeText);
+      Object.defineProperty(FakeText.prototype, 'nodeValue', saved.textValue);
+      Object.defineProperty(FakeText.prototype, 'textContent', saved.textText);
+      proto.setAttribute = saved.setAttribute;
+      proto.removeAttribute = saved.removeAttribute;
     },
   };
 }
@@ -596,6 +715,15 @@ async function main() {
       nowMs = at(`${DAY}T10:00:00`);
       m.render(tree());
       assert(layout.measures() === d && sun() && !sun()!.style['--ch-sun-scale'] && !sun()!.style['--ch-sun-drop'] && !sun()!.style.visibility, `10:00: ${layout.measures() - d} measures, ${show(sun()?.style)}`);
+      // The next night comes while the page is hidden, after the header changed (a rotation, a new language): last night's
+      // fit is not drawn; no sun shows until the return reads the room
+      gaps.start = 20;
+      layout.hidden(true);
+      nowMs = at(`${DAY}T23:30:00`);
+      m.render(tree());
+      assert(layout.measures() === d && (!sun() || sun()!.style.visibility === 'hidden'), `the next night while hidden: ${layout.measures() - d} measures, last night's sun drawn: ${show(sun()?.style)}`);
+      layout.hidden(false);
+      assert(layout.measures() === d + 1 && sun() && !sun()!.style.visibility && Math.abs(scale() - want(20)) < 1e-3, `the return the next night: ${layout.measures() - d} measures, ${show(sun()?.style)} (want scale ${want(20)})`);
     } finally {
       m.unmount();
       Date.now = realNow;
@@ -609,6 +737,96 @@ async function main() {
       // The home's header is what the sun keeps clear of
       const home = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/CalendarHome.tsx'), 'utf8');
       assert(/<div ref=\{ref\} className=\{month \? 'ch-home-top is-month' : 'ch-home-top'\} data-sun-clear="">/.test(home), 'HomeTop is not marked data-sun-clear');
+    } finally {
+      layout.restore();
+    }
+  });
+
+  // ---- night-content ----
+  await check('night-content: by night the room is read again when the header\'s content changes inside a box that keeps its size (a label that changes and wraps, a class that shows a line, a line that arrives or leaves): once per change however many nodes it touches, never while the page is hidden (the return reads it), not by day; no observer outlives the sun', async () => {
+    const reach = SUN_GEOMETRY.rayFade as number;
+    const want = (gap: number) => Math.min(1, (gap - 2) / reach);
+    const H = BAND.horizon;
+    const x = BAND.width - BAND.arcSide; // the start side in Hebrew (the right)
+    const line = (bottomGap: number): Rect => ({ left: x - 50, right: x + 50, top: H - bottomGap - 17, bottom: H - bottomGap });
+    // The header's box never changes (no resize): only what is inside it moves. The label sits 40 px over the horizon and
+    // wraps to a second line (17 px lower) past 20 letters; the pill is drawn only with is-on, 21.5 px over it; the late
+    // line (a forecast arriving into its reserved room) 20 px over it.
+    const base = bandRects({ start: 60, end: 60 }, true);
+    const layout = browserLayout((el) => {
+      const cls = el.className.split(' ');
+      if (cls.includes('c-label')) return el.textContent.length > 20 ? { ...line(40), bottom: H - 23 } : line(40);
+      if (cls.includes('c-pill')) return cls.includes('is-on') ? line(21.5) : null;
+      if (cls.includes('c-late')) return line(20);
+      return base(el);
+    });
+    store();
+    telegram();
+    const realNow = Date.now;
+    let nowMs = at(`${DAY}T03:00:20`);
+    Date.now = () => nowMs;
+    type Head = { label: string; pill: boolean; late: boolean };
+    // Everything inside a wrapper: the header marked data-sun-clear keeps its own children, so only a subtree sees them
+    const header = (h: Head) =>
+      createElement(
+        'div',
+        { 'data-sun-clear': '' },
+        createElement(
+          'div',
+          { className: 'c-head' },
+          createElement('p', { className: 'c-label' }, h.label),
+          createElement('span', { className: h.pill ? 'c-pill is-on' : 'c-pill' }, 'Shabbat'),
+          h.late ? createElement('p', { className: 'c-late' }, '17° 11°–18°') : null,
+        ),
+      );
+    const tree = (h: Head) => inIntl('he', createElement(Screen, { className: 'ch-home', sun: true }, header(h)));
+    const short: Head = { label: 'Alot 05:19', pill: false, late: false };
+    const m = mount(tree(short));
+    const sun = () => byClass(m.container, 'ch-sun')[0] as FakeElement | undefined;
+    const scale = () => Number(sun()?.style['--ch-sun-scale'] ?? NaN);
+    try {
+      assert(layout.measures() === 1 && scale() === 1, `03:00: ${layout.measures()} measures, scale ${scale()}`);
+      /** Render `h` (no resize: the header's box is the same), then the checkpoint after the commit: the measures it made. */
+      const change = (h: Head) => {
+        const n = layout.measures();
+        m.render(tree(h));
+        const before = layout.measures() - n;
+        const records = layout.deliver();
+        return { before, after: layout.measures() - n, records };
+      };
+      // A label that changes and wraps to a second line (a text's data, two levels under the header)
+      const long: Head = { ...short, label: 'Alot hashachar 05:19 (16.1°)' };
+      let c = change(long);
+      assert(c.before === 0 && c.records > 0 && c.after === 1 && Math.abs(scale() - want(23)) < 1e-3, `the label wraps: ${show(c)}, scale ${scale()} (want ${want(23)})`);
+      // A class that shows a line (an attribute)
+      c = change({ ...long, pill: true });
+      assert(c.records > 0 && c.after === 1 && Math.abs(scale() - want(21.5)) < 1e-3, `a class shows a line: ${show(c)}, scale ${scale()} (want ${want(21.5)})`);
+      // A line that arrives (a child added)
+      c = change({ ...long, pill: true, late: true });
+      assert(c.records > 0 && c.after === 1 && Math.abs(scale() - want(20)) < 1e-3, `a line arrives: ${show(c)}, scale ${scale()} (want ${want(20)})`);
+      // All of it undone in one commit: several records, one read
+      c = change(short);
+      assert(c.records >= 3 && c.after === 1 && scale() === 1, `one commit, several changes: ${show(c)}, scale ${scale()}`);
+      // Hidden: a change is not read; the return reads it once
+      layout.hidden(true);
+      c = change(long);
+      assert(c.records > 0 && c.after === 0 && scale() === 1, `a change while hidden: ${show(c)}, scale ${scale()}`);
+      const n = layout.measures();
+      layout.hidden(false);
+      assert(layout.measures() === n + 1 && Math.abs(scale() - want(23)) < 1e-3, `the return: ${layout.measures() - n} measures, scale ${scale()} (want ${want(23)})`);
+      // By day nothing is observed: a change is not read
+      nowMs = at(`${DAY}T10:00:00`);
+      m.render(tree(long));
+      c = change(short);
+      assert(c.after === 0, `a change by day: ${show(c)}`);
+    } finally {
+      m.unmount();
+      Date.now = realNow;
+      fakeWindow.Telegram = undefined;
+    }
+    try {
+      const made = layout.mutationObservers();
+      assert(made.length > 0 && made.every((o) => o.disconnected), `after unmount: ${made.length} observers made, ${made.filter((o) => !o.disconnected).length} still observing`);
     } finally {
       layout.restore();
     }

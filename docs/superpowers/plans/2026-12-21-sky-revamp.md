@@ -19,7 +19,7 @@
 - **No colour from Telegram's theme.** Light or dark comes from `colorSchemeNow` (Telegram's `colorScheme`, else `--tg-color-scheme`, else `prefers-color-scheme`).
 - **Zmanim are never counted in a client file.** The sky's instants come only from `GET /api/zmanim` rows `ALOT`, `NETZ`, `CHATZOT`, `SHKIA`, `TZEIT`.
 - **Wall time to instant only through `wallTimeToInstant`** (`src/utils/wall-time.ts`). Never `setHours`/`setDate`.
-- **Contrast:** text 4.5:1 and marks 3:1 on every ground, in light and dark. Text on the sky reaches 4.5:1 at every minute, with the sun and glow drawn.
+- **Contrast:** text 4.5:1 and marks 3:1 on every ground, in light and dark. Text on the sky reaches 4.5:1 at every minute over the plain band; the sun never reaches the text by night (spec §7: fitted to the room under it, no sun below half size; the nightfall glide is the one exception).
 - **The header never gets taller.** The narrow thresholds (348/364 px) and the title's 22 px stay.
 - **Telegram calls** live only in `src/lib/telegram-ui.ts`. Hex colours need Bot API 6.9, and `setBottomBarColor` needs 7.10. Below those, no call.
 - **No timers while hidden.** The sky updates at most once a minute, and nothing loops.
@@ -51,19 +51,20 @@
   - `type SkyState = { stops: [string, string, string]; top: string; ink: SkyInk; sun: SunPlace }`.
   - `skyAt(now: number, times: SkyTimes | null, zone: string | null): SkyState`.
   - `SKY_INK: Record<SkyInk, { text: string; text2: string; round: string; plusBg: string; plusFg: string; pill: string }>`.
-  - `SUN_LOOK: Record<SkyInk, { glow: string; glowAlpha: number; rayAlpha: number; discBelow: number }>`: the night values are what keep text at 4.5:1.
+  - `SUN_LOOK: Record<SkyInk, { glow: string; glowAlpha: number; rayAlpha: number; sink: number }>`: the night sun is as bright as the logo's; `sink` is how far the setting sun's centre sinks by nightfall, as a share of its own drawn reach.
+  - Revised 2026-12-22 (the night-sun fix, spec §7 and §12): the night sun was first dimmed and set low (`discBelow`, a share of the arc) and composited under the text in `contrast`. It is now the logo's bright sun, scaled to the room under the header's text in `SunLayer` (`fitNightSun`, pinned by `smoke-sun-layer` night-fit and night-measure), so `contrast` measures the plain band. The lines below are updated to match.
 
 - [ ] **Step 1: Write `scripts/smoke-sky.ts`**
   - `keyframes`: Tel Aviv 2026-12-21 times (ALOT 05:19, NETZ 06:37, CHATZOT 11:38, SHKIA 16:40, TZEIT 17:20 Asia/Jerusalem, made with `wallTimeToInstant`).
     - 03:00 gives the night stops `#141030 #231C48 #3B2C70`.
     - 12:00 gives stops within 2 per channel of the midday `#FFE4A3 #FFD2B8 #F5BACF`.
   - `steps`: one ms before sunrise the ink is `night`, at sunrise it is `day`. One ms before sunset `day`, at sunset `night`. The top colour jumps there.
-  - `contrast`: for every minute of 2026-12-21 and 2026-06-21 in Tel Aviv, a 2026-06-21 Oslo-like day with `nightfall: null`, the fallback day, and `times: null`, at each of 11 points down the band, `SKY_INK[ink].text` and `.text2` over the band colour reach 4.5:1. From sunset to sunrise the same holds over the band composited with `SUN_LOOK.night` (glow and ray at their alphas).
+  - `contrast`: for every minute of 2026-12-21 and 2026-06-21 in Tel Aviv, a 2026-06-21 Oslo-like day with `nightfall: null`, the fallback day, and `times: null`, at each of 11 points down the band, `SKY_INK[ink].text` and `.text2` over the band colour reach 4.5:1. Nothing of the sun is composited: by night it never reaches the text (`smoke-sun-layer` night-fit).
   - `sun`:
     - Sunrise gives `{phase:'arc', x:0, y:0}`.
     - Halfway between sunrise and sunset gives `x≈0.5, y≈1`.
-    - Between sunset and nightfall: `phase:'setting', x:1`, with `y` falling from 0 to `-SUN_LOOK.night.discBelow`.
-    - After nightfall and before sunrise: `phase:'resting', x:0, y:-discBelow`.
+    - Between sunset and nightfall: `phase:'setting', x:1`, with `y` falling from 0 to `-SUN_LOOK.night.sink` (a share of the sun's own drawn reach).
+    - After nightfall and before sunrise: `phase:'resting', x:0, y:0` (its centre on the horizon, half under it).
   - `shift`: `skyAt` on 2026-12-23 08:00 with the 2026-12-21 times equals `skyAt` on 2026-12-21 08:00 (whole days shifted). The same holds for 2026-12-19.
   - `fallback`:
     - `times: null` in `Asia/Jerusalem` at 06:00:00 local is the sunrise step.
@@ -79,7 +80,7 @@
   - Shift the instants to the day nearest `now` by whole 24 h.
   - Fallback wall times go through `wallTimeToInstant`.
   - `top` is `stops[0]`.
-  - Tune `SUN_LOOK.night` until `contrast` passes.
+  - `SUN_LOOK.night` is the mockup's bright sun (the night-sun fix; it was first tuned until a composited `contrast` passed).
 - [ ] **Step 4: Run it and see it pass**, then a mutation check: drop the sunrise step and `contrast` must fail.
 - [ ] **Step 5: Commit** `feat(sky): the sky model, the day's colours, ink and sun by the clock`
 
@@ -229,7 +230,7 @@ The top of every screen is sky, so the header colour given to Telegram always ma
     - In `dir="rtl"` at sunrise the sun's `inset-inline-start` maps to the right edge.
     - In `ltr` it maps to the left.
     - In both, halfway it sits at the middle.
-  - `phases`: at night the sun is drawn at the start side under the horizon by `discBelow`, and after sunset at the end side.
+  - `phases`: at night the sun rests half under the horizon on the start side, and after sunset it is at the end side, sinking by `sink` of its reach; by night it is scaled to the room under the header's text (`night-fit`, `night-measure`, `night-content`).
   - `small-band`: with `--ch-top-h` under 150 px no sun is rendered, and the sky stays.
   - `reduced-motion`: the transition is `none` under `prefers-reduced-motion: reduce`.
   - `aria`: the layer is aria-hidden and takes no pointer events.
