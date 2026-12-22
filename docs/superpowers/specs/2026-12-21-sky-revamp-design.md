@@ -174,6 +174,7 @@ One pure function, client-safe, in its own module (no zmanim import): `skyAt(now
 - The night and setting sun are the logo's sun, scaled to the room under the header's text on its side; no sun when the room is too small (the layouts with none are D2, §11).
 - The glide at nightfall is exempt from the contrast rule for its one second (§7).
 - Hex colour calls from Bot API 6.9 (§8).
+- A fixed strip of the sky over the two top insets (SkyBand's `.ch-sky-strip`, z-index 45, under the sheets) keeps Telegram's status bar and buttons on the sky while a page scrolls; the home's (the sun's glow reaches the insets, and its page scrolls on a wide Agenda only) is hidden at rest and fades in over the first 8 px of scroll.
 
 ## 13. Left to the builder
 

@@ -284,6 +284,52 @@ async function main() {
     assert(!/transform|filter/.test(frame), 'the frame takes a transform or a filter (the sheets are fixed)');
   });
 
+  // ---- strip ----
+  await check('strip: one fixed strip per screen with a band, the two top insets high, the band\'s gradient sized to the band, aria-hidden, no taps, above the content and below the sheets; the home\'s (sun) shows only while the page scrolls', async () => {
+    store();
+    telegram();
+    const strips = (root: FakeElement) => elements(root).filter((e) => e.className.split(' ').includes('ch-sky-strip'));
+    const full = inIntl('en', createElement(Screen, { ground: 'plain' }, createElement('section', null, 'card'), createElement(Sheet, { label: 'Sheet', onClose: () => undefined, closeLabel: 'Close' }, createElement('p', null, 'x'))));
+    const m = await atClock(at(`${DAY}T12:00:00`), () => mount(full));
+    try {
+      const root = screenRoot(m.container);
+      assert(root, 'no screen root');
+      const found = strips(m.container);
+      assert(found.length === 1, `${found.length} strips`);
+      assert(found[0].parentNode === root, "the strip is not the screen root's child");
+      const band = bands(m.container)[0];
+      assert(band.style.backgroundImage && found[0].style.backgroundImage === band.style.backgroundImage, `gradient: strip ${found[0].style.backgroundImage} band ${band.style.backgroundImage}`);
+      assert(found[0].getAttribute('aria-hidden') === 'true', 'the strip is not aria-hidden');
+    } finally {
+      m.unmount();
+    }
+    const n = renderToString(full).match(/class="ch-sky-strip"/g) ?? [];
+    assert(n.length === 1, `the server's strips: ${n.length}`);
+    const css = rule(SKY_CSS, '.ch-sky-strip');
+    for (const decl of ['position: fixed;', 'inset-block-start: 0;', 'inset-inline: 0;', 'pointer-events: none;', `block-size: calc(${INSETS});`, `background-size: 100% var(--ch-sky-h, calc(${INSETS}));`, 'background-repeat: no-repeat;']) assert(css.includes(decl), `the strip has no ${decl}: ${css}`);
+    const z = Number(/z-index:\s*(\d+);/.exec(css)?.[1]);
+    const sheetZ = Number(/\.ch-sheet-layer\s*\{[^}]*z-index:\s*(\d+);/.exec((await import('../components/app-ui/theme')).APP_THEME_CSS)?.[1]);
+    assert(Number.isFinite(z) && Number.isFinite(sheetZ) && z < sheetZ, `the strip's z-index ${z} is not under the sheets' ${sheetZ}`);
+    const dir = path.join(ROOT, 'app/[locale]/(app)/dashboard');
+    let content = 0;
+    for (const f of fs.readdirSync(dir)) {
+      if (!/\.tsx?$/.test(f)) continue;
+      for (const x of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/^\s*z-index:\s*(\d+);/gm)) content = Math.max(content, Number(x[1]));
+    }
+    assert(content > 0 && z > content, `the strip's z-index ${z} is not over the content's ${content}`);
+    // The home's: the sun's glow reaches into the insets, so its strip is hidden at rest and fades in as the page scrolls
+    const home = rule(SKY_CSS, ".ch-sky-strip[data-sun='true']");
+    assert(/opacity:\s*0;/.test(home), `the home's strip is not hidden at rest: ${home}`);
+    assert(/@supports \(animation-timeline: scroll\(\)\)/.test(SKY_CSS) && /animation-timeline:\s*scroll\(root block\);/.test(SKY_CSS), "the home's strip does not follow the page's scroll");
+    const sunM = await atClock(at(`${DAY}T12:00:00`), () => mount(inIntl('en', createElement(Screen, { sun: true }, createElement('p', null, 'x')))));
+    try {
+      assert(strips(sunM.container).length === 1 && strips(sunM.container)[0].getAttribute('data-sun') === 'true', 'the home draws no single marked strip');
+    } finally {
+      sunM.unmount();
+      fakeWindow.Telegram = undefined;
+    }
+  });
+
   // ---- screen-band ----
   await check('screen-band: ScreenHeader puts its bottom edge on the root as --ch-sky-h (the insets in CSS, its own part in px), follows its resize, and takes it back when it goes; its title and back button read the sky\'s ink', async () => {
     store();

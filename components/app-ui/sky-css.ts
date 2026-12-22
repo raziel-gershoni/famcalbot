@@ -6,6 +6,13 @@
 //   is --ch-sky-h, which ScreenHeader puts on the root (src/lib/sky/use-sky.ts, publishSkyHeight); with none it is the
 //   two top insets, a strip behind Telegram's buttons (0 in a browser and under Telegram's own header bar). Its colours
 //   are the sky's three stops, an inline gradient from the clock (skyAt, src/lib/sky/sky.ts).
+// - The strip (.ch-sky-strip, the same SkyBand): fixed over the two top insets (0 in a browser and under Telegram's own
+//   header bar), the band's gradient sized to the band's height (--ch-sky-h) so at rest its top part is the band's, pixel for
+//   pixel. Telegram styles its status bar and fullscreen buttons from the header colour (the sky's top), and a long screen's
+//   page scrolls under them: the strip keeps the sky there. z-index 45: over the content (the highest is the handle's 40),
+//   under the sheets' layer (50). The home's strip (data-sun) is hidden at rest, since the sun's glow reaches into the
+//   insets, and fades in over the first 8 px of the page's scroll (a scroll timeline; a browser without it keeps the glow
+//   whole and the strip off). The home's document scrolls on a wide Agenda only.
 // - The ink: AppScreen writes the sky's ink on the root (data-sky-ink, day or night) and these tokens follow it:
 //   --ch-sky-text and --ch-sky-text2 (the text on the sky), --ch-sky-round (a round button's ground), --ch-sky-plus-bg
 //   and --ch-sky-plus-fg (the filled Add button). Their values are SKY_INK's, which smoke-sky holds at 4.5:1 over every
@@ -45,6 +52,30 @@ ${inkTokens('night')}
   block-size: var(--ch-sky-h, calc(${SKY_TOP_INSETS}));
   z-index: -1;
   pointer-events: none;
+}
+.ch-sky-strip {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: calc(${SKY_TOP_INSETS});
+  background-size: 100% var(--ch-sky-h, calc(${SKY_TOP_INSETS}));
+  background-repeat: no-repeat;
+  z-index: 45;
+  pointer-events: none;
+}
+.ch-sky-strip[data-sun='true'] {
+  opacity: 0;
+}
+@keyframes ch-sky-strip-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@supports (animation-timeline: scroll()) {
+  .ch-sky-strip[data-sun='true'] {
+    animation: ch-sky-strip-in linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0 8px;
+  }
 }
 .ch-screen[data-sky-head] .ch-screen-head {
   color: var(--ch-sky-text);
