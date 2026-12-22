@@ -149,7 +149,7 @@ One pure function, client-safe, in its own module (no zmanim import): `skyAt(now
 
 ## 11. Owner decisions in this spec
 
-- **D1 (open, for the owner):** the public website and the link-preview image read the same colour tokens. Recommended: they take the new palette and Rubik too, with no sky, because one brand and one token source is what the code already does. The other way: freeze the site's current values in tokens of its own.
+- **D1 (settled 2026-12-21: the owner approved the spec with the recommendation; the site and the link preview take the new palette and Rubik, with no sky):** the public website and the link-preview image read the same colour tokens. Recommended: they take the new palette and Rubik too, with no sky, because one brand and one token source is what the code already does. The other way: freeze the site's current values in tokens of its own.
 - **D2 (open, for the owner): the setting sun in the real header.**
   - The mockup's header leaves about 54 px of sky under the weather, where the setting sun sits whole. The built header may not grow (§4, §5), and it leaves about 12 px under the weather days on the end side.
   - So from sunset to nightfall there is no sun in Hebrew at 390 and 348 px, nor in English and Russian at 348 px.
