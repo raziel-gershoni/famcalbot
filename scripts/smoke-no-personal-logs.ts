@@ -4,6 +4,9 @@
 // status; never:
 //   - a phone number or a WhatsApp address (a number, Meta's recipient_id or wa_id, getWhatsAppChatId's answer);
 //     whatsAppAddressKind (src/services/user-service.ts) says which kind it is,
+//   - a WhatsApp message id (Meta's wamid, a send's answer or a status's id): it is a base64 protobuf whose first field is
+//     the recipient's phone number, so a log shows it through waMessageForLog (src/lib/log-safe.ts), a short fingerprint
+//     that still matches a send to its statuses (owner 2026-12-22),
 //   - an event's text (its title, description or attendees),
 //   - a person's name (a user's, a Telegram sender's, a contact's), anywhere Sentry sees it: Sentry's user is the id only
 //     (setUserContext), and notifyAdminWarning's message and Sentry get no name (the subject's name and `chatOnly` go
@@ -61,6 +64,17 @@ globalThis.fetch = (async (input: unknown) => {
 
 /** A phone number or a WhatsApp address, by the names the code gives them. */
 const PHONE = new Set(['phone', 'whatsappPhone', 'candidatePhone', 'contactPhone', 'normalizedPhone', 'rawPhone', 'fromId', 'recipient_id', 'wa_id', 'waId', 'waChatId', 'getWhatsAppChatId']);
+/**
+ * A WhatsApp message id (a wamid) by the names the code gives it: a send's answer (`tplId`), the webhook's message and
+ * status ids (`waMessageId`, `status.id`, `message.id`), and the wa-prefixed names. Shown only through waMessageForLog.
+ * A bare `messageId` or `msgId` is not here: Telegram's are plain numbers and share the names, so a WhatsApp id is named as
+ * above (or `message_id:` in a Sentry extra, below) wherever one is logged.
+ */
+const WA_MESSAGE_ID = new Set(['wamid', 'waMessageId', 'waMsgId', 'tplId', 'wa_message_id']);
+/** The owners whose `.id` is a WhatsApp message's or status's id (webhook-handlers.ts: `status.id`, `message.id`). */
+const WA_ID_OWNERS = new Set(['status', 'message', 'msg', 'waMessage']);
+/** A log field named for a message id (`message_id: …` in a Sentry extra): its value is shown only through waMessageForLog. */
+const UNSAFE_MESSAGE_ID_ENTRY = /\b(?:wa_)?(?:message|msg)_id\s*:(?!\s*(?:waMessageForLog\(\)\s*[,}]|string\b|number\b))/g;
 /** An event's or a message's text, a transcript, the model's words, an email address. */
 const TEXT = new Set(['summary', 'title', 'description', 'attendees', 'organizer', 'text', 'caption', 'transcript', 'transcription', 'email', 'emailAddress']);
 /** A person's name. */
@@ -78,8 +92,11 @@ const NOT_A_PERSON = new Set(['error', 'err', 'errorInfo', 'problem', 'provider'
 const SENTRY_CALL = /\b(?:captureError|captureWarning|captureInfo|captureException|captureMessage|captureSignInFailure|addBreadcrumb|setUser|setUserContext|setExtra|setExtras|setTag|setTags|setContext|notifyAdminError|trackActivity|trackActivityAsync|googleWriteFailure|googleFailure)\s*\(/g;
 const ADMIN_WARNING_CALL = /\bnotifyAdminWarning\s*\(/g;
 
-/** The arguments with every calendarIdForLog(...) emptied: what it is given is shown safely. */
-const withoutSafeIds = (args: string) => args.replace(/\bcalendarIdForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'calendarIdForLog()');
+/** The arguments with every calendarIdForLog(...) and waMessageForLog(...) emptied: what they are given is shown safely. */
+const withoutSafeIds = (args: string) =>
+  args
+    .replace(/\bcalendarIdForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'calendarIdForLog()')
+    .replace(/\bwaMessageForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'waMessageForLog()');
 
 /** A calendar id's entry (`calendar_id:`, `to_calendar_id:`, `calendarId:`) whose value is anything but calendarIdForLog(...), whatever the value is called. */
 const UNSAFE_CALENDAR_ENTRY = /\b(?!native)\w*calendar_?id\s*:(?!\s*(?:calendarIdForLog\(\)\s*[,}]|string\b))/gi;
@@ -93,9 +110,12 @@ const UNSAFE_CALENDAR_FIELD = /\b(?!native)[a-z_]*calendar_id\s*:(?!\s*(?:calend
 function personalIn(args: string): string[] {
   const hits: string[] = [];
   for (const m of withoutSafeIds(args).matchAll(UNSAFE_CALENDAR_ENTRY)) hits.push(`${m[0].replace(/\s*:.*$/, '')}: not through calendarIdForLog (calendar id)`);
+  for (const m of withoutSafeIds(args).matchAll(UNSAFE_MESSAGE_ID_ENTRY)) hits.push(`${m[0].replace(/\s*:.*$/, '')}: not through waMessageForLog (WhatsApp message id)`);
   for (const w of wordsOf(withoutSafeIds(args))) {
     if (!w.isValue || w.isKey) continue;
-    if (PHONE.has(w.word)) hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (phone)`);
+    if (WA_MESSAGE_ID.has(w.word) || (w.word === 'id' && w.owner !== null && WA_ID_OWNERS.has(w.owner))) {
+      hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (WhatsApp message id: not through waMessageForLog)`);
+    } else if (PHONE.has(w.word)) hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (phone)`);
     else if (CALENDAR_ID.test(w.word)) hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (calendar id)`);
     else if ((TEXT.has(w.word) || NAME.has(w.word)) && !(w.owner && NOT_A_PERSON.has(w.owner))) {
       // A bare `name` is a variable of the code (a step's, an error's, a route's); a person's name is read from someone
@@ -153,6 +173,13 @@ async function main() {
       "captureError(e, 'x', { calendar_id })",
       "const ids = { user_id: user.id, to_calendar_id: to };",
       "return googleWriteFailure(error, 'calendar-create-event', { who: user.name });",
+      'console.log(`[WhatsApp Status] ${status.status} msg=${status.id}`)',
+      "captureError(e, 'whatsapp-status-failed', { message_id: statusId })",
+      "captureError(e, 'whatsapp-status-recipient', { message_id: status.id }, 'warning')",
+      'console.log(`[Delivery] WA template sent (msgId=${tplId})`)',
+      'console.log(`[WhatsApp] Skipping duplicate message: ${waMessageId}`)',
+      'console.log(`sent ${wamid}`)',
+      'console.warn(`[wa] ${message.id}`)',
     ]) assert(personalCalls(probe).length >= 1, `the scanner misses ${show(probe)}: ${show(personalCalls(probe))}`);
   });
 
@@ -179,6 +206,12 @@ async function main() {
       'await calendar.events.insert({ calendarId, requestBody })',
       "console.warn(`[google-sync] link for calendar ${request.nativeCalendarId}`)",
       'function f(ids: { user_id: number; calendar_id: string }) {}',
+      'console.log(`[WhatsApp Status] ${status.status} msg=${waMessageForLog(status.id)}`)',
+      "captureError(e, 'whatsapp-status-recipient', { message_id: waMessageForLog(status.id) }, 'warning')",
+      'console.log(`[Delivery] WA template sent user=${user.id} msg=${waMessageForLog(tplId)}`)',
+      'console.log(`[WhatsApp] Skipping duplicate message: ${waMessageForLog(waMessageId)}`)',
+      "captureError(e, 'x', { message_id: number })",
+      'console.log(`[WhatsApp Status] ${status.status} from user ${user.id}`)',
     ]) assert(personalCalls(fine).length === 0, `the scanner flags ${show(fine)}: ${show(personalCalls(fine))}`);
   });
 
@@ -208,6 +241,20 @@ async function main() {
       [undefined, 'undefined'],
     ];
     for (const [id, out] of want) assert(calendarIdForLog(id) === out, `${show(id)} → ${show(calendarIdForLog(id))}, want ${show(out)}`);
+  });
+
+  await check('#4b waMessageForLog: a WhatsApp message id (a wamid holds the recipient\'s number) is a stable "#" and 8 hex characters, never a run of the id\'s own characters; no id is "#none"', async () => {
+    const { waMessageForLog } = (await import(path.join(ROOT, 'src/lib/log-safe.ts'))) as Row;
+    // wamid.<base64 of a protobuf>: the first field is the recipient's number (here 15550123456, a made-up one)
+    const number = '15550123456';
+    const wamid = `wamid.${Buffer.concat([Buffer.from([0x1c, 0x18, number.length]), Buffer.from(number), Buffer.from([0x15, 0x02, 0x00, 0x12, 0x18, 0x14]), Buffer.from('3A198A4C2AFE4041E516')]).toString('base64')}`;
+    assert(Buffer.from(wamid.slice(6), 'base64').toString('latin1').includes(number), 'the fixture should hold the number');
+    const fp = waMessageForLog(wamid);
+    assert(/^#[0-9a-f]{8}$/.test(fp) && fp.length === 9, `fingerprint ${show(fp)}`);
+    assert(waMessageForLog(wamid) === fp, 'not stable');
+    assert(waMessageForLog(`${wamid}x`) !== fp, 'two ids share a fingerprint');
+    assert(!fp.includes(number) && !wamid.includes(fp.slice(1)) && !fp.includes(wamid.slice(6, 12)), `the fingerprint repeats the id: ${fp}`);
+    for (const none of [null, undefined, '']) assert(waMessageForLog(none) === '#none', `${show(none)} → ${waMessageForLog(none)}`);
   });
 
   // ---- runtime: Sentry's user and the admin warning ----

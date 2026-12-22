@@ -507,6 +507,38 @@ async function main() {
     assert(scrub.scrubGoogleCalendarIds(`${failed} (then ${move})`) === 'request to https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events failed, reason: socket hang up (then https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events/ev1/move?destination=[scrubbed]&sendUpdates=none)', `text ${scrub.scrubGoogleCalendarIds(`${failed} (then ${move})`)}`);
   });
 
+  await check('#19 WhatsApp ids: a wamid (it holds the recipient\'s number) scrubbed from messages, error values, breadcrumbs, span data and descriptions; wa_id and recipient_id (and a message\'s numeric `from`) scrubbed from a webhook body of any depth, object or string, also cut off; the business\'s phone_number_id, a Telegram `from` object and the rest kept', () => {
+    const wamid = `wamid.${Buffer.concat([Buffer.from([0x1c, 0x18, 11]), Buffer.from('15550123456'), Buffer.from([0x15, 0x02, 0x00, 0x12])]).toString('base64')}`;
+    const NUMBER = '15550123456';
+    const leaks = (value: unknown) => show(value).includes(NUMBER) || show(value).includes(wamid) || show(value).includes(wamid.slice(6, 20));
+    const event = scrub.scrubServerEvent({
+      message: `status of ${wamid}`,
+      logentry: { message: `reply to ${wamid}` },
+      exception: { values: [{ value: `WhatsApp API error: ${wamid}` }] },
+    });
+    assert(!leaks(event) && event.message === 'status of wamid.[scrubbed]', `event ${show(event)}`);
+    const crumb = scrub.scrubServerBreadcrumb({ category: 'console', message: `[WhatsApp Status] sent msg=${wamid}`, data: { arguments: [wamid], id: wamid } });
+    assert(!leaks(crumb) && crumb.message === '[WhatsApp Status] sent msg=wamid.[scrubbed]', `breadcrumb ${show(crumb)}`);
+    const tx = scrub.scrubServerTransaction({ type: 'transaction', spans: [{ description: `POST /messages ${wamid}`, data: { note: wamid } }] });
+    assert(!leaks(tx), `transaction ${show(tx)}`);
+    // The webhook's body: statuses carry id and recipient_id, a message carries from and id, the contact its wa_id
+    const body = { entry: [{ changes: [{ value: {
+      metadata: { phone_number_id: '104000000000000', display_phone_number: 'BIZ' },
+      contacts: [{ wa_id: NUMBER, profile: { name: 'x' } }],
+      messages: [{ from: NUMBER, id: wamid, type: 'text', timestamp: '1' }],
+      statuses: [{ id: wamid, recipient_id: NUMBER, status: 'sent' }],
+    } }] }] };
+    for (const data of [body, JSON.stringify(body), JSON.stringify(body).slice(0, 380)] as unknown[]) {
+      const out = scrub.scrubServerEvent({ request: { data } }).request.data;
+      assert(!leaks(out), `body ${show(out)}`);
+      assert(show(out).includes('104000000000000'), `the business's phone_number_id was dropped: ${show(out)}`);
+    }
+    const kept = { message: { from: { id: 5, first_name: 'x' }, message_id: 12, text: 'hi' }, range: { from: '2026-12-01' } };
+    assert(show(scrub.scrubServerEvent({ request: { data: kept } }).request.data) === show(kept), 'a Telegram update or a date range was changed');
+    assert(scrub.scrubServerEvent({ message: 'no id here, wamid is a word' }).message === 'no id here, wamid is a word', 'the bare word was changed');
+    assert(scrub.scrubServerEvent({ message: `again ${scrub.scrubServerEvent({ message: wamid }).message}` }).message === 'again wamid.[scrubbed]', 'a second scrub changes the text');
+  });
+
   let failed = 0;
   for (const r of results) {
     console.log(`${r.ok ? 'OK' : 'FAIL'}  ${r.name}${r.ok ? '' : ` — ${r.reason}`}`);

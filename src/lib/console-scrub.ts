@@ -4,12 +4,13 @@
  * in the Railway logs; a Prisma error can carry the database URL. Rather than trust every catch in the codebase, the
  * server installs this once at startup (instrumentation.ts): each console line is formatted as Node formats it, then
  * every secret value of the environment is replaced, an HTTP client's error loses the request and response it carries
- * (withoutHttpResponse), and a Google calendar's id leaves the Calendar API's URLs (scrubGoogleCalendarIds: a person's
- * calendar is named by their address). Sentry has its own scrubber (sentry-scrub.ts).
+ * (withoutHttpResponse), a Google calendar's id leaves the Calendar API's URLs (scrubGoogleCalendarIds: a person's
+ * calendar is named by their address), and a WhatsApp message id leaves every line (scrubWhatsAppIds). Sentry has its own
+ * scrubber (sentry-scrub.ts).
  */
 
 import { formatWithOptions } from 'util';
-import { scrubGoogleCalendarIds } from './sentry-scrub';
+import { scrubGoogleCalendarIds, scrubWhatsAppIds } from './sentry-scrub';
 
 const REDACTED = '[redacted]';
 
@@ -67,7 +68,7 @@ const LEVELS = ['log', 'info', 'warn', 'error', 'debug'] as const;
 /**
  * Wraps the console's methods so each line is written with the secrets taken out. Installed once per process; a second
  * call does nothing. With no secrets in the environment it still wraps: an HTTP client's request and a calendar's
- * address are kept out either way.
+ * address and a WhatsApp message id (a wamid holds the recipient's number) are kept out either way.
  */
 export function installConsoleScrub(env: NodeJS.ProcessEnv = process.env, target: ConsoleLike = console): void {
   const marked = target as ConsoleLike & { __secretsScrubbed?: boolean };
@@ -79,7 +80,7 @@ export function installConsoleScrub(env: NodeJS.ProcessEnv = process.env, target
   target.info(`[console-scrub] ${secrets.length ? 'scrubbing' : 'nothing to scrub:'} ${named.filter((n) => !short.includes(n)).join(', ') || 'no secret-named variables'}${short.length ? `; too short to scrub: ${short.join(', ')}` : ''}`);
   for (const level of LEVELS) {
     const write = target[level].bind(target);
-    target[level] = (...args: unknown[]) => write(scrubGoogleCalendarIds(scrubText(formatWithOptions({ colors: false }, ...args.map(withoutHttpResponse)), secrets)));
+    target[level] = (...args: unknown[]) => write(scrubWhatsAppIds(scrubGoogleCalendarIds(scrubText(formatWithOptions({ colors: false }, ...args.map(withoutHttpResponse)), secrets))));
   }
   marked.__secretsScrubbed = true;
 }

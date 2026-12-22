@@ -27,6 +27,7 @@ import { handleVoiceMessage, handleEventCallback, handleEditCallback, handleDele
 import { handlePreCheckoutQuery, handleSuccessfulPayment } from './payment-handler';
 import { setUserContext, addBreadcrumb } from './analytics-service';
 import { captureError } from '../lib/error-capture';
+import { waMessageForLog } from '../lib/log-safe';
 import { isIdentifierBlocked, isUserSuspended } from '../lib/user-moderation';
 import type { ReminderFailure } from './native-reminders/resolve';
 import { writeFailureText, writeFailureReason } from './voice/write-failure';
@@ -696,13 +697,13 @@ export async function handleWhatsAppWebhook(
           const { getUserByWhatsAppId } = await import('./user-service');
           failedUser = await getUserByWhatsAppId(/^\d+$/.test(status.recipient_id) ? `+${status.recipient_id}` : status.recipient_id);
         } catch (lookupError) {
-          console.error(`[WhatsApp Status] Could not read the recipient of msg=${status.id}:`, lookupError);
-          captureError(lookupError, 'whatsapp-status-recipient', { message_id: status.id }, 'warning');
+          console.error(`[WhatsApp Status] Could not read the recipient of msg=${waMessageForLog(status.id)}:`, lookupError);
+          captureError(lookupError, 'whatsapp-status-recipient', { message_id: waMessageForLog(status.id) }, 'warning');
         }
         const metaError = errorInfo
           ? `code=${errorInfo.code} title="${errorInfo.title}" ${errorInfo.message || ''}`
           : '';
-        console.error(`[WhatsApp Status] FAILED msg=${status.id} user=${failedUser?.id ?? 'unknown'}`, metaError);
+        console.error(`[WhatsApp Status] FAILED msg=${waMessageForLog(status.id)} user=${failedUser?.id ?? 'unknown'}`, metaError);
         // Surface every Meta delivery failure to Sentry so they're not lost in stdout.
         // 131026 (Message undeliverable) and 131047 (24h window) are the common ones — they typically
         // mean policy/state issues (closed 24h window, recipient not on WA, ToS not accepted).
@@ -710,7 +711,7 @@ export async function handleWhatsAppWebhook(
           new Error(`WhatsApp delivery failed: ${errorInfo?.title || 'unknown'} (code ${errorInfo?.code ?? '?'})`),
           'whatsapp-status-failed',
           {
-            message_id: status.id,
+            message_id: waMessageForLog(status.id),
             user_id: failedUser?.id,
             error_code: errorInfo?.code,
             error_title: errorInfo?.title,
@@ -728,16 +729,16 @@ export async function handleWhatsAppWebhook(
                 const { markUnreachableAfterWhatsAppFailure } = await import('../lib/user-reachability');
                 await markUnreachableAfterWhatsAppFailure(failedUser, failure);
               } else {
-                console.warn(`[WhatsApp Status] No user for the failed recipient of msg=${status.id}; nothing to flag`);
+                console.warn(`[WhatsApp Status] No user for the failed recipient of msg=${waMessageForLog(status.id)}; nothing to flag`);
               }
             }
           } catch (statusError) {
             console.error('[WhatsApp Status] Could not flag the unreachable recipient:', statusError);
-            captureError(statusError, 'whatsapp-status-unreachable', { message_id: status.id }, 'warning');
+            captureError(statusError, 'whatsapp-status-unreachable', { message_id: waMessageForLog(status.id) }, 'warning');
           }
         }
       } else {
-        console.log(`[WhatsApp Status] ${status.status} msg=${status.id}`);
+        console.log(`[WhatsApp Status] ${status.status} msg=${waMessageForLog(status.id)}`);
       }
     }
   }
@@ -762,7 +763,7 @@ export async function handleWhatsAppWebhook(
     const { REDIS_KEYS } = await import('../config/redis-keys');
     const result = await redis.set(REDIS_KEYS.waDedup(waMessageId), '1', { nx: true, ex: 300 });
     if (result !== 'OK') {
-      console.log(`[WhatsApp] Skipping duplicate message: ${waMessageId}`);
+      console.log(`[WhatsApp] Skipping duplicate message: ${waMessageForLog(waMessageId)}`);
       res.status(200).json({ ok: true });
       return;
     }

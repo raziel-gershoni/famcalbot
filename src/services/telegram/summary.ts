@@ -48,6 +48,7 @@ import { trackActivityAsync } from '../analytics-service';
 import { checkFeatureAccess, incrementUsage } from '../subscription-service';
 import { SCHEDULED_READ, SCHEDULED_RETRY_READ } from '../calendar-read/digest';
 import { captureError, captureWarning } from '../../lib/error-capture';
+import { waMessageForLog } from '../../lib/log-safe';
 import { getMessagingService } from './bot';
 import { whatsAppDirect } from '../messaging/whatsapp-window';
 import { sendVoiceMessage } from './voice';
@@ -1059,7 +1060,7 @@ async function sendWhatsAppSummaryTemplate(user: UserConfig, payload: string): P
     const template = await buildWhatsAppSummaryTemplate(user.language || 'en', summaryTemplateDay(payload, new Date(), zone));
     console.log(`[Delivery] Sending WA template to user ${user.id} (${whatsAppAddressKind(user)}) tpl=${template.name} payload=${payload || 'none'}`);
     const tplId = await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
-    console.log(`[Delivery] WA template sent (msgId=${tplId})`);
+    console.log(`[Delivery] WA template sent user=${user.id} msg=${waMessageForLog(tplId)}`);
   } catch (e) {
     await failedWhatsAppSend(user, 'template', e);
   }

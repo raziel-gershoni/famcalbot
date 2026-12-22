@@ -30,6 +30,10 @@
  * A Google calendar's id, which for a person's calendar is their email address: it leaves the Calendar API's URL paths
  * in every URL, breadcrumb, name and description (GOOGLE_CALENDAR_ID_PATH).
  *
+ * A WhatsApp message id, a wamid (`wamid.` and a base64 protobuf whose first field is the recipient's phone number), leaves
+ * every string; Meta's wa_id and recipient_id, and a message's `from` when it is a number, leave a webhook body of any depth
+ * (scrubWhatsAppIds). Our own logs show such an id only through waMessageForLog (src/lib/log-safe.ts).
+ *
  * No imports: the server, edge and client Sentry configs all load this module. The types
  * are structural so Sentry's own event types fit them.
  */
@@ -106,13 +110,31 @@ const GOOGLE_CONNECT_ID = /\bgc_[A-Za-z0-9_-]{32}(?![A-Za-z0-9_-])/g;
 const COPY_TOKEN = /\b(cp[_:])[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/g;
 /** The partner invite's packed token in a /start parameter, invite_<43 base64url characters> (src/lib/invite-link.ts). */
 const INVITE_START = /\b(invite_)[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g;
+/**
+ * A WhatsApp message id, `wamid.<base64 of a protobuf>`, whose first field is the recipient's phone number: a send's
+ * answer, a status's id and an inbound message's id. Cut off or not, it holds the number.
+ */
+const WAMID = /\bwamid\.[A-Za-z0-9+/=_-]{10,}/g;
+/** Meta's wa_id and recipient_id in a webhook body, as JSON members (a value cut off at the SDK's size limit too). */
+const WHATSAPP_NUMBER_MEMBER = /("(?:wa_id|recipient_id)"\s*:\s*)"(?:[^"\\]|\\.)*"?/g;
+/** An inbound message's `from`, when it is a phone number (a Telegram `from` is an object, and no other `from` is digits). */
+const WHATSAPP_FROM_MEMBER = /("from"\s*:\s*)"\+?\d{6,}"?/g;
+/** The WhatsApp ids out of a text: a wamid anywhere, and the number members of a webhook body written as JSON. */
+export function scrubWhatsAppIds(text: string): string {
+  return text
+    .replace(WAMID, `wamid.${SCRUBBED}`)
+    .replace(WHATSAPP_NUMBER_MEMBER, `$1"${SCRUBBED}"`)
+    .replace(WHATSAPP_FROM_MEMBER, `$1"${SCRUBBED}"`);
+}
 /** The ids and tokens out of a string. gc_ first: a w_ pattern could match inside a gc_ id that holds "-w_" and leave the rest. */
 function scrubConnectIds(text: string): string {
-  return text
-    .replace(GOOGLE_CONNECT_ID, `gc_${SCRUBBED}`)
-    .replace(COPY_TOKEN, `$1${SCRUBBED}`)
-    .replace(INVITE_START, `$1${SCRUBBED}`)
-    .replace(CONNECT_TOKEN, `w_${SCRUBBED}`);
+  return scrubWhatsAppIds(
+    text
+      .replace(GOOGLE_CONNECT_ID, `gc_${SCRUBBED}`)
+      .replace(COPY_TOKEN, `$1${SCRUBBED}`)
+      .replace(INVITE_START, `$1${SCRUBBED}`)
+      .replace(CONNECT_TOKEN, `w_${SCRUBBED}`),
+  );
 }
 /** The partner invite page's path, /invite/<the token's 64 hex characters> (src/lib/invite-token.ts), in a URL or a name. */
 const INVITE_PATH = /\/invite\/[0-9a-f]{64}(?![0-9a-f])/gi;
@@ -156,7 +178,8 @@ function scrubSecrets(text: string): string {
     .replace(PUSH_SERVICE_PATH, `$1/${SCRUBBED}`)
     .replace(GOOGLE_CALENDAR_ID_PATH, `$1/${SCRUBBED}`)
     .replace(HEIGHT_MAP_PATH, `$1/${SCRUBBED}`)
-    .replace(WIKIDATA_ENTITY, `$1entity=${SCRUBBED}`);
+    .replace(WIKIDATA_ENTITY, `$1entity=${SCRUBBED}`)
+    .replace(WAMID, `wamid.${SCRUBBED}`);
 }
 
 /**
@@ -336,7 +359,10 @@ export function scrubServerBreadcrumb<B extends ScrubbableBreadcrumb>(breadcrumb
   const data = breadcrumb.data;
   if (data) {
     for (const key of Object.keys(data)) {
-      if (typeof data[key] === 'string') data[key] = scrubSecrets(data[key] as string);
+      const value = data[key];
+      if (typeof value === 'string') data[key] = scrubSecrets(value);
+      // A console breadcrumb keeps the call's arguments as an array
+      else if (Array.isArray(value)) data[key] = value.map((item) => (typeof item === 'string' ? scrubSecrets(item) : item));
     }
     if (PLACE_QUERY_HOSTS.has(breadcrumbHost(data.url))) {
       delete data['http.query'];

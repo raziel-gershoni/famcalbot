@@ -98,6 +98,17 @@ check('a Google request that got no answer (gaxios: a `.config` with the URL and
   assert(line.includes('/calendars/[scrubbed]/events/ev1/move?destination=[scrubbed]&sendUpdates=none'), `the move line:\n${line}`);
 });
 
+check('a WhatsApp message id (a wamid: base64 of a protobuf whose first field is the recipient\'s number) anywhere in a console line is scrubbed, an error\'s message and an object\'s field too; a fingerprint and the rest of the line are kept', () => {
+  const wamid = `wamid.${Buffer.concat([Buffer.from([0x1c, 0x18, 11]), Buffer.from('15550123456'), Buffer.from([0x15, 0x02, 0x00, 0x12])]).toString('base64')}`;
+  const { target, lines } = capturedConsole();
+  target.log(`[x] status msg=${wamid} delivered`);
+  target.error('[y] failed', new Error(`WhatsApp API error: reply to ${wamid}`), { id: wamid });
+  target.log('[z] sent user=7 msg=#a1b2c3d4');
+  const line = lines.join('\n');
+  assert(!line.includes(wamid) && !line.includes(wamid.slice(6, 20)), `a wamid is in the log:\n${line}`);
+  assert(line.includes('[x] status msg=wamid.[scrubbed] delivered') && line.includes('user=7 msg=#a1b2c3d4'), `the lines lost their meaning:\n${line}`);
+});
+
 check('a logged Bot API network failure whose cause names the request URL prints no bot token, but still says what went wrong', () => {
   const error = tgNoAnswer('answerGuestQuery', `request to https://api.telegram.org/bot${BOT_TOKEN}/answerGuestQuery failed`);
   assert(String((error as Error & { cause?: unknown }).cause).includes(BOT_TOKEN), 'the fake lost the token it must carry');
