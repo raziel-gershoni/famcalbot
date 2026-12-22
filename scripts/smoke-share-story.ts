@@ -165,6 +165,8 @@ interface OpenOptions {
   hydrate?: boolean;
   /** A client whose pop-up throws. */
   brokenAlert?: boolean;
+  /** A 7.8 client whose shareToStory throws all the same. */
+  brokenShare?: boolean;
   /** The SDK's own copy of the launch data is in sessionStorage (the SDK script itself did not run). */
   storedInitData?: boolean;
 }
@@ -183,7 +185,7 @@ function open(locale: Locale, query: string, options: OpenOptions = {}): Opened 
     : (message: string, done?: () => void) => void alerts.push({ message, done });
   // The live SDK (telegram-web-app.js) always defines shareToStory, and throws inside it below Bot API 7.8
   tg.shareToStory = (url: string, params: unknown) => {
-    if (!tg.isVersionAtLeast('7.8')) throw new Error('WebAppMethodUnsupported');
+    if (!tg.isVersionAtLeast('7.8') || options.brokenShare) throw new Error('WebAppMethodUnsupported');
     shared.push({ url, params });
   };
   fakeWindow.Telegram = options.noSdk ? undefined : { WebApp: tg };
@@ -420,6 +422,23 @@ async function main() {
       assert(!fetchCalls.some((c) => c.url.startsWith('/api/zmanim')), `asked again with today's stored: ${show(fetchCalls.map((c) => c.url))}`);
     } finally {
       close(again);
+    }
+  });
+
+  await check('H9 a share that throws on a client that has it (7.8): the helper logs it ([telegram-ui] shareToStory failed), the pop-up says it could not share in the page\'s language, and the window closes once it is dismissed, never on the 5 second timer', async () => {
+    for (const locale of LOCALES) {
+      reset();
+      const o = open(locale, 'user_id=7&source=cached', { brokenShare: true });
+      try {
+        await settle();
+        assert(o.shared.length === 0 && show(o.alerts.map((a) => a.message)) === show([word(locale, 'shareFailed')]), `${locale}: the pop-up ${show(o.alerts)}`);
+        assert(appLogs.length === 1 && appLogs[0].startsWith('[telegram-ui] shareToStory failed:'), `${locale}: the log ${show(appLogs)}`);
+        assert(held.length === 0 && closes(o) === 0, `${locale}: closed before OK, or the timer set`);
+        o.alerts[0].done?.();
+        assert(closes(o) === 1, `${locale}: the window closes after OK`);
+      } finally {
+        close(o);
+      }
     }
   });
 
