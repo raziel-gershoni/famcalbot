@@ -118,7 +118,7 @@ export const DRAG_BAR_CSS = `
   min-inline-size: 44px;
   padding-inline: 14px;
   border: 0;
-  border-radius: 10px;
+  border-radius: calc(var(--ch-r-card) - 4px);
   background: transparent;
   color: inherit;
   font: inherit;

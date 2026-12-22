@@ -1621,6 +1621,7 @@ async function main() {
       const text = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '');
       for (const m of text.matchAll(/border(?:-(?:start|end)-(?:start|end))?-radius:\s*([^;}]+)[;}]/g)) {
         seen++;
+        if (/^calc\(var\(--ch-r-(card|sheet|band|pill)\) - \d+px\)$/.test(m[1].trim())) continue;
         for (const part of m[1].trim().split(/\s+/)) {
           const px = /^(\d+(?:\.\d+)?)px$/.exec(part);
           const ok = part === '0' || part === '50%' || /^var\(--ch-r-(card|sheet|band|pill)\)$/.test(part) || (px && Number(px[1]) < 12);
@@ -1630,6 +1631,13 @@ async function main() {
     }
     assert(seen > 60, `radius declarations found: ${seen}`);
     assert(bad.length === 0, `${bad.length} literal radii of 12 px or more, first: ${show(bad.slice(0, 6))}`);
+    const concentric = (css: string, selector: string, token: string, pad: number, what: string) => {
+      const m = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css);
+      assert(m, `no rule ${selector}`);
+      assert(m[1].includes(`border-radius: calc(var(--ch-r-${token}) - ${pad}px);`), `${what} is not concentric with its --ch-r-${token} track (calc(var(--ch-r-${token}) - ${pad}px)): ${m[1].match(/border-radius:[^;]*/)}`);
+    };
+    concentric(CSS, '.ch-segment', 'band', 3, "the segmented control's inner segment");
+    concentric(DRAG_BAR_CSS, '.ch-dbar-undo', 'card', 4, "the drag bar's undo button");
     const uses = (css: string, selector: string, token: string) => {
       const m = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css);
       assert(m, `no rule ${selector}`);
@@ -1662,7 +1670,7 @@ async function main() {
     }
     const light = resolver(APP_THEME_CSS, ROOT_SELECTOR, 'light', true);
     assert(hexOf(light.colour('--ch-today-ring')) !== '#ffd36e', 'the light ring is the gold itself (1.4:1 on the ground)');
-    assert(MARK_PAIRS.some(([a, b]) => a === '--ch-today-ring' && b === '--ch-bg') && MARK_PAIRS.some(([a, b]) => a === '--ch-today-ring' && b === '--ch-surface'), 'the ring is not in MARK_PAIRS on the ground and the band');
+    assert(MARK_PAIRS.some(([a, b]) => a === '--ch-today-ring' && b === '--ch-bg') && MARK_PAIRS.some(([a, b]) => a === '--ch-today-ring' && b === '--ch-surface'), 'the ring is missing from MARK_PAIRS on the ground and the band');
     assert(!MARK_PAIRS.some(([a]) => a === '--ch-today'), 'the gold disc alone is still measured as a mark on the ground (1.4:1 in light)');
     const today = rule(MONTH_SQUARES_CSS, '.ch-sq.is-today .ch-sq-num');
     assert(/box-shadow:\s*inset 0 0 0 1\.5px var\(--ch-today-ring\)/.test(today), `today's number has no ring: ${today}`);

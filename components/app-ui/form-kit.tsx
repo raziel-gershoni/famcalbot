@@ -415,7 +415,7 @@ button.ch-form-row:disabled {
   min-block-size: 44px;
   padding: 0 6px;
   border: 0;
-  border-radius: 10px;
+  border-radius: calc(var(--ch-r-band) - 3px);
   background: transparent;
   color: var(--ch-muted);
   font: inherit;
