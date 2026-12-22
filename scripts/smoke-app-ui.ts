@@ -90,7 +90,7 @@ import { PICKER_CSS } from '../app/[locale]/(app)/dashboard/picker-kit';
 import { REPEAT_CSS } from '../app/[locale]/(app)/dashboard/RepeatSheet';
 import { ZMANIM_SHEET_CSS } from '../app/[locale]/(app)/dashboard/ZmanimSheet';
 import { SHORT_QUERY } from '../src/lib/calendar-view/month-layout';
-import { contrast, MARK_PAIRS, resolver, TEXT_PAIRS, TG_ALL, type Theme } from './lib/css-resolve';
+import { contrast, cssBlocks, MARK_PAIRS, resolver, TEXT_PAIRS, TG_ALL, type Theme } from './lib/css-resolve';
 import { lintCss } from './lib/css-lint';
 import { byRole, elements, fakeDocument, fakeTelegram, fakeWindow, installWindow, mount, type Row } from './lib/fake-dom';
 import { colourProblem } from './lib/telegram-colours';
@@ -1678,6 +1678,38 @@ async function main() {
     }
     assert(low.length === 0, `a done title under 4.5:1: ${show(low)}`);
     for (const ground of ['--ch-bg', '--ch-surface', '--ch-section']) assert(TEXT_PAIRS.some(([fg, bg]) => fg === token && bg === ground), `TEXT_PAIRS has no ${token} on ${ground}`);
+  });
+
+  await check("#2j a sheet's panel is a ground of its own: its Close button, and the chips, cards and rows on --ch-surface inside it, keep their shape on it in both looks, in the app and on the website (the dark panel was --ch-section, the dark surface itself, so Close was a floating label)", () => {
+    // The ground a rule's own selector (or the look's .ch-app override of it) gives, the later rule winning
+    const groundOf = (css: string, selector: string, theme: 'light' | 'dark'): string | undefined => {
+      const own = [selector, ...(theme === 'dark' ? [`.ch-app[data-theme='dark'] ${selector}`] : [])];
+      let token: string | undefined;
+      for (const [prelude, body] of cssBlocks(css)) {
+        if (!prelude.split(',').some((sel) => own.includes(sel.trim()))) continue;
+        const bg = /(?:^|[;\s])background:\s*var\((--ch-[\w-]+)\);/.exec(body)?.[1];
+        if (bg) token = bg;
+      }
+      return token;
+    };
+    const flat: string[] = [];
+    for (const theme of ['light', 'dark'] as const) {
+      const panel = groundOf(APP_THEME_CSS, '.ch-sheet', theme);
+      const close = groundOf(APP_THEME_CSS, '.ch-sheet-close', theme) ?? groundOf(APP_THEME_CSS, '.ch-btn', theme);
+      assert(panel && close, `${theme}: the panel's ground ${panel}, the Close button's ${close}`);
+      for (const colorMix of [false, true]) {
+        const r = resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, colorMix);
+        for (const [what, token] of [['Close', close], ['--ch-surface', '--ch-surface']] as const) {
+          const ratio = contrast(r.colour(panel), r.colour(token));
+          if (ratio < 1.08) flat.push(`app ${theme}${colorMix ? '+mix' : ''}: ${what} (${token}) on the panel (${panel}): ${ratio.toFixed(3)}`);
+        }
+      }
+      const site = SITE_PALETTE[theme] as Record<string, string>;
+      for (const token of [close, '--ch-surface']) {
+        if (!site[panel] || !site[token] || site[panel].toLowerCase() === site[token].toLowerCase()) flat.push(`site ${theme}: ${token} ${site[token]} on the panel ${panel} ${site[panel]}`);
+      }
+    }
+    assert(flat.length === 0, `a shape lost on its sheet: ${show(flat)}`);
   });
 
   await check("#2i the Month's floating pill casts the palette's shadow (spec §5: shadows come from the palette, the plum the sheet and the tabs use): .ch-sq-pill reads --ch-pill-shadow, declared in both looks from APP_TOKENS (pillShadow), and no CSS of the app's casts the old navy shadow", () => {

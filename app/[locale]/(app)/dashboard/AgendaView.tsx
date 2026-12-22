@@ -247,10 +247,14 @@ export const AGENDA_CSS = `
   margin: 0 0 6px;
   background: transparent;
 }
-/* A day opens with a full-width band on the surface colour that sticks under the safe areas while its
-   day scrolls (owner 2026-11-15, "the days separation is hard to see at a glance"). It sticks within
-   its own .ch-day, so the next day's band takes its place; the home's top bar never sticks on the
-   Agenda, so only the safe areas are above it. Its last row has no line: the next band separates. */
+/* A day opens with a band on the surface colour that sticks under the safe areas while its day scrolls
+   (owner 2026-11-15, "the days separation is hard to see at a glance"). It sticks within its own .ch-day,
+   so the next day's band takes its place; the home's top bar never sticks on the Agenda, so only the safe
+   areas are above it. Its last row has no line: the next band separates.
+   The band is inset 12 px with the band's round corners (spec 2026-12-21 §5): the head spans the width in
+   the ground's colour, so rows scrolling under a stuck band never show beside it, and the band is its
+   ::before (the sticky head with its z-index is a stacking context: the band paints over the head's
+   ground and under its text). */
 .ch-day-head {
   position: sticky;
   top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
@@ -260,11 +264,20 @@ export const AGENDA_CSS = `
   align-items: baseline;
   gap: 0 8px;
   margin: 20px 0 0;
-  padding: 8px 16px;
-  background: var(--ch-surface);
+  padding: 8px 24px;
+  background: var(--ch-bg);
   font-size: 15px;
   font-weight: 400;
   line-height: 1.35;
+}
+.ch-day-head::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 12px;
+  border-radius: var(--ch-r-band);
+  background: var(--ch-surface);
+  z-index: -1;
 }
 .ch-day .ch-row-li:last-child {
   border-block-end: 0;

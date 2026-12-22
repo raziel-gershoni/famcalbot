@@ -12293,14 +12293,16 @@ async function main() {
     assert(reactWarnings.length === warnedBeforeBrowserOnly, `React warned: ${show(reactWarnings.slice(warnedBeforeBrowserOnly, warnedBeforeBrowserOnly + 3))}`);
   });
 
-  await check('#142 the Agenda\'s day band: each day opens with a full-width band on the surface colour that sticks under the safe areas within its own day, and a day\'s last row has no line (owner 2026-11-15)', () => {
-    const rule = (selector: string) => (new RegExp(`(?:^|\\n)${selector.replace(/[.\\[\]]/g, '\\$&')} \\{([^}]*)\\}`).exec(AGENDA_CSS) ?? ['', ''])[1];
+  await check('#142 the Agenda\'s day band: each day opens with a band on the surface colour that sticks under the safe areas within its own day (owner 2026-11-15), inset 12 px with the band\'s round corners (spec 2026-12-21 §5, the mockups\' day band); the head it sits in spans the width in the ground\'s colour, so rows scrolling under a stuck band never show beside it; and a day\'s last row has no line', () => {
+    const rule = (selector: string) => (new RegExp(`(?:^|\\n)${selector.replace(/[.\\[\]:]/g, '\\$&')} \\{([^}]*)\\}`).exec(AGENDA_CSS) ?? ['', ''])[1];
     const head = rule('.ch-day-head');
     assert(/position: sticky;/.test(head), 'the band sticks');
     assert(/top: calc\(var\(--tg-safe-area-inset-top, 0px\) \+ var\(--tg-content-safe-area-inset-top, 0px\)\);/.test(head), 'under the safe areas');
-    assert(/background: var\(--ch-surface\);/.test(head), 'an opaque band on the surface colour');
-    assert(/margin: 20px 0 0;/.test(head) && /padding: 8px 16px;/.test(head), 'full width, the text at the rows\' 16 px');
-    assert(/z-index: 2;/.test(head), 'over the rows, under the sheets');
+    assert(/z-index: 2;/.test(head), 'over the rows, under the sheets (and a stacking context: the band under its text, over its ground)');
+    assert(/background: var\(--ch-bg\);/.test(head), `the head's gutters are the opaque ground: ${head.match(/background:[^;]*/)}`);
+    assert(/margin: 20px 0 0;/.test(head) && /padding: 8px 24px;/.test(head), `the head spans the width, its text 12 px inside the band: ${head.match(/(?:margin|padding):[^;]*/g)}`);
+    const band = rule('.ch-day-head::before');
+    for (const decl of ["content: '';", 'position: absolute;', 'inset-block: 0;', 'inset-inline: 12px;', 'border-radius: var(--ch-r-band);', 'background: var(--ch-surface);', 'z-index: -1;']) assert(band.includes(decl), `the band has no ${decl}: ${band}`);
     assert(/border-block-end: 0;/.test(rule('.ch-day .ch-row-li:last-child')), 'the day\'s last row has no line');
     const html = markup(renderAgenda('en', famcalWeek()));
     const days = [...html.matchAll(/<section class="ch-day"[^>]*>(<[a-z0-9]+ class="[^"]*")/g)].map((m) => m[1]);

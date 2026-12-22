@@ -423,7 +423,8 @@ async function runChecks(): Promise<void> {
     for (const token of used) assert(defined.has(token), `${token} is not a theme token`);
     const colours = [...FORECAST_SHEET_CSS.matchAll(/(?:^|[;{\s])color:\s*(var\(--[\w-]+\))/g)].map((m) => m[1]);
     assert(colours.length > 0 && colours.every((c) => ['var(--ch-muted)', 'var(--ch-accent)', 'var(--ch-text)'].includes(c)), `colours ${show(colours)}`);
-    for (const [fg, bg] of [['--ch-text', '--ch-section'], ['--ch-muted', '--ch-section'], ['--ch-accent', '--ch-section']]) assert(TEXT_PAIRS.some(([a, b]) => a === fg && b === bg), `${fg} on ${bg}`);
+    // The sheet's panel is the page's ground (.ch-sheet, --ch-bg; smoke-app-ui #2j)
+    for (const [fg, bg] of [['--ch-text', '--ch-bg'], ['--ch-muted', '--ch-bg'], ['--ch-accent', '--ch-bg']]) assert(TEXT_PAIRS.some(([a, b]) => a === fg && b === bg), `${fg} on ${bg}`);
     assert(/\.ch-fc-day-btn \{[^}]*min-block-size: 48px/.test(FORECAST_SHEET_CSS), 'a day button is at least 44 px');
     assert(/\.ch-fc-steps \{[^}]*overflow-x: auto/.test(FORECAST_SHEET_CSS) && /\.ch-fc-step \{[^}]*flex: none/.test(FORECAST_SHEET_CSS), 'the rows scroll inside themselves');
     // Each step holds a reader's line (.ch-visually-hidden, position: absolute). An absolutely positioned box escapes a scroll

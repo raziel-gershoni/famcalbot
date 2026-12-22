@@ -219,6 +219,12 @@ export const TEXT_PAIRS: [string, string][] = [
   ['--ch-hint', '--ch-bg'],
   ['--ch-hint', '--ch-surface'],
   ['--ch-hint', '--ch-section'],
+  // The sky revamp: a sheet's panel is the page's ground (.ch-sheet), so the text a sheet holds sits on --ch-bg
+  ['--ch-text', '--ch-bg'],
+  ['--ch-muted', '--ch-bg'],
+  ['--ch-accent', '--ch-bg'],
+  ['--ch-danger', '--ch-bg'],
+  ['--ch-warn-text', '--ch-bg'],
 ];
 /** The marks that tell whose an item is without colour, and the solid fills: 3:1 (WCAG 1.4.11). */
 export const MARK_PAIRS: [string, string][] = [

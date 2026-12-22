@@ -244,12 +244,14 @@ ${tokenBlock(D, D)}
   background: var(--ch-scrim);
   touch-action: none;
 }
+/* The panel is the page's ground in both looks, as the home's own sheet is: its Close button and the chips, cards
+   and rows on --ch-surface keep their shape on it (dark --ch-section is the surface itself). */
 .ch-sheet {
   position: relative;
   max-block-size: min(88vh, 100%);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--ch-section);
+  background: var(--ch-bg);
   color: var(--ch-text);
   border-start-start-radius: var(--ch-r-sheet);
   border-start-end-radius: var(--ch-r-sheet);
