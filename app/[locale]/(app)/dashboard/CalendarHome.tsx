@@ -396,7 +396,8 @@ export function publishTopHeight(top: HTMLElement | null, root: RefObject<HTMLEl
  * commit, in a layout effect: as an earlier sibling's, it runs before the Month's own layout
  * effects in the same commit (the region's first measure reads the height through CSS), and a
  * ResizeObserver catches what changes it outside a render (fonts, a rotation). On the Month it
- * carries is-month: a short phone held upright gets the one-line header there (HOME_SHELL_CSS).
+ * carries is-month: a short phone held upright gets the one-line header there (HOME_SHELL_CSS). It is marked
+ * data-sun-clear (SUN_CLEAR): by night the sun is scaled to the room under its text and icons (SunLayer).
  */
 function HomeTop({ homeRef, month, children }: { homeRef: RefObject<HTMLElement | null>; month: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -415,7 +416,7 @@ function HomeTop({ homeRef, month, children }: { homeRef: RefObject<HTMLElement 
     return () => observer.disconnect();
   }, [homeRef]);
   return (
-    <div ref={ref} className={month ? 'ch-home-top is-month' : 'ch-home-top'}>
+    <div ref={ref} className={month ? 'ch-home-top is-month' : 'ch-home-top'} data-sun-clear="">
       {children}
     </div>
   );

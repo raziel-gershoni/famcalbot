@@ -152,7 +152,7 @@ One pure function, client-safe, in its own module (no zmanim import): `skyAt(now
 - The title keeps today's size; the header may not grow (§5).
 - No new grabber; the handle stays (§5).
 - Today's gold disc gets a deeper ring on the light page (§5).
-- The night sun is dimmed and set low so light text over it keeps 4.5:1 (§7).
+- The night and setting sun are the logo's sun, scaled to the room under the header's text on its side; no sun when the room is too small.
 - Hex colour calls from Bot API 6.9 (§8).
 
 ## 13. Left to the builder

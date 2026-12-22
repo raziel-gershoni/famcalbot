@@ -4,13 +4,20 @@
 //
 // - start-side: the sun rises on the start side, the right in Hebrew and the left in English, and is in the middle
 //   halfway through the day (the drawing is anchored by inset-inline-start, its move a transform signed by dir).
-// - phases: by night it rests on the start side, under the horizon by SUN_LOOK.night.discBelow; after sunset it is at
-//   the end side, sinking; 16 rays, long and short, and the disc; the glow and the rays at SUN_LOOK's strength.
+// - phases: by night it rests half under the horizon on the start side (its centre on it); after sunset it is at the end
+//   side, sinking by SUN_LOOK.night.sink of its reach by nightfall; the logo's drawing (16 rays, long and short, and the
+//   disc) day and night, the glow and the rays at SUN_LOOK's strength.
 // - small-band: under a 150 px header (the one-line headers) no sun, and the sky stays.
 // - reduced-motion: the glide is a transform transition of about a second, none under prefers-reduced-motion.
 // - aria: the layer is aria-hidden and takes no taps; the server draws no sun.
-// - night-contrast: by night the sun shows only in the strip above the horizon that no text reaches (the header's
-//   bottom padding, the tab bar's margin and padding), and its disc's top shows there; by day it is lighter than the sky.
+// - night-fit: by night (setting and resting) the sun is the logo's whole sun scaled to the room under the header's text
+//   on its side (fitNightSun, rects in, scale and box out): for rooms 0 to 80 px, both directions, both phases, what it
+//   draws stays 2 px under the lowest text or icon box it meets, at the day sun's size when the room allows, and there is
+//   no sun under the floor (SUN_GEOMETRY.floor). This is what keeps the night text at 4.5:1 (smoke-sky measures the text
+//   over the plain band).
+// - night-measure: the room is read from the layout (rects relative to the band) on mount, on the header's resize, after
+//   the fonts load and on a change of phase or side; never while the page is hidden, never on a timer of its own.
+// - day-contrast: by day the sun's disc, rays and glow are lighter than every day sky, so the dark ink only gains.
 // - ink: on the sky (the band under the header: data-sky-head, and the sky known: data-sky-ink) every colour the header,
 //   its round buttons and the tab bar read is the sky's (the --ch-sky-* tokens), and their text holds 4.5:1 at every
 //   minute over the round grounds; the buttons are round, the Add button filled.
@@ -23,12 +30,12 @@
 
 import fs from 'fs';
 import path from 'path';
-import { createElement, type ComponentProps, type ReactElement } from 'react';
+import { act, createElement, type ComponentProps, type ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { lintCss } from './lib/css-lint';
 import { cssBlocks } from './lib/css-resolve';
-import { elements, FakeElement, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, type Row } from './lib/fake-dom';
+import { elements, fakeDocument, FakeElement, FakeResizeObserver, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, type Row } from './lib/fake-dom';
 import { wallTimeToInstant } from '../src/utils/wall-time';
 import { skyAt, SKY_INK, SKY_TOP_INSETS, SUN_LOOK, type SkyTimes } from '../src/lib/sky/sky';
 import { SKY_STORAGE_KEY, resetSkyTimesMemory } from '../src/lib/sky/sky-times';
@@ -156,6 +163,111 @@ const bandAt = (stops: readonly string[], f: number): Rgb => {
   return [0, 1, 2].map((i) => from[i] + (to[i] - from[i]) * t) as Rgb;
 };
 
+// ---- a browser's layout for the night sun's measure, on the fake DOM ----
+type Rect = { left: number; top: number; right: number; bottom: number };
+/**
+ * Each element's rect from `rectOf` (none: an empty box at the origin), a text's line box its parent's (what
+ * Range.getClientRects gives), closest() by class, document.fonts with a ready promise the check resolves, the page's
+ * visibility with its listeners, and the fake ResizeObserver. `measures` counts the ranges made: one per measure.
+ */
+function browserLayout(rectOf: (el: FakeElement) => Rect | null) {
+  const proto = FakeElement.prototype as unknown as Row;
+  const saved = {
+    rect: proto.getBoundingClientRect,
+    closest: proto.closest,
+    createRange: fakeDocument.createRange,
+    fonts: fakeDocument.fonts,
+    visibility: fakeDocument.visibilityState,
+    add: fakeDocument.addEventListener,
+    remove: fakeDocument.removeEventListener,
+    observer: fakeWindow.ResizeObserver,
+  };
+  const box = (r: Rect | null) => {
+    const b = r ?? { left: 0, top: 0, right: 0, bottom: 0 };
+    return { ...b, x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top };
+  };
+  proto.getBoundingClientRect = function (this: FakeElement) {
+    return box(rectOf(this));
+  };
+  proto.closest = function (this: FakeElement, selector: string) {
+    const cls = /^\.([\w-]+)$/.exec(selector)?.[1];
+    if (!cls) throw new Error(`closest(${selector}): the fake layout knows a class only`);
+    const up = (e: FakeElement | null): FakeElement | null => (!e || e.className.split(' ').includes(cls) ? e : up(e.parentElement as FakeElement | null));
+    return up(this);
+  };
+  let ranges = 0;
+  fakeDocument.createRange = () => {
+    ranges++;
+    let node: Row | null = null;
+    return {
+      selectNodeContents: (n: Row) => void (node = n),
+      getClientRects: () => {
+        const r = node?.parentNode instanceof FakeElement ? rectOf(node.parentNode) : null;
+        return r ? [box(r)] : [];
+      },
+      detach: () => undefined,
+    };
+  };
+  let ready: () => void = () => undefined;
+  fakeDocument.fonts = { ready: new Promise<void>((resolve) => (ready = resolve)) };
+  const visibility = new Set<() => void>();
+  fakeDocument.visibilityState = 'visible';
+  fakeDocument.addEventListener = (type: string, fn: () => void) => void (type === 'visibilitychange' && visibility.add(fn));
+  fakeDocument.removeEventListener = (type: string, fn: () => void) => void (type === 'visibilitychange' && visibility.delete(fn));
+  fakeWindow.ResizeObserver = FakeResizeObserver;
+  FakeResizeObserver.all = [];
+  return {
+    measures: () => ranges,
+    listeners: () => visibility.size,
+    /** The fonts load: document.fonts.ready resolves (and its callbacks run). */
+    fontsLoad: async () => {
+      await act(async () => {
+        ready();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    },
+    /** The page goes to the background or comes back, with its visibilitychange. */
+    hidden: (yes: boolean) => {
+      fakeDocument.visibilityState = yes ? 'hidden' : 'visible';
+      act(() => {
+        for (const fn of [...visibility]) fn();
+      });
+    },
+    restore: () => {
+      proto.getBoundingClientRect = saved.rect;
+      proto.closest = saved.closest;
+      fakeDocument.createRange = saved.createRange;
+      fakeDocument.fonts = saved.fonts;
+      fakeDocument.visibilityState = saved.visibility;
+      fakeDocument.addEventListener = saved.add;
+      fakeDocument.removeEventListener = saved.remove;
+      fakeWindow.ResizeObserver = saved.observer;
+    },
+  };
+}
+
+/** The home's band in the fake layout: 390 px wide, the horizon (the header's bottom) at 248, the arc 32 px in, from 109. */
+const BAND = { width: 390, horizon: 248, arcTop: 109, arcSide: 32 };
+/** The fake layout's rects: the sun's layer and arc, the header (the zone the sun keeps clear of) and its two lines. */
+function bandRects(lines: { start: number; end: number }, rtl: boolean) {
+  const startX = rtl ? BAND.width - BAND.arcSide : BAND.arcSide;
+  const endX = rtl ? BAND.arcSide : BAND.width - BAND.arcSide;
+  // A line of text over the start side and an icon over the end side, each `gap` px over the horizon
+  const over = (x: number, gap: number): Rect => ({ left: x - 50, right: x + 50, top: BAND.horizon - gap - 17, bottom: BAND.horizon - gap });
+  return (el: FakeElement): Rect | null => {
+    const cls = el.className.split(' ');
+    if (cls.includes('ch-sun-sky')) return { left: 0, top: 0, right: BAND.width, bottom: BAND.horizon };
+    if (cls.includes('ch-sun-arc')) return { left: BAND.arcSide, top: BAND.arcTop, right: BAND.width - BAND.arcSide, bottom: BAND.horizon };
+    if (el.hasAttribute('data-sun-clear')) return { left: 0, top: 93, right: BAND.width, bottom: BAND.horizon };
+    if (cls.includes('z-text')) return over(startX, lines.start);
+    if (cls.includes('z-icon')) return over(endX, lines.end);
+    return null;
+  };
+}
+/** The header the night sun keeps clear of: a line of text and an icon (what HomeTop marks data-sun-clear). */
+const zone = () =>
+  createElement('div', { 'data-sun-clear': '' }, createElement('p', { className: 'z-text' }, 'Alot 05:19'), createElement('svg', { className: 'z-icon' }));
+
 async function main() {
   installWindow();
   const sunModule = (await import('../components/app-ui/SunLayer')) as Row;
@@ -180,17 +292,24 @@ async function main() {
     const calls: string[] = [];
     fakeWindow.Telegram = { WebApp: fakeTelegram(calls, '8.0') };
   };
-  /** The home's band with its sun, in `locale` at the clock `ms`: what the sun's elements carry. */
-  async function sunAt(locale: string, ms: number, times: SkyTimes = TIMES) {
+  /**
+   * The home's band with its sun, in `locale` at the clock `ms`: what the sun's elements carry. With `gap`, the band is
+   * laid out as a browser would (browserLayout, bandRects): the header's lines `gap` px over the horizon on both sides,
+   * which the night sun is measured against.
+   */
+  async function sunAt(locale: string, ms: number, times: SkyTimes = TIMES, gap?: number) {
     store(times);
     telegram();
-    const m = await atClock(ms, () => mount(inIntl(locale, createElement(Screen, { className: 'ch-home', sun: true }, createElement('p', null, 'x')))));
+    const layout = gap === undefined ? null : browserLayout(bandRects({ start: gap, end: gap }, locale === 'he'));
+    const m = await atClock(ms, () => mount(inIntl(locale, createElement(Screen, { className: 'ch-home', sun: true }, layout ? zone() : createElement('p', null, 'x')))));
     try {
       const root = one(m.container, 'ch-screen');
       const band = one(m.container, 'ch-sky-band');
       const layer = one(m.container, 'ch-sun-sky');
       const sun = one(m.container, 'ch-sun');
       return {
+        scale: sun.style['--ch-sun-scale'] as string | undefined,
+        drop: sun.style['--ch-sun-drop'] as string | undefined,
         dir: root.getAttribute('dir'),
         bandSun: band.getAttribute('data-sun'),
         bandImage: String(band.style.backgroundImage ?? ''),
@@ -208,6 +327,7 @@ async function main() {
       };
     } finally {
       m.unmount();
+      layout?.restore();
       fakeWindow.Telegram = undefined;
     }
   }
@@ -225,7 +345,7 @@ async function main() {
   // ---- start-side ----
   await check('start-side: the sun rises on the start side (Hebrew\'s right, English\'s and Russian\'s left) and is in the middle halfway: the drawing is anchored by inset-inline-start and moved by a transform signed by the root\'s dir', async () => {
     const move = decl(rule(SUN_CSS, '.ch-sun'), 'transform');
-    assert(move === 'translate(calc(var(--ch-sun-x, 0) * var(--ch-sun-sign) * 100%), calc(var(--ch-sun-y, 0) * -100%))', `the sun's move: ${move}`);
+    assert(move === 'translate(calc(var(--ch-sun-x, 0) * var(--ch-sun-sign) * 100%), calc(var(--ch-sun-y, 0) * -100% + var(--ch-sun-drop, 0px)))', `the sun's move: ${move}`);
     assert(signOf('ltr') === 1 && signOf('rtl') === -1, `the signs: ltr ${signOf('ltr')}, rtl ${signOf('rtl')}`);
     for (const part of ['.ch-sun-glow', '.ch-sun-body']) {
       const body = rulesOf(SUN_CSS).filter((r) => r.at === '' && r.selectors.includes(part)).map((r) => r.body).join('\n');
@@ -243,19 +363,32 @@ async function main() {
   });
 
   // ---- phases ----
-  await check('phases: by night the sun rests on the start side, under the horizon by SUN_LOOK.night.discBelow; after sunset it is at the end side, sinking; the logo\'s drawing (16 rays, long and short, the disc) at SUN_LOOK\'s strength for the ink', async () => {
-    const below = SUN_LOOK.night.discBelow;
-    const night = await sunAt('he', at(`${DAY}T03:00:20`));
+  await check('phases: by night the sun rests half under the horizon on the start side (its centre on it); after sunset it is at the end side, sinking by SUN_LOOK.night.sink of its reach; the logo\'s whole drawing (16 rays, long and short, the disc) day and night at SUN_LOOK\'s strength for the ink, scaled only by night, to the room', async () => {
+    const sink = SUN_LOOK.night.sink;
+    const reach = SUN_GEOMETRY.rayFade as number;
+    // A header with 60 px under its text on both sides: room for the whole sun at the day sun's size
+    const night = await sunAt('he', at(`${DAY}T03:00:20`), TIMES, 60);
     assert(night.phase === 'resting' && night.ink === 'night', `03:00: ${show({ phase: night.phase, ink: night.ink })}`);
-    assert(night.x === 0 && Math.abs(night.y + below) < 1e-9, `03:00 rests at the start side, ${below} under: x ${night.x}, y ${night.y}`);
+    assert(night.x === 0 && night.y === 0 && night.drop === '0px' && night.scale === '1', `03:00 rests on the start side, its centre on the horizon, whole: ${show({ x: night.x, y: night.y, drop: night.drop, scale: night.scale })}`);
     assert(Math.abs(centreFromLeft('rtl', night.x) - 1) < 1e-9, 'in Hebrew the resting sun is on the right');
-    const dusk = await sunAt('en', at(`${DAY}T17:00:00`));
-    assert(dusk.phase === 'setting' && dusk.ink === 'night' && dusk.x === 1 && dusk.y < 0 && dusk.y > -below, `17:00: ${show({ phase: dusk.phase, x: dusk.x, y: dusk.y })}`);
+    const dusk = await sunAt('en', at(`${DAY}T17:00:00`), TIMES, 60);
+    const drop = Number.parseFloat(dusk.drop ?? '');
+    assert(dusk.phase === 'setting' && dusk.ink === 'night' && dusk.x === 1 && dusk.y === 0 && dusk.scale === '1', `17:00: ${show({ phase: dusk.phase, x: dusk.x, y: dusk.y, scale: dusk.scale })}`);
+    assert(Math.abs(drop - (sink / 2) * reach) < 0.01 && /px$/.test(dusk.drop ?? ''), `17:00, halfway from sunset to nightfall, sunk ${dusk.drop} (want ${(sink / 2) * reach} px)`);
     assert(Math.abs(centreFromLeft('ltr', dusk.x) - 1) < 1e-9, 'in English the setting sun is on the right (the end side)');
-    // Under the horizon: a negative y moves the box down (the transform's -100% of a negative share)
-    assert(/calc\(var\(--ch-sun-y, 0\) \* -100%\)/.test(decl(rule(SUN_CSS, '.ch-sun'), 'transform') ?? ''), 'a negative y is not under the horizon');
-    // The drawing
-    for (const [label, r, ink] of [['night', night, 'night'], ['day', await sunAt('en', at(`${DAY}T10:00:00`)), 'day']] as const) {
+    // Under the horizon: a positive drop moves the box down
+    assert(/\+ var\(--ch-sun-drop, 0px\)\)\)$/.test(decl(rule(SUN_CSS, '.ch-sun'), 'transform') ?? ''), 'the drop is not under the horizon');
+    // The drawing, whole by day and by night (no clip, no mask: the layer's own edge at the horizon hides the lower half)
+    const nightLayer = rule(SUN_CSS, ".ch-sun-sky[data-ink='night']");
+    assert(!/clip-path|mask/.test(nightLayer), `the night sun is cut: ${nightLayer}`);
+    assert(decl(nightLayer, '--ch-sun-glow') === `${2 * reach}px`, `the night glow is the drawing's own size: ${decl(nightLayer, '--ch-sun-glow')}`);
+    for (const part of ['.ch-sun-glow', '.ch-sun-body']) {
+      const body = rule(SUN_CSS, part);
+      assert(decl(body, 'transform') === 'scale(var(--ch-sun-scale, 1))' && decl(body, 'transform-origin') === 'center', `${part} is not scaled about the sun's centre: ${body}`);
+    }
+    const day = await sunAt('en', at(`${DAY}T10:00:00`));
+    assert(day.scale === undefined && day.drop === undefined, `the day sun is scaled: ${show({ scale: day.scale, drop: day.drop })}`);
+    for (const [label, r, ink] of [['night', night, 'night'], ['day', day, 'day']] as const) {
       assert(r.svg.length === 1 && r.svg[0].getAttribute('focusable') === 'false' && r.svg[0].getAttribute('aria-hidden') === 'true', `${label}: the drawing's svg`);
       assert(r.lines.length === 16, `${label}: ${r.lines.length} rays`);
       const lengths = r.lines.map((l) => Math.hypot(Number(l.getAttribute('x2')) - Number(l.getAttribute('x1')), Number(l.getAttribute('y2')) - Number(l.getAttribute('y1'))));
@@ -269,6 +402,8 @@ async function main() {
       const [gr, gg, gb] = rgbOf(look.glow);
       assert(r.glow.length === 1 && r.glow[0].startsWith('radial-gradient(') && r.glow[0].includes(`rgba(${gr}, ${gg}, ${gb}, ${look.glowAlpha})`) && r.glow[0].includes(`rgba(${gr}, ${gg}, ${gb}, 0)`), `${label}: the glow at ${look.glowAlpha}: ${r.glow[0]}`);
     }
+    // As bright as the logo by night: the disc as light as the day's, the rays at least as strong
+    assert(lum(rgbOf(SUN_DISC.night)) >= lum(rgbOf(SUN_DISC.day)) - 0.02 && SUN_LOOK.night.rayAlpha >= SUN_LOOK.day.rayAlpha, `the night sun is dimmed: disc ${SUN_DISC.night}, rays ${SUN_LOOK.night.rayAlpha}`);
   });
 
   // ---- small-band ----
@@ -319,34 +454,168 @@ async function main() {
     }
   });
 
-  // ---- night-contrast ----
-  await check('night-contrast: by night the sun shows only in the strip above the horizon no text reaches (the header\'s bottom padding, the tab bar\'s margin, padding and the pill\'s room under its label), with its disc\'s top in it; by day its disc, rays and glow are lighter than every day sky, so the dark ink only gains', () => {
-    const strip = SUN_GEOMETRY.nightWindow as number;
-    const nightLayer = rule(SUN_CSS, ".ch-sun-sky[data-ink='night']");
-    assert(decl(nightLayer, 'clip-path') === `inset(calc(100% - ${strip}px) 0 0 0)`, `the night strip: ${nightLayer}`);
-    // Its top fades (no hard edge on the glow), inside the strip: opaque at the horizon, nothing at the strip's top
-    const fade = `linear-gradient(to top, black 0, black ${strip - 5}px, transparent ${strip}px)`;
-    assert(decl(nightLayer, 'mask-image') === fade && decl(nightLayer, '-webkit-mask-image') === fade, `the night strip's fade: ${nightLayer}`);
-    // The header's bottom padding
-    const pad = decl(rule(HOME_SHELL_CSS, '.ch-head'), 'padding') ?? '';
-    const bottom = Number(/^(\d+)px \d+px (\d+)px$/.exec(pad)?.[2] ?? NaN);
-    assert(bottom >= strip, `the header's bottom padding ${pad} under the ${strip} px strip`);
-    // The tab bar (the wide header's last row): its margin, the tab's padding and the room the pill leaves under the label
-    const tabs = rule(TABS_CSS, '.ch-tabs');
-    const tab = rule(TABS_CSS, '.ch-tab');
-    const margin = Number(/^0 (\d+)px$/.exec(decl(tabs, 'margin-block') ?? '')?.[1] ?? NaN);
-    const padBlock = Number(/^(\d+)px$/.exec(decl(tab, 'padding-block') ?? '')?.[1] ?? NaN);
-    const minH = Number(/^(\d+)px$/.exec(decl(tab, 'min-height') ?? '')?.[1] ?? NaN);
-    const font = Number(/^(\d+)px$/.exec(decl(tab, 'font-size') ?? '')?.[1] ?? NaN);
-    const line = Number(decl(tab, 'line-height'));
-    const underLabel = margin + padBlock + (minH - 2 * padBlock - font * line) / 2;
-    assert(Number.isFinite(underLabel) && underLabel >= strip, `the tab bar's room under its labels: ${underLabel} px, the strip ${strip} px`);
-    // The disc's top shows in the strip at every arc height a sun is drawn for (150 px header and up)
-    const below = SUN_LOOK.night.discBelow;
-    for (let h = SUN_GEOMETRY.minBand - SUN_GEOMETRY.arcTop; h <= 420; h++) {
-      const top = SUN_GEOMETRY.disc - below * h;
-      assert(top >= 2 && top <= strip, `an arc of ${h} px: the resting disc's top ${top.toFixed(1)} px over the horizon (want 2 to ${strip})`);
+  // ---- night-fit ----
+  await check('night-fit: by night the sun is the logo\'s whole sun, scaled to the room under the header\'s text on its side: for rooms 0 to 80 px, both directions, both phases, what it draws (rays, disc, glow) stays 2 px under the lowest text or icon box it meets, at the day sun\'s size when the room allows, and no sun under the floor', () => {
+    const { fitNightSun } = sunModule as { fitNightSun: (frame: Row, sun: { x: number; y: number }) => { scale: number; box: Rect } | null };
+    assert(typeof fitNightSun === 'function', 'fitNightSun is not exported from components/app-ui/SunLayer.tsx');
+    const reach = SUN_GEOMETRY.rayFade as number;
+    const margin = SUN_GEOMETRY.margin as number;
+    const floor = SUN_GEOMETRY.floor as number;
+    assert(margin === 2, `the margin under the text: ${margin}`);
+    assert(floor === 0.5, `the floor: ${floor}`);
+    const sink = SUN_LOOK.night.sink;
+    const H = BAND.horizon;
+    /** Nothing the sun draws (its box) reaches into a box it meets, nor within the margin under it. */
+    const clear = (drawn: Rect, boxes: Rect[]) =>
+      boxes.every((b) => b.right <= b.left || b.bottom <= b.top || b.right <= drawn.left || b.left >= drawn.right || drawn.top >= b.bottom + margin - 1e-9);
+    let drawnCount = 0;
+    let noneCount = 0;
+    for (const rtl of [false, true]) {
+      const start = rtl ? BAND.width - BAND.arcSide : BAND.arcSide;
+      const end = rtl ? BAND.arcSide : BAND.width - BAND.arcSide;
+      for (const [phase, x, ys] of [['resting', 0, [0]], ['setting', 1, [0, -sink / 2, -sink]]] as const) {
+        const cx = start + x * (end - start);
+        for (let gap = 0; gap <= 80; gap += 0.25) {
+          // A line of text over the sun, `gap` px over the horizon, another far higher, and a zero-size box (an empty text) low down
+          const boxes: Rect[] = [
+            { left: cx - 60, right: cx + 60, top: H - gap - 17, bottom: H - gap },
+            { left: cx - 60, right: cx + 60, top: H - gap - 60, bottom: H - gap - 40 },
+            { left: cx, right: cx, top: H - 3, bottom: H - 1 },
+          ];
+          for (const y of ys) {
+            const label = `${rtl ? 'rtl' : 'ltr'} ${phase} y ${y} gap ${gap}`;
+            const fit = fitNightSun({ horizon: H, ceiling: BAND.arcTop, start, end, boxes }, { x, y });
+            const want = Math.min(1, (gap - margin) / reach);
+            if (want < floor) {
+              assert(fit === null, `${label}: a sun under the floor: ${show(fit)}`);
+              noneCount++;
+              continue;
+            }
+            assert(fit !== null, `${label}: no sun, want ${want}`);
+            drawnCount++;
+            assert(Math.abs(fit.scale - want) < 1e-6, `${label}: scale ${fit.scale}, want min(1, fit) = ${want}`);
+            const r = reach * fit.scale;
+            assert(fit.box.top >= H - gap + margin - 1e-6, `${label}: the drawn box's top ${fit.box.top} over the text's bottom ${H - gap} + ${margin}`);
+            assert(Math.abs((fit.box.left + fit.box.right) / 2 - cx) < 1e-9 && Math.abs(fit.box.right - fit.box.left - 2 * r) < 1e-9, `${label}: the box ${show(fit.box)} is not the sun's at ${cx}`);
+            assert(Math.abs(fit.box.top - (H - y * r - r)) < 1e-9 && Math.abs(fit.box.bottom - (H - y * r + r)) < 1e-9, `${label}: the box ${show(fit.box)} is not centred ${-y * r} px under the horizon`);
+            assert(clear(fit.box, boxes), `${label}: the sun reaches a text box: ${show(fit.box)}`);
+          }
+        }
+      }
     }
+    assert(drawnCount > 500 && noneCount > 100, `${drawnCount} fits drawn, ${noneCount} none`);
+    // A box beside the full-size sun: it shrinks only until it no longer meets it, and stays whole above the text over it
+    const cx = BAND.arcSide;
+    const beside: Rect[] = [
+      { left: cx + 20, right: cx + 120, top: H - 27, bottom: H - 10 },
+      { left: cx - 40, right: cx + 120, top: H - 57, bottom: H - 40 },
+    ];
+    const side = fitNightSun({ horizon: H, ceiling: BAND.arcTop, start: cx, end: BAND.width - cx, boxes: beside }, { x: 0, y: 0 });
+    assert(side !== null && Math.abs(side.scale - 20 / reach) < 1e-6 && side.box.right <= cx + 20 + 1e-9 && clear(side.box, beside), `beside a low box 20 px from its centre: ${show(side)}`);
+    // No text over it: the room up to the arc's top, the day sun's size
+    const free = fitNightSun({ horizon: H, ceiling: BAND.arcTop, start: cx, end: BAND.width - cx, boxes: [] }, { x: 0, y: 0 });
+    assert(free !== null && free.scale === 1, `an empty header: ${show(free)}`);
+    const low = fitNightSun({ horizon: H, ceiling: H - 25, start: cx, end: BAND.width - cx, boxes: [] }, { x: 0, y: 0 });
+    assert(low !== null && Math.abs(low.scale - 23 / reach) < 1e-6, `a ceiling 25 px over the horizon: ${show(low)}`);
+    // A text that reaches under the horizon, or a frame that is not a number: no sun
+    assert(fitNightSun({ horizon: H, ceiling: BAND.arcTop, start: cx, end: BAND.width - cx, boxes: [{ left: 0, right: 390, top: H - 10, bottom: H + 4 }] }, { x: 0, y: 0 }) === null, 'a sun under a text that crosses the horizon');
+    assert(fitNightSun({ horizon: NaN, ceiling: BAND.arcTop, start: cx, end: BAND.width - cx, boxes: [] }, { x: 0, y: 0 }) === null, 'a sun with no horizon');
+  });
+
+  // ---- night-measure ----
+  await check('night-measure: the room is read from the layout (the header\'s text and icon boxes relative to the band) on mount, on the header\'s resize, after the fonts load and when the phase or side changes; never while the page is hidden (a resize then is read on the return), never on a timer; the sun is drawn at the fitted scale on its side, and not at all under the floor', async () => {
+    const reach = SUN_GEOMETRY.rayFade as number;
+    const sink = SUN_LOOK.night.sink;
+    // The start side's line 60 px over the horizon (room for the whole sun), the end side's icon 25 px (the icon decides)
+    const gaps = { start: 60, end: 25 };
+    const layout = browserLayout(bandRects(gaps, true));
+    store();
+    telegram();
+    // The clock is held through the whole check: every render (a measure's, a return's) reads the sky's minute from it
+    const realNow = Date.now;
+    let nowMs = at(`${DAY}T03:00:20`);
+    Date.now = () => nowMs;
+    const tree = () => inIntl('he', createElement(Screen, { className: 'ch-home', sun: true }, zone()));
+    const m = mount(tree());
+    const sun = () => byClass(m.container, 'ch-sun')[0] as FakeElement | undefined;
+    const scale = () => Number(sun()?.style['--ch-sun-scale'] ?? NaN);
+    const want = (gap: number) => Math.min(1, (gap - 2) / reach);
+    let ro: FakeResizeObserver | undefined;
+    try {
+      // Mount: measured once, before it is drawn; the whole sun at rest on the start side (the right in Hebrew)
+      assert(layout.measures() === 1, `measures on mount: ${layout.measures()}`);
+      assert(sun() && scale() === 1 && sun()!.style['--ch-sun-x'] === '0' && sun()!.style['--ch-sun-drop'] === '0px', `03:00: ${show(sun()?.style)}`);
+      ro = FakeResizeObserver.all.find((o) => [...o.observed].some((e) => e.hasAttribute('data-sun-clear')));
+      assert(ro && ro.observed.size === 1, 'the header is not observed for its resize');
+      // The header's text comes down to 20 px over the horizon: the sun shrinks to the room
+      gaps.start = 20;
+      ro.trigger();
+      assert(layout.measures() === 2 && Math.abs(scale() - want(20)) < 1e-3, `after a resize to 20 px: ${layout.measures()} measures, scale ${scale()} (want ${want(20)})`);
+      // Under the floor: no sun, the arc stays
+      gaps.start = 12;
+      ro.trigger();
+      assert(!sun() && byClass(m.container, 'ch-sun-arc').length === 1, `under the floor: ${show(sun()?.style)}`);
+      // Hidden: a resize is not read; the return reads it once
+      const before = layout.measures();
+      layout.hidden(true);
+      gaps.start = 60;
+      ro.trigger();
+      assert(layout.measures() === before && !sun(), `a measure while hidden: ${layout.measures() - before}`);
+      layout.hidden(false);
+      assert(layout.measures() === before + 1 && scale() === 1, `the return: ${layout.measures() - before} measures, scale ${scale()}`);
+      // A return with nothing waiting reads nothing
+      layout.hidden(true);
+      layout.hidden(false);
+      assert(layout.measures() === before + 1, `a return with nothing waiting measured: ${layout.measures() - before - 1}`);
+      // The fonts load: read again
+      gaps.start = 30;
+      await layout.fontsLoad();
+      assert(layout.measures() === before + 2 && Math.abs(scale() - want(30)) < 1e-3, `after the fonts: ${layout.measures() - before} measures, scale ${scale()} (want ${want(30)})`);
+      // Sunset: the setting sun on the end side (the left in Hebrew), measured for it (the icon there 25 px over the horizon)
+      // The same element moves (its transform's transition is the glide along the horizon, spec §7), drawn
+      const n = layout.measures();
+      const resting = sun();
+      nowMs = at(`${DAY}T17:00:00`);
+      m.render(tree());
+      assert(layout.measures() === n + 1, `the side changed, measures: ${layout.measures() - n}`);
+      const drop = Number.parseFloat(sun()?.style['--ch-sun-drop'] ?? '');
+      assert(want(gaps.end) < 1 && sun()!.style['--ch-sun-x'] === '1' && Math.abs(scale() - want(gaps.end)) < 1e-3 && Math.abs(drop - (sink / 2) * reach * want(gaps.end)) < 0.01, `17:00: ${show(sun()?.style)} (want scale ${want(gaps.end)})`);
+      assert(sun() === resting && !sun()!.style.visibility, `17:00: the sun was drawn anew (no glide) or left hidden: ${show(sun()?.style)}`);
+      // Nightfall while the page is hidden: nothing is read; the element stays for the glide but shows nothing until the
+      // return reads the start side's room
+      const setting = sun();
+      const h = layout.measures();
+      layout.hidden(true);
+      nowMs = at(`${DAY}T23:00:00`);
+      m.render(tree());
+      assert(layout.measures() === h && sun() === setting && sun()!.style.visibility === 'hidden' && sun()!.style['--ch-sun-x'] === '0', `nightfall while hidden: ${layout.measures() - h} measures, ${show(sun()?.style)}`);
+      layout.hidden(false);
+      assert(layout.measures() === h + 1 && sun() === setting && !sun()!.style.visibility && Math.abs(scale() - want(gaps.start)) < 1e-3, `the return at night: ${layout.measures() - h} measures, ${show(sun()?.style)}`);
+      // The day: the day sun, whole, never measured (React clears a custom property it drops with '', which a browser removes)
+      const d = layout.measures();
+      nowMs = at(`${DAY}T10:00:00`);
+      m.render(tree());
+      assert(layout.measures() === d && sun() && !sun()!.style['--ch-sun-scale'] && !sun()!.style['--ch-sun-drop'] && !sun()!.style.visibility, `10:00: ${layout.measures() - d} measures, ${show(sun()?.style)}`);
+    } finally {
+      m.unmount();
+      Date.now = realNow;
+      fakeWindow.Telegram = undefined;
+    }
+    try {
+      assert(ro?.disconnected && layout.listeners() === 0, `after unmount: observer disconnected ${ro?.disconnected}, ${layout.listeners()} visibility listeners`);
+      // No timer of its own: the measure runs only on the events above
+      const src = fs.readFileSync(path.join(ROOT, 'components/app-ui/SunLayer.tsx'), 'utf8');
+      assert(!/setTimeout|setInterval|requestAnimationFrame/.test(src), 'SunLayer has a timer of its own');
+      // The home's header is what the sun keeps clear of
+      const home = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/CalendarHome.tsx'), 'utf8');
+      assert(/<div ref=\{ref\} className=\{month \? 'ch-home-top is-month' : 'ch-home-top'\} data-sun-clear="">/.test(home), 'HomeTop is not marked data-sun-clear');
+    } finally {
+      layout.restore();
+    }
+  });
+
+  // ---- day-contrast ----
+  await check('day-contrast: by day the sun\'s disc, rays and glow are lighter than every day sky, so the dark ink only gains', () => {
     // By day: the disc, the rays and the glow are lighter than every day sky (dark text over them only gains)
     const daySkies: string[] = [];
     for (const [times, date] of [[TIMES, DAY], [JUNE, '2026-06-21']] as const) {

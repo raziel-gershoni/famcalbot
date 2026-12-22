@@ -2,10 +2,11 @@
 //
 // - keyframes: Tel Aviv 2026-12-21, 03:00 is the night's three stops, midday the midday's (within 2 per channel), 12:00 within 6.
 // - steps: the ink and the top colour change in one step at sunrise and at sunset.
-// - contrast: every minute of sample days, 11 points down the band, text and text2 reach 4.5:1 (over the band
-//   with the night sun's glow and rays drawn, from sunset to sunrise).
-// - sun: its place by time and phase.
-// - The night sun's disc is out of scope here: it is measured in Task 6's sun test, with its top over the start and end side points at discBelow.
+// - contrast: every minute of sample days, 11 points down the band, text and text2 reach 4.5:1 over the band. The night
+//   and setting sun is never drawn under text (it is fitted to the room under the header's text on its side): that
+//   guarantee is smoke-sun-layer's geometry check, so nothing of the sun is composited here.
+// - sun: its place by time and phase (by night its height is a share of its own drawn reach: on the horizon at rest,
+//   sinking by SUN_LOOK.night.sink between sunset and nightfall).
 // - shift: a page left open on another day gets the same sky as the day the times are for.
 // - fallback: no times, a null sunrise or sunset, a null zone.
 //
@@ -137,11 +138,7 @@ async function main() {
         const s = skyAt(now, t, zone);
         const ink = SKY_INK[s.ink];
         for (let k = 0; k <= 10; k++) {
-          let c = bandAt(s.stops, k / 10);
-          if (s.ink === 'night') {
-            const look = SUN_LOOK.night;
-            c = mix(c, rgb(look.glow), 1 - (1 - look.glowAlpha) * (1 - look.rayAlpha));
-          }
+          const c = bandAt(s.stops, k / 10);
           for (const key of ['text', 'text2'] as const) {
             const r = ratio(rgb(ink[key]), c);
             worst = Math.min(worst, r);
@@ -158,18 +155,26 @@ async function main() {
     assert(rise.phase === 'arc' && Math.abs(rise.x) < 1e-9 && Math.abs(rise.y) < 1e-9, `sunrise ${JSON.stringify(rise)}`);
     const half = skyAt((DEC.sunrise! + DEC.sunset!) / 2, DEC, TLV).sun;
     assert(half.phase === 'arc' && Math.abs(half.x - 0.5) < 0.01 && Math.abs(half.y - 1) < 0.01, `halfway ${JSON.stringify(half)}`);
-    const below = SUN_LOOK.night.discBelow;
+    // By night y is the centre's height over the horizon as a share of the sun's own drawn reach: it sets on the end side
+    // with its centre on the horizon and sinks by SUN_LOOK.night.sink by nightfall, then rests half under the horizon (its
+    // centre on it) on the start side
+    const sink = SUN_LOOK.night.sink;
+    assert(sink > 0 && sink < 1, `the setting sun's sink ${sink}`);
     const s0 = skyAt(DEC.sunset!, DEC, TLV).sun;
     assert(s0.phase === 'setting' && s0.x === 1 && Math.abs(s0.y) < 1e-9, `sunset ${JSON.stringify(s0)}`);
     const sm = skyAt((DEC.sunset! + DEC.nightfall!) / 2, DEC, TLV).sun;
-    assert(sm.phase === 'setting' && sm.x === 1 && Math.abs(sm.y + below / 2) < 1e-6, `setting midway ${JSON.stringify(sm)}`);
+    assert(sm.phase === 'setting' && sm.x === 1 && Math.abs(sm.y + sink / 2) < 1e-6, `setting midway ${JSON.stringify(sm)}`);
+    const se = skyAt(DEC.nightfall! - 1, DEC, TLV).sun;
+    assert(se.phase === 'setting' && se.x === 1 && Math.abs(se.y + sink) < 1e-6, `just before nightfall ${JSON.stringify(se)}`);
     const nf = skyAt(DEC.nightfall!, DEC, TLV).sun;
-    assert(nf.phase === 'resting' && nf.x === 0 && Math.abs(nf.y + below) < 1e-9, `nightfall ${JSON.stringify(nf)}`);
+    assert(nf.phase === 'resting' && nf.x === 0 && nf.y === 0, `nightfall ${JSON.stringify(nf)}`);
     const dead = skyAt(at('2026-12-21T03:00'), DEC, TLV).sun;
-    assert(dead.phase === 'resting' && dead.x === 0 && Math.abs(dead.y + below) < 1e-9, `03:00 ${JSON.stringify(dead)}`);
+    assert(dead.phase === 'resting' && dead.x === 0 && dead.y === 0, `03:00 ${JSON.stringify(dead)}`);
     const late = skyAt(at('2026-12-21T23:00'), DEC, TLV).sun;
-    assert(late.phase === 'resting' && late.x === 0, `23:00 ${JSON.stringify(late)}`);
-    assert(below > 0, 'discBelow must be positive');
+    assert(late.phase === 'resting' && late.x === 0 && late.y === 0, `23:00 ${JSON.stringify(late)}`);
+    // The night look is the logo's bright sun, not a dimmed one: its rays and glow at least the day sun's strength
+    assert(SUN_LOOK.night.rayAlpha >= SUN_LOOK.day.rayAlpha, `the night rays are dimmed: ${SUN_LOOK.night.rayAlpha} < ${SUN_LOOK.day.rayAlpha}`);
+    assert(!('discBelow' in SUN_LOOK.night), 'the night look still has the old sink (discBelow, a share of the arc)');
   });
 
   await check('shift: other days take the sky of the day the times are for', () => {

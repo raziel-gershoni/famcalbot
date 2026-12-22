@@ -4192,12 +4192,15 @@ async function main() {
       const home = byClass(m.container, 'ch-home')[0];
       assert(home.style['--ch-top-h'] === '126px', `--ch-top-h on .ch-home: ${home.style['--ch-top-h']}`);
       // The sky (spec 2026-12-21 §6.3, §7; smoke-sun-layer): with the height the band reaches under the header, and the
-      // home's band (the only one) carries the logo's sun once the client knows the sky.
+      // home's band (the only one) carries the logo's sun once the client knows the sky: by day at once, by night only once
+      // the room under the header is read, which this fake DOM has no layout for (the sky here follows the real clock).
       assert(home.hasAttribute('data-sky-head'), 'the root is not marked as having the band under its header');
       const skyBands = byClass(m.container, 'ch-sky-band');
       assert(skyBands.length === 1 && skyBands[0].getAttribute('data-sun') === 'true' && skyBands[0].parentNode === home, `the home's band: ${skyBands.length}, data-sun ${skyBands[0]?.getAttribute('data-sun')}`);
       const sunLayer = byClass(skyBands[0], 'ch-sun-sky');
-      assert(sunLayer.length === 1 && sunLayer[0].getAttribute('aria-hidden') === 'true' && byClass(sunLayer[0], 'ch-sun').length === 1, `the sun on the band: ${sunLayer.length}`);
+      const drawnSuns = sunLayer[0] ? byClass(sunLayer[0], 'ch-sun').length : -1;
+      assert(sunLayer.length === 1 && sunLayer[0].getAttribute('aria-hidden') === 'true' && drawnSuns === (sunLayer[0].getAttribute('data-phase') === 'arc' ? 1 : 0), `the sun on the band: ${sunLayer.length} layers, ${drawnSuns} suns at phase ${sunLayer[0]?.getAttribute('data-phase')}`);
+      assert(top().hasAttribute('data-sun-clear'), 'the header is not what the night sun keeps clear of (data-sun-clear)');
       const css = pageCss(m);
       assert(!/is-sticky/.test(css) && !/\.ch-home-top[^{}]*\{[^}]*position:\s*sticky/.test(css), 'no sticky rule for the header');
       assert(elements(m.container).some((e) => e.localName === 'style' && e.textContent === HOME_TOP_CSS) && decl(cssRule(css, '.ch-home-top'), 'display') === 'flow-root', `the wrapper is a flow root: ${HOME_TOP_CSS}`);

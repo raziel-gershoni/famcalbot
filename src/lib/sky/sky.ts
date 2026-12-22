@@ -17,9 +17,12 @@ export type SkyTimes = {
 export type SkyInk = 'day' | 'night';
 
 /**
- * Where the sun is. `x` runs 0 (the start side) to 1 (the end side); `y` is its height above the horizon as a share
- * of the arc's height, negative under it. `arc` from sunrise to sunset, `setting` from sunset to nightfall (at the
- * end side, sinking), `resting` from nightfall to sunrise (half under the horizon on the start side).
+ * Where the sun is. `x` runs 0 (the start side) to 1 (the end side). `arc` from sunrise to sunset: `y` is its height
+ * above the horizon as a share of the arc's height. By night it is the logo's whole sun, scaled to the room under the
+ * header's text on its side (components/app-ui/SunLayer.tsx), and `y` is its centre's height above the horizon as a
+ * share of its own drawn reach, negative under it: `setting` from sunset to nightfall (at the end side, its centre on
+ * the horizon at sunset, sinking by SUN_LOOK.night.sink by nightfall), `resting` from nightfall to sunrise (0: its
+ * centre on the horizon on the start side, half under).
  */
 export type SunPlace = { phase: 'arc' | 'setting' | 'resting'; x: number; y: number };
 
@@ -43,7 +46,8 @@ export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: strin
   },
   night: {
     text: '#FFF6EC',
-    // text2 is nearly text: the dawn bottom stop plus the glow cap how dim it can go and still reach 4.5:1.
+    // text2 is nearly text: it was set when a dimmed night sun was measured under every line. Over the plain band
+    // (the night sun never reaches text now) it holds 6.1:1 at worst, on the dawn's bottom stop (smoke-sky).
     text2: '#F8F3FD',
     round: 'rgba(255,255,255,.14)',
     plusBg: '#FFF6EC',
@@ -53,15 +57,16 @@ export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: strin
 };
 
 /**
- * The sun's glow and rays over the band, and how far the disc sinks (a share of the arc's height). By night the
- * glow is dimmed and the disc sits low so light text over it keeps 4.5:1 (spec §7): smoke-sky measures the band
- * with `glow` drawn at both alphas over it. The night's sink leaves the top of the disc showing over the horizon
- * (2.7 to 8.4 px under it for an arc of 134 to 420 px; components/app-ui/SunLayer.tsx draws the night sun only in
- * the strip above the horizon that no text reaches, and smoke-sun-layer holds the disc's top inside it).
+ * The sun's look: the colour of its glow and rays, their strength, and how far the setting sun's centre sinks under the
+ * horizon by nightfall (a share of its drawn reach; the mockup's 8 of 33 px). Day and night it is the logo's bright sun,
+ * so it is never taken for the moon (spec §7; the night values are the approved mockup's). By night it never sits under
+ * text: components/app-ui/SunLayer.tsx draws it only in the room under the header's text on its side (smoke-sun-layer's
+ * geometry check), so the night text's contrast is the plain band's (smoke-sky). By day it is lighter than every day
+ * sky, under dark text.
  */
-export const SUN_LOOK: Record<SkyInk, { glow: string; glowAlpha: number; rayAlpha: number; discBelow: number }> = {
-  day: { glow: '#FFF6EC', glowAlpha: 0.5, rayAlpha: 0.6, discBelow: 0 },
-  night: { glow: '#FFE9B8', glowAlpha: 0.06, rayAlpha: 0.08, discBelow: 0.02 },
+export const SUN_LOOK: Record<SkyInk, { glow: string; glowAlpha: number; rayAlpha: number; sink: number }> = {
+  day: { glow: '#FFF6EC', glowAlpha: 0.5, rayAlpha: 0.6, sink: 0 },
+  night: { glow: '#FFEFD2', glowAlpha: 0.42, rayAlpha: 0.95, sink: 0.25 },
 };
 
 type Stops = readonly [string, string, string];
@@ -185,15 +190,14 @@ export function skyAt(now: number, times: SkyTimes | null, zone: string | null):
     ink = 'night';
   }
 
-  const below = SUN_LOOK.night.discBelow;
   let sun: SunPlace;
   if (now >= d.sunrise && now < d.sunset) {
     const t = part(d.sunrise, d.sunset);
     sun = { phase: 'arc', x: t, y: Math.sin(Math.PI * t) };
   } else if (now >= d.sunset && now < d.nightfall) {
-    sun = { phase: 'setting', x: 1, y: -below * part(d.sunset, d.nightfall) };
+    sun = { phase: 'setting', x: 1, y: -SUN_LOOK.night.sink * part(d.sunset, d.nightfall) };
   } else {
-    sun = { phase: 'resting', x: 0, y: -below };
+    sun = { phase: 'resting', x: 0, y: 0 };
   }
 
   return { stops: [stops[0], stops[1], stops[2]], top: stops[0], ink, sun };
