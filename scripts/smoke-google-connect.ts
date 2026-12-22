@@ -969,10 +969,11 @@ async function main() {
     assert(noAuth.status === 401, `initData in the query: ${noAuth.status}`);
   });
 
-  await check('#15 RefreshTokenClient polls on an interval for 3 minutes, starts as every Mini App page does (startTelegramView: ready, expand, swipes off, fullscreen on a phone; smoke-telegram-ui runs it), sends initData in the header', async () => {
+  await check('#15 RefreshTokenClient polls on an interval for 3 minutes, starts as every Mini App page does (startTelegramView: ready, expand, swipes off, fullscreen on a phone; smoke-telegram-ui runs it), opens Google through openExternalLink (Telegram\'s openLink, else a new tab), sends initData in the header', async () => {
     const src = fs.readFileSync(path.join(ROOT, 'app/(connect)/refresh-token/RefreshTokenClient.tsx'), 'utf8');
     assert(/setInterval\(/.test(src) && /POLL_INTERVAL_MS\s*=\s*2000/.test(src) && /POLL_WINDOW_MS\s*=\s*3\s*\*\s*60_?000/.test(src), 'no 2 s / 3 min poll');
-    assert(/\bstartTelegramView\(\);/.test(src) && src.includes("import { startTelegramView } from '@/src/lib/telegram-ui';"), 'no startTelegramView()');
+    assert(/\bstartTelegramView\(\);/.test(src) && src.includes("import { openExternalLink, startTelegramView } from '@/src/lib/telegram-ui';"), 'no startTelegramView()');
+    assert(/\bopenExternalLink\(start\.oauthUrl\)/.test(src) && !/\bopenLink\(|window\.open\(/.test(src), 'Google is not opened through openExternalLink');
     assert(!/WebApp\??\.(?:ready|expand)\(\)/.test(src), 'a start of its own next to the shared one');
     assert(src.includes("'X-Telegram-Init-Data'"), 'initData header gone');
     const page = (await load('app/(connect)/refresh-token/page.tsx')).default;
@@ -1151,7 +1152,7 @@ async function main() {
     const noop = () => undefined;
     Date.now = () => realNow() + (depth > 0 ? serverShift : phoneShift);
     define('window', {
-      Telegram: { WebApp: { initData, ready: noop, expand: noop, openLink: (u: string) => phone.opened.push(u), MainButton: { setText: noop, onClick: noop, offClick: noop, show: () => { phone.mainButtonShows += 1; }, hide: noop } } },
+      Telegram: { WebApp: { initData, isVersionAtLeast: () => true, ready: noop, expand: noop, openLink: (u: string) => phone.opened.push(u), MainButton: { setText: noop, onClick: noop, offClick: noop, show: () => { phone.mainButtonShows += 1; }, hide: noop } } },
       location: phone.location,
       open: (u: string) => phone.opened.push(u),
       sessionStorage: { getItem: () => null },

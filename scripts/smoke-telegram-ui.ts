@@ -908,6 +908,36 @@ async function main() {
     assert(stray.length === 0, `swipe or fullscreen calls outside telegram-ui.ts: ${show(stray)}`);
   });
 
+  await check('#27 every call to a method of Telegram\'s WebApp is made in src/lib/telegram-ui.ts (or telegram-sdk.ts), through its version gate and its log: no screen calls one on window.Telegram.WebApp, on telegramWebApp() or on a name it holds (close, openLink, shareToStory...); share-story\'s own ready() is the one exception (CLAUDE.md)', () => {
+    const SDK = String.raw`(?:Telegram\??\.WebApp|telegramWebApp\(\))`;
+    /** The WebApp methods `code` calls: on the SDK object itself, or on a name that holds it (`const tg = … window.Telegram?.WebApp`). */
+    const callsIn = (code: string): string[] => {
+      const aliases = [...code.matchAll(/(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*([^;\n]*)/g)].filter((m) => new RegExp(`${SDK}\\s*(?:$|\\?\\?|:|\\|\\|)`).test(m[2].trim())).map((m) => m[1]);
+      const holders = [SDK, ...aliases.map((a) => `\\b${a}`)];
+      return holders.flatMap((h) => [...code.matchAll(new RegExp(`${h}\\??\\.(\\w+)(?:\\?\\.)?\\(`, 'g'))].map((m) => `${m[1]}()`));
+    };
+    // The scan sees each way a screen held the SDK, and takes no read for a call
+    for (const code of ['window.Telegram?.WebApp?.close?.()', 'window.Telegram.WebApp.openLink(u)', 'const tg = window.Telegram?.WebApp;\n tg.close();', "const tg = readInitData() !== '' ? window.Telegram?.WebApp : undefined;\n tg.close();", 'telegramWebApp()?.close()']) {
+      assert(callsIn(code).length === 1, `the scan misses ${show(code)}`);
+    }
+    assert(callsIn('const tg = window.Telegram?.WebApp;\n const id = tg.initDataUnsafe?.user?.id;').length === 0, 'the scan takes a read for a call');
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(rel);
+        else if (/\.(?:ts|tsx)$/.test(entry.name) && !/\.d\.ts$/.test(entry.name) && rel !== 'src/lib/telegram-ui.ts' && rel !== 'src/lib/telegram-sdk.ts') {
+          const code = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+          for (const call of new Set(callsIn(code))) found.push(`${rel}: ${call}`);
+        }
+      }
+    };
+    for (const dir of ['app', 'components', 'src']) walk(dir);
+    const allowed = ['app/[locale]/(app)/share-story/page.tsx: ready()'];
+    const stray = found.filter((f) => !allowed.includes(f));
+    assert(stray.length === 0, `Telegram WebApp methods called outside telegram-ui.ts: ${show(stray)}`);
+  });
+
   let failed = 0;
   for (const r of results) {
     console.log(`${r.ok ? 'OK' : 'FAIL'}  ${r.name}${r.ok ? '' : ` — ${r.reason}`}`);

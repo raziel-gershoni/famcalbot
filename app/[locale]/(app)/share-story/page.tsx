@@ -24,7 +24,7 @@ import { useTranslations } from 'next-intl';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { MissingParameterCard, StateCard } from '@/components/app-ui/StateCard';
 import { initDataHeaders } from '@/src/lib/read-init-data';
-import { isInTelegram, showTelegramAlert, telegramSupports } from '@/src/lib/telegram-ui';
+import { closeMiniApp, isInTelegram, shareTelegramStory, showTelegramAlert, telegramSupports } from '@/src/lib/telegram-ui';
 import { ensureSkyTimes } from '@/src/lib/sky/sky-times';
 import { PageLoader } from '../PageGate';
 import { APP_ORIGIN, BRAND_NAME } from '@/src/config/brand';
@@ -59,7 +59,7 @@ export default function ShareStoryPage() {
 
     // The pop-up says it, and the window closes once it is dismissed (at once if the client can't show one)
     const sayAndClose = (message: string) => {
-      if (!showTelegramAlert(message, () => tg.close())) tg.close();
+      if (!showTelegramAlert(message, () => void closeMiniApp())) closeMiniApp();
     };
 
     if (!telegramSupports(STORY_VERSION)) {
@@ -77,10 +77,12 @@ export default function ShareStoryPage() {
       .then(async (res) => {
         const data = res.ok ? await res.json() : null;
         if (data?.url) {
-          tg.shareToStory(data.url, {
-            widget_link: { url: APP_ORIGIN, name: BRAND_NAME },
-          });
-          setTimeout(() => tg.close(), 5000);
+          // A share that threw is logged by the helper, and said here
+          if (!shareTelegramStory(data.url, { widget_link: { url: APP_ORIGIN, name: BRAND_NAME } })) {
+            sayAndClose(shareFailed);
+            return;
+          }
+          setTimeout(() => void closeMiniApp(), 5000);
           return;
         }
         console.warn('[share-story] image link refused:', res.status);

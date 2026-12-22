@@ -19,6 +19,7 @@ import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { FormCard } from '@/components/app-ui/form-kit';
 import { Notice } from '@/components/app-ui/Notice';
 import { readInitData } from '@/src/lib/read-init-data';
+import { closeMiniApp } from '@/src/lib/telegram-ui';
 import { signInAgain } from '@/src/lib/sign-in-again';
 import { turnOffPush } from '@/src/lib/web-push-client';
 import { localeHref } from '@/src/site/zmanim/links';
@@ -122,11 +123,7 @@ export default function AccountDelete({ userId, paidMonthRunning, onSheet }: Acc
 
   // The account is gone: the Mini App closes; a browser (signed out by the answer's cleared cookie) goes to the home page
   const leave = useCallback(() => {
-    const tg = readInitData() !== '' ? window.Telegram?.WebApp : undefined;
-    if (tg) {
-      tg.close();
-      return;
-    }
+    if (readInitData() !== '' && closeMiniApp()) return;
     window.location.assign(localeHref(locale, '/'));
   }, [locale]);
 

@@ -19,6 +19,7 @@
 
 import { INIT_DATA_HEADER, readInitData } from './read-init-data';
 import { readJsonBody } from './read-json';
+import { closeMiniApp } from './telegram-ui';
 
 const TAG = '[command-client]';
 
@@ -89,14 +90,6 @@ export async function sendToChat(userId: number, item: SendItem, locale: string)
     return { outcome: 'sent', chat: 'unknown' };
   }
 
-  try {
-    const tg = window.Telegram?.WebApp;
-    if (tg && typeof tg.close === 'function') {
-      tg.close();
-      return { outcome: 'closing' };
-    }
-  } catch (err) {
-    console.error('[command-client] Could not close the Mini App:', err);
-  }
+  if (closeMiniApp()) return { outcome: 'closing' };
   return { outcome: 'sent', chat: 'telegram' };
 }

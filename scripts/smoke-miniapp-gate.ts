@@ -273,7 +273,7 @@ async function main() {
     assert(lifecycleAt < fetchAt, `the ready/expand effect is #${lifecycleAt + 1}, the fetch effect #${fetchAt + 1}`);
   });
 
-  await check('#2 startMiniApp: ready + expand always, swipes off on a 7.7+ client (startTelegramView, owner 2026-12-21), and never a colour of ours (the page\'s AppScreen takes the theme\'s bg_color for Telegram\'s header and background); no WebApp is no throw', async () => {
+  await check('#2 startMiniApp: ready + expand always, swipes off on a 7.7+ client (startTelegramView, owner 2026-12-21), and never a colour: the page\'s AppScreen sets Telegram\'s header to the sky\'s top hex (6.9+) and its background and bottom bar to the app\'s ground hex (7.10 for the bar), so an 8.0 client gets no setHeaderColor, setBackgroundColor or setBottomBarColor from startMiniApp; no WebApp is no throw', async () => {
     const { startMiniApp } = await load('app/[locale]/(app)/PageGate.tsx');
     assert(typeof startMiniApp === 'function', 'PageGate exports no startMiniApp');
 
@@ -283,6 +283,11 @@ async function main() {
     const appOld = fakeWebApp();
     await withWindow(appOld.webApp, () => startMiniApp());
     assert(show(appOld.calls) === show(['ready()', 'expand()']), `without the 7.x members: ${show(appOld.calls)}`);
+    // A client that takes every colour (8.0, the bottom bar's 7.10 included): startMiniApp sets none of them
+    const modern = fakeWebApp([], '8.0', 'ios');
+    modern.webApp.setBottomBarColor = (...args: unknown[]) => void modern.calls.push(`setBottomBarColor(${args.join(',')})`);
+    await withWindow(modern.webApp, () => startMiniApp());
+    assert(!modern.calls.some((c) => /^set(?:Header|Background|BottomBar)Color\(/.test(c)), `8.0: a colour from startMiniApp: ${show(modern.calls)}`);
 
     await withWindow(null, () => startMiniApp());
 

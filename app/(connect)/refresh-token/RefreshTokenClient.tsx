@@ -31,7 +31,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarSync } from 'lucide-react';
 import { readInitData } from '@/src/lib/read-init-data';
-import { startTelegramView } from '@/src/lib/telegram-ui';
+import { openExternalLink, startTelegramView } from '@/src/lib/telegram-ui';
 import { signInAgain } from '@/src/lib/sign-in-again';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { FORM_CSS } from '@/components/app-ui/form-kit';
@@ -325,12 +325,8 @@ export default function RefreshTokenClient({ userId, locale, translations: t }: 
       startTime: attemptSince(start.clockOffset, Date.now())
     }));
 
-    // Open OAuth in external browser
-    if (window.Telegram?.WebApp) {
-      window.Telegram.WebApp.openLink(start.oauthUrl);
-    } else {
-      window.open(start.oauthUrl, '_blank');
-    }
+    // Open OAuth in the external browser: Telegram's openLink inside Telegram, else a new tab
+    if (!openExternalLink(start.oauthUrl)) console.error('[refresh-token] Google\'s consent page could not be opened');
     // With initData the finish is in Telegram; on the WhatsApp session, in WhatsApp
     setWaiting({ since: Date.now(), telegram: readInitData() !== '' });
     setTimedOut(false);

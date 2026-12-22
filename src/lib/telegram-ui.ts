@@ -398,6 +398,30 @@ export function useTelegramTheme(ground: 'plain' | 'grouped', skyTop: string | n
 }
 
 /**
+ * Closes the Mini App: Telegram's close(), which every SDK has (Bot API 6.0). A throw is logged, never raised. Returns
+ * whether it closed, so a caller can take the browser's way instead (no SDK, or a close that failed).
+ */
+export function closeMiniApp(): boolean {
+  const tg = telegramWebApp();
+  if (!tg || typeof tg.close !== 'function') return false;
+  try {
+    tg.close();
+    return true;
+  } catch (err) {
+    // An error, not a warning: the person stays on a page that was meant to close
+    console.error('[telegram-ui] close failed:', err);
+    return false;
+  }
+}
+
+/** Bot API 7.8: sharing to a story. */
+const SHARE_TO_STORY = '7.8';
+/** Shares `mediaUrl` to the person's story (Bot API 7.8+). A throw is logged, never raised. Returns whether it ran. */
+export function shareTelegramStory(mediaUrl: string, params: Parameters<TelegramWebApp['shareToStory']>[1]): boolean {
+  return tgCall(SHARE_TO_STORY, 'shareToStory', (tg) => tg.shareToStory(mediaUrl, params));
+}
+
+/**
  * Opens an http(s) link outside the Mini App (an event in Google Calendar): Telegram's
  * openLink on a 6.1+ client, else a new tab (a browser's SDK reports 6.0). Any other
  * link is refused. Returns whether it opened something.

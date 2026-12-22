@@ -21,7 +21,7 @@ import type { PageDataResult, PageName, PageNotice, PagePropsMap } from '@/src/l
 import { moveInApp } from '@/src/lib/locale-move';
 import type { CalendarHomeProps } from '@/src/lib/calendar-view/home-props';
 import type { GateLinks } from '@/src/lib/gate-links';
-import { startTelegramView } from '@/src/lib/telegram-ui';
+import { closeMiniApp, startTelegramView } from '@/src/lib/telegram-ui';
 import { ensureTelegramSdk } from '@/src/lib/telegram-sdk';
 import { readInitData } from '@/src/lib/read-init-data';
 import { ensureSkyTimes } from '@/src/lib/sky/sky-times';
@@ -228,7 +228,7 @@ export function NoCredentialCard({ inTelegram, links }: { inTelegram: boolean; l
       <Gate
         title={t('telegramTitle')}
         body={t('telegramBody')}
-        actions={canClose ? [{ label: t('close'), primary: true, onClick: () => window.Telegram?.WebApp?.close() }] : []}
+        actions={canClose ? [{ label: t('close'), primary: true, onClick: () => void closeMiniApp() }] : []}
       />
     );
   }

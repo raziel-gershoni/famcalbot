@@ -34,7 +34,7 @@ import { useRouter } from 'next/navigation';
 import { Star } from 'lucide-react';
 import { PLAN_CONFIGS, type PlanId } from '@/src/config/plans';
 import { readInitData } from '@/src/lib/read-init-data';
-import { openExternalLink, showTelegramAlert, telegramWebApp } from '@/src/lib/telegram-ui';
+import { closeMiniApp, openExternalLink, showTelegramAlert } from '@/src/lib/telegram-ui';
 import { connectButtonKey, connectLineKey, useTelegramConnect } from '@/src/lib/telegram-connect-client';
 import { policyUrl, sellerName } from '@/src/lib/plan-disclosure';
 import { planStatusOf } from '@/src/lib/plan-glance';
@@ -138,7 +138,7 @@ export default function SubscriptionClient({ userId, locale, subscription, usage
         if (data.success) {
           // The invoice is in the chat. In Telegram its own pop-up says so and the window closes once it is dismissed;
           // elsewhere, or if the client can't show one, the page says it.
-          if (!showTelegramAlert(t('invoiceSent'), () => telegramWebApp()?.close())) setOutcome('sent');
+          if (!showTelegramAlert(t('invoiceSent'), () => void closeMiniApp())) setOutcome('sent');
           return;
         }
       }

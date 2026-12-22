@@ -27,7 +27,7 @@ import { captureError } from '@/src/lib/error-capture';
 import { formatDeviceDayTime } from '@/src/lib/calendar-view/device-time';
 import { cleanInviteToken } from '@/src/lib/invite-token';
 import { signInHref } from '@/src/site/signin';
-import { startTelegramView } from '@/src/lib/telegram-ui';
+import { closeMiniApp, startTelegramView } from '@/src/lib/telegram-ui';
 import { localeHref } from '@/src/site/zmanim/links';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { Notice } from '@/components/app-ui/Notice';
@@ -133,7 +133,7 @@ export default function InviteClient(props: Props) {
   const pending = state === 'pending';
   const canAccept = viaTelegram || webUser !== null;
   const success = viaTelegram
-    ? { label: t('closeApp'), onClick: () => window.Telegram?.WebApp?.close?.() }
+    ? { label: t('closeApp'), onClick: () => void closeMiniApp() }
     : { label: t('openCalendar'), href: localeHref(locale, `/dashboard?user_id=${props.sessionUserId}`) };
 
   return (
