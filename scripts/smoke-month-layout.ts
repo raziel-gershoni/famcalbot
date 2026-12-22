@@ -168,7 +168,7 @@ async function main() {
     assertJson(splitHeights(android, monthBarPx(true), cellOf(360), 'split'), { rowPx: 39, scrollerPx: 234, listPx: 124 }, '360x640');
   });
 
-  await check('the sun\'s room on the upright Month just over SHORT_UPRIGHT_QUERY (review 2026-12-22, spec §11 D2): in fullscreen (93 px of top insets) the full header is 191 px with the room, 155 without; the rows give it first, down to ROW_SHORT_MIN_PX: 375×740 rows 44 → 39, list 130 → 124; 393×720 rows 42 → 36, list 122 both; 393×701 rows 39 → 36 and the list 121 → 103, under LIST_MIN_PX. These pin today\'s numbers, not a target (whether the query should reach 736 px is the owner\'s call)', () => {
+  await check('the sun\'s room on the upright Month just over SHORT_UPRIGHT_QUERY (review 2026-12-22, spec §11 D2): in fullscreen (93 px of top insets) the full header is 191 px with the room, 155 without; the rows give it first, down to ROW_SHORT_MIN_PX: 375×740 rows 44 → 39, list 130 → 124; 393×720 rows 42 → 36, list 122 both; 393×701 rows 39 → 36 and the list 121 → 103, under LIST_MIN_PX. The query stays at 700 px (2026-12-22), so these are the room\'s accepted cost', () => {
     const rowsAndList = (w: number, h: number, header: number) => {
       const s = splitHeights(regionPx(h, header, 47, 46), monthBarPx(true), cellOf(w), 'split');
       return { rowPx: s.rowPx, listPx: s.listPx };

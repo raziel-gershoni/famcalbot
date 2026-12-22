@@ -11,8 +11,9 @@ export const SHORT_QUERY = '(max-height: 520px) and (orientation: landscape)';
  * the split's day list keeps about 120 px instead of 46 to 76. From 701 px the full header is back, with the sun's room
  * under it (36 px, spec 2026-12-21-sky-revamp-design.md §11 D2): on phones up to about 760 px tall the Month's rows give
  * that room first, down to ROW_SHORT_MIN_PX (in fullscreen, 93 px of top insets: 375 x 740 rows 44 to 39, 393 x 720
- * rows 42 to 36), and near 701 px the list can fall under LIST_MIN_PX (393 x 701: 121 to 103). Whether this query
- * should reach 736 px (700 and the room) is the owner's call; smoke-month-layout pins today's numbers.
+ * rows 42 to 36), and near 701 px the list can fall under LIST_MIN_PX (393 x 701: 121 to 103). The query stays at
+ * 700 px (2026-12-22): the owner took the room's cost, and 736 px would take the full header (weather, zman lines, sun)
+ * off the Month on 701 to 736 px phones; smoke-month-layout pins these numbers.
  */
 export const SHORT_UPRIGHT_QUERY = '(max-height: 700px) and (orientation: portrait)';
 
