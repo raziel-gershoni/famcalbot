@@ -832,6 +832,74 @@ async function main() {
     }
   });
 
+  // ---- night-clip ----
+  await check('night-clip: what an overflow-clipping box hides is no ink: a weather day wrapped onto the strip\'s hidden second line (below the horizon, inside a box whose overflow is hidden) neither hides nor shrinks the night sun, a day the strip cuts partway counts only to the strip\'s edge, and the same day outside a clipping box still counts', async () => {
+    const reach = SUN_GEOMETRY.rayFade as number;
+    const want = (gap: number) => Math.min(1, (gap - 2) / reach);
+    const H = BAND.horizon;
+    const x = BAND.width - BAND.arcSide; // the start side in Hebrew (the right), where the resting sun is
+    // The strip: its box ends 60 px over the horizon; the day inside it is where the wrapping put it
+    let day: Rect = { left: x - 15, right: x + 15, top: H + 4, bottom: H + 38 };
+    let clips = true;
+    const base = bandRects({ start: 60, end: 60 }, true);
+    const layout = browserLayout((el) => {
+      const cls = el.className.split(' ');
+      if (cls.includes('c-strip')) return { left: x - 60, right: x + 60, top: H - 112, bottom: H - 60 };
+      if (cls.includes('c-day')) return day;
+      return base(el);
+    });
+    const savedStyle = fakeWindow.getComputedStyle;
+    fakeWindow.getComputedStyle = (el: FakeElement) => {
+      const hidden = clips && el.className.split(' ').includes('c-strip');
+      return { overflowX: hidden ? 'hidden' : 'visible', overflowY: hidden ? 'hidden' : 'visible' };
+    };
+    store();
+    telegram();
+    const realNow = Date.now;
+    Date.now = () => at(`${DAY}T03:00:20`);
+    const tree = () =>
+      inIntl(
+        'he',
+        createElement(
+          Screen,
+          { className: 'ch-home', sun: true },
+          createElement('div', { 'data-sun-clear': '' }, createElement('p', { className: 'z-text' }, 'Alot 05:19'), createElement('div', { className: 'c-strip' }, createElement('span', { className: 'c-day' }, createElement('svg', { className: 'c-day' }), 'Thu 21°'))),
+        ),
+      );
+    const scaleOf = () => {
+      const m = mount(tree());
+      try {
+        const sun = byClass(m.container, 'ch-sun')[0] as FakeElement | undefined;
+        return sun ? Number(sun.style['--ch-sun-scale']) : null;
+      } finally {
+        m.unmount();
+      }
+    };
+    try {
+      // The hidden day (its icon and its text) below the horizon: the whole sun
+      let got = scaleOf();
+      assert(got === 1, `a hidden wrapped day: scale ${got} (want 1)`);
+      // A day the strip cuts: it counts to the strip's edge (60 px over the horizon), so still the whole sun
+      day = { left: x - 15, right: x + 15, top: H - 80, bottom: H - 20 };
+      got = scaleOf();
+      assert(got === 1, `a day cut by the strip: scale ${got} (want 1)`);
+      // The strip ending lower: the cut day's box reaches 30 px over the horizon, and the sun fits under it
+      day = { left: x - 15, right: x + 15, top: H - 80, bottom: H - 30 };
+      clips = false;
+      got = scaleOf();
+      assert(got !== null && Math.abs(got - want(30)) < 1e-3, `the same day, not clipped: scale ${got} (want ${want(30)})`);
+      // Not clipped and below the horizon (a day that really shows there): no sun
+      day = { left: x - 15, right: x + 15, top: H + 4, bottom: H + 38 };
+      got = scaleOf();
+      assert(got === null, `a day that shows below the horizon: scale ${got} (want no sun)`);
+    } finally {
+      Date.now = realNow;
+      fakeWindow.getComputedStyle = savedStyle;
+      fakeWindow.Telegram = undefined;
+      layout.restore();
+    }
+  });
+
   // ---- day-contrast ----
   await check('day-contrast: by day the sun\'s disc, rays and glow are lighter than every day sky, so the dark ink only gains', () => {
     // By day: the disc, the rays and the glow are lighter than every day sky (dark text over them only gains)

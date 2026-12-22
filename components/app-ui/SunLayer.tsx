@@ -141,25 +141,53 @@ export function fitNightSun(frame: SunFrame, sun: { x: number; y: number }): Nig
   return { scale, box: { left: cx - reach, top: cy - reach, right: cx + reach, bottom: cy + reach } };
 }
 
-/** The text and icon boxes inside `zone`: its text's line boxes and its svg icons, from (ox, oy). */
+/** A box in the page's coordinates. */
+type PageBox = { left: number; top: number; right: number; bottom: number };
+/** What is shown of the page: everything, or what the clipping boxes around a node leave. */
+const NO_CLIP: PageBox = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+
+/**
+ * The text and icon boxes inside `zone`: its text's line boxes and its svg icons, from (ox, oy), each cut to what the boxes
+ * around it that clip their overflow leave shown, and none that they hide whole (the weather strip's days that wrapped onto
+ * its hidden second line: a line box and an icon's box ignore an ancestor's overflow). Off a browser (no
+ * getComputedStyle) nothing is cut.
+ */
 function inkBoxes(zone: Element, ox: number, oy: number): SunBox[] {
   const boxes: SunBox[] = [];
-  const add = (r: { left: number; top: number; right: number; bottom: number }) =>
-    boxes.push({ left: r.left - ox, top: r.top - oy, right: r.right - ox, bottom: r.bottom - oy });
+  // A box cut to nothing comes out empty, and the fit counts only drawn boxes (fitNightSun's `drawn`)
+  const add = (r: PageBox, clip: PageBox) =>
+    boxes.push({ left: Math.max(r.left, clip.left) - ox, top: Math.max(r.top, clip.top) - oy, right: Math.min(r.right, clip.right) - ox, bottom: Math.min(r.bottom, clip.bottom) - oy });
+  const styleOf = typeof window.getComputedStyle === 'function' ? (el: Element) => window.getComputedStyle(el) : null;
+  // An element whose overflow is not visible on an axis hides, on that axis, what lies outside its box
+  const clipOf = (el: Element, clip: PageBox): PageBox => {
+    if (!styleOf) return clip;
+    const style = styleOf(el);
+    const x = style.overflowX !== 'visible';
+    const y = style.overflowY !== 'visible';
+    if (!x && !y) return clip;
+    const r = el.getBoundingClientRect();
+    return {
+      left: x ? Math.max(clip.left, r.left) : clip.left,
+      right: x ? Math.min(clip.right, r.right) : clip.right,
+      top: y ? Math.max(clip.top, r.top) : clip.top,
+      bottom: y ? Math.min(clip.bottom, r.bottom) : clip.bottom,
+    };
+  };
   const range = document.createRange();
-  const walk = (node: Node) => {
+  const walk = (node: Node, clip: PageBox) => {
     for (const child of Array.from(node.childNodes)) {
       if (child.nodeType === 3) {
         if (!/\S/.test(child.textContent ?? '')) continue;
         range.selectNodeContents(child);
-        for (const r of Array.from(range.getClientRects())) add(r);
+        for (const r of Array.from(range.getClientRects())) add(r, clip);
       } else if (child.nodeType === 1) {
-        if ((child as Element).localName === 'svg') add((child as Element).getBoundingClientRect());
-        else walk(child);
+        const el = child as Element;
+        if (el.localName === 'svg') add(el.getBoundingClientRect(), clip);
+        else walk(el, clipOf(el, clip));
       }
     }
   };
-  walk(zone);
+  walk(zone, clipOf(zone, NO_CLIP));
   return boxes;
 }
 
