@@ -5,7 +5,7 @@
 // many of its reminders were sent and are overdue, as a bar and as words. Under them: send a setup reminder (it sends a REAL message,
 // so it asks first and names the person, with the reminder to pick among the steps still open; with every step done there is nothing
 // to send; a person with no Telegram chat, WhatsApp-only, is sent none: setup reminders go out on Telegram only, so the reason
-// stands in place of the row), and reset the reminders (asks first).
+// stands in place of the row, nothing counts as overdue, and there is no reset), and reset the reminders (asks first).
 
 import { useState } from 'react';
 import { Check, Circle } from 'lucide-react';
@@ -39,6 +39,9 @@ export function Setup({ person, profile }: SectionProps) {
   const [message, setMessage] = useState<Message | null>(null);
   const status = person.registrationStatus;
   const reminders = person.setupReminders;
+  // Setup reminders go out on Telegram only: for a person with no Telegram nothing is overdue (nothing will ever be sent), and
+  // there is nothing to reset
+  const noTelegram = person.telegramId === null;
   // The Google steps only matter once the person has touched Google: it is optional.
   const google = status.googleState !== 'none';
   const steps: Step[] = [
@@ -74,7 +77,7 @@ export function Setup({ person, profile }: SectionProps) {
         {reminders.wasReset ? <FormRow label={t('profile.setup.restarted', { count: reminders.daysSinceStart })} /> : null}
         {steps.map((step) => {
           const sent = step.attempts.filter((a) => a.sent).length;
-          const overdue = step.attempts.filter((a) => a.due && !a.sent).length;
+          const overdue = noTelegram ? 0 : step.attempts.filter((a) => a.due && !a.sent).length;
           return (
             <div key={step.key} className="ch-form-row ch-admin-step">
               {step.done ? <Check className="ch-admin-step-icon is-done" aria-hidden="true" /> : <Circle className="ch-admin-step-icon" aria-hidden="true" />}
@@ -89,14 +92,14 @@ export function Setup({ person, profile }: SectionProps) {
                 </span>
                 <span className="ch-admin-bar" aria-hidden="true">
                   {step.attempts.map((a, i) => (
-                    <span key={i} className={a.sent ? 'ch-admin-seg is-sent' : a.due ? 'ch-admin-seg is-due' : 'ch-admin-seg'} />
+                    <span key={i} className={a.sent ? 'ch-admin-seg is-sent' : a.due && !noTelegram ? 'ch-admin-seg is-due' : 'ch-admin-seg'} />
                   ))}
                 </span>
               </span>
             </div>
           );
         })}
-        {offered.length > 0 && person.telegramId === null ? (
+        {offered.length > 0 && noTelegram ? (
           <div className="ch-form-row">
             <span className="ch-form-hint">{t('profile.setup.noTelegram')}</span>
           </div>
@@ -109,9 +112,11 @@ export function Setup({ person, profile }: SectionProps) {
             <span className="ch-form-hint">{t('profile.setup.allDone')}</span>
           </div>
         )}
-        <button type="button" className="ch-form-row ch-action-row" aria-haspopup="dialog" onClick={openReset}>
-          <span className="ch-form-label">{t('profile.setup.reset')}</span>
-        </button>
+        {noTelegram ? null : (
+          <button type="button" className="ch-form-row ch-action-row" aria-haspopup="dialog" onClick={openReset}>
+            <span className="ch-form-label">{t('profile.setup.reset')}</span>
+          </button>
+        )}
       </FormCard>
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 

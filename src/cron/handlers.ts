@@ -511,7 +511,7 @@ export async function handleSetupReminders(): Promise<CronResult> {
 
   // Helper: send a setup reminder on Telegram
   async function sendSetupReminder(
-    user: { id: number; telegramId: bigint | null; whatsappPhone: string | null; whatsappBsuid: string | null; language: string; name: string } & PauseUser,
+    user: { id: number; telegramId: bigint | null; language: string; name: string } & PauseUser,
     title: string, body: string, buttonText: string, url: string,
     type: ReminderResult['type'], attempt: number, ttlSeconds: number
   ): Promise<void> {
@@ -534,7 +534,7 @@ export async function handleSetupReminders(): Promise<CronResult> {
   }
 
   const userSelect = {
-    id: true, telegramId: true, whatsappPhone: true, whatsappBsuid: true, language: true, name: true,
+    id: true, telegramId: true, language: true, name: true,
     // The pause (isPaused): the switch, and the place and community its windows are counted at
     location: true, pauseOnShabbat: true, zmanimCommunity: true, latitude: true, longitude: true, elevationM: true,
   } as const;

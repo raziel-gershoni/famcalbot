@@ -100,7 +100,7 @@ let prompts: { name: string; prompt: string }[] = [];
 let captured: { context: string; severity: string; message: string }[] = [];
 let tokensCleared: number[] = [];
 /** What went to WhatsApp: the chat, and the template's name when it was one (famcal_notify_<lang>: the reconnect notice). */
-type WaSent = { chatId: string; template?: string; buttonPayload?: string };
+type WaSent = { chatId: string; text: string; template?: string; buttonPayload?: string };
 let waSent: WaSent[] = [];
 /** Every write to a User row, as the code made it. */
 let userWrites: { id: number; data: Record<string, unknown> }[] = [];
@@ -146,7 +146,15 @@ const PIA = google(18, 'Pia', { pauseOnShabbat: true, zmanimCommunity: 'sephardi
 const bothApps = { messagingPlatform: 'all', whatsappPhone: '972500000019', googleReconnectWaNotifiedAt: null as Date | null };
 const WANDA = person(19, 'Wanda', { calendarSource: 'NATIVE', googleRefreshToken: 'refresh-token', calendarAssignments: [cal('wanda@gmail.com', 'Wanda G')], ...bothApps });
 const WENDY = google(20, 'Wendy', { ...bothApps, whatsappPhone: '972500000020' });
-const EVERYONE = [NOA, YAEL, DANA, OMER, ITAI, LIOR, ZOE, PIA, WANDA, WENDY];
+/**
+ * On WhatsApp alone (no Telegram), their window open: the scheduled summary is made and sent by the same code a tap on the
+ * template runs, and that code answers a dead Google token. Wilma is a FamCal user with Google (the summary, then the
+ * notice); Walt has Google alone (the read fails, and the notice answers the failure).
+ */
+const waOnly = { telegramId: null, messagingPlatform: 'whatsapp', googleReconnectWaNotifiedAt: null as Date | null };
+const WILMA = person(21, 'Wilma', { calendarSource: 'NATIVE', googleRefreshToken: 'refresh-token', calendarAssignments: [cal('wilma@gmail.com', 'Wilma G')], whatsappPhone: '972500000021', ...waOnly });
+const WALT = google(22, 'Walt', { whatsappPhone: '972500000022', ...waOnly });
+const EVERYONE = [NOA, YAEL, DANA, OMER, ITAI, LIOR, ZOE, PIA, WANDA, WENDY, WILMA, WALT];
 const nameOf = (chatId: unknown) => EVERYONE.find(u => u.telegramId === Number(chatId))?.name ?? `chat ${String(chatId)}`;
 
 let batch: UserConfig[] = [];
@@ -257,8 +265,8 @@ const telegram = {
 
 /** WhatsApp's service: records each send. */
 const whatsapp = {
-  sendMessage: async (chatId: number | string, _text: string, options?: { whatsappTemplate?: { name: string; buttonPayload?: string } }) => {
-    waSent.push({ chatId: String(chatId), ...(options?.whatsappTemplate ? { template: options.whatsappTemplate.name, buttonPayload: options.whatsappTemplate.buttonPayload } : {}) });
+  sendMessage: async (chatId: number | string, text: string, options?: { whatsappTemplate?: { name: string; buttonPayload?: string } }) => {
+    waSent.push({ chatId: String(chatId), text, ...(options?.whatsappTemplate ? { template: options.whatsappTemplate.name, buttonPayload: options.whatsappTemplate.buttonPayload } : {}) });
     log.push(`wa ${options?.whatsappTemplate?.name ?? 'text'}`);
     return 'wamid';
   },
@@ -305,7 +313,8 @@ const stubs: Record<string, object> = {
   },
   [`${SRC}/services/user-service.ts`]: {
     getAllUsers: async () => batch,
-    getUserByIdentifier: async () => null,
+    // A WhatsApp chat's id is the person's number: the tap's path (and the scheduled direct send) reads the row by it
+    getUserByIdentifier: async (id: number | string) => (typeof id === 'string' ? EVERYONE.find(u => u.whatsappPhone === id) ?? null : null),
     getWhatsAppChatId: (u: UserConfig) => u.whatsappPhone || u.whatsappBsuid || null,
     whatsAppAddressKind: () => 'phone',
     clearGoogleRefreshToken: async (telegramId: bigint) => {
@@ -921,6 +930,69 @@ async function main() {
       await pass([OMER], [[OMER, ['token']]]);
       assert(tgNotices('Omer') === 1 && waSent.length === 0 && userWrites.length === 0, `pass ${i + 1}: Telegram ${tgNotices('Omer')}, WhatsApp ${waSent.length}, writes ${JSON.stringify(userWrites)}`);
     }
+  });
+
+  // A person on WhatsApp alone, window open: the scheduled summary runs what a tap runs, and that path answers a dead Google
+  // token with its text. The scheduled pass gives that answer once per outage (the tap, the person's own action, every time).
+  /** The reconnect texts (dead token or missing permissions) that went to WhatsApp as plain messages. */
+  const waTexts = () => waSent.filter(w => !w.template && (w.text.includes(TOKEN_TEXT) || w.text.includes(SCOPES_TEXT))).length;
+  /** A scheduled pass over WhatsApp-only people whose 24-hour window is open (the Redis key the webhook keeps). */
+  const passWindowOpen = async (users: UserConfig[], plan: [UserConfig, Outcome[]][]) => {
+    reset(users, plan);
+    for (const u of users) store.set(`wa:window:${u.id}`, String(clock + 20 * 60 * 60 * 1000));
+    await summary.sendDailySummaryToAll({ filterByHour: true });
+  };
+
+  await check('reconnect notice, WhatsApp alone with the window open (the tap\'s path): the summary that kept FamCal, then the text once per outage; a token saved and a new failure tell again', async () => {
+    WILMA.googleReconnectWaNotifiedAt = null;
+    await passWindowOpen([WILMA], [[WILMA, ['token']]]);
+    assert(waTexts() === 1 && marksWritten().length === 1 && marksWritten()[0].id === 21 && marksWritten()[0].data.googleReconnectWaNotifiedAt instanceof Date, `first pass: ${waTexts()} texts, writes ${JSON.stringify(userWrites)}`);
+    assert(log.some(l => l === 'admin Token Expired'), `the admin warning goes every pass: ${log.join(' | ')}`);
+    await passWindowOpen([WILMA], [[WILMA, ['token']]]);
+    assert(waTexts() === 0 && userWrites.length === 0, `second pass: ${waTexts()} texts, writes ${JSON.stringify(userWrites)}`);
+    assert(log.some(l => l === 'admin Token Expired'), 'the admin warning is not part of the person\'s once');
+    WILMA.googleReconnectWaNotifiedAt = null;
+    await passWindowOpen([WILMA], [[WILMA, ['scopes']]]);
+    assert(waTexts() === 1 && marksWritten().length === 1, `after a token save: ${waTexts()} texts, writes ${JSON.stringify(userWrites)}`);
+    WILMA.googleReconnectWaNotifiedAt = null;
+  });
+
+  await check('reconnect notice, WhatsApp alone with the window open, a read that fails on a dead token (the failure path): the text goes once per outage too', async () => {
+    WALT.googleReconnectWaNotifiedAt = null;
+    await passWindowOpen([WALT], [[WALT, ['token']]]);
+    assert(waTexts() === 1 && marksWritten().length === 1 && marksWritten()[0].id === 22, `first: ${waTexts()} texts, writes ${JSON.stringify(userWrites)}`);
+    await passWindowOpen([WALT], [[WALT, ['token']]]);
+    assert(waTexts() === 0 && userWrites.length === 0, `second: ${waTexts()} texts, writes ${JSON.stringify(userWrites)}`);
+    WALT.googleReconnectWaNotifiedAt = null;
+  });
+
+  await check('reconnect notice, WhatsApp alone with the window open, the text fails to send: no mark, so the next pass tries again', async () => {
+    WALT.googleReconnectWaNotifiedAt = null;
+    // The summary path never reached a send that fails here: the reconnect text is the only plain WhatsApp message of this run
+    const realSend = whatsapp.sendMessage;
+    whatsapp.sendMessage = async (chatId, text, options) => {
+      if (!options?.whatsappTemplate && text.includes(TOKEN_TEXT)) throw new Error('WhatsApp refused the send');
+      return realSend(chatId, text, options);
+    };
+    try {
+      await passWindowOpen([WALT], [[WALT, ['token']]]);
+      assert(waTexts() === 0 && userWrites.length === 0, `failed send: ${waTexts()} texts, writes ${JSON.stringify(userWrites)}`);
+    } finally {
+      whatsapp.sendMessage = realSend;
+    }
+    await passWindowOpen([WALT], [[WALT, ['token']]]);
+    assert(waTexts() === 1 && marksWritten().length === 1, `next pass: ${waTexts()} texts, writes ${JSON.stringify(userWrites)}`);
+    WALT.googleReconnectWaNotifiedAt = null;
+  });
+
+  await check('reconnect notice, a tap (no scheduled flag): the text is answered every time and no mark is read or written', async () => {
+    WILMA.googleReconnectWaNotifiedAt = new Date(clock);
+    for (let i = 0; i < 2; i++) {
+      reset([WILMA], [[WILMA, ['token']]]);
+      await summary.sendDailySummaryToUser('972500000021', 'whatsapp' as never);
+      assert(waTexts() === 1 && userWrites.length === 0, `tap ${i + 1}: ${waTexts()} texts, writes ${JSON.stringify(userWrites)}`);
+    }
+    WILMA.googleReconnectWaNotifiedAt = null;
   });
 
   // ---- The Shabbat and Yom Tov pause: the scheduled summaries, text and voice ----

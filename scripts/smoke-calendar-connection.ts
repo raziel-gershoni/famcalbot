@@ -856,6 +856,25 @@ async function main() {
     }
   });
 
+  await check('G1x the setup pass reads no WhatsApp address: nothing in it sends on WhatsApp now, so no query asks for a number or a BSUID (the left-out count needs only the missing Telegram id)', async () => {
+    seed();
+    const users = fakePrisma.user as Row;
+    const realFindMany = users.findMany;
+    const selects: string[][] = [];
+    users.findMany = async (a: Row = {}) => {
+      if (a.select) selects.push(Object.keys(a.select));
+      return realFindMany(a);
+    };
+    try {
+      const { handleSetupReminders } = await load('src/cron/handlers.ts');
+      await handleSetupReminders();
+    } finally {
+      users.findMany = realFindMany;
+    }
+    assert(selects.length > 0, 'the pass made no selecting read');
+    assert(!selects.some(keys => keys.some(k => k.startsWith('whatsapp'))), `a WhatsApp column is read: ${show(selects.filter(keys => keys.some(k => k.startsWith('whatsapp'))))}`);
+  });
+
   await check('G2 the Google tracks start when the cron first sees the state: no nudge that day, the start is kept on the person\'s row (account data, not a cache copy), and no start key goes to Redis', async () => {
     seed();
     for (const id of [1, 2, 3, 4, 6]) userRow(id).location = 'Tel Aviv';

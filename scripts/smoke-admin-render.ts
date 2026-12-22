@@ -2122,10 +2122,15 @@ async function main() {
           const send = btn(o.m, word(lang, 'profile.setup.send'));
           if (chat) {
             assert(!!send && !page(o.m).includes(word(lang, 'profile.setup.noTelegram')), `${lang}: with Telegram the send row is there and the reason is not`);
+            assert(page(o.m).includes(word(lang, 'profile.setup.overdue', 'admin', { count: 1 })) && !!btn(o.m, word(lang, 'profile.setup.reset')), `${lang}: with Telegram the overdue count and the reset row are there`);
           } else {
             assert(!send, `${lang}: a WhatsApp-only person still has the send row`);
             assert(page(o.m).includes(word(lang, 'profile.setup.noTelegram')), `${lang}: the reason is not on the page`);
             assert(dialogs(o.m).length === 0, `${lang}: a sheet is open`);
+            // Nothing will ever be sent to them: no overdue count, no due segment in the bar, and no reset (it promises the reminders again)
+            assert(!page(o.m).includes(word(lang, 'profile.setup.overdue', 'admin', { count: 1 })), `${lang}: a WhatsApp-only person still has an overdue count`);
+            assert(!elements(o.m.container).some((e) => classes(e).includes('is-due')), `${lang}: a WhatsApp-only person's bar still has a due segment`);
+            assert(!btn(o.m, word(lang, 'profile.setup.reset')), `${lang}: a WhatsApp-only person still has the reset row`);
           }
         } finally {
           close(o);

@@ -21,9 +21,14 @@ export async function answerGoogleReadError(
     userLanguage: string;
     messagingService: IMessagingService;
     streamHandle?: StreamMessageHandle;
+    /**
+     * A scheduled WhatsApp summary whose person already heard of this outage (User.googleReconnectWaNotifiedAt): the
+     * token and scopes texts are not sent again, while the log line and the admin warning go as always.
+     */
+    skipReconnectText?: boolean;
   }
 ): Promise<boolean> {
-  const { chatId, user, userLanguage, messagingService, streamHandle } = ctx;
+  const { chatId, user, userLanguage, messagingService, streamHandle, skipReconnectText } = ctx;
 
   // An open draft ("Looking at the week ahead...") turns into the answer, so no stage message
   // is left above it; without a draft the answer is a new message.
@@ -38,7 +43,7 @@ export async function answerGoogleReadError(
   if (error.message === 'GOOGLE_INSUFFICIENT_SCOPES') {
     const t = await getBotMessages(userLanguage);
     const scopesMessage = `${t.insufficientScopes.title}\n\n${t.insufficientScopes.message}`;
-    await sendOrCancelDraft(scopesMessage);
+    if (!skipReconnectText) await sendOrCancelDraft(scopesMessage);
     console.warn(`[GoogleRead] user ${user.id}: the Google token lacks permissions; token kept, asked to reconnect`);
 
     const { notifyAdminWarning } = await import('../../utils/error-notifier');
@@ -52,7 +57,7 @@ export async function answerGoogleReadError(
   if (error.message === 'GOOGLE_TOKEN_EXPIRED') {
     const t = await getBotMessages(userLanguage);
     const expiredMessage = `${t.tokenExpired.title}\n\n${t.tokenExpired.message}`;
-    await sendOrCancelDraft(expiredMessage);
+    if (!skipReconnectText) await sendOrCancelDraft(expiredMessage);
 
     const { notifyAdminWarning } = await import('../../utils/error-notifier');
     await notifyAdminWarning(

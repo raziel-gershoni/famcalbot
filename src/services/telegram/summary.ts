@@ -327,7 +327,13 @@ export async function sendSummaryToUser(
   errorKey: string,
   modelId?: string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
-  streamHandle?: StreamMessageHandle
+  streamHandle?: StreamMessageHandle,
+  /**
+   * `scheduled`: the cron pass runs this for a WhatsApp-only person whose window is open, in place of the template. Unlike
+   * a tap (the person's own action, answered every time), its Google reconnect text goes once per outage on WhatsApp
+   * (User.googleReconnectWaNotifiedAt, as sendReconnectNotice's template does).
+   */
+  options: { scheduled?: boolean } = {}
 ): Promise<boolean> {
   // Platform-agnostic user lookup
   const user = await getUserByIdentifier(chatId);
@@ -351,6 +357,20 @@ export async function sendSummaryToUser(
 
   // Check feature access for text summaries
   if (await denyOverTextLimit(user, chatId, messagingService, userLanguage, streamHandle)) return false;
+
+  // The answer to Google's failure: for a scheduled WhatsApp send, the dead-token and missing-permissions texts go once per
+  // outage (the admin warning and the log line go every time). The mark is set only after the text went out.
+  const answerGoogleError = async (error: Error, withDraft?: StreamMessageHandle): Promise<boolean> => {
+    const reconnect = error.message === 'GOOGLE_TOKEN_EXPIRED' || error.message === 'GOOGLE_INSUFFICIENT_SCOPES';
+    if (!(options.scheduled && platform === MessagingPlatform.WHATSAPP && reconnect)) {
+      return answerGoogleReadError(error, { chatId, user, userLanguage, messagingService, streamHandle: withDraft });
+    }
+    const already = Boolean(user.googleReconnectWaNotifiedAt);
+    if (already) console.log(`[Summary] user ${user.id}: Google reconnect text already sent on WhatsApp for this outage; not sent again`);
+    const answered = await answerGoogleReadError(error, { chatId, user, userLanguage, messagingService, streamHandle: withDraft, skipReconnectText: already });
+    if (!already) await markWhatsAppReconnectNoticeSent(user);
+    return answered;
+  };
 
   // False when the model's summary was empty and the user got the "could not generate" reply instead.
   let delivered = true;
@@ -393,10 +413,10 @@ export async function sendSummaryToUser(
       });
       // The summary kept FamCal while Google needs reconnecting: then the reconnect text
       if (result.googleReconnect) {
-        await answerGoogleReadError(googleGapError(result.googleReconnect), { chatId, user, userLanguage, messagingService });
+        await answerGoogleError(googleGapError(result.googleReconnect));
       }
     },
-    onError: error => answerGoogleReadError(error, { chatId, user, userLanguage, messagingService, streamHandle }),
+    onError: error => answerGoogleError(error, streamHandle),
   });
   return ran && delivered;
 }
@@ -462,6 +482,22 @@ export interface SummaryBatchResult {
 }
 
 /**
+ * The once-per-outage mark (User.googleReconnectWaNotifiedAt): this run's copy of the row, so the same user's retry in this
+ * run sends nothing more, and the database. A failed write is logged and reported and never hides the admin warning.
+ */
+async function markWhatsAppReconnectNoticeSent(user: UserConfig): Promise<void> {
+  const at = new Date();
+  user.googleReconnectWaNotifiedAt = at;
+  try {
+    const { markReconnectNoticeSentOnWhatsApp } = await import('../google-reconnect-mark');
+    await markReconnectNoticeSentOnWhatsApp(user.id, at);
+  } catch (markError) {
+    console.error(`Failed to mark the WhatsApp reconnect notice sent for user ${user.id}:`, markError);
+    captureError(markError, 'summary-reconnect-mark', { user_id: user.id }, 'warning');
+  }
+}
+
+/**
  * The token text, or the missing-permissions text for 'scopes', with the refresh button
  * (Telegram), or the reconnect template (WhatsApp, once per outage),
  * and an admin warning: after a scheduled summary that failed on a dead token, or one that
@@ -500,16 +536,7 @@ async function sendReconnectNotice(user: UserConfig, platform: DeliveryPlatform,
         const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
         const template = buildWhatsAppTemplate(user.language || 'en');
         await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
-        const at = new Date();
-        // This run's copy of the row too: the same user's retry in this run sends nothing more
-        user.googleReconnectWaNotifiedAt = at;
-        try {
-          const { markReconnectNoticeSentOnWhatsApp } = await import('../google-reconnect-mark');
-          await markReconnectNoticeSentOnWhatsApp(user.id, at);
-        } catch (markError) {
-          console.error(`Failed to mark the WhatsApp reconnect notice sent for user ${user.id}:`, markError);
-          captureError(markError, 'summary-reconnect-mark', { user_id: user.id }, 'warning');
-        }
+        await markWhatsAppReconnectNoticeSent(user);
       }
     }
   } catch (msgError) {
@@ -659,7 +686,7 @@ async function sendSummaryToAll(
         if (!(await wantsWhatsAppTemplate(user))) {
           console.log(`[Summary] WA template skipped for user ${user.id}: the text summary is off and the voice summary is off or not in the plan`);
         } else if (waChatId && (await whatsAppDirect(user.id, waButtonPayload))) {
-          delivered = await (summaryDate ? sendTomorrowSummaryToUser : sendDailySummaryToUser)(waChatId, MessagingPlatform.WHATSAPP);
+          delivered = await (summaryDate ? sendTomorrowSummaryToUser : sendDailySummaryToUser)(waChatId, MessagingPlatform.WHATSAPP, undefined, { scheduled: true });
         } else {
           await sendWhatsAppSummaryTemplate(user, waButtonPayload);
         }
@@ -846,7 +873,8 @@ async function sendSummaryToAll(
 export async function sendDailySummaryToUser(
   chatId: number | string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
-  streamHandle?: StreamMessageHandle
+  streamHandle?: StreamMessageHandle,
+  options?: { scheduled?: boolean }
 ): Promise<boolean> {
   return sendSummaryToUser(
     chatId,
@@ -855,7 +883,8 @@ export async function sendDailySummaryToUser(
     'calendarFetch',
     undefined,
     platform,
-    streamHandle
+    streamHandle,
+    options
   );
 }
 
@@ -1004,7 +1033,8 @@ export function tomorrowMarker(): Date {
 export async function sendTomorrowSummaryToUser(
   chatId: number | string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
-  streamHandle?: StreamMessageHandle
+  streamHandle?: StreamMessageHandle,
+  options?: { scheduled?: boolean }
 ): Promise<boolean> {
   return sendSummaryToUser(
     chatId,
@@ -1013,7 +1043,8 @@ export async function sendTomorrowSummaryToUser(
     'tomorrowFetch',
     undefined,
     platform,
-    streamHandle
+    streamHandle,
+    options
   );
 }
 
