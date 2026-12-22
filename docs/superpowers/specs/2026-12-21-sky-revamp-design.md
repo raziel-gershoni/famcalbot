@@ -95,6 +95,7 @@ One pure function, client-safe, in its own module (no zmanim import): `skyAt(now
 
 - **The home:** the band spans the whole header block (`HomeTop`, its height is `--ch-top-h`) behind Telegram's floating buttons, and the sheet's top edge is its horizon.
 - **Every other screen:** a short band behind Telegram's buttons and the screen's title (`ScreenHeader`), with the same sky and ink and no sun.
+  - Its bottom is a horizon, as on the home and in the mockups: the content rises over the sky as a sheet with the 28 px top corners, in the screen's own ground (the page's, or the grouped one). The band reaches a sheet's radius under the header (`SKY_UNDER_HORIZON`) and its last stretch is that ground, so the sky shows in the two corners only. It costs no height: the title stays on the sky where it was, and the content starts where it did.
 - Sheets, the editor and the content below the band use the page's colours.
 - The band is decorative: `aria-hidden`, behind the text, takes no taps.
 - **Updates:** once a minute, on a timer set to the next whole minute. Nothing runs while the page is hidden. It is recomputed when the page shows again (`visibilitychange`, Telegram's `activated`).

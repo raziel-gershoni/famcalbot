@@ -7,8 +7,11 @@
 //   server knows no clock.
 // - every-screen: a bare AppScreen (the loader) draws one band, absolute at the screen's top, behind its content,
 //   var(--ch-sky-h) high and the two top insets (a strip behind Telegram's buttons) by default.
-// - screen-band: ScreenHeader puts its bottom edge (from the screen's top, the insets in CSS) on the root as --ch-sky-h,
-//   follows its own resize, and takes it back when it goes; its title and back button read the sky's ink.
+// - screen-band: ScreenHeader puts its bottom edge (from the screen's top, the insets in CSS) and a sheet's radius under
+//   it on the root as --ch-sky-h, follows its own resize, and takes it back when it goes; its title and back button read
+//   the sky's ink.
+// - horizon: the band's last stretch under a screen's header is the screen's own ground with the sheet's top corners
+//   (plain and grouped, both looks), only while the band reaches under a header, never on the home.
 // - head-ink: the header takes the sky's ink only while the band reaches under it (data-sky-head on the root, set with a
 //   published height); a height that cannot be measured, at once or later, takes both back (the title in the page's ink).
 // - fallback-sky: an AppScreen with fallbackSky (a page that is not the person's own) draws the fallback day and never
@@ -61,6 +64,8 @@ const at = (wall: string) => wallTimeToInstant(wall, TLV).getTime();
 const INSETS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
 /** The root of a screen whose band reaches under its header (publishSkyHeight marks it). */
 const ON_SKY = '.ch-screen[data-sky-head]';
+/** How far the band reaches under a screen's header: a sheet's top radius, behind the horizon's two corners (§6.3). */
+const UNDER = 'var(--ch-r-sheet)';
 
 const messages: Record<string, Row> = {
   en: JSON.parse(fs.readFileSync(path.join(ROOT, 'messages/en.json'), 'utf8')),
@@ -379,7 +384,7 @@ async function main() {
   });
 
   // ---- screen-band ----
-  await check('screen-band: ScreenHeader puts its bottom edge on the root as --ch-sky-h (the insets in CSS, its own part in px), follows its resize, and takes it back when it goes; its title and back button read the sky\'s ink', async () => {
+  await check('screen-band: ScreenHeader puts its bottom edge on the root as --ch-sky-h (the insets in CSS, its own part in px, and a sheet\'s radius under it, behind the horizon\'s corners), follows its resize, and takes it back when it goes; its title and back button read the sky\'s ink', async () => {
     store();
     telegram();
     const realGcs = fakeWindow.getComputedStyle;
@@ -394,13 +399,13 @@ async function main() {
     try {
       const root = screenRoot(m.container);
       assert(root, 'no screen root');
-      assert(root.style['--ch-sky-h'] === `calc(${INSETS} + 64px)`, `--ch-sky-h: ${root.style['--ch-sky-h']}`);
+      assert(root.style['--ch-sky-h'] === `calc(${INSETS} + 64px + ${UNDER})`, `--ch-sky-h: ${root.style['--ch-sky-h']}`);
       // The title grows (a font, a rotation): the ResizeObserver puts the new edge
       headerBottom = 93 + 80.4;
       const ro = FakeResizeObserver.all.find((o) => [...o.observed].some((e) => e.localName === 'header'));
       assert(ro, 'no ResizeObserver on the header');
       ro.trigger();
-      assert(root.style['--ch-sky-h'] === `calc(${INSETS} + 81px)`, `after the resize: ${root.style['--ch-sky-h']}`);
+      assert(root.style['--ch-sky-h'] === `calc(${INSETS} + 81px + ${UNDER})`, `after the resize: ${root.style['--ch-sky-h']}`);
       // The header goes (the same screen, a state without it): the default strip again, and the observer is let go
       await atClock(at(`${DAY}T09:00:00`), () => m.render(page(false)));
       assert(root.style['--ch-sky-h'] === undefined, `after the header went: ${root.style['--ch-sky-h']}`);
@@ -416,6 +421,23 @@ async function main() {
     assert(/color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, `${ON_SKY} .ch-screen-head`)), `the title's ink: ${rule(SKY_CSS, `${ON_SKY} .ch-screen-head`)}`);
     assert(/color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, `${ON_SKY} .ch-screen-head .ch-icon-btn`)), "the back button's ink");
     assert(/outline-color:\s*var\(--ch-sky-text\);/.test(rule(SKY_CSS, `${ON_SKY} .ch-screen-head .ch-icon-btn:focus-visible`)), "the back button's focus ring on the sky");
+  });
+
+  // ---- horizon ----
+  await check('horizon: under a screen\'s header the content rises over the sky as the home\'s sheet does (§6.3, the mockups\' rounded horizon): the band\'s last stretch (a sheet\'s radius, the reach the height publishes) is the screen\'s own ground with the sheet\'s two top corners, so the sky shows in the corners only, on the plain and the grouped ground in both looks; only while the band reaches under a header, and never on the home, which draws its own', async () => {
+    const LIP = `${ON_SKY}:not(.ch-home) .ch-sky-band::after`;
+    const lip = rule(SKY_CSS, LIP);
+    for (const decl of ["content: '';", 'position: absolute;', 'inset-inline: 0;', 'inset-block-end: 0;', `block-size: ${UNDER};`, 'border-start-start-radius: var(--ch-r-sheet);', 'border-start-end-radius: var(--ch-r-sheet);', 'background: var(--ch-bg);']) assert(lip.includes(decl), `the lip has no ${decl}: ${lip}`);
+    // The lip is the ground each screen paints (screen.ts): the grouped ground, and the page's own again in the dark
+    const ground = (selector: string) => /background:\s*([^;]+);/.exec(rule(APP_SCREEN_CSS, selector))?.[1];
+    const grouped = ground('.ch-screen.ch-grouped');
+    const groupedDark = ground(".ch-app.ch-grouped[data-theme='dark']");
+    assert(grouped === 'var(--ch-surface)' && groupedDark === 'var(--ch-bg)', `the screens' grounds: ${grouped} / ${groupedDark}`);
+    assert(rule(SKY_CSS, `.ch-screen.ch-grouped[data-sky-head]:not(.ch-home) .ch-sky-band::after`).includes(`background: ${grouped};`), 'the grouped lip is not the grouped ground');
+    assert(rule(SKY_CSS, `.ch-app.ch-grouped[data-theme='dark'][data-sky-head]:not(.ch-home) .ch-sky-band::after`).includes(`background: ${groupedDark};`), 'the dark grouped lip is not the dark ground');
+    // Without a header (the strip behind Telegram's buttons) there is no horizon: every lip rule asks for data-sky-head
+    const lips = cssBlocks(SKY_CSS).filter(([prelude]) => prelude.includes('.ch-sky-band::after'));
+    assert(lips.length === 3 && lips.every(([prelude]) => prelude.split(',').every((sel) => /\[data-sky-head\]:not\(\.ch-home\) \.ch-sky-band::after$/.test(sel.trim()))), `the lip rules: ${show(lips.map(([p]) => p))}`);
   });
 
   // ---- head-ink ----
@@ -443,7 +465,7 @@ async function main() {
         const root = screenRoot(m.container);
         assert(root, 'no screen root');
         assert(root.getAttribute('data-sky-ink') === 'night', `the ink: ${root.getAttribute('data-sky-ink')}`);
-        assert(root.style['--ch-sky-h'] === `calc(${INSETS} + 64px)` && root.hasAttribute('data-sky-head'), `published: --ch-sky-h ${root.style['--ch-sky-h']}, data-sky-head ${root.getAttribute('data-sky-head')}`);
+        assert(root.style['--ch-sky-h'] === `calc(${INSETS} + 64px + ${UNDER})` && root.hasAttribute('data-sky-head'), `published: --ch-sky-h ${root.style['--ch-sky-h']}, data-sky-head ${root.getAttribute('data-sky-head')}`);
         // The header's box can no longer be read (a resize that fails): the band is the strip again and the title the page's
         broken = true;
         const ro = FakeResizeObserver.all.find((o) => [...o.observed].some((e) => e.localName === 'header'));

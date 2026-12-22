@@ -22,8 +22,13 @@
 //   button's focus ring too (the accent does not reach 3:1 on a night sky). Only while the band reaches under it: the
 //   root's data-sky-head, which publishSkyHeight sets with the height and takes back with it (a height that cannot be
 //   published leaves the band the strip, and the title on the page's ground in the page's ink).
+// - The horizon (§6.3): under a screen's header the content rises over the sky as the home's sheet does. The published
+//   height reaches a sheet's radius under the header (SKY_UNDER_HORIZON), and the band's ::after is that last stretch in
+//   the screen's own ground (screen.ts: the page's, the grouped one, the page's again in the dark) with the sheet's two
+//   top corners, so the sky shows in the corners only. Only while the band reaches under a header (data-sky-head), and
+//   not on the home, whose header draws its own (HOME_TOP_CSS).
 
-import { SKY_INK, SKY_TOP_INSETS, type SkyInk } from '@/src/lib/sky/sky';
+import { SKY_INK, SKY_TOP_INSETS, SKY_UNDER_HORIZON, type SkyInk } from '@/src/lib/sky/sky';
 
 const inkTokens = (ink: SkyInk) => `  --ch-sky-text: ${SKY_INK[ink].text};
   --ch-sky-text2: ${SKY_INK[ink].text2};
@@ -87,6 +92,22 @@ ${inkTokens('night')}
       animation-range: 0 8px !important;
     }
   }
+}
+.ch-screen[data-sky-head]:not(.ch-home) .ch-sky-band::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: ${SKY_UNDER_HORIZON};
+  border-start-start-radius: var(--ch-r-sheet);
+  border-start-end-radius: var(--ch-r-sheet);
+  background: var(--ch-bg);
+}
+.ch-screen.ch-grouped[data-sky-head]:not(.ch-home) .ch-sky-band::after {
+  background: var(--ch-surface);
+}
+.ch-app.ch-grouped[data-theme='dark'][data-sky-head]:not(.ch-home) .ch-sky-band::after {
+  background: var(--ch-bg);
 }
 .ch-screen[data-sky-head] .ch-screen-head {
   color: var(--ch-sky-text);

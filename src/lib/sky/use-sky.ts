@@ -12,7 +12,7 @@
 //   in SkyContext; useSky reads it (null before the client knows the clock).
 // - The band's height (useSkyHeight, publishSkyHeight): ScreenHeader's bottom edge from its screen's top goes on the
 //   root as --ch-sky-h, the insets in CSS (so a change of Telegram's safe areas needs no new measure) and its own part
-//   in px, on every commit and on its own resize (fonts, a rotation), and is taken back when the header goes. With it
+//   in px, with a sheet's radius under it (the horizon's corners, SKY_UNDER_HORIZON), on every commit and on its own resize (fonts, a rotation), and is taken back when the header goes. With it
 //   the root gets data-sky-head, which gives the header the sky's ink (sky-css.ts); a height that cannot be measured
 //   takes both back, so the title is never in the sky's ink on the page's ground.
 //
@@ -20,7 +20,7 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from 'react';
 import { onTelegramEvent } from '../telegram-ui';
-import { SKY_TOP_INSETS, skyAt, type SkyState } from './sky';
+import { SKY_TOP_INSETS, SKY_UNDER_HORIZON, skyAt, type SkyState } from './sky';
 import { useStoredSky } from './sky-times';
 
 const MINUTE = 60_000;
@@ -154,7 +154,8 @@ export const SKY_HEAD = 'data-sky-head';
 
 /**
  * Puts `el`'s bottom edge, from its screen's top, on the screen root as --ch-sky-h: the two top insets in CSS and the
- * rest in whole px (rounded up, so the band never stops a pixel short of the header), and marks the root data-sky-head.
+ * rest in whole px (rounded up, so the band never stops a pixel short of the header), and a sheet's radius under it
+ * (SKY_UNDER_HORIZON, behind the horizon's corners), and marks the root data-sky-head.
  * Returns the root it wrote on; null when the edge cannot be measured, and then the root's height and mark are taken
  * back (the band is the strip, and the header keeps the page's ink on the page's ground).
  */
@@ -168,7 +169,7 @@ export function publishSkyHeight(el: HTMLElement | null): HTMLElement | null {
     }
     const below = Math.max(0, Math.ceil(el.getBoundingClientRect().bottom - root.getBoundingClientRect().top - topPadding(root)));
     if (!Number.isFinite(below)) throw new Error('the header has no box');
-    const height = `calc(${SKY_TOP_INSETS} + ${below}px)`;
+    const height = `calc(${SKY_TOP_INSETS} + ${below}px + ${SKY_UNDER_HORIZON})`;
     if (root.style.getPropertyValue?.('--ch-sky-h') !== height) root.style.setProperty('--ch-sky-h', height);
     if (!root.hasAttribute(SKY_HEAD)) root.setAttribute(SKY_HEAD, '');
     return root;

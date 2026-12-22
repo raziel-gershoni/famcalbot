@@ -34,6 +34,13 @@ export type SkyState = { stops: [string, string, string]; top: string; ink: SkyI
  */
 export const SKY_TOP_INSETS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
 
+/**
+ * How far a screen's band reaches under its header (spec §6.3): a sheet's top radius. The content rises over the sky
+ * there as the home's sheet does, and the band's last stretch is the screen's ground with the sheet's two top corners
+ * (sky-css.ts), so the sky shows in the corners. The height a header publishes (use-sky.ts) adds it.
+ */
+export const SKY_UNDER_HORIZON = 'var(--ch-r-sheet)';
+
 /** What the ink is drawn in, over the band. The round and plus values are the header buttons' (spec §5). */
 export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: string; plusBg: string; plusFg: string }> = {
   day: {
