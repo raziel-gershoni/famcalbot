@@ -355,14 +355,14 @@ export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSen
       <div className="ch-head-side">
         <div className="ch-head-buttons">
           {onAdd ? (
-            <button type="button" className="ch-icon-btn ch-icon-btn-accent" aria-label={t('header.add')} aria-haspopup="dialog" aria-expanded={addOpen ?? false} onClick={onAdd}>
+            <button type="button" className="ch-icon-btn ch-head-add" aria-label={t('header.add')} aria-haspopup="dialog" aria-expanded={addOpen ?? false} onClick={onAdd}>
               <PlusIcon />
             </button>
           ) : null}
           {onSend ? (
             <button
               type="button"
-              className="ch-icon-btn ch-icon-btn-accent"
+              className="ch-icon-btn"
               aria-label={t('header.send')}
               aria-haspopup="dialog"
               aria-expanded={sendOpen}

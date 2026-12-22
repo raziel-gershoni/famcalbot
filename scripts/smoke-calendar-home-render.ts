@@ -1849,7 +1849,7 @@ async function main() {
       assert(first.headers['X-Telegram-Init-Data'] === tg.webApp.initData && !/hash=|auth_date|query_id/.test(first.url), 'the init data in the header, never in the URL');
       assert(first.method === 'GET' && first.credentials === 'same-origin' && first.cache === 'no-store', `request: ${show({ method: first.method, credentials: first.credentials, cache: first.cache })}`);
       const before = m.html();
-      assert(/^<div class="ch-app ch-screen ch-home" data-theme="dark" dir="ltr" lang="en" data-sky-ink="(?:day|night)">/.test(before), `the root (the sky's ink by the clock, smoke-sky-band): ${before.slice(0, 120)}`);
+      assert(/^<div class="ch-app ch-screen ch-home" data-theme="dark" dir="ltr" lang="en" data-sky-ink="(?:day|night)" data-sky-head="">/.test(before), `the root (the sky's ink by the clock, smoke-sky-band; the band under the header once its height is published, smoke-sun-layer): ${before.slice(0, 140)}`);
       assert(before.includes('class="ch-head-ghost"') && before.includes('aria-busy="true"') && !before.includes('<h1'), 'placeholders until the answer, no made-up day');
       byLabel(m.container, 'Send to chat');
       byLabel(m.container, 'Menu');
@@ -1881,7 +1881,7 @@ async function main() {
     const he = await mountHome('he');
     try {
       const html = he.html();
-      assert(/^<div class="ch-app ch-screen ch-home" data-theme="light" dir="rtl" lang="he" data-sky-ink="(?:day|night)">/.test(html), `the he root: ${html.slice(0, 120)}`);
+      assert(/^<div class="ch-app ch-screen ch-home" data-theme="light" dir="rtl" lang="he" data-sky-ink="(?:day|night)" data-sky-head="">/.test(html), `the he root: ${html.slice(0, 140)}`);
       assertHas(textOf(html), [`${dayLong('he-IL', TODAY)} ד׳ בחשון תשפ״ז`, 'היום חמישי 15 באוק׳', 'להציג את השבוע הבא'], 'he');
       byLabel(he.container, 'שליחה לצ׳אט');
       byLabel(he.container, 'תפריט');
@@ -4191,6 +4191,13 @@ async function main() {
       assert(top().className === 'ch-home-top is-month', `the Month: in the page too, marked for the short upright header: ${top().className}`);
       const home = byClass(m.container, 'ch-home')[0];
       assert(home.style['--ch-top-h'] === '126px', `--ch-top-h on .ch-home: ${home.style['--ch-top-h']}`);
+      // The sky (spec 2026-12-21 §6.3, §7; smoke-sun-layer): with the height the band reaches under the header, and the
+      // home's band (the only one) carries the logo's sun once the client knows the sky.
+      assert(home.hasAttribute('data-sky-head'), 'the root is not marked as having the band under its header');
+      const skyBands = byClass(m.container, 'ch-sky-band');
+      assert(skyBands.length === 1 && skyBands[0].getAttribute('data-sun') === 'true' && skyBands[0].parentNode === home, `the home's band: ${skyBands.length}, data-sun ${skyBands[0]?.getAttribute('data-sun')}`);
+      const sunLayer = byClass(skyBands[0], 'ch-sun-sky');
+      assert(sunLayer.length === 1 && sunLayer[0].getAttribute('aria-hidden') === 'true' && byClass(sunLayer[0], 'ch-sun').length === 1, `the sun on the band: ${sunLayer.length}`);
       const css = pageCss(m);
       assert(!/is-sticky/.test(css) && !/\.ch-home-top[^{}]*\{[^}]*position:\s*sticky/.test(css), 'no sticky rule for the header');
       assert(elements(m.container).some((e) => e.localName === 'style' && e.textContent === HOME_TOP_CSS) && decl(cssRule(css, '.ch-home-top'), 'display') === 'flow-root', `the wrapper is a flow root: ${HOME_TOP_CSS}`);

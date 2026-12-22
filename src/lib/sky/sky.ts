@@ -55,11 +55,13 @@ export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: strin
 /**
  * The sun's glow and rays over the band, and how far the disc sinks (a share of the arc's height). By night the
  * glow is dimmed and the disc sits low so light text over it keeps 4.5:1 (spec §7): smoke-sky measures the band
- * with `glow` drawn at both alphas over it.
+ * with `glow` drawn at both alphas over it. The night's sink leaves the top of the disc showing over the horizon
+ * (2.7 to 8.4 px under it for an arc of 134 to 420 px; components/app-ui/SunLayer.tsx draws the night sun only in
+ * the strip above the horizon that no text reaches, and smoke-sun-layer holds the disc's top inside it).
  */
 export const SUN_LOOK: Record<SkyInk, { glow: string; glowAlpha: number; rayAlpha: number; discBelow: number }> = {
   day: { glow: '#FFF6EC', glowAlpha: 0.5, rayAlpha: 0.6, discBelow: 0 },
-  night: { glow: '#FFE9B8', glowAlpha: 0.06, rayAlpha: 0.08, discBelow: 0.45 },
+  night: { glow: '#FFE9B8', glowAlpha: 0.06, rayAlpha: 0.08, discBelow: 0.02 },
 };
 
 type Stops = readonly [string, string, string];

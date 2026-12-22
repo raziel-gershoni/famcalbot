@@ -123,6 +123,8 @@ import { draftForm, patchedForm, readyToAdd } from '@/src/lib/calendar-view/fill
 import type { BatchItemResult, FillAnswer, FillNote } from '@/src/lib/calendar-view/fill-types';
 import { zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
 import { sharedZmanimList } from '@/src/lib/sky/sky-times';
+import { SKY_TOP_INSETS } from '@/src/lib/sky/sky';
+import { SKY_HEAD } from '@/src/lib/sky/use-sky';
 import { REAL_HOME_WEATHER, type HomeWeather, type HomeWeatherApi } from '@/src/lib/calendar-view/home-weather';
 import { isStale, nextWeatherChange } from '@/src/lib/calendar-view/forecast-view';
 import { allOfThem, createBody, crossesKinds, editItemForm, isNativeCalendar, newItemForm, updateBody, type EditorForm } from '@/src/lib/calendar-view/editor-model';
@@ -133,6 +135,7 @@ import { sendEventCopy, type SendCopyOutcome } from '@/src/lib/calendar-view/cop
 import { hapticError, hapticImpact, hapticSelection, hapticSuccess, hapticWarning, isInTelegram, onTelegramEvent } from '@/src/lib/telegram-ui';
 import { usePushDevice } from '@/src/lib/use-push-device';
 import { AppScreen } from '@/components/app-ui/AppScreen';
+import { TG_SIDE_INSET } from '@/components/app-ui/screen';
 import { StateCard } from '@/components/app-ui/StateCard';
 import { NoCredentialCard } from '../PageGate';
 import { AGENDA_CSS, AgendaView } from './AgendaView';
@@ -330,11 +333,39 @@ type MonthWants = { tab: HomeTab; focus: MonthFocus | null; near: readonly Month
  * bottom margin stays inside the height published as --ch-top-h: the Month's region is the
  * viewport less that height, and a margin collapsing out of the wrapper would make the page
  * scroll by it. It is also the header's container: the header's gaps narrow with its width (100cqi, HOME_SHELL_CSS).
+ *
+ * The sky (spec 2026-12-21-sky-revamp-design.md §5, §6.3): the wrapper sits on the home's band, whose horizon is the
+ * wrapper's bottom (--ch-sky-horizon: the top insets and --ch-top-h; the sun sinks under it, SunLayer). Once the height
+ * is published (the root's data-sky-head, publishTopHeight) the band reaches 28 px under the horizon, and what is under
+ * the wrapper is a sheet with a 28 px top: the regions' own (the Agenda step, the Month: region-css.ts) and, for every
+ * other state (a wide Agenda, a card), the lip under the wrapper (the page's ground, behind the content), so the sky
+ * shows in the sheet's two corners. The lip is 4 px taller than the band's reach: the band's end comes from the height
+ * rounded up, up to a pixel past the wrapper's own bottom, and no sliver of sky may show under the lip. Before the height
+ * is known the band is the strip behind Telegram's buttons.
  */
 export const HOME_TOP_CSS = `
+.ch-home {
+  --ch-sky-horizon: calc(${SKY_TOP_INSETS} + var(--ch-top-h, 0px));
+}
+.ch-home[data-sky-head] {
+  --ch-sky-h: calc(var(--ch-sky-horizon) + 28px);
+}
 .ch-home-top {
+  position: relative;
   display: flow-root;
   container-type: inline-size;
+}
+.ch-home-top::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: calc(-1 * ${TG_SIDE_INSET});
+  block-size: 32px;
+  border-start-start-radius: 28px;
+  border-start-end-radius: 28px;
+  background: var(--ch-bg);
+  z-index: -1;
+  pointer-events: none;
 }
 `;
 
@@ -343,7 +374,9 @@ export const HOME_TOP_CSS = `
  * down, the Month's region would be up to a pixel too tall and the page would scroll by it): the
  * Month's region is the viewport less it. React attaches the root's ref after its children's
  * layout effects, so on the first commit the ref is still empty and the wrapper's parent, the
- * root, stands in. Exported for smoke-app-ui, which pins both.
+ * root, stands in. With the height the root gets data-sky-head (SKY_HEAD): the band reaches under the header, which
+ * then takes the sky's ink (HOME_TOP_CSS, HOME_SHELL_CSS); with no height published the header stays on the page's
+ * ground in the page's ink. Exported for smoke-app-ui and smoke-sun-layer, which pin it.
  */
 export function publishTopHeight(top: HTMLElement | null, root: RefObject<HTMLElement | null>) {
   try {
@@ -351,6 +384,7 @@ export function publishTopHeight(top: HTMLElement | null, root: RefObject<HTMLEl
     if (!top || !home || typeof top.getBoundingClientRect !== 'function') return;
     const height = `${Math.ceil(top.getBoundingClientRect().height)}px`;
     if (home.style.getPropertyValue?.('--ch-top-h') !== height) home.style.setProperty('--ch-top-h', height);
+    if (typeof home.hasAttribute === 'function' && !home.hasAttribute(SKY_HEAD)) home.setAttribute(SKY_HEAD, '');
   } catch (err) {
     // Without it the Month's region reads 0 for the header and is that much taller (the page then scrolls a little).
     console.warn('[calendar-home] The header\'s height could not be published:', err);
@@ -1674,7 +1708,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     );
 
   return (
-    <AppScreen className="ch-home" rootRef={homeRef} onBack={backActive ? back : null}>
+    <AppScreen className="ch-home" rootRef={homeRef} onBack={backActive ? back : null} sun>
       <LiveSplitContext.Provider value={live}>
       <style>{HOME_SHELL_CSS}</style>
       <style>{HOME_TOP_CSS}</style>

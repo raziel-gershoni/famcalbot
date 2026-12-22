@@ -42,6 +42,15 @@
 // - The holiday cells (.ch-day-holiday) come first, ahead of the header's rules, as they
 //   were ahead of them when the theme held them: a header line that is also a holiday cell
 //   keeps the same winner.
+// - The sky (spec 2026-12-21-sky-revamp-design.md §5, §6.2): the header and the tab bar sit on the home's band, and the
+//   sky's ink decides every colour on it. While the band reaches under them (the root's data-sky-head, the header's height
+//   published) and the client knows the sky (data-sky-ink), the wrapper (.ch-home-top) points the page's colour tokens at
+//   the sky's (--ch-sky-*, components/app-ui/sky-css.ts): the text and the accent at the sky's text, the quiet lines at its
+//   second text, the grounds (the round buttons, the tab bar's track, the placeholders) at its translucent round, and the
+//   filled ones (the Add button, the selected tab) at its filled ink. So the rules below read the page's tokens and are on
+//   the sky's ink there, and on the page's ground (before the sky is known) they are as before. The header's buttons are
+//   round (44 px), the Add one filled. smoke-sun-layer holds every colour these rules read to the ones the sky remaps, and
+//   the text on the round grounds at 4.5:1 at every minute.
 
 import { SHORT_UPRIGHT_QUERY } from '@/src/lib/calendar-view/month-layout';
 
@@ -197,6 +206,28 @@ export const HOME_SHELL_CSS = `
 .ch-head-buttons {
   display: flex;
   gap: calc(4px + var(--ch-head-ease) / 4);
+}
+.ch-head-buttons .ch-icon-btn {
+  border-radius: 50%;
+}
+.ch-head-buttons .ch-head-add {
+  background: var(--ch-button);
+  color: var(--ch-button-text);
+}
+.ch-screen.ch-home[data-sky-head][data-sky-ink] .ch-home-top {
+  --ch-text: var(--ch-sky-text);
+  --ch-muted: var(--ch-sky-text2);
+  --ch-hint: var(--ch-sky-text2);
+  --ch-accent: var(--ch-sky-text);
+  --ch-surface: var(--ch-sky-round);
+  --ch-accent-soft: var(--ch-sky-round);
+  --ch-button: var(--ch-sky-plus-bg);
+  --ch-button-text: var(--ch-sky-plus-fg);
+  --ch-tab-track: var(--ch-sky-round);
+  --ch-tab-on: var(--ch-sky-plus-bg);
+  --ch-tab-on-text: var(--ch-sky-plus-fg);
+  --ch-tab-shadow: none;
+  color: var(--ch-sky-text);
 }
 @container (inline-size < 348px) {
   .ch-head {

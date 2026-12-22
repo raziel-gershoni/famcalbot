@@ -3,6 +3,8 @@
 // the stable viewport less the header and the tab bar (--ch-top-h, published by HomeTop) and the
 // safe areas above it, down to the screen's bottom edge, a column that clips (the page never
 // scrolls under it; its scrollers are its own). One set of declarations, so the two never differ.
+// It is the sheet that rises over the sky (spec 2026-12-21-sky-revamp-design.md §5): the page's ground with a 28 px top,
+// its top edge the horizon; the band reaches under its corners (HOME_TOP_CSS), and it clips its content to them.
 
 /** The region's declarations, for a rule of each region's own class. */
 export const REGION_DECLS = `
@@ -12,4 +14,7 @@ export const REGION_DECLS = `
   block-size: calc(var(--tg-viewport-stable-height, 100dvh) - var(--ch-top-h, 0px) - var(--tg-safe-area-inset-top, 0px) - var(--tg-content-safe-area-inset-top, 0px));
   min-block-size: 0;
   overflow: hidden;
+  border-start-start-radius: 28px;
+  border-start-end-radius: 28px;
+  background: var(--ch-bg);
 `;

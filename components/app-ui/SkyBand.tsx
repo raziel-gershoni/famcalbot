@@ -5,14 +5,20 @@
 // its place and height are SKY_CSS's (./sky-css.ts). Decorative: aria-hidden, and it takes no taps. Before the client
 // knows the sky (the server's render, a hydration) it has no colour, and the page's ground shows through.
 //
-// `sun` marks the home's band, the one the logo's sun is drawn on (plan Task 6).
+// `sun` marks the home's band, and once the client knows the sky the logo's sun is drawn on it (SunLayer, ./SunLayer.tsx:
+// where the day is, down to the home's horizon).
 
 import { useSky } from '@/src/lib/sky/use-sky';
+import { SunLayer } from './SunLayer';
 
 /** The band's paint: the three stops top to bottom, evenly (smoke-sky measures the ink over them so). */
 export const skyGradient = (stops: readonly [string, string, string]) => `linear-gradient(180deg, ${stops[0]}, ${stops[1]}, ${stops[2]})`;
 
 export function SkyBand({ sun = false }: { sun?: boolean }) {
   const sky = useSky();
-  return <div className="ch-sky-band" aria-hidden="true" data-sun={sun ? 'true' : undefined} style={sky ? { backgroundImage: skyGradient(sky.stops) } : undefined} />;
+  return (
+    <div className="ch-sky-band" aria-hidden="true" data-sun={sun ? 'true' : undefined} style={sky ? { backgroundImage: skyGradient(sky.stops) } : undefined}>
+      {sun && sky ? <SunLayer sky={sky} /> : null}
+    </div>
+  );
 }

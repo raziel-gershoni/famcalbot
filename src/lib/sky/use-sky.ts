@@ -146,8 +146,11 @@ function topPadding(root: HTMLElement): number {
   return Number.isFinite(px) ? px : 0;
 }
 
-/** The root's mark that the band reaches under its header: the header's rules in the sky's ink apply (sky-css.ts). */
-const ON_SKY = 'data-sky-head';
+/**
+ * The root's mark that the band reaches under its header: the header's rules in the sky's ink apply (sky-css.ts). The
+ * home sets it with its own header's height (publishTopHeight, app/[locale]/(app)/dashboard/CalendarHome.tsx).
+ */
+export const SKY_HEAD = 'data-sky-head';
 
 /**
  * Puts `el`'s bottom edge, from its screen's top, on the screen root as --ch-sky-h: the two top insets in CSS and the
@@ -167,7 +170,7 @@ export function publishSkyHeight(el: HTMLElement | null): HTMLElement | null {
     if (!Number.isFinite(below)) throw new Error('the header has no box');
     const height = `calc(${SKY_TOP_INSETS} + ${below}px)`;
     if (root.style.getPropertyValue?.('--ch-sky-h') !== height) root.style.setProperty('--ch-sky-h', height);
-    if (!root.hasAttribute(ON_SKY)) root.setAttribute(ON_SKY, '');
+    if (!root.hasAttribute(SKY_HEAD)) root.setAttribute(SKY_HEAD, '');
     return root;
   } catch (err) {
     console.warn("[sky] the band's height could not be published; the header stays on the page's ground:", err);
@@ -180,7 +183,7 @@ export function publishSkyHeight(el: HTMLElement | null): HTMLElement | null {
 function clearSkyHeight(root: HTMLElement | null): void {
   try {
     root?.style.removeProperty('--ch-sky-h');
-    root?.removeAttribute(ON_SKY);
+    root?.removeAttribute(SKY_HEAD);
   } catch (err) {
     console.warn("[sky] the band's height could not be taken back:", err);
   }
