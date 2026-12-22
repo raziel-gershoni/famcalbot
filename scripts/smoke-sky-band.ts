@@ -310,16 +310,21 @@ async function main() {
     const z = Number(/z-index:\s*(\d+);/.exec(css)?.[1]);
     const sheetZ = Number(/\.ch-sheet-layer\s*\{[^}]*z-index:\s*(\d+);/.exec((await import('../components/app-ui/theme')).APP_THEME_CSS)?.[1]);
     assert(Number.isFinite(z) && Number.isFinite(sheetZ) && z < sheetZ, `the strip's z-index ${z} is not under the sheets' ${sheetZ}`);
-    const dir = path.join(ROOT, 'app/[locale]/(app)/dashboard');
+    // Every layer of the (app) screens and the shared app-ui, in any subfolder (the sheet layer in theme.ts and the strip's own sheet are the bounds above, not content)
+    const zFiles = (rel: string): string[] =>
+      fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true }).flatMap((e) => {
+        const r = path.join(rel, e.name);
+        return e.isDirectory() ? zFiles(r) : /\.(tsx?|css)$/.test(e.name) && r !== 'components/app-ui/theme.ts' && r !== 'components/app-ui/sky-css.ts' ? [r] : [];
+      });
     let content = 0;
-    for (const f of fs.readdirSync(dir)) {
-      if (!/\.tsx?$/.test(f)) continue;
-      for (const x of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/^\s*z-index:\s*(\d+);/gm)) content = Math.max(content, Number(x[1]));
+    for (const f of [...zFiles('app/[locale]/(app)'), ...zFiles('components/app-ui')]) {
+      for (const x of fs.readFileSync(path.join(ROOT, f), 'utf8').matchAll(/(?:^\s*z-index:|\bzIndex:)\s*(\d+)/gm)) content = Math.max(content, Number(x[1]));
     }
     assert(content > 0 && z > content, `the strip's z-index ${z} is not over the content's ${content}`);
     // The home's: the sun's glow reaches into the insets, so its strip is hidden at rest and fades in as the page scrolls
     const home = rule(SKY_CSS, ".ch-sky-strip[data-sun='true']");
     assert(/opacity:\s*0;/.test(home), `the home's strip is not hidden at rest: ${home}`);
+    assert(/animation:\s*ch-sky-strip-in linear both;/.test(SKY_CSS) && /animation-range:\s*0 8px;/.test(SKY_CSS), "the home's strip fade is not 'linear both' over the first 8px");
     assert(/@supports \(animation-timeline: scroll\(\)\)/.test(SKY_CSS) && /animation-timeline:\s*scroll\(root block\);/.test(SKY_CSS), "the home's strip does not follow the page's scroll");
     const sunM = await atClock(at(`${DAY}T12:00:00`), () => mount(inIntl('en', createElement(Screen, { sun: true }, createElement('p', null, 'x')))));
     try {
