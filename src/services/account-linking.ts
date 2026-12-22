@@ -568,6 +568,8 @@ export async function mergeIntoAccount(
         calendarAssignments: w.calendarAssignments ?? Prisma.DbNull,
         // The scopes describe the token, so they travel with it.
         googleScopes: w.googleScopes,
+        // A token T never had: no outage is left from before it (the WhatsApp reconnect notice's once-per-outage mark)
+        googleReconnectWaNotifiedAt: null,
         // So does the keyed address of the account it was granted from (web sign-in spec §2.17). The match stays off
         // when either side turned it off (by removing a Google sign-in way), so the merge never makes it again, and
         // then keeps no key either (it would serve no purpose).

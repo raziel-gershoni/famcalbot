@@ -82,8 +82,9 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Clear existing reminder tracking so cron sends fresh reminders via WhatsApp
-    // (every track's attempts; the Google track's start went with the row above, as the admin reset does)
+    // Clear the setup reminder tracking, as the admin reset does (every track's attempts; the Google track's start went
+    // with the row above). It sends nothing, and the daily setup-reminders pass sends no setup nudge to a WhatsApp-only account: a nudge
+    // goes out on Telegram only (docs/superpowers/specs/2026-12-22-whatsapp-quiet-design.md)
     await redis.del(...setupTrackKeys(user_id));
 
     console.log(`[switch-platform] Admin ${auth.adminId} set a WhatsApp number for user ${user_id}, switched platform to whatsapp, reminders reset`);

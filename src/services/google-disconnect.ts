@@ -303,7 +303,7 @@ async function disconnectNow(userId: number, options: { deleteCopies: boolean })
     // in. A Google sign-in way already made stays (Settings lists it), and so does googleCalendarSignIn, the person's choice.
     await tx.user.update({
       where: { id: userId },
-      data: { googleRefreshToken: '', googleScopes: [], googleSyncNotifiedAt: null, calendarAssignments: Prisma.DbNull, googleAccountKey: null },
+      data: { googleRefreshToken: '', googleScopes: [], googleSyncNotifiedAt: null, googleReconnectWaNotifiedAt: null, calendarAssignments: Prisma.DbNull, googleAccountKey: null },
     });
     // The rest stay, turned off with nothing queued: the worker stops, and FamCal keeps
     // hiding their Google calendars from its Google lists if the user connects again. That

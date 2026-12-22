@@ -825,19 +825,34 @@ async function main() {
     assert(![...redisStore.keys()].some(k => k.includes(':oauth:')), 'an oauth attempt was recorded');
   });
 
-  await check('G1w a WhatsApp-only person gets the nudge\'s own words with a Settings reply button while their WhatsApp window is open, and the Settings template otherwise', async () => {
+  await check('G1w a WhatsApp-only person gets no setup nudge at all (WhatsApp-quiet spec): nothing sent in or out of their window, no attempt marked, no Google track start written, one log line with the count left out; a Telegram person in the same run still gets theirs', async () => {
     for (const open of [true, false]) {
       seed();
       sent.length = 0;
-      userRow(6).location = 'Tel Aviv';
-      userRow(6).googleNudgeStartedAt = days(-4);
+      for (const id of [1, 2, 3, 4, 6]) userRow(id).location = 'Tel Aviv';
+      // Tami (Google token, no choices) and Dalit (no place, signed up days ago) are on WhatsApp alone; Omri (reconnect) is on Telegram
+      userRow(6).googleNudgeStartedAt = null;
       Object.assign(userRow(6), { telegramId: null, whatsappPhone: '+15550000066', messagingPlatform: 'whatsapp' });
-      if (open) redisStore.set('wa:window:6', String(Date.now() + 23 * 60 * 60 * 1000));
-      const { handleSetupReminders } = await load('src/cron/handlers.ts');
-      await handleSetupReminders();
-      const to = sent.filter(s => s.chatId === '+15550000066');
-      if (open) assert(to.length === 1 && !to[0].options?.whatsappTemplate && to[0].options?.whatsappButtons?.[0]?.id === 'settings' && String(to[0].text).length > 0, `open ${show(to)}`);
-      else assert(to.length === 1 && to[0].options?.whatsappTemplate?.buttonPayload === 'settings', `closed ${show(to)}`);
+      table('user').push(baseUser({ id: 8, name: 'Dalit', telegramId: null, whatsappBsuid: 'BSUID-8', messagingPlatform: 'whatsapp', location: '', createdAt: days(-6) }));
+      userRow(5).googleNudgeStartedAt = days(-2);
+      if (open) { redisStore.set('wa:window:6', String(Date.now() + 23 * 60 * 60 * 1000)); redisStore.set('wa:window:8', String(Date.now() + 23 * 60 * 60 * 1000)); }
+      const lines: string[] = [];
+      const realLog = console.log;
+      console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+      try {
+        const { handleSetupReminders } = await load('src/cron/handlers.ts');
+        await handleSetupReminders();
+      } finally {
+        console.log = realLog;
+      }
+      const wa = sent.filter(s => s.chatId === '+15550000066' || s.chatId === 'BSUID-8');
+      assert(wa.length === 0, `window ${open}: WhatsApp sends ${show(wa)}`);
+      assert(![...redisStore.keys()].some(k => /^setup:reminder:(6|8):/.test(k)), `an attempt was marked: ${[...redisStore.keys()]}`);
+      assert(userRow(6).googleNudgeStartedAt === null, `the Google track start was written: ${show(userRow(6).googleNudgeStartedAt)}`);
+      const left = lines.filter(l => l.startsWith('[Setup Reminders] left out '));
+      assert(left.length === 1 && left[0].startsWith('[Setup Reminders] left out 2 WhatsApp-only'), `the log line: ${show(left)}`);
+      assert(!lines.some(l => l.includes('+15550000066') || l.includes('BSUID-8')), 'a WhatsApp address in a log line');
+      assert(sent.filter(s => String(s.chatId) === '5550005').length === 1, `Omri on Telegram: ${show(sent)}`);
     }
   });
 
@@ -887,10 +902,13 @@ async function main() {
     redisStore.set('setup:start:5:reconnect', String(days(-20).getTime()));
     redisStore.set('setup:reminder:5:reconnect:0', '1');
     redisStore.set('setup:start:5:calendars', String(days(-20).getTime()));
+    // The summary's WhatsApp reconnect notice went out for the outage (once per outage): a token saved, with no grant too, ends it
+    userRow(5).googleReconnectWaNotifiedAt = days(-3);
     const { commitGoogleToken } = await load('src/services/google-connect.ts');
     await commitGoogleToken(5, 'google-rt-again');
     assert(![...redisStore.keys()].some(k => /^setup:(start|reminder):5:(reconnect|calendars)/.test(k)), `keys ${[...redisStore.keys()]}`);
     assert(userRow(5).googleNudgeStartedAt === null, `the start ${show(userRow(5).googleNudgeStartedAt)}`);
+    assert(userRow(5).googleReconnectWaNotifiedAt === null, `the once-per-outage mark ${show(userRow(5).googleReconnectWaNotifiedAt)}`);
   });
 
   await check('G4 the location nudge goes to every user without one, a Google user without a token too', async () => {
@@ -1019,6 +1037,26 @@ async function main() {
     eq([await send(6, 'oauth'), await send(6, 'calendars'), await send(5, 'reconnect')], [400, 200, 200], 'statuses');
     const omri = sent.find(s => String(s.chatId) === '5550005');
     assert(String(omri?.options?.replyMarkup?.inline_keyboard?.[0]?.[0]?.web_app?.url).includes('/refresh-token'), show(omri));
+  });
+
+  await check('H5w admin send-reminder refuses a WhatsApp-only account with the reason and sends nothing (WhatsApp-quiet spec); a Telegram account on both apps still gets it on Telegram only', async () => {
+    seed();
+    Object.assign(userRow(6), { telegramId: null, whatsappPhone: '+15550000066', messagingPlatform: 'whatsapp' });
+    table('user').push(baseUser({ id: 9, name: 'Bsuid', telegramId: null, whatsappBsuid: 'BSUID-9', messagingPlatform: 'whatsapp' }));
+    Object.assign(userRow(5), { whatsappPhone: '+15550000055', messagingPlatform: 'all' });
+    const { POST } = await load('app/api/admin/send-reminder/route.ts');
+    const { NextRequest } = await import('next/server');
+    const send = async (user_id: number, reminder_type: string) => {
+      const res = await POST(new NextRequest('https://famcal.test/api/admin/send-reminder', { method: 'POST', body: JSON.stringify({ initData: 'x', user_id, reminder_type }) }));
+      return { status: res.status, body: await res.json() as Row };
+    };
+    const phone = await send(6, 'calendars');
+    const bsuid = await send(9, 'location');
+    eq([phone.status, bsuid.status], [409, 409], 'statuses');
+    assert(/WhatsApp-only/.test(String(phone.body.error)) && /Telegram/.test(String(phone.body.error)), `the reason: ${show(phone.body)}`);
+    assert(sent.length === 0, `sent ${show(sent)}`);
+    const both = await send(5, 'reconnect');
+    assert(both.status === 200 && (sent.length as number) === 1 && String(sent[0].chatId) === '5550005', `on both apps: ${show(both)} ${show(sent)}`);
   });
 
   await check('H6 the daily run\'s reminder-cache sync takes a Google user without a token (FamCal alerts), beside the Google and FamCal users', async () => {

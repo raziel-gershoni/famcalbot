@@ -1,6 +1,8 @@
 /**
  * Admin Reset Setup Reminders API
- * POST: Clear all setup reminder tracking for a user so they get reminded again
+ * POST: Clear all setup reminder tracking for a user so they get reminded again. It sends nothing itself; the setup
+ * nudges the daily setup-reminders pass sends go out on Telegram only, so a WhatsApp-only account is not reminded again
+ * (docs/superpowers/specs/2026-12-22-whatsapp-quiet-design.md).
  */
 
 import { NextRequest, NextResponse } from 'next/server';

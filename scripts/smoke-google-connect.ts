@@ -1617,6 +1617,7 @@ async function main() {
     seed();
     googleAnswer = { refresh_token: 'google-rt-new', scope: `${BOTH_SCOPES} ${SYNC_SCOPE}`, access_token: 'at-1' };
     userRow(9).googleSyncNotifiedAt = new Date();
+    userRow(9).googleReconnectWaNotifiedAt = new Date();
     DB.googleSyncLink = [
       { id: 'l-tok', userId: 9, nativeCalendarId: 'cal-9', googleCalendarId: 'g1', enabled: true, state: 'token', dirtySeq: 0, pushedSeq: 0 },
       { id: 'l-new', userId: 9, nativeCalendarId: 'cal-9b', googleCalendarId: null, enabled: true, state: 'scopes', dirtySeq: 1, pushedSeq: 0 },
@@ -1633,6 +1634,7 @@ async function main() {
     assert(await savedToken(9) === 'google-rt-new', `token ${userRow(9).googleRefreshToken}; ${captured.join(' | ')}`);
     assert(show(userRow(9).googleScopes) === show([...BOTH_SCOPES.split(' '), SYNC_SCOPE]), `googleScopes ${show(userRow(9).googleScopes)}`);
     assert(userRow(9).googleSyncNotifiedAt === null, `googleSyncNotifiedAt ${show(userRow(9).googleSyncNotifiedAt)}`);
+    assert(userRow(9).googleReconnectWaNotifiedAt === null, `googleReconnectWaNotifiedAt ${show(userRow(9).googleReconnectWaNotifiedAt)}`);
     const state = Object.fromEntries(DB.googleSyncLink.map(l => [l.id, l.state]));
     assert(show(state) === show({ 'l-tok': 'ok', 'l-new': 'creating', 'l-gone': 'gone', 'l-noa': 'token' }), `states ${show(state)}`);
     assert(DB.googleSyncItem.find(i => i.id === 'i1')?.nextAttemptAt === null, `i1 ${show(DB.googleSyncItem[0])}`);

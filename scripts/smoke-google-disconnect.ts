@@ -312,7 +312,7 @@ function userRow(id: number, o: Row = {}): Row {
     location: 'Tel Aviv', culture: 'default', messagingPlatform: 'telegram', isAdmin: false, suspendedAt: null, unreachableSince: null,
     googleRefreshToken: enc(TOKEN), calendarAssignments: [{ calendarId: 'primary', labels: ['primary'], name: 'Me', color: '#039BE5' }],
     calendarSource: 'NATIVE', googleScopes: ['calendar.readonly', 'calendar.events', 'https://www.googleapis.com/auth/calendar.app.created'],
-    googleSyncNotifiedAt: new Date('2026-10-01T00:00:00Z'), remindersEnabled: true, defaultReminderMinutes: 15, pickupRemindersEnabled: true,
+    googleSyncNotifiedAt: new Date('2026-10-01T00:00:00Z'), googleReconnectWaNotifiedAt: new Date('2026-10-02T00:00:00Z'), remindersEnabled: true, defaultReminderMinutes: 15, pickupRemindersEnabled: true,
     pairingId: null, globalRules: [], textSummaryEnabled: true, voiceSummaryEnabled: false, voiceInputEnabled: false, weatherEnabled: true,
     includeLookaheadInTomorrow: false, lookaheadAlways7Days: false,
     createdAt: new Date('2026-09-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'), ...o,
@@ -589,7 +589,7 @@ async function main() {
     seed();
     await run(true);
     const u = row('user', ME)!;
-    assert(u.googleRefreshToken === '' && show(u.googleScopes) === '[]' && u.calendarAssignments === null && u.googleSyncNotifiedAt === null, `user ${show(u)}`);
+    assert(u.googleRefreshToken === '' && show(u.googleScopes) === '[]' && u.calendarAssignments === null && u.googleSyncNotifiedAt === null && u.googleReconnectWaNotifiedAt === null, `user ${show(u)}`);
     assert(!T('googleSyncLink').some((l) => l.userId === ME) && !T('googleSyncItem').some((i) => i.linkId === 'L1' || i.linkId === 'L2'), `links ${show(T('googleSyncLink'))}`);
     assert(!T('oAuthState').some((s) => String(s.userId) === String(ME)), 'the user\'s OAuth state is still there');
   });

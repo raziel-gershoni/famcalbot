@@ -295,7 +295,7 @@ const NOT_PAUSED: Record<string, string> = {
   'src/services/calendar-questions/answer.ts': 'the answer to the person\'s own question about their calendar (typed or in a voice note), and the Pro line in reply to their own text',
   'src/services/webhook-handlers.ts': 'the answer to what the person sent the bot',
   'src/services/whatsapp-onboarding.ts': 'the answer to what the person sent the bot on WhatsApp',
-  'src/services/whatsapp-settings-link.ts': 'the WhatsApp settings link and its notice: the answer to a tap on Settings, and a notice whose scheduled callers (the setup nudge, the copy-to-Google reconnect message) ask the pause first, while the pairing notice answers the partner\'s own accept',
+  'src/services/whatsapp-settings-link.ts': 'the WhatsApp settings link and its notice: the answer to a tap on Settings, and a notice whose scheduled caller (the copy-to-Google reconnect message) asks the pause first, while the pairing notice answers the partner\'s own accept',
   'src/services/native-reminders/actions.ts': 'the quiet note to the partner after a person marks a reminder done (their own action, sent without a sound)',
   'src/services/partner-notes/send.ts': 'the note to the partner that the writer added, moved or removed something in their calendar (the writer\'s own action, partner calendar notes spec)',
   'src/services/native-reminders/typed-route.ts': 'the answer to a reminder the person typed',

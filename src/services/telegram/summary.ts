@@ -463,7 +463,7 @@ export interface SummaryBatchResult {
 
 /**
  * The token text, or the missing-permissions text for 'scopes', with the refresh button
- * (Telegram), or the reconnect template (WhatsApp),
+ * (Telegram), or the reconnect template (WhatsApp, once per outage),
  * and an admin warning: after a scheduled summary that failed on a dead token, or one that
  * went out with FamCal's events while Google needs reconnecting ("Google as a connection"
  * spec §4 Summaries). A failed send is logged and reported; it never fails the batch.
@@ -487,12 +487,30 @@ async function sendReconnectNotice(user: UserConfig, platform: DeliveryPlatform,
         }
       });
     }
-    if ((platform === 'whatsapp' || platform === 'all') && getWhatsAppChatId(user)) {
-      const waChatId = getWhatsAppChatId(user)!;
-      const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
-      const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
-      const template = buildWhatsAppTemplate(user.language || 'en');
-      await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
+    // WhatsApp hears once per outage: a person who blocks or reports the business number lowers its quality rating
+    // (User.googleReconnectWaNotifiedAt, set after the send below, cleared by every write that saves a Google token).
+    // The mark is read from the row the pass already loaded. It is set only when the send went out: a failure above or
+    // here leaves it unset, so the next pass tries again.
+    const waChatId = (platform === 'whatsapp' || platform === 'all') ? getWhatsAppChatId(user) : null;
+    if (waChatId) {
+      if (user.googleReconnectWaNotifiedAt) {
+        console.log(`[Summary] user ${user.id}: Google reconnect notice already sent on WhatsApp for this outage; not sent again`);
+      } else {
+        const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
+        const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
+        const template = buildWhatsAppTemplate(user.language || 'en');
+        await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
+        const at = new Date();
+        // This run's copy of the row too: the same user's retry in this run sends nothing more
+        user.googleReconnectWaNotifiedAt = at;
+        try {
+          const { markReconnectNoticeSentOnWhatsApp } = await import('../google-reconnect-mark');
+          await markReconnectNoticeSentOnWhatsApp(user.id, at);
+        } catch (markError) {
+          console.error(`Failed to mark the WhatsApp reconnect notice sent for user ${user.id}:`, markError);
+          captureError(markError, 'summary-reconnect-mark', { user_id: user.id }, 'warning');
+        }
+      }
     }
   } catch (msgError) {
     console.error(`Failed to send token expired message to user ${user.id}:`, msgError);

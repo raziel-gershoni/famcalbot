@@ -73,6 +73,7 @@ model User {
   calendarAssignments  Json? // GOOGLE only — Array of CalendarAssignment: {calendarId, labels[], name, color, personName?, personEnglishName?, personGender?, rules?[]}
   googleScopes         String[]       @default([]) // The Google scopes granted, written when a token is committed; empty = calendar.app.created not granted
   googleSyncNotifiedAt DateTime? // The copy-to-Google reconnect message went out for the current outage (once per outage)
+  googleReconnectWaNotifiedAt DateTime? // The summary's Google reconnect notice went out on WhatsApp for the current outage (once per outage, WhatsApp only; Telegram's goes every pass); cleared by every write that saves a Google token
   googleNudgeStartedAt DateTime? // The Google setup nudges' start: when the 07:00 run first saw the Google state (setup-tracks.ts); null = none started
 
   // Web sign-in on famcal.bot (spec 2026-11-02-web-sign-in §2.13, §2.17)

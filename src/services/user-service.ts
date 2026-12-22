@@ -154,6 +154,8 @@ export async function updateUser(telegramId: number | bigint, data: Partial<Pris
   const encryptedData = { ...data };
   if (data.googleRefreshToken) {
     encryptedData.googleRefreshToken = encrypt(data.googleRefreshToken);
+    // A new token ends the outage the WhatsApp reconnect notice was sent for (once per outage)
+    encryptedData.googleReconnectWaNotifiedAt = null;
   }
 
   // Remove immutable fields that shouldn't be in update
@@ -178,6 +180,8 @@ export async function updateGoogleRefreshToken(
     where: { telegramId: BigInt(telegramId) },
     data: {
       googleRefreshToken: encrypt(refreshToken),
+      // A new token ends the outage the WhatsApp reconnect notice was sent for (once per outage)
+      googleReconnectWaNotifiedAt: null,
       updatedAt: new Date()
     }
   });
@@ -359,6 +363,8 @@ export async function updateUserById(id: number, data: Partial<PrismaUser>): Pro
   const encryptedData = { ...data };
   if (data.googleRefreshToken) {
     encryptedData.googleRefreshToken = encrypt(data.googleRefreshToken);
+    // A new token ends the outage the WhatsApp reconnect notice was sent for (once per outage)
+    encryptedData.googleReconnectWaNotifiedAt = null;
   }
 
   const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...updateData } = encryptedData;

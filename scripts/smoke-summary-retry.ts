@@ -99,6 +99,11 @@ let voices: { name: string; text: string }[] = [];
 let prompts: { name: string; prompt: string }[] = [];
 let captured: { context: string; severity: string; message: string }[] = [];
 let tokensCleared: number[] = [];
+/** What went to WhatsApp: the chat, and the template's name when it was one (famcal_notify_<lang>: the reconnect notice). */
+type WaSent = { chatId: string; template?: string; buttonPayload?: string };
+let waSent: WaSent[] = [];
+/** Every write to a User row, as the code made it. */
+let userWrites: { id: number; data: Record<string, unknown> }[] = [];
 /** The batch's own "[Batch Summary] … done:" log lines. */
 let batchLines: string[] = [];
 /** The "[pause] skipped ..." lines the batch logged. */
@@ -133,7 +138,15 @@ const LIOR = google(16, 'Lior', { preferredEveningHour: 23 });
 const ZOE = person(17, 'Zoe', { calendarSource: 'NATIVE', googleRefreshToken: 'refresh-token', calendarAssignments: [cal('zoe@gmail.com', 'Zoe G')] });
 /** The Shabbat and Yom Tov pause is on for her, in Jerusalem (Sephardi): Shabbat runs from Friday 17:50 to Saturday 18:39, 2026-10-16/17. */
 const PIA = google(18, 'Pia', { pauseOnShabbat: true, zmanimCommunity: 'sephardi', latitude: 31.778, longitude: 35.235, elevationM: 754 });
-const EVERYONE = [NOA, YAEL, DANA, OMER, ITAI, LIOR, ZOE, PIA];
+/**
+ * On Telegram and WhatsApp both ('all'), a FamCal user with Google (a dead token reaches her as the summary with a reconnect
+ * notice after it); Wendy is the same with Google alone (a dead token fails her read, and the notice answers the failure).
+ * Their WhatsApp notice goes out once per outage (User.googleReconnectWaNotifiedAt, WhatsApp-quiet spec); Telegram's every pass.
+ */
+const bothApps = { messagingPlatform: 'all', whatsappPhone: '972500000019', googleReconnectWaNotifiedAt: null as Date | null };
+const WANDA = person(19, 'Wanda', { calendarSource: 'NATIVE', googleRefreshToken: 'refresh-token', calendarAssignments: [cal('wanda@gmail.com', 'Wanda G')], ...bothApps });
+const WENDY = google(20, 'Wendy', { ...bothApps, whatsappPhone: '972500000020' });
+const EVERYONE = [NOA, YAEL, DANA, OMER, ITAI, LIOR, ZOE, PIA, WANDA, WENDY];
 const nameOf = (chatId: unknown) => EVERYONE.find(u => u.telegramId === Number(chatId))?.name ?? `chat ${String(chatId)}`;
 
 let batch: UserConfig[] = [];
@@ -242,6 +255,22 @@ const telegram = {
   sendTypingIndicator: async () => undefined,
 };
 
+/** WhatsApp's service: records each send. */
+const whatsapp = {
+  sendMessage: async (chatId: number | string, _text: string, options?: { whatsappTemplate?: { name: string; buttonPayload?: string } }) => {
+    waSent.push({ chatId: String(chatId), ...(options?.whatsappTemplate ? { template: options.whatsappTemplate.name, buttonPayload: options.whatsappTemplate.buttonPayload } : {}) });
+    log.push(`wa ${options?.whatsappTemplate?.name ?? 'text'}`);
+    return 'wamid';
+  },
+  updateMessage: async () => {},
+  deleteMessage: async () => {},
+  sendTypingIndicator: async () => undefined,
+  sendVoice: async () => {},
+};
+
+/** A WhatsApp send that fails (the Cloud API refused the template). */
+let whatsappFails = false;
+
 /** The AI answers with blank text (an empty summary). */
 let blankSummary = false;
 
@@ -278,6 +307,7 @@ const stubs: Record<string, object> = {
     getAllUsers: async () => batch,
     getUserByIdentifier: async () => null,
     getWhatsAppChatId: (u: UserConfig) => u.whatsappPhone || u.whatsappBsuid || null,
+    whatsAppAddressKind: () => 'phone',
     clearGoogleRefreshToken: async (telegramId: bigint) => {
       tokensCleared.push(Number(telegramId));
     },
@@ -295,8 +325,13 @@ const stubs: Record<string, object> = {
   [`${SRC}/services/messaging/index.ts`]: {
     MessagingPlatform: { TELEGRAM: 'telegram', WHATSAPP: 'whatsapp' },
     MessageFormat: { HTML: 'html', MARKDOWN: 'markdown', PLAIN: 'plain' },
-    getMessagingService: () => {
-      throw new Error('no WhatsApp user in this smoke');
+    getMessagingService: (platform: string) => {
+      if (platform !== 'whatsapp') throw new Error('no other platform in this smoke');
+      // Only the reconnect notice's template (famcal_notify, no button) fails when asked to: the summary's own sends go on
+      return whatsappFails ? { ...whatsapp, sendMessage: async (chatId: string, text: string, options?: { whatsappTemplate?: { name: string; buttonPayload?: string } }) => {
+        if (options?.whatsappTemplate?.name.startsWith('famcal_notify') && !options.whatsappTemplate.buttonPayload) throw new Error('WhatsApp refused the send');
+        return whatsapp.sendMessage(chatId, text, options);
+      } } : whatsapp;
     },
   },
   [`${SRC}/services/telegram/voice.ts`]: {
@@ -318,6 +353,13 @@ const stubs: Record<string, object> = {
       adminSettings: { findUnique: async () => ({ remindersEnabled: false }) },
       // The daily handler's housekeeping: the reminder users, and the OAuth clean-up at 04:00 UTC.
       user: {
+        update: async ({ where, data }: { where: { id: number }; data: Record<string, unknown> }) => {
+          userWrites.push({ id: where.id, data });
+          // The row a later pass loads: what getAllUsers hands out is these objects
+          const row = EVERYONE.find(u => u.id === where.id);
+          if (row) Object.assign(row, data);
+          return row;
+        },
         findMany: async () => {
           log.push('housekeeping: reminder users');
           return [NOA, DANA].map(u => ({
@@ -420,6 +462,8 @@ function reset(users: UserConfig[], userPlans: [UserConfig, Outcome[]][], startA
   prompts = [];
   captured = [];
   tokensCleared = [];
+  waSent = [];
+  userWrites = [];
   batchLines = [];
   pauseLines = [];
   onSleep = () => {};
@@ -816,6 +860,67 @@ async function main() {
     assert(promptsOf('Zoe').length === 1 && promptsOf('Zoe')[0].includes('Dentist (Zoe)'), 'the FamCal event is not in the outage prompt');
     assert(textOf('Zoe').length === 1 && textOf('Zoe')[0].includes(OUTAGE_EN), `texts ${JSON.stringify(textOf('Zoe'))}`);
     assert(log.includes('mark Zoe daily 2026-10-16'), 'not marked sent');
+  });
+
+  // ---- WhatsApp stays quiet: the reconnect notice goes out on WhatsApp once per outage (spec 2026-12-22) ----
+
+  /** The reconnect notice's WhatsApp sends: the Utility template with no button (the summary's own templates carry one). */
+  const waNotices = () => waSent.filter(w => w.template?.startsWith('famcal_notify') && !w.buttonPayload).length;
+  /** Telegram's reconnect notices: the message with the refresh button. */
+  const tgNotices = (name: string) => sent.filter(s => s.name === name && s.button?.includes('/refresh-token')).length;
+  /** Writes of the once-per-outage mark. */
+  const marksWritten = () => userWrites.filter(w => 'googleReconnectWaNotifiedAt' in w.data);
+  const pass = async (users: UserConfig[], plan: [UserConfig, Outcome[]][]) => {
+    reset(users, plan);
+    await summary.sendDailySummaryToAll({ filterByHour: true });
+  };
+
+  await check('reconnect notice, a summary that kept FamCal while Google needs reconnecting: WhatsApp hears once per outage (Telegram every pass), a token saved ends the outage, and the next one is told again', async () => {
+    WANDA.googleReconnectWaNotifiedAt = null;
+    await pass([WANDA], [[WANDA, ['token']]]);
+    assert(tgNotices('Wanda') === 1 && waNotices() === 1, `first pass: Telegram ${tgNotices('Wanda')}, WhatsApp ${waNotices()}`);
+    assert(marksWritten().length === 1 && marksWritten()[0].id === 19 && marksWritten()[0].data.googleReconnectWaNotifiedAt instanceof Date, `the mark: ${JSON.stringify(userWrites)}`);
+    // The second failing pass: the person's row now holds the mark
+    await pass([WANDA], [[WANDA, ['token']]]);
+    assert(tgNotices('Wanda') === 1, `second pass, Telegram ${tgNotices('Wanda')} (it goes every pass)`);
+    assert(waNotices() === 0 && userWrites.length === 0, `second pass: WhatsApp ${waNotices()}, writes ${JSON.stringify(userWrites)}`);
+    assert(!reported().some(r => r.includes('summary-token-expired-notify')), `second pass reported ${JSON.stringify(reported())}`);
+    // A new token is saved (every such write clears the mark), and Google breaks again
+    WANDA.googleReconnectWaNotifiedAt = null;
+    await pass([WANDA], [[WANDA, ['scopes']]]);
+    assert(tgNotices('Wanda') === 1 && waNotices() === 1 && marksWritten().length === 1, `after a token save: Telegram ${tgNotices('Wanda')}, WhatsApp ${waNotices()}, writes ${JSON.stringify(userWrites)}`);
+    WANDA.googleReconnectWaNotifiedAt = null;
+  });
+
+  await check('reconnect notice, a read that fails on a dead token (the failure path): WhatsApp hears once per outage too, Telegram every pass', async () => {
+    WENDY.googleReconnectWaNotifiedAt = null;
+    await pass([WENDY], [[WENDY, ['token']]]);
+    assert(tgNotices('Wendy') === 1 && waNotices() === 1 && marksWritten().length === 1, `first: Telegram ${tgNotices('Wendy')}, WhatsApp ${waNotices()}, writes ${JSON.stringify(userWrites)}`);
+    await pass([WENDY], [[WENDY, ['token']]]);
+    assert(tgNotices('Wendy') === 1 && waNotices() === 0 && userWrites.length === 0, `second: Telegram ${tgNotices('Wendy')}, WhatsApp ${waNotices()}, writes ${JSON.stringify(userWrites)}`);
+    WENDY.googleReconnectWaNotifiedAt = null;
+  });
+
+  await check('reconnect notice, the WhatsApp send fails: no mark is set, so the next pass tries again; Telegram\'s notice still went out and the failure is reported', async () => {
+    WANDA.googleReconnectWaNotifiedAt = null;
+    whatsappFails = true;
+    try {
+      await pass([WANDA], [[WANDA, ['token']]]);
+      assert(tgNotices('Wanda') === 1 && waNotices() === 0 && userWrites.length === 0, `failed send: Telegram ${tgNotices('Wanda')}, WhatsApp ${waNotices()}, writes ${JSON.stringify(userWrites)}`);
+      assert(reported().some(r => r.includes('summary-token-expired-notify')), `reported ${JSON.stringify(reported())}`);
+    } finally {
+      whatsappFails = false;
+    }
+    await pass([WANDA], [[WANDA, ['token']]]);
+    assert(waNotices() === 1 && marksWritten().length === 1, `next pass: WhatsApp ${waNotices()}, writes ${JSON.stringify(userWrites)}`);
+    WANDA.googleReconnectWaNotifiedAt = null;
+  });
+
+  await check('reconnect notice, a Telegram-only person: the notice goes out every pass and no mark is ever written; no WhatsApp send', async () => {
+    for (let i = 0; i < 2; i++) {
+      await pass([OMER], [[OMER, ['token']]]);
+      assert(tgNotices('Omer') === 1 && waSent.length === 0 && userWrites.length === 0, `pass ${i + 1}: Telegram ${tgNotices('Omer')}, WhatsApp ${waSent.length}, writes ${JSON.stringify(userWrites)}`);
+    }
   });
 
   // ---- The Shabbat and Yom Tov pause: the scheduled summaries, text and voice ----

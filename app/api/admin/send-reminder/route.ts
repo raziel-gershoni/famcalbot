@@ -1,6 +1,9 @@
 /**
  * Admin Send Reminder API
- * POST: Send a registration reminder to a specific user
+ * POST: Send a registration reminder to a specific user, on Telegram. A WhatsApp-only account is refused (409): a person
+ * who blocks or reports the business number lowers its quality rating and there is no spare number, so setup reminders
+ * never go out on WhatsApp (docs/superpowers/specs/2026-12-22-whatsapp-quiet-design.md). The panel shows that reason in
+ * place of the button (profile Setup section).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -116,35 +119,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // WhatsApp and no Telegram: nothing is sent, and the reason says so
+    if (!user.telegramId) {
+      console.log(`[send-reminder] Admin ${auth.adminId} asked for a ${reminder_type} reminder for user ${user_id}: refused, WhatsApp-only account`);
+      return NextResponse.json(
+        { error: 'WhatsApp-only account: setup reminders go out on Telegram only, so nothing was sent' },
+        { status: 409 }
+      );
+    }
+
     const locale = user.language || 'en';
     const messages = await getBotMessages(locale);
     const reminderContent = getReminderContent(messages, reminder_type, locale, Number(user.telegramId));
     const messageText = `${reminderContent.title}\n\n${reminderContent.body}`;
 
-    // Send via Telegram if available
-    if (user.telegramId) {
-      const messagingService = getMessagingService();
-      await messagingService.sendMessage(
-        Number(user.telegramId),
-        messageText,
-        {
-          format: MessageFormat.HTML,
-          replyMarkup: {
-            inline_keyboard: [
-              [{ text: reminderContent.button, web_app: { url: reminderContent.url } }]
-            ]
-          }
+    const messagingService = getMessagingService();
+    await messagingService.sendMessage(
+      Number(user.telegramId),
+      messageText,
+      {
+        format: MessageFormat.HTML,
+        replyMarkup: {
+          inline_keyboard: [
+            [{ text: reminderContent.button, web_app: { url: reminderContent.url } }]
+          ]
         }
-      );
-    }
+      }
+    );
 
-    // Send via WhatsApp if TG not available: the message with a Settings button while the window is open, else the template
-    if (waChatId && !user.telegramId) {
-      const { sendWhatsAppSettingsNotice } = await import('@/src/services/whatsapp-settings-link');
-      await sendWhatsAppSettingsNotice({ id: user.id, language: locale }, waChatId, messageText);
-    }
-
-    console.log(`[send-reminder] Admin ${auth.adminId} sent ${reminder_type} reminder to user ${user_id} via ${user.telegramId ? 'TG' : 'WA'}`);
+    console.log(`[send-reminder] Admin ${auth.adminId} sent ${reminder_type} reminder to user ${user_id} via TG`);
 
     return NextResponse.json({
       success: true,

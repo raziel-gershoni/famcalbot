@@ -2111,6 +2111,29 @@ async function main() {
     }
   });
 
+  await check('U12w a person with no Telegram (WhatsApp-only) has no send-reminder row: the reason stands in its place, in all three languages, and the sheet cannot be opened (WhatsApp-quiet spec); with a Telegram chat the row is there', async () => {
+    for (const lang of ['en', 'he', 'ru'] as const) {
+      for (const chat of [false, true]) {
+        reset();
+        const o = open(lang, propsOf(lang), { version: '7.7' });
+        try {
+          if (!chat) Object.assign(scenario.people.get(TRIAL) as Row, { telegramId: null, whatsappPhone: '+972501230023', messagingPlatform: 'whatsapp', remindable: false });
+          await openPerson(o, lang, 0);
+          const send = btn(o.m, word(lang, 'profile.setup.send'));
+          if (chat) {
+            assert(!!send && !page(o.m).includes(word(lang, 'profile.setup.noTelegram')), `${lang}: with Telegram the send row is there and the reason is not`);
+          } else {
+            assert(!send, `${lang}: a WhatsApp-only person still has the send row`);
+            assert(page(o.m).includes(word(lang, 'profile.setup.noTelegram')), `${lang}: the reason is not on the page`);
+            assert(dialogs(o.m).length === 0, `${lang}: a sheet is open`);
+          }
+        } finally {
+          close(o);
+        }
+      }
+    }
+  });
+
   await check('U13 a view opens at the top and Back puts the view it returns to where it was left: Users at the row that was opened, the Overview where it was, also after a delete that returns to Users; the offset is the document\'s', async () => {
     const scrolled: number[] = [];
     fakeWindow.scrollTo = (_x: number, y: number) => void scrolled.push(y);

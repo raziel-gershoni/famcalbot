@@ -1674,17 +1674,22 @@ async function main() {
     googleW();
     userRow(W).googleScopes = [...READ_SCOPES, SYNC_SCOPE];
     userRow(T).googleScopes = [];
+    // T was told on WhatsApp of an outage of an earlier Google connection (once per outage): the token it takes ends it
+    userRow(T).googleReconnectWaNotifiedAt = new Date('2026-12-01T00:00:00Z');
     let result = await link();
     assert(result.success === true && !result.reconnectGoogle, `result ${show(result)}; captured ${show(captured)}`);
+    assert(userRow(T).googleReconnectWaNotifiedAt === null, `the once-per-outage mark stayed on T: ${show(userRow(T).googleReconnectWaNotifiedAt)}`);
     assert(userRow(T).googleRefreshToken === TOKENS.w && show(userRow(T).googleScopes) === show([...READ_SCOPES, SYNC_SCOPE]),
       `T took W's token with scopes ${show(userRow(T).googleScopes)}`);
 
     seed();
     googleW();
     userRow(W).googleScopes = [...READ_SCOPES, SYNC_SCOPE];
-    Object.assign(userRow(T), { googleRefreshToken: TOKENS.t, googleScopes: READ_SCOPES });
+    const toldAt = new Date('2026-12-01T00:00:00Z');
+    Object.assign(userRow(T), { googleRefreshToken: TOKENS.t, googleScopes: READ_SCOPES, googleReconnectWaNotifiedAt: toldAt });
     result = await link();
     assert(result.success === true && result.reconnectGoogle === true, `result ${show(result)}; captured ${show(captured)}`);
+    assert(userRow(T).googleReconnectWaNotifiedAt?.getTime() === toldAt.getTime(), `T kept its token, so its outage mark stays: ${show(userRow(T).googleReconnectWaNotifiedAt)}`);
     assert(userRow(T).googleRefreshToken === TOKENS.t && show(userRow(T).googleScopes) === show(READ_SCOPES), `T kept its token with scopes ${show(userRow(T).googleScopes)}`);
   });
 

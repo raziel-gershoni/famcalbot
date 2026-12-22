@@ -465,6 +465,11 @@ export async function handleGoogleSync(): Promise<void> {
  * anyone without one (from signup), and the Google nudges by the user's Google state at
  * any account age (choose calendars; reconnect a cleared token). Connecting Google is
  * optional, so nobody is asked to. Days and starts come from setup-tracks.ts.
+ *
+ * Telegram only (WhatsApp-quiet spec, docs/superpowers/specs/2026-12-22-whatsapp-quiet-design.md): a person who can
+ * block or report the business number lowers its quality rating, and there is no spare number, so an account with
+ * WhatsApp and no Telegram gets none of these nudges. Such a row is left out in the loops below, before the track's
+ * start is written or an attempt is marked, and the run logs how many it left out.
  */
 export async function handleSetupReminders(): Promise<CronResult> {
   const { buildUrl } = await import('../config/urls');
@@ -498,11 +503,13 @@ export async function handleSetupReminders(): Promise<CronResult> {
   }
 
   const results: ReminderResult[] = [];
+  // Accounts with WhatsApp and no Telegram, left out of this run (counted once each, whatever tracks they were in)
+  const leftOutWhatsAppOnly = new Set<number>();
   const { getMessagingService } = await import('../services/telegram');
   const { MessageFormat } = await import('../services/messaging/types');
   const tgService = getMessagingService();
 
-  // Helper: send setup reminder to correct platform
+  // Helper: send a setup reminder on Telegram
   async function sendSetupReminder(
     user: { id: number; telegramId: bigint | null; whatsappPhone: string | null; whatsappBsuid: string | null; language: string; name: string } & PauseUser,
     title: string, body: string, buttonText: string, url: string,
@@ -513,20 +520,13 @@ export async function handleSetupReminders(): Promise<CronResult> {
     if (await isPaused({ ...user, googleRefreshToken: undefined }, new Date(), `${type} setup nudge`)) return;
     const message = `${title}\n\n${body}`;
 
-    // Send to Telegram
-    if (user.telegramId) {
-      await tgService.sendMessage(Number(user.telegramId), message, {
-        format: MessageFormat.HTML,
-        replyMarkup: { inline_keyboard: [[{ text: buttonText, web_app: { url } }]] },
-      });
-    }
-
-    // WA-only users: the settings link while their WhatsApp window is open, else the Settings template
-    const waChatId = user.whatsappPhone || user.whatsappBsuid;
-    if (waChatId && !user.telegramId) {
-      const { sendWhatsAppSettingsNotice } = await import('../services/whatsapp-settings-link');
-      await sendWhatsAppSettingsNotice(user, waChatId, message);
-    }
+    // Telegram only: the loops leave a WhatsApp-only account out before they get here, and one that still did would
+    // be marked sent below with nothing sent.
+    if (!user.telegramId) throw new Error(`setup nudge for user ${user.id}: no Telegram chat`);
+    await tgService.sendMessage(Number(user.telegramId), message, {
+      format: MessageFormat.HTML,
+      replyMarkup: { inline_keyboard: [[{ text: buttonText, web_app: { url } }]] },
+    });
 
     // Mark this attempt as sent in Redis
     await redis.set(REDIS_KEYS.setupReminder(user.id, type, attempt), '1', { ex: ttlSeconds });
@@ -576,6 +576,11 @@ export async function handleSetupReminders(): Promise<CronResult> {
   for (const user of googleTrackUsers) {
     const track = tracks.googleTrackOf(googleStateOf(user));
     if (!track) continue;
+    // Before googleTrackStart, which writes the start on first sight
+    if (!user.telegramId) {
+      leftOutWhatsAppOnly.add(user.id);
+      continue;
+    }
     try {
       const start = await tracks.googleTrackStart(user);
       const attempt = tracks.dueGoogleAttempt(tracks.daysSince(start), track);
@@ -618,6 +623,10 @@ export async function handleSetupReminders(): Promise<CronResult> {
   });
 
   for (const user of needsLocationUsers) {
+    if (!user.telegramId) {
+      leftOutWhatsAppOnly.add(user.id);
+      continue;
+    }
     try {
       const daysSinceSignup = tracks.daysSince(getReminderStart(user));
       const attempt = tracks.dueAttempt(daysSinceSignup, SETUP_SCHEDULES.location);
@@ -642,6 +651,9 @@ export async function handleSetupReminders(): Promise<CronResult> {
   const failCount = results.filter(r => !r.success).length;
 
   console.log(`[Setup Reminders] Sent ${successCount} reminders (${failCount} failed)`);
+  if (leftOutWhatsAppOnly.size > 0) {
+    console.log(`[Setup Reminders] left out ${leftOutWhatsAppOnly.size} WhatsApp-only account(s): no setup nudges on WhatsApp`);
+  }
 
   if (successCount > 0) {
     try {

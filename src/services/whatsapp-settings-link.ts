@@ -1,9 +1,9 @@
 /**
  * The settings link on WhatsApp, in one place: the answer to a tap on a Settings button (the template's, or the reply
- * button of a notice), and a settings notice (a partner accepted the invite, Copy to Google needs reconnecting, the
- * setup nudge), which goes out as its own words with a Settings reply button while the person's 24-hour window is open
- * and as the Settings template otherwise (docs/superpowers/specs/2026-12-20-whatsapp-window-sending-design.md). Either
- * button makes the link at the tap: a sign-in link lasts minutes and works once. Its scheduled callers ask the pause first.
+ * button of a notice), and a settings notice (a partner accepted the invite, Copy to Google needs reconnecting), which
+ * goes out as its own words with a Settings reply button while the person's 24-hour window is open and as the Settings
+ * template otherwise (docs/superpowers/specs/2026-12-20-whatsapp-window-sending-design.md). Either button makes the link
+ * at the tap: a sign-in link lasts minutes and works once. Its scheduled callers ask the pause first.
  */
 
 import { getWhatsAppService } from './messaging/factory';

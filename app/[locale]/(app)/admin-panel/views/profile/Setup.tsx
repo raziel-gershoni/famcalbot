@@ -4,7 +4,8 @@
 // row per step (location; and, once they have touched Google, the calendars and the connection), each with whether it is done and how
 // many of its reminders were sent and are overdue, as a bar and as words. Under them: send a setup reminder (it sends a REAL message,
 // so it asks first and names the person, with the reminder to pick among the steps still open; with every step done there is nothing
-// to send), and reset the reminders (asks first).
+// to send; a person with no Telegram chat, WhatsApp-only, is sent none: setup reminders go out on Telegram only, so the reason
+// stands in place of the row), and reset the reminders (asks first).
 
 import { useState } from 'react';
 import { Check, Circle } from 'lucide-react';
@@ -95,7 +96,11 @@ export function Setup({ person, profile }: SectionProps) {
             </div>
           );
         })}
-        {offered.length > 0 ? (
+        {offered.length > 0 && person.telegramId === null ? (
+          <div className="ch-form-row">
+            <span className="ch-form-hint">{t('profile.setup.noTelegram')}</span>
+          </div>
+        ) : offered.length > 0 ? (
           <button type="button" className="ch-form-row ch-action-row" aria-haspopup="dialog" onClick={openSend}>
             <span className="ch-form-label">{t('profile.setup.send')}</span>
           </button>
