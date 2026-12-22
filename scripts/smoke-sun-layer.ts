@@ -7,7 +7,8 @@
 // - phases: by night it rests half under the horizon on the start side (its centre on it); after sunset it is at the end
 //   side, sinking by SUN_LOOK.night.sink of its reach by nightfall; the logo's drawing (16 rays, long and short, and the
 //   disc) day and night, the glow and the rays at SUN_LOOK's strength.
-// - small-band: under a 150 px header (the one-line headers) no sun, and the sky stays.
+// - one-line: the sun's place never hangs on the header's height (no size rule: the 150 px one hid it in every header
+//   with no weather and no zman lines, review 2026-12-22); the room check decides where it is drawn, and the sky stays.
 // - reduced-motion: the glide is a transform transition of about a second, none under prefers-reduced-motion.
 // - aria: the layer is aria-hidden and takes no taps; the server draws no sun.
 // - night-fit: by night (setting and resting) the sun is the logo's whole sun scaled to the room under the header's text
@@ -30,7 +31,9 @@
 //   (SUN_ROOM: the drawing's highest reach over its centre, from SUN_GEOMETRY, and the margin), the least room the fit
 //   draws the day sun's size in; it is the wrapper's own bottom padding, at every hour, in every layout with a sun, and
 //   taken back in the one-line headers (the same media queries HOME_SHELL_CSS makes them one line by); no other screen
-//   and no line of the header moves.
+//   and no line of the header moves. The room and the sun follow one rule (review 2026-12-22): in every layout (the
+//   viewports of tall and short phones upright and sideways, the narrow four-button header, tablets) the header keeps
+//   the room if and only if the sun may be drawn, and there is no sun before the header's height is published.
 // React must log no warning. No network, no DB, no Redis.
 //
 // Run with the fake env (no dotenv):
@@ -532,18 +535,18 @@ async function main() {
     assert(lum(rgbOf(SUN_DISC.night)) >= lum(rgbOf(SUN_DISC.day)) - 0.02 && SUN_LOOK.night.rayAlpha >= SUN_LOOK.day.rayAlpha, `the night sun is dimmed: disc ${SUN_DISC.night}, rays ${SUN_LOOK.night.rayAlpha}`);
   });
 
-  // ---- small-band ----
-  await check('small-band: in a header under 150 px (the one-line headers) the sun is not drawn and the sky stays: the arc box is the header less its top gap, a size container, and under 150 px less that gap its sun is display: none', async () => {
+  // ---- one-line ----
+  await check('one-line: the sun\'s place never hangs on the header\'s height (the room check decides where it is drawn: the layouts that keep SUN_ROOM); the arc box is the header less its top gap, and the sky stays with a sun or none', async () => {
     const gap = SUN_GEOMETRY.arcTop as number;
-    const min = SUN_GEOMETRY.minBand as number;
-    assert(min === 150, `the smallest header with a sun: ${min}`);
+    // The 150 px rule hid the sun in every header with no weather and no zman lines (an account with no saved place)
+    // after D2 gave it the room (review 2026-12-22): no size rule, no size container, no threshold left behind
+    assert(!('minBand' in SUN_GEOMETRY), `SUN_GEOMETRY still has a smallest header with a sun: ${show(SUN_GEOMETRY.minBand)}`);
+    assert(!/@container\b/.test(SUN_CSS), `the sun's sheet has a size rule: ${SUN_CSS.slice(SUN_CSS.indexOf('@container'), SUN_CSS.indexOf('@container') + 80)}`);
     const layer = rule(SUN_CSS, '.ch-sun-sky');
     assert(decl(layer, 'block-size') === 'var(--ch-sky-horizon, 100%)' && decl(layer, 'inset-block-start') === '0' && decl(layer, 'overflow') === 'hidden', `the layer is the band down to the horizon: ${layer}`);
     const arc = rule(SUN_CSS, '.ch-sun-arc');
-    assert(decl(arc, 'inset-block') === `calc(${SKY_TOP_INSETS} + ${gap}px) 0` && decl(arc, 'container-type') === 'size', `the arc box: ${arc}`);
+    assert(decl(arc, 'inset-block') === `calc(${SKY_TOP_INSETS} + ${gap}px) 0` && decl(arc, 'container-type') === undefined, `the arc box: ${arc}`);
     assert(decl(arc, 'inset-inline') === `calc(${TG_SIDE_INSET} + ${SUN_GEOMETRY.arcSide}px)`, `the arc's sides: ${decl(arc, 'inset-inline')}`);
-    const hide = rule(SUN_CSS, '.ch-sun', `@container (block-size < ${min - gap}px)`);
-    assert(decl(hide, 'display') === 'none', `under ${min - gap} px of arc: ${hide}`);
     // The horizon is the header's bottom: the insets and --ch-top-h, so the arc box is --ch-top-h less the gap
     assert(decl(rule(HOME_TOP_CSS, '.ch-home'), '--ch-sky-horizon') === `calc(${SKY_TOP_INSETS} + var(--ch-top-h, 0px))`, `the horizon: ${rule(HOME_TOP_CSS, '.ch-home')}`);
     // The sky stays: the band keeps its colours with a sun or none
@@ -1049,7 +1052,7 @@ async function main() {
   // the night glow over the centre, and the margin), the least room the fit draws the day sun's size in; it is the
   // wrapper's bottom padding, at every hour, in every layout with a sun, taken back in the one-line headers (the media
   // queries HOME_SHELL_CSS makes them one line by); no other screen and no line of the header moves.
-  await check('room: SUN_ROOM (the whole night sun and its margin) under the home header\'s last line, in every layout with a sun', () => {
+  await check('room: SUN_ROOM (the whole night sun and its margin) under the home header\'s last line, in every layout with a sun; a layout keeps the room if and only if it may draw the sun (the one-line headers have neither), and there is no sun before the header\'s height is published', () => {
     const { SUN_ROOM, fitNightSun } = sunModule as { SUN_ROOM: unknown; fitNightSun: (frame: Row, sun: { x: number; y: number }) => { scale: number } | null };
     assert(typeof SUN_ROOM === 'number', `SUN_ROOM is not exported from components/app-ui/SunLayer.tsx: ${show(SUN_ROOM)}`);
     // The drawing's reach over its centre (which rests on the horizon by night): the rays fade out at rayFade, the disc is
@@ -1091,13 +1094,33 @@ async function main() {
       assert(r.at === '' || r.at.startsWith('@media '), `a padding rule for the wrapper in ${r.at}`);
       for (const s of r.selectors) assert(/^\.ch-home-top(?:\.is-month)?$/.test(s), `the wrapper's padding hangs on more than the wrapper: ${s}`);
     }
-    /** The wrapper's bottom padding in a layout: the media queries that match, and the Month (is-month) or not. */
-    const roomIn = (media: readonly string[], month: boolean): string => {
+    /** A viewport (css px) and whether the home shows the Month there (the wrapper's is-month). */
+    type Layout = { w: number; h: number; month: boolean };
+    /** Whether one of the home's media queries (features joined by "and": a px min-/max- width or height, an orientation) holds. */
+    const mediaHolds = (query: string, vp: Layout): boolean =>
+      query.split(/\s+and\s+/).every((part) => {
+        const size = /^\((min|max)-(width|height):\s*([\d.]+)px\)$/.exec(part.trim());
+        if (size) {
+          const v = size[2] === 'width' ? vp.w : vp.h;
+          return size[1] === 'min' ? v >= Number(size[3]) : v <= Number(size[3]);
+        }
+        const turn = /^\(orientation:\s*(portrait|landscape)\)$/.exec(part.trim());
+        assert(turn, `a media feature the room check cannot read: ${part}`);
+        return (turn[1] === 'portrait') === vp.h >= vp.w;
+      });
+    /** Whether a rule's at-rule ('' at the top, or a @media) holds in the layout; nothing else may decide the room or the sun. */
+    const atHolds = (at: string, vp: Layout): boolean => {
+      if (at === '') return true;
+      assert(at.startsWith('@media '), `the room or the sun hangs on ${at}`);
+      return mediaHolds(at.slice('@media '.length), vp);
+    };
+    /** The wrapper's bottom padding in a layout: the media queries that hold, and the Month (is-month) or not. */
+    const roomIn = (vp: Layout): string => {
       let won: { spec: number; value: string } | null = null;
       for (const r of padded) {
-        if (r.at !== '' && !media.includes(r.at.slice('@media '.length))) continue;
+        if (!atHolds(r.at, vp)) continue;
         for (const s of r.selectors) {
-          if (s.includes('is-month') && !month) continue;
+          if (s.includes('is-month') && !vp.month) continue;
           const spec = (s.match(/\./g) ?? []).length;
           const value = decl(r.body, 'padding-block-end');
           assert(value !== undefined && !/(?:^|[;{\s])padding(?:-block|-bottom)?\s*:/.test(r.body), `the wrapper's padding other than padding-block-end: ${r.body}`);
@@ -1106,24 +1129,67 @@ async function main() {
       }
       return won?.value ?? '0';
     };
+    // Every rule that can hide the sun (a display on the sun, its arc or its layer), in any sheet of the home: each is
+    // display: none, at the top or in a @media (never a size: a full header's sun never depends on how tall it is), on the
+    // sun's own elements, scoped at most by the home's root, which it reads for the header's height being published
+    // (data-sky-head) and the Month (its wrapper is-month)
+    const SUN_PARTS = ['.ch-sun', '.ch-sun-arc', '.ch-sun-sky'];
+    const sunRules = Object.entries({ HOME_TOP_CSS, SUN_CSS, APP_SCREEN_CSS, HOME_SHELL_CSS, TABS_CSS, AGENDA_REGION_CSS, MONTH_VIEW_CSS }).flatMap(([name, css]) =>
+      rulesOf(css).flatMap((r) =>
+        decl(r.body, 'display') === undefined ? [] : r.selectors.filter((s) => SUN_PARTS.includes(s.split(/[\s>+~]+/).filter(Boolean).at(-1) ?? '')).map((s) => ({ name, at: r.at, s, body: r.body })),
+      ),
+    );
+    assert(sunRules.length > 0, 'no rule hides the sun anywhere');
+    /** Whether a rule's selector for the sun holds: its scope on the home's root, read for the height's mark and the Month. */
+    const scopeHolds = (selector: string, vp: Layout, skyHead: boolean): boolean => {
+      const part = SUN_PARTS.find((p) => selector.endsWith(p))!;
+      const scope = selector.slice(0, -part.length).trim();
+      if (scope === '') return true;
+      const m = /^\.ch-home((?::not\(\[data-sky-head\]\)|:has\(> \.ch-home-top(?:\.is-month)?\))*)$/.exec(scope);
+      assert(m, `the sun hangs on more than the home's root: ${selector}`);
+      return [...m[1].matchAll(/:(not|has)\(([^)]*)\)/g)].every(([, kind, arg]) => (kind === 'not' ? !skyHead : !arg.includes('is-month') || vp.month));
+    };
+    /** Whether the sun may be drawn in a layout (by night it is then the whole sun: the fit has the room). */
+    const sunIn = (vp: Layout, skyHead: boolean): boolean =>
+      !sunRules.some((r) => {
+        assert(decl(r.body, 'display') === 'none', `${r.name}: the sun's display is not none: ${r.s} { ${r.body.trim()} }`);
+        return atHolds(r.at, vp) && scopeHolds(r.s, vp, skyHead);
+      });
     const room = `${SUN_ROOM}px`;
-    const layouts: [string, string[], boolean, string][] = [
-      ['a tall phone upright, the Agenda', [], false, room],
-      ['a tall phone upright, the Month', [], true, room],
-      ['a short phone upright, the Agenda (the full header)', [SHORT_UPRIGHT_QUERY], false, room],
-      ['a short phone upright, the Month (the one-line header)', [SHORT_UPRIGHT_QUERY], true, '0'],
-      ['a phone held sideways, wide (one line)', [SHORT_QUERY, WIDE_QUERY], false, '0'],
-      ['a phone held sideways, wide, the Month (one line)', [SHORT_QUERY, WIDE_QUERY], true, '0'],
-      ['a small phone held sideways, not wide (one line)', [SHORT_QUERY], false, '0'],
-      ['a tablet held sideways, the Agenda', [WIDE_QUERY], false, room],
-      ['a tablet held sideways, the Month', [WIDE_QUERY], true, room],
+    const layouts: [string, Layout, string][] = [
+      ['a tall phone upright, the Agenda', { w: 390, h: 844, month: false }, room],
+      ['a tall phone upright, the Month', { w: 390, h: 844, month: true }, room],
+      ['a phone just over the short threshold, the Month (the full header)', { w: 393, h: 701, month: true }, room],
+      ['a short phone upright, the Agenda (the full header)', { w: 375, h: 667, month: false }, room],
+      ['a short phone upright, the Month (the one-line header)', { w: 375, h: 667, month: true }, '0'],
+      // The narrow header (four buttons on a row of their own under 348 px, owner 2026-12-08) is a full header: it keeps
+      // the room and has the sun, like every width (review 2026-12-22)
+      ['a narrow phone, the four-button header (340 px)', { w: 340, h: 844, month: false }, room],
+      ['a narrow phone, the four-button header (320 px), the Month', { w: 320, h: 844, month: true }, room],
+      ['a phone held sideways, wide (one line)', { w: 844, h: 390, month: false }, '0'],
+      ['a phone held sideways, wide, the Month (one line)', { w: 844, h: 390, month: true }, '0'],
+      ['a small phone held sideways, not wide (one line)', { w: 568, h: 320, month: false }, '0'],
+      // The wide layout keeps the room too: the fit reads no tab bar, and without the room the resting sun sat behind the
+      // selected tab's opaque pill and the setting one under the tab bar's track (review 2026-12-22)
+      ['a tablet held sideways, the Agenda', { w: 1024, h: 768, month: false }, room],
+      ['a tablet held sideways, the Month', { w: 1024, h: 768, month: true }, room],
+      ['a small tablet held sideways, the Month', { w: 800, h: 600, month: true }, room],
+      ['a tablet held upright', { w: 768, h: 1024, month: true }, room],
     ];
-    for (const [name, media, month, want] of layouts) {
-      const got = roomIn(media, month);
+    // The layouts above cover every media query the home's one-line headers use
+    assert(mediaHolds(SHORT_UPRIGHT_QUERY, layouts[4][1]) && mediaHolds(SHORT_QUERY, layouts[7][1]) && mediaHolds(WIDE_QUERY, layouts[7][1]) && !mediaHolds(WIDE_QUERY, layouts[9][1]) && !mediaHolds(SHORT_UPRIGHT_QUERY, layouts[2][1]), 'the layouts no longer cover the queries');
+    for (const [name, vp, want] of layouts) {
+      const got = roomIn(vp);
       assert(got === want, `${name}: the room under the header ${got}, want ${want}`);
+      // The room and the sun follow one rule (review 2026-12-22): a layout pays for the room if and only if it may draw the
+      // sun, so no header pays 36 px of list for an empty sky, and no sun is drawn without its room
+      const sun = sunIn(vp, true);
+      assert(sun === (got === room), `${name}: the room ${got} and the sun ${sun ? 'drawn' : 'hidden'}`);
+      // Before the header's height is published the band is the strip behind Telegram's buttons: no sun there
+      assert(!sunIn(vp, false), `${name}: a sun before the header's height is published`);
     }
-    // The one-line headers are where HOME_SHELL_CSS makes the header one line (.ch-head flex-wrap: nowrap, a sun's band
-    // under 150 px): the room is taken back in exactly those media queries, for exactly the wrapper they scope
+    // The one-line headers are where HOME_SHELL_CSS makes the header one line (.ch-head flex-wrap: nowrap): the room is
+    // taken back in exactly those media queries, for exactly the wrapper they scope (and the sun with it, above)
     const shell = rulesOf(HOME_SHELL_CSS);
     const oneLine = shell.filter((r) => r.at.startsWith('@media ') && decl(r.body, 'flex-wrap') === 'nowrap' && r.selectors.some((s) => /(?:^|\s)\.ch-head$/.test(s)));
     assert(show(oneLine.map((r) => r.at).sort()) === show([`@media ${SHORT_QUERY}`, `@media ${SHORT_UPRIGHT_QUERY}`].sort()), `the one-line headers: ${show(oneLine.map((r) => [r.at, r.selectors]))}`);

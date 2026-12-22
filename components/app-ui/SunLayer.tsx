@@ -11,16 +11,18 @@
 //   and bottom corner and moved by a transform: x of its width toward the end side (signed by the root's dir, so it rises
 //   on the right in Hebrew), y of its height up (down under the horizon). Sunrise is the start side's horizon, halfway
 //   the top of the arc, sunset the end side's horizon.
-// - The arc is a size container: under 150 px of header (the one-line headers: the short Month, a phone held sideways)
-//   there is no sun, and the sky stays.
+// - Where the sun is drawn is the home's call (HOME_TOP_CSS): in every layout whose header keeps SUN_ROOM under its last
+//   line, and nowhere else. The one-line headers (the short Month upright, a phone held sideways) keep none and have no
+//   sun, and neither has the band before the header's height is published; the sky stays. Nothing here reads the
+//   header's height to hide the sun.
 // - By day (sunrise to sunset) it is the cream sun, lighter than every day sky, under dark text.
 // - By night (sunset to sunrise) light text sits on the sky, so the sun never reaches it: the same whole drawing, as
 //   bright as the logo (never taken for the moon), at its phase's place (setting: on the end side, sinking from the
 //   horizon until nightfall; resting: half under the horizon on the start side), scaled down only as far as the room on
 //   its side needs (fitNightSun: the band between the horizon and the lowest text or icon box of the header it meets, less
 //   SUN_GEOMETRY.margin), its glow inside that room. With room for less than SUN_GEOMETRY.floor of it there is no sun: a
-//   sliver reads as the moon. The home's header keeps SUN_ROOM of sky under its last line in every layout with a sun
-//   (HOME_TOP_CSS; owner 2026-12-22), so there the fit gives the whole sun; the fit stays the guard for any layout with
+//   sliver reads as the moon. The home draws the sun only where its header keeps SUN_ROOM of sky under its last line
+//   (HOME_TOP_CSS; owner 2026-12-22), so the fit gives the whole sun there; it stays the guard should that room ever be
 //   less. The room is read from the layout (readSunFrame: the header marked data-sun-clear, rects relative to the band)
 //   on mount, on the header's resize, on a change inside it that keeps its size (a line, a text, a class), after the
 //   fonts load and on a change of side; never while the page is hidden, never on a timer of its own. By day nothing is
@@ -42,8 +44,6 @@ export const SUN_GEOMETRY = {
   arcTop: 16,
   /** The arc's ends in from the band's side insets. */
   arcSide: 32,
-  /** The smallest header (--ch-top-h) with a sun. */
-  minBand: 150,
   /** By night: the room kept between the sun and the header's text or icons over it. */
   margin: 2,
   /**
@@ -76,8 +76,9 @@ const REACH = Math.max(SUN_GEOMETRY.rayFade, SUN_GEOMETRY.disc);
 /**
  * The sky the whole night sun needs between the header's lowest text or icon and the horizon: its reach over its
  * centre, which rests on the horizon by night (and sinks from it after sunset), and the margin it keeps under the text.
- * The home's header has this much room under its last line in every layout with a sun (HOME_TOP_CSS; owner 2026-12-22,
- * spec §11 D2), so by night the fit draws the day sun's size there; the fit stays the guard for any layout with less.
+ * The home's header has this much room under its last line in every layout with a sun, and the sun only where it has it
+ * (HOME_TOP_CSS; owner 2026-12-22, spec §11 D2), so by night the fit draws the day sun's size there; the fit stays the
+ * guard should that room ever be less.
  */
 export const SUN_ROOM = REACH + SUN_GEOMETRY.margin;
 
@@ -318,7 +319,6 @@ export const SUN_CSS = `
   position: absolute;
   inset-block: calc(${SKY_TOP_INSETS} + ${SUN_GEOMETRY.arcTop}px) 0;
   inset-inline: calc(${TG_SIDE_INSET} + ${SUN_GEOMETRY.arcSide}px);
-  container-type: size;
 }
 .ch-sun {
   --ch-sun-sign: 1;
@@ -349,11 +349,6 @@ export const SUN_CSS = `
   overflow: visible;
   transform: scale(var(--ch-sun-scale, 1));
   transform-origin: center;
-}
-@container (block-size < ${SUN_GEOMETRY.minBand - SUN_GEOMETRY.arcTop}px) {
-  .ch-sun {
-    display: none;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .ch-sun {

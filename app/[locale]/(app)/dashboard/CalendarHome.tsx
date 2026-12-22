@@ -348,8 +348,12 @@ type MonthWants = { tab: HomeTab; focus: MonthFocus | null; near: readonly Month
  * sun's reach over its centre and the margin it keeps under the text, 36 px), under the header's last line (the tab bar
  * on a wide screen), so by night the sun rests and sets whole under the text in every language and width. It is inside
  * the published height, so the horizon, the band, the lip and the region under it follow; it is there at every hour and
- * before the sky is known, so nothing moves at sunset or nightfall. The one-line headers (the short Month upright, a
- * phone held sideways: HOME_SHELL_CSS's media queries) have no sun, and take it back.
+ * before the sky is known, so nothing moves at sunset or nightfall. The room and the sun follow one rule (review
+ * 2026-12-22): the one-line headers (the short Month upright, a phone held sideways: HOME_SHELL_CSS's media queries)
+ * take the room back and hide the sun in the same media queries, so no header pays for an empty sky; every other header
+ * has both, whatever its lines (no weather and no zman lines without a saved place, the narrow four-button header, a
+ * tablet's tab bar). The sun never hangs on the header's height. Before the height is published (no data-sky-head) the
+ * band is the strip behind Telegram's buttons, with no sun.
  */
 export const HOME_TOP_CSS = `
 .ch-home {
@@ -364,14 +368,23 @@ export const HOME_TOP_CSS = `
   container-type: inline-size;
   padding-block-end: ${SUN_ROOM}px;
 }
+.ch-home:not([data-sky-head]) .ch-sun {
+  display: none;
+}
 @media ${SHORT_UPRIGHT_QUERY} {
   .ch-home-top.is-month {
     padding-block-end: 0;
+  }
+  .ch-home:has(> .ch-home-top.is-month) .ch-sun {
+    display: none;
   }
 }
 @media ${SHORT_QUERY} {
   .ch-home-top {
     padding-block-end: 0;
+  }
+  .ch-home .ch-sun {
+    display: none;
   }
 }
 .ch-home-top::after {

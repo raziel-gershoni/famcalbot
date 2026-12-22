@@ -231,7 +231,7 @@ The top of every screen is sky, so the header colour given to Telegram always ma
     - In `ltr` it maps to the left.
     - In both, halfway it sits at the middle.
   - `phases`: at night the sun rests half under the horizon on the start side, and after sunset it is at the end side, sinking by `sink` of its reach; by night it is scaled to the room under the header's text (`night-fit`, `night-measure`, `night-content`).
-  - `small-band`: with `--ch-top-h` under 150 px no sun is rendered, and the sky stays.
+  - `small-band` (since the review of 2026-12-22 `one-line`, with the room check): no sun in the one-line headers (the short Month upright, a phone held sideways) and before the header's height is published, and the sky stays; the sun never hangs on the header's height (the 150 px rule hid it in every header with no weather and no zman lines).
   - `reduced-motion`: the transition is `none` under `prefers-reduced-motion: reduce`.
   - `aria`: the layer is aria-hidden and takes no pointer events.
   - `ink`: the header's title, lines and round buttons use `var(--ch-sky-text…)`, and the region has `border-start-start-radius: 28px`.

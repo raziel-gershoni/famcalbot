@@ -168,6 +168,25 @@ async function main() {
     assertJson(splitHeights(android, monthBarPx(true), cellOf(360), 'split'), { rowPx: 39, scrollerPx: 234, listPx: 124 }, '360x640');
   });
 
+  await check('the sun\'s room on the upright Month just over SHORT_UPRIGHT_QUERY (review 2026-12-22, spec §11 D2): in fullscreen (93 px of top insets) the full header is 191 px with the room, 155 without; the rows give it first, down to ROW_SHORT_MIN_PX: 375×740 rows 44 → 39, list 130 → 124; 393×720 rows 42 → 36, list 122 both; 393×701 rows 39 → 36 and the list 121 → 103, under LIST_MIN_PX. These pin today\'s numbers, not a target (whether the query should reach 736 px is the owner\'s call)', () => {
+    const rowsAndList = (w: number, h: number, header: number) => {
+      const s = splitHeights(regionPx(h, header, 47, 46), monthBarPx(true), cellOf(w), 'split');
+      return { rowPx: s.rowPx, listPx: s.listPx };
+    };
+    const ROOM = 36;
+    const cases: [number, number, { rowPx: number; listPx: number }, { rowPx: number; listPx: number }][] = [
+      [375, 740, { rowPx: 44, listPx: 130 }, { rowPx: 39, listPx: 124 }],
+      [393, 720, { rowPx: 42, listPx: 122 }, { rowPx: 36, listPx: 122 }],
+      [393, 701, { rowPx: 39, listPx: 121 }, { rowPx: 36, listPx: 103 }],
+    ];
+    for (const [w, h, before, after] of cases) {
+      assertJson(rowsAndList(w, h, 191 - ROOM), before, `${w}x${h} without the room`);
+      assertJson(rowsAndList(w, h, 191), after, `${w}x${h} with the room`);
+    }
+    // The list falls under its floor only near the threshold, with large insets: the case the owner is asked about
+    assert(rowsAndList(393, 701, 191).listPx < LIST_MIN_PX && rowsAndList(375, 740, 191).listPx >= LIST_MIN_PX, 'the list\'s floor near the threshold');
+  });
+
   await check('I2: grown, the list\'s peek stays PEEK_PX clear of the bottom safe area the region now runs under: a 509 px region with a 34 px home indicator → scroller 333, list 78 (44 + 34); with none 367 and 44; collapsed, the safe area is part of the list (the same heights with or without it); a bad inset counts as 0', () => {
     assertJson(splitHeights(509, 76, cellOf(375), 'grown', 34), { rowPx: 55, scrollerPx: 333, listPx: 78 }, 'grown, 34');
     assertJson(splitHeights(509, 76, cellOf(375), 'grown'), { rowPx: 61, scrollerPx: 367, listPx: 44 }, 'grown, none');

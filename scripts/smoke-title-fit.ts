@@ -1,7 +1,8 @@
 // Smoke test for the home's date title in Rubik (sky revamp, spec docs/superpowers/specs/2026-12-21-sky-revamp-design.md §5,
-// plan Task 3): the header may not get taller, so the title's longest word must fit the text column beside the buttons, or
-// the buttons drop to a row of their own (.ch-head-text keeps min-content: a word never runs into them). Rubik is wider
-// than the system font it replaces, so each language's title is drawn the least tighter it needs (a :lang() rule).
+// plan Task 3): the header's lines may not get taller (spec §5; the only height the header gains is the home's room for
+// the sun, §11 D2), so the title's longest word must fit the text column beside the buttons, or the buttons drop to a row
+// of their own (.ch-head-text keeps min-content: a word never runs into them). Rubik is wider than the system font it
+// replaces, so each language's title is drawn the least tighter it needs (a :lang() rule).
 //
 //  - T1 the header's geometry is the one measured here, read from the CSS: the title is 22 px in weight 600, the header's
 //    inline padding 16 px, 44 px buttons whose gaps grow with --ch-head-ease (0 at a 348 px header, 16 px from 364 px),
@@ -22,10 +23,11 @@
 //      "Воскресенье,") are wider than 120 px in any font: today's system font drew them at about 147 and 143 px (SF Pro
 //      Semibold at 22 px, measured with CoreText; Roboto Medium about 145 and 139), so on an iPhone below 392 px with four
 //      buttons (and 340 px with three) they already put the buttons on a row of their own, as the CSS's own note said.
-//      Trimmed, Rubik's fit from 389 px (390 with the pixel to spare), so the header is nowhere taller than today's. So on
-//      a 375 px phone (an iPhone mini or SE: 131 px) and a 360 px Android (120 px) a Russian Monday or Sunday still puts
-//      four buttons on their own row. Fitting them there would take the title to 20 px at -0.05em at 375 px (or -0.1em at
-//      22 px), and to about 18 px at 360, against the spec's 22 px: the owner's call (plan Task 3's report, the rulings).
+//      Trimmed, Rubik's fit from 389 px (390 with the pixel to spare), so the header's lines are nowhere taller than
+//      today's (the only height the header gains is the home's room for the sun, §11 D2). So on a 375 px phone (an
+//      iPhone mini or SE: 131 px) and a 360 px Android (120 px) a Russian Monday or Sunday still puts four buttons on
+//      their own row. Fitting them there would take the title to 20 px at -0.05em at 375 px (or -0.1em at 22 px), and to
+//      about 18 px at 360, against the spec's 22 px: the owner's call (plan Task 3's report, the rulings).
 //  - T3 the measure is real: without their letter-spacing English's "Wednesday," is wider than the 120 px column and
 //    Russian's "Понедельник," than the 146 px one (so both trims are needed), Hebrew's widest word fits untrimmed, and the
 //    fonts hold every character the titles use.
