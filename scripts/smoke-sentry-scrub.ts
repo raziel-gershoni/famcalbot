@@ -535,6 +535,14 @@ async function main() {
     }
     const kept = { message: { from: { id: 5, first_name: 'x' }, message_id: 12, text: 'hi' }, range: { from: '2026-12-01' } };
     assert(show(scrub.scrubServerEvent({ request: { data: kept } }).request.data) === show(kept), 'a Telegram update or a date range was changed');
+    // The same members as util.inspect prints them (unquoted key, single quotes), in a message, an error value and a breadcrumb
+    const inspected = `{ contacts: [ { wa_id: '${NUMBER}' } ], statuses: [ { recipient_id: '${NUMBER}', "wa_id": '${NUMBER}' } ], messages: [ { from: '${NUMBER}' } ] }`;
+    const inspectedEvent = scrub.scrubServerEvent({ message: inspected, exception: { values: [{ value: `bad body ${inspected}` }] } });
+    assert(!leaks(inspectedEvent), `inspect form in an event ${show(inspectedEvent)}`);
+    const inspectedCrumb = scrub.scrubServerBreadcrumb({ category: 'console', message: inspected, data: { arguments: [inspected] } });
+    assert(!leaks(inspectedCrumb), `inspect form in a breadcrumb ${show(inspectedCrumb)}`);
+    const business = "{ metadata: { phone_number_id: '104000000000000' }, range: { from: '2026-12-01' } }";
+    assert(scrub.scrubServerEvent({ message: business }).message === business, 'the business id or a date range was changed');
     assert(scrub.scrubServerEvent({ message: 'no id here, wamid is a word' }).message === 'no id here, wamid is a word', 'the bare word was changed');
     assert(scrub.scrubServerEvent({ message: `again ${scrub.scrubServerEvent({ message: wamid }).message}` }).message === 'again wamid.[scrubbed]', 'a second scrub changes the text');
   });

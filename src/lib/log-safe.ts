@@ -31,7 +31,8 @@ export function calendarIdForLog(id: string | null | undefined): string {
  * A WhatsApp message id (a wamid, from a send's answer or a webhook's status or message) as a console line or a Sentry
  * field may show it. The id is `wamid.` and a base64 protobuf whose first field is the recipient's phone number, so it is
  * never logged as it is: `#` and the first 8 hex characters of its SHA-256, which still matches a send to its later
- * statuses. Never the same for a bare phone number (a hash of one is guessable). `#none` when there is no id. A send's answer is typed string | number (the Telegram adapter's is a number), so both are taken.
+ * statuses. `#none` when there is no id. A send's answer is typed string | number (the Telegram adapter's is a number),
+ * so both are taken. Never use it for a bare phone number: a short hash of one is easy to brute-force.
  * scripts/smoke-no-personal-logs.ts fails on such an id logged without it, and the console and Sentry scrubs
  * (src/lib/sentry-scrub.ts) remove any wamid that still gets through.
  */

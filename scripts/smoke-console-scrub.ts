@@ -109,6 +109,15 @@ check('a WhatsApp message id (a wamid: base64 of a protobuf whose first field is
   assert(line.includes('[x] status msg=wamid.[scrubbed] delivered') && line.includes('user=7 msg=#a1b2c3d4'), `the lines lost their meaning:\n${line}`);
 });
 
+check('an object with Meta\'s wa_id, recipient_id or a numeric from, printed the way util.inspect prints it, loses the number; a business id is kept', () => {
+  const { target, lines } = capturedConsole();
+  target.log('[w] body', { contacts: [{ wa_id: '15550123456' }], statuses: [{ recipient_id: '15550123456', id: 'x' }], messages: [{ from: '15550123456' }], metadata: { phone_number_id: '104000000000000' } });
+  target.log('[w] json', JSON.stringify({ contacts: [{ wa_id: '15550123456' }] }));
+  const line = lines.join('\n');
+  assert(!line.includes('15550123456'), `a number is in the log:\n${line}`);
+  assert(line.includes('104000000000000') && line.includes('[w] body') && line.includes('[w] json'), `the lines lost their meaning:\n${line}`);
+});
+
 check('a logged Bot API network failure whose cause names the request URL prints no bot token, but still says what went wrong', () => {
   const error = tgNoAnswer('answerGuestQuery', `request to https://api.telegram.org/bot${BOT_TOKEN}/answerGuestQuery failed`);
   assert(String((error as Error & { cause?: unknown }).cause).includes(BOT_TOKEN), 'the fake lost the token it must carry');

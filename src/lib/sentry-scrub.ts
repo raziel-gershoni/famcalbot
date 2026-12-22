@@ -115,16 +115,19 @@ const INVITE_START = /\b(invite_)[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g;
  * answer, a status's id and an inbound message's id. Cut off or not, it holds the number.
  */
 const WAMID = /\bwamid\.[A-Za-z0-9+/=_-]{10,}/g;
-/** Meta's wa_id and recipient_id in a webhook body, as JSON members (a value cut off at the SDK's size limit too). */
-const WHATSAPP_NUMBER_MEMBER = /("(?:wa_id|recipient_id)"\s*:\s*)"(?:[^"\\]|\\.)*"?/g;
-/** An inbound message's `from`, when it is a phone number (a Telegram `from` is an object, and no other `from` is digits). */
-const WHATSAPP_FROM_MEMBER = /("from"\s*:\s*)"\+?\d{6,}"?/g;
-/** The WhatsApp ids out of a text: a wamid anywhere, and the number members of a webhook body written as JSON. */
+/**
+ * Meta's wa_id and recipient_id as members of a webhook body: JSON ("wa_id":"…", a value cut off at the SDK's size limit
+ * too) or as util.inspect prints an object (wa_id: '…'), so one in a console line or an error's text goes too.
+ */
+const WHATSAPP_NUMBER_MEMBER = /(\b(?:wa_id|recipient_id)["']?\s*:\s*)(["'])(?:(?!\2)[^\\]|\\.)*\2?/g;
+/** An inbound message's `from`, when it is a phone number (a Telegram `from` is an object, and no other `from` is digits), in either form. */
+const WHATSAPP_FROM_MEMBER = /(\bfrom["']?\s*:\s*)(["'])\+?\d{6,}\2?/g;
+/** The WhatsApp ids out of a text: a wamid anywhere, and the number members of a webhook body, as JSON or as util.inspect prints it. */
 export function scrubWhatsAppIds(text: string): string {
   return text
     .replace(WAMID, `wamid.${SCRUBBED}`)
-    .replace(WHATSAPP_NUMBER_MEMBER, `$1"${SCRUBBED}"`)
-    .replace(WHATSAPP_FROM_MEMBER, `$1"${SCRUBBED}"`);
+    .replace(WHATSAPP_NUMBER_MEMBER, `$1$2${SCRUBBED}$2`)
+    .replace(WHATSAPP_FROM_MEMBER, `$1$2${SCRUBBED}$2`);
 }
 /** The ids and tokens out of a string. gc_ first: a w_ pattern could match inside a gc_ id that holds "-w_" and leave the rest. */
 function scrubConnectIds(text: string): string {
@@ -165,7 +168,7 @@ const SECRET_HEADER_ATTRIBUTE = /^http\.request\.header\.(x_telegram_init_data|c
 
 /** initData, the secret query values, a bot token, a push service's path, a Google calendar id, the height map's tile and a Wikidata town scrubbed from a URL, a path or a description. */
 function scrubSecrets(text: string): string {
-  return text
+  return scrubWhatsAppIds(text
     .replace(INIT_DATA_PARAM, `initData=${SCRUBBED}`)
     .replace(SECRET_PARAM, `$1$2=${SCRUBBED}`)
     .replace(PLACE_PARAM, `$1$2=${SCRUBBED}`)
@@ -178,8 +181,7 @@ function scrubSecrets(text: string): string {
     .replace(PUSH_SERVICE_PATH, `$1/${SCRUBBED}`)
     .replace(GOOGLE_CALENDAR_ID_PATH, `$1/${SCRUBBED}`)
     .replace(HEIGHT_MAP_PATH, `$1/${SCRUBBED}`)
-    .replace(WIKIDATA_ENTITY, `$1entity=${SCRUBBED}`)
-    .replace(WAMID, `wamid.${SCRUBBED}`);
+    .replace(WIKIDATA_ENTITY, `$1entity=${SCRUBBED}`));
 }
 
 /**
