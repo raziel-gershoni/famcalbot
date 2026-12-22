@@ -923,7 +923,7 @@ async function main() {
     assert(decl(rule(HOME_TOP_CSS, '.ch-home[data-sky-head]'), '--ch-sky-h') === 'calc(var(--ch-sky-horizon) + 28px)', `the band: ${rule(HOME_TOP_CSS, '.ch-home[data-sky-head]')}`);
     assert(rulesOf(HOME_TOP_CSS).every((r) => !/--ch-sky-h\s*:/.test(r.body) || r.selectors.includes('.ch-home[data-sky-head]')), 'the band reaches under the header before its height is known');
     for (const decls of [REGION_DECLS]) {
-      assert(/border-start-start-radius:\s*28px;/.test(decls) && /border-start-end-radius:\s*28px;/.test(decls) && /background:\s*var\(--ch-bg\);/.test(decls) && /overflow:\s*hidden;/.test(decls), `the region: ${decls}`);
+      assert(/border-start-start-radius:\s*var\(--ch-r-sheet\);/.test(decls) && /border-start-end-radius:\s*var\(--ch-r-sheet\);/.test(decls) && /background:\s*var\(--ch-bg\);/.test(decls) && /overflow:\s*hidden;/.test(decls), `the region: ${decls}`);
     }
     assert(AGENDA_REGION_CSS.includes(`.ch-agenda-region {${REGION_DECLS}}`) && MONTH_VIEW_CSS.includes(`.ch-mv {${REGION_DECLS}}`), 'a region without the sheet\'s declarations');
     const top = rule(HOME_TOP_CSS, '.ch-home-top');
@@ -935,8 +935,8 @@ async function main() {
       ['inset-block-start', '100%'],
       ['inset-inline', `calc(-1 * ${TG_SIDE_INSET})`],
       ['block-size', '32px'],
-      ['border-start-start-radius', '28px'],
-      ['border-start-end-radius', '28px'],
+      ['border-start-start-radius', 'var(--ch-r-sheet)'],
+      ['border-start-end-radius', 'var(--ch-r-sheet)'],
       ['background', 'var(--ch-bg)'],
       ['z-index', '-1'],
       ['pointer-events', 'none'],

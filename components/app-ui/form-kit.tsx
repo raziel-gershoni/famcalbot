@@ -42,7 +42,7 @@ export const FORM_CSS = `
 .ch-form-card {
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-radius: var(--ch-r-card);
   background: var(--ch-section);
   overflow: hidden;
 }
@@ -223,7 +223,7 @@ button.ch-form-row:focus-visible {
   block-size: 44px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: transparent;
   cursor: pointer;
   touch-action: manipulation;
@@ -300,7 +300,7 @@ button.ch-form-row:disabled {
   position: relative;
   inline-size: 51px;
   block-size: 31px;
-  border-radius: 16px;
+  border-radius: var(--ch-r-pill);
   background: var(--ch-outline);
   box-shadow: inset 0 0 0 1.5px var(--ch-done);
 }
@@ -408,7 +408,7 @@ button.ch-form-row:disabled {
   grid-template-columns: 1fr 1fr;
   gap: 3px;
   padding: 3px;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-tab-track);
 }
 .ch-segment {
@@ -461,7 +461,7 @@ button.ch-form-row:disabled {
   min-block-size: 44px;
   padding: 0 10px;
   border: 1.5px solid var(--ch-outline);
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: transparent;
   color: var(--ch-text);
   font: inherit;
@@ -501,7 +501,7 @@ button.ch-form-row:disabled {
   min-block-size: 44px;
   padding: 0;
   border: 1.5px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--ch-r-pill);
   background: transparent;
   color: var(--ch-text);
   font: inherit;

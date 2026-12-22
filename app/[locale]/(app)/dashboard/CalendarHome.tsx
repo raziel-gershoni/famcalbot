@@ -361,8 +361,8 @@ export const HOME_TOP_CSS = `
   inset-block-start: 100%;
   inset-inline: calc(-1 * ${TG_SIDE_INSET});
   block-size: 32px;
-  border-start-start-radius: 28px;
-  border-start-end-radius: 28px;
+  border-start-start-radius: var(--ch-r-sheet);
+  border-start-end-radius: var(--ch-r-sheet);
   background: var(--ch-bg);
   z-index: -1;
   pointer-events: none;

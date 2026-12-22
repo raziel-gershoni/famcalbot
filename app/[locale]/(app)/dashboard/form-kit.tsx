@@ -80,7 +80,7 @@ export const EDITOR_FORM_CSS = `
   min-inline-size: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--ch-r-pill);
   background: var(--ch-surface);
   color: var(--ch-text);
   font: inherit;

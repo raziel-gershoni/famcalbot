@@ -84,6 +84,10 @@ export const APP_TOKENS = {
     switchThumbShadow: '0 1px 3px rgba(0, 0, 0, 0.25)',
     warn: '#c4580a',
     warnText: '#8a3d00',
+    // Today's disc is sun-gold with the page's ink; on the light page a deeper gold ring (4.0:1 on the ground, 3.6:1 on the band)
+    today: '#FFD36E',
+    todayText: LIGHT.text,
+    todayRing: '#A07400',
   },
   dark: {
     ...DARK,
@@ -117,5 +121,9 @@ export const APP_TOKENS = {
     switchThumbShadow: '0 1px 3px rgba(0, 0, 0, 0.25)',
     warn: '#ffb27a',
     warnText: '#ffc796',
+    // The gold disc alone passes on the dark page, so its ring is the disc's own colour
+    today: '#FFD36E',
+    todayText: LIGHT.text,
+    todayRing: '#FFD36E',
   },
 } as const;

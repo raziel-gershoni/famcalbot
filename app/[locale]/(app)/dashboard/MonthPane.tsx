@@ -692,7 +692,7 @@ export const MONTH_PANE_CSS = `
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: transparent;
   color: var(--ch-text);
   cursor: pointer;
@@ -787,7 +787,7 @@ export const MONTH_PANE_CSS = `
   block-size: 32px;
   padding-inline: 14px;
   border: 1px solid var(--ch-pill-line);
-  border-radius: 16px;
+  border-radius: var(--ch-r-pill);
   background: var(--ch-pill-bg);
   color: var(--ch-pill-text);
   font-size: 14px;
@@ -805,7 +805,7 @@ export const MONTH_PANE_CSS = `
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: transparent;
   font-family: inherit;
   cursor: pointer;
@@ -818,7 +818,7 @@ export const MONTH_PANE_CSS = `
   inline-size: 40px;
   block-size: 32px;
   border: 1px solid var(--ch-pill-line);
-  border-radius: 16px;
+  border-radius: var(--ch-r-pill);
   background: var(--ch-pill-bg);
   color: var(--ch-pill-text);
 }

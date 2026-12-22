@@ -223,7 +223,9 @@ export const MARK_PAIRS: [string, string][] = [
   ['--ch-partner-line', '--ch-bg'],
   ['--ch-partner-line', '--ch-partner-soft'],
   ['--ch-mine-solid', '--ch-bg'],
-  ['--ch-today', '--ch-bg'],
+  // The sky revamp: today's disc is sun-gold (1.4:1 on the light ground), so its mark is the ring (the dark page's is the gold itself)
+  ['--ch-today-ring', '--ch-bg'],
+  ['--ch-today-ring', '--ch-surface'],
   // W1a: a switch's off outline and its on track, against the card they sit on
   ['--ch-done', '--ch-section'],
   ['--ch-button', '--ch-section'],

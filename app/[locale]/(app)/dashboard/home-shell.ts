@@ -505,7 +505,7 @@ button.ch-head-now:focus-visible {
   margin: 0;
   padding: 10px 14px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--ch-r-card);
   background: var(--ch-surface);
   color: var(--ch-text);
   font-family: inherit;
@@ -577,7 +577,7 @@ button.ch-head-now:focus-visible {
   padding-block: 10px;
   padding-inline: 14px 4px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--ch-r-card);
   background: transparent;
   color: inherit;
   font-family: inherit;
@@ -598,7 +598,7 @@ button.ch-head-now:focus-visible {
   margin-inline-end: 6px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: transparent;
   color: var(--ch-muted);
   cursor: pointer;
@@ -698,7 +698,7 @@ button.ch-head-now:focus-visible {
   justify-content: center;
   inline-size: 40px;
   block-size: 40px;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-surface);
   color: var(--ch-accent);
 }
@@ -734,7 +734,7 @@ button.ch-head-now:focus-visible {
 .ch-send-result {
   margin: 12px 0 0;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-surface);
   font-size: 14px;
 }

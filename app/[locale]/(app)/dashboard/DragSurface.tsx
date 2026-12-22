@@ -403,7 +403,7 @@ export const DRAG_CSS = `
 .ch-drag-ghost {
   padding: 10px 14px;
   border: 2px solid var(--ch-accent);
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-section);
   box-shadow: var(--ch-sheet-shadow);
   color: var(--ch-text);

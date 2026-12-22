@@ -101,7 +101,7 @@ export const DRAG_BAR_CSS = `
   min-block-size: 48px;
   padding-block: 0;
   padding-inline: 16px 4px;
-  border-radius: 14px;
+  border-radius: var(--ch-r-card);
   background: var(--ch-selected);
   color: var(--ch-selected-text);
   box-shadow: var(--ch-sheet-shadow);

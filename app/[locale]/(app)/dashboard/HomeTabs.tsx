@@ -109,7 +109,7 @@ export const TABS_CSS = `
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-block: 0 4px;
   margin-inline: 16px;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-tab-track);
 }
 .ch-tab {
@@ -121,7 +121,7 @@ export const TABS_CSS = `
   padding-block: 4px;
   padding-inline: 4px 2px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: transparent;
   color: var(--ch-muted);
   font-family: inherit;

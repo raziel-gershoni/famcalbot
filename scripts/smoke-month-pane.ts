@@ -2144,7 +2144,7 @@ async function main() {
     const button = ruleOf(css, '.ch-pane-mode');
     assert(px(declOf(button, 'min-width')) === 44 && px(declOf(button, 'min-height')) === 44 && declOf(button, 'background') === 'transparent' && declOf(button, 'border') === '0', `the switch's tap area: ${button}`);
     const pill = ruleOf(css, '.ch-pane-mode-pill');
-    const wantOff = { 'inline-size': '40px', 'block-size': '32px', 'border-radius': '16px', border: '1px solid var(--ch-pill-line)', background: 'var(--ch-pill-bg)', color: 'var(--ch-pill-text)', 'align-items': 'center', 'justify-content': 'center' };
+    const wantOff = { 'inline-size': '40px', 'block-size': '32px', 'border-radius': 'var(--ch-r-pill)', border: '1px solid var(--ch-pill-line)', background: 'var(--ch-pill-bg)', color: 'var(--ch-pill-text)', 'align-items': 'center', 'justify-content': 'center' };
     for (const [prop, value] of Object.entries(wantOff)) assert(declOf(pill, prop) === value, `the pill's ${prop}: ${declOf(pill, prop)}`);
     const on = ruleOf(css, ".ch-pane-mode[aria-pressed='true'] .ch-pane-mode-pill");
     const wantOn = { background: 'var(--ch-button)', color: 'var(--ch-button-text)', 'border-color': 'var(--ch-button)' };

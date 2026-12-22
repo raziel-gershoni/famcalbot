@@ -1028,7 +1028,7 @@ async function main() {
     }
   });
 
-  await check("K9b BottomSheet card: without it the markup is as it was (the layer's class is 'ch-sheet-layer', the full variant's too); with it the layer is 'ch-sheet-layer ch-sheet-card' ('… ch-sheet-card is-full' for the editor's full variant) and nothing else changes; the theme's @media (min-width: 600px) block centres a small sheet's layer and sizes its card (480 px, 20 px corners, no grab handle, a 180 ms ch-card-in entry) and never the full variant; the editor's full card (640 px by 85vh, or the room left below Telegram's buttons) only under (min-width: 600px) and (min-height: 521px), so a sideways phone keeps the full-height drawer (final review M9); both pass #2's lint; only the home's sheets pass card (Settings, Calendars, Select calendars, Pair, admin and the site's menu do not)", () => {
+  await check("K9b BottomSheet card: without it the markup is as it was (the layer's class is 'ch-sheet-layer', the full variant's too); with it the layer is 'ch-sheet-layer ch-sheet-card' ('… ch-sheet-card is-full' for the editor's full variant) and nothing else changes; the theme's @media (min-width: 600px) block centres a small sheet's layer and sizes its card (480 px, sheet corners, no grab handle, a 180 ms ch-card-in entry) and never the full variant; the editor's full card (640 px by 85vh, or the room left below Telegram's buttons) only under (min-width: 600px) and (min-height: 521px), so a sideways phone keeps the full-height drawer (final review M9); both pass #2's lint; only the home's sheets pass card (Settings, Calendars, Select calendars, Pair, admin and the site's menu do not)", () => {
     installWindow();
     const markup = (props: Record<string, unknown>) => renderToString(createElement(SheetProbe, { label: 'Sheet', closeLabel: 'Close', onClose: noop, ...props }));
     const plain = markup({});
@@ -1054,12 +1054,12 @@ async function main() {
     const layer = inBlock('.ch-sheet-card:not(.is-full)');
     assert(/justify-content:\s*center/.test(layer) && /align-items:\s*center/.test(layer) && /padding:\s*16px/.test(layer), `layer: ${layer}`);
     const panel = inBlock('.ch-sheet-card:not(.is-full) > .ch-sheet');
-    assert(/inline-size:\s*480px/.test(panel) && /max-inline-size:\s*100%/.test(panel) && /max-block-size:\s*min\(85vh, 100%\)/.test(panel) && /border-radius:\s*20px/.test(panel) && /padding-block-end:\s*16px/.test(panel) && /animation:\s*ch-card-in 180ms/.test(panel), `panel: ${panel}`);
+    assert(/inline-size:\s*480px/.test(panel) && /max-inline-size:\s*100%/.test(panel) && /max-block-size:\s*min\(85vh, 100%\)/.test(panel) && /border-radius:\s*var\(--ch-r-sheet\)/.test(panel) && /padding-block-end:\s*16px/.test(panel) && /animation:\s*ch-card-in 180ms/.test(panel), `panel: ${panel}`);
     assert(!/ch-sheet-full|\.is-full[^)]/.test(block), `the width-only block never styles the full variant: ${block}`);
     const fullLayer = ruleIn(tall, '.ch-sheet-card.is-full');
     assert(/justify-content:\s*center/.test(fullLayer) && /align-items:\s*center/.test(fullLayer) && /padding:\s*16px/.test(fullLayer), `the full card's layer: ${fullLayer}`);
     const full = ruleIn(tall, '.ch-sheet-card.is-full > .ch-sheet-full');
-    assert(/flex:\s*none/.test(full) && /inline-size:\s*640px/.test(full) && /max-inline-size:\s*100%/.test(full) && /block-size:\s*min\(85vh, 100%\)/.test(full) && /padding:\s*0/.test(full) && /border-radius:\s*20px/.test(full) && /overflow:\s*hidden/.test(full) && /animation:\s*ch-card-in 180ms/.test(full), `full: ${full}`);
+    assert(/flex:\s*none/.test(full) && /inline-size:\s*640px/.test(full) && /max-inline-size:\s*100%/.test(full) && /block-size:\s*min\(85vh, 100%\)/.test(full) && /padding:\s*0/.test(full) && /border-radius:\s*var\(--ch-r-sheet\)/.test(full) && /overflow:\s*hidden/.test(full) && /animation:\s*ch-card-in 180ms/.test(full), `full: ${full}`);
     assert(SHORT_QUERY === '(max-height: 520px) and (orientation: landscape)', `the short window the full card leaves alone starts below 521 px: ${SHORT_QUERY}`);
     assert(/display:\s*none/.test(inBlock('.ch-sheet-card .ch-sheet-grab')), 'no grab handle on a card');
     const keyframes = /@keyframes ch-card-in \{[\s\S]*?\n\}/.exec(APP_THEME_CSS)?.[0] ?? '';
@@ -1342,7 +1342,7 @@ async function main() {
 
   await check('K15 the Panel card, the outlined button, the tag and the meter on tokens #2b measures: .ch-panel-ring is the 1.5px --ch-button ring; .ch-btn-outline is transparent with that ring, accent text, 15px/600, at least 44 px and after .ch-btn in the cascade; the tag is --ch-accent on --ch-accent-soft; the fill is --ch-accent and, near the limit, --ch-warn with its count in --ch-warn-text; both themes declare the two warn tokens; the new pairs are in the lists, once', () => {
     const panel = rule(APP_SCREEN_CSS, '.ch-panel');
-    assert(/background:\s*var\(--ch-section\)/.test(panel) && /border-radius:\s*16px/.test(panel) && /padding:\s*16px/.test(panel) && /flex-direction:\s*column/.test(panel) && /gap:\s*10px/.test(panel), `.ch-panel: ${panel}`);
+    assert(/background:\s*var\(--ch-section\)/.test(panel) && /border-radius:\s*var\(--ch-r-card\)/.test(panel) && /padding:\s*16px/.test(panel) && /flex-direction:\s*column/.test(panel) && /gap:\s*10px/.test(panel), `.ch-panel: ${panel}`);
     assert(/box-shadow:\s*inset 0 0 0 1\.5px var\(--ch-button\)/.test(rule(APP_SCREEN_CSS, '.ch-panel-ring')), '.ch-panel-ring is the 1.5px --ch-button ring');
     const outline = rule(APP_SCREEN_CSS, '.ch-btn-outline');
     assert(/background:\s*transparent/.test(outline) && /box-shadow:\s*inset 0 0 0 1\.5px var\(--ch-button\)/.test(outline) && /color:\s*var\(--ch-accent\)/.test(outline), `.ch-btn-outline: ${outline}`);
@@ -1353,7 +1353,7 @@ async function main() {
     const screen = renderToString(inIntl('en', createElement(ScreenProbe, null, createElement('i'))));
     assert(screen.indexOf('.ch-btn {') !== -1 && screen.indexOf('.ch-btn {') < screen.indexOf('.ch-btn-outline {'), '.ch-btn-outline comes after .ch-btn');
     const tag = rule(APP_SCREEN_CSS, '.ch-tag');
-    assert(/background:\s*var\(--ch-accent-soft\)/.test(tag) && /color:\s*var\(--ch-accent\)/.test(tag) && /font-size:\s*12px/.test(tag) && /font-weight:\s*600/.test(tag) && /padding:\s*4px 10px/.test(tag) && /border-radius:\s*10px/.test(tag) && /white-space:\s*nowrap/.test(tag), `.ch-tag: ${tag}`);
+    assert(/background:\s*var\(--ch-accent-soft\)/.test(tag) && /color:\s*var\(--ch-accent\)/.test(tag) && /font-size:\s*12px/.test(tag) && /font-weight:\s*600/.test(tag) && /padding:\s*4px 10px/.test(tag) && /border-radius:\s*var\(--ch-r-pill\)/.test(tag) && /white-space:\s*nowrap/.test(tag), `.ch-tag: ${tag}`);
     const track = rule(APP_SCREEN_CSS, '.ch-meter-track');
     assert(/block-size:\s*6px/.test(track) && /border-radius:\s*3px/.test(track) && /background:\s*var\(--ch-separator\)/.test(track) && /overflow:\s*clip/.test(track), `.ch-meter-track: ${track}`);
     const fill = rule(APP_SCREEN_CSS, '.ch-meter-fill');
@@ -1597,6 +1597,77 @@ async function main() {
     const generic = lines.filter((l) => l.sel.split(',').some((one) => one.trim() === '.ch-form-card > * + *'));
     assert(generic.length === 1, 'the plain rows keep the one general separator rule (rows after the first)');
     assert(lines.every((l) => l.sel.split(',').every((one) => /\* \+ \*$/.test(one.trim()) || /:not\(:first-child\)$/.test(one.trim()))), `a separator rule that can reach a first row: ${lines.map((l) => l.sel)}`);
+  });
+
+  await check("#2e the shapes (spec 2026-12-21 §5): APP_THEME_CSS declares --ch-r-card 18px, --ch-r-sheet 28px, --ch-r-band 15px and --ch-r-pill 999px once on .ch-app; in the app's own CSS (components/app-ui, the (app) pages, the connect pages, the forecast sheet) no border-radius takes a literal of 12 px or more (a mark, a grabber, a dot and a small inner control are under that, a circle is 50%): the radii are the tokens; the sheets (.ch-sheet, the full sheet and the home's region) take --ch-r-sheet, the cards (.ch-form-card, .ch-panel, .ch-card, .ch-home-card, .ch-notice) --ch-r-card, the day bands (.ch-state, .ch-fold) --ch-r-band, and the chips, the tag and the month's number pills --ch-r-pill", () => {
+    const r = resolver(APP_THEME_CSS, ROOT_SELECTOR, 'light', true);
+    for (const [token, want] of [['--ch-r-card', '18px'], ['--ch-r-sheet', '28px'], ['--ch-r-band', '15px'], ['--ch-r-pill', '999px']] as const) {
+      assert(r.props.has(token) && (r.value(token) as { text: string }).text === want, `${token} is ${r.props.has(token) ? (r.value(token) as { text: string }).text : 'missing'}, want ${want}`);
+      assert(APP_THEME_CSS.split(`${token}:`).length === 2, `${token} is declared ${APP_THEME_CSS.split(`${token}:`).length - 1} times`);
+    }
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(rel);
+        else if (/\.tsx?$/.test(entry.name)) files.push(rel);
+      }
+    };
+    for (const dir of ['components/app-ui', 'app/[locale]/(app)', 'app/(connect)']) walk(dir);
+    files.push('src/lib/calendar-view/forecast-sheet-css.ts');
+    const bad: string[] = [];
+    let seen = 0;
+    for (const rel of files) {
+      const text = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '');
+      for (const m of text.matchAll(/border(?:-(?:start|end)-(?:start|end))?-radius:\s*([^;}]+)[;}]/g)) {
+        seen++;
+        for (const part of m[1].trim().split(/\s+/)) {
+          const px = /^(\d+(?:\.\d+)?)px$/.exec(part);
+          const ok = part === '0' || part === '50%' || /^var\(--ch-r-(card|sheet|band|pill)\)$/.test(part) || (px && Number(px[1]) < 12);
+          if (!ok) bad.push(`${rel}: ${m[0].trim()}`);
+        }
+      }
+    }
+    assert(seen > 60, `radius declarations found: ${seen}`);
+    assert(bad.length === 0, `${bad.length} literal radii of 12 px or more, first: ${show(bad.slice(0, 6))}`);
+    const uses = (css: string, selector: string, token: string) => {
+      const m = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css);
+      assert(m, `no rule ${selector}`);
+      assert(m[1].includes(`var(--ch-r-${token})`), `${selector} does not use --ch-r-${token}: ${m[1].match(/border[\w-]*radius:[^;]*/g)}`);
+    };
+    uses(APP_THEME_CSS, '.ch-sheet', 'sheet');
+    uses(CSS, '.ch-form-card', 'card');
+    uses(CSS, '.ch-panel', 'card');
+    uses(CSS, '.ch-notice', 'card');
+    uses(CSS, '.ch-home-card', 'card');
+    uses(CSS, '.ch-tag', 'pill');
+    uses(AGENDA_CSS, '.ch-card', 'card');
+    uses(AGENDA_CSS, '.ch-state', 'band');
+    uses(AGENDA_CSS, '.ch-fold', 'band');
+    uses(MONTH_SQUARES_CSS, '.ch-sq-pill', 'pill');
+    assert(/border-start-start-radius:\s*var\(--ch-r-sheet\)/.test(fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/region-css.ts'), 'utf8')), "the home's region has no sheet radius");
+  });
+
+  await check("#2f today is a sun-gold disc (spec §5): --ch-today is #FFD36E in both looks with the ink --ch-today-text (4.5:1 on it, in TEXT_PAIRS); on the light page the disc has a ring in --ch-today-ring, a deeper gold that reaches 3:1 against the ground and against the day band (MARK_PAIRS, measured with color-mix on and off), on the dark page the disc alone passes and the ring is the disc's own gold; the month's today number draws the ring as an inset shadow, a selected day that is today keeps both, and the week pane's today is the same cell", () => {
+    for (const theme of ['light', 'dark'] as const) {
+      for (const colorMix of [false, true]) {
+        const r = resolver(APP_THEME_CSS, ROOT_SELECTOR, theme, colorMix);
+        assert(hexOf(r.colour('--ch-today')) === '#ffd36e', `${theme}: --ch-today is ${hexOf(r.colour('--ch-today'))}`);
+        assert(contrast(r.colour('--ch-today-text'), r.colour('--ch-today')) >= 4.5, `${theme}: today's number on the disc ${contrast(r.colour('--ch-today-text'), r.colour('--ch-today')).toFixed(2)}`);
+        for (const ground of ['--ch-bg', '--ch-surface']) {
+          const ratio = contrast(r.colour('--ch-today-ring'), r.colour(ground));
+          assert(ratio >= 3, `${theme}${colorMix ? '+mix' : ''}: the ring on ${ground} ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+    const light = resolver(APP_THEME_CSS, ROOT_SELECTOR, 'light', true);
+    assert(hexOf(light.colour('--ch-today-ring')) !== '#ffd36e', 'the light ring is the gold itself (1.4:1 on the ground)');
+    assert(MARK_PAIRS.some(([a, b]) => a === '--ch-today-ring' && b === '--ch-bg') && MARK_PAIRS.some(([a, b]) => a === '--ch-today-ring' && b === '--ch-surface'), 'the ring is not in MARK_PAIRS on the ground and the band');
+    assert(!MARK_PAIRS.some(([a]) => a === '--ch-today'), 'the gold disc alone is still measured as a mark on the ground (1.4:1 in light)');
+    const today = rule(MONTH_SQUARES_CSS, '.ch-sq.is-today .ch-sq-num');
+    assert(/box-shadow:\s*inset 0 0 0 1\.5px var\(--ch-today-ring\)/.test(today), `today's number has no ring: ${today}`);
+    assert(/box-shadow:\s*inset 0 0 0 1\.5px var\(--ch-today-ring\)/.test(rule(MONTH_SQUARES_CSS, ".ch-sq.is-today[aria-pressed='true'] .ch-sq-num")), 'a selected today loses its ring');
+    assert(/import \{[^}]*MonthSquares|from '\.\/MonthSquares'/.test(fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/WeekPane.tsx'), 'utf8')) || /MonthPane/.test(fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/WeekPane.tsx'), 'utf8')), "the week pane draws its own today");
   });
 
   await check('#99 React logged no warning', () => {

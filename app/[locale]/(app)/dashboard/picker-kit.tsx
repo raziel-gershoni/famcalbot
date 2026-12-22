@@ -62,7 +62,7 @@ export const PICKER_CSS = `
   block-size: 44px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: transparent;
   color: var(--ch-accent);
   cursor: pointer;
@@ -91,7 +91,7 @@ export const PICKER_CSS = `
   justify-content: center;
   padding: 2px 8px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: transparent;
   color: var(--ch-month-title);
   font: inherit;

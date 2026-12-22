@@ -194,7 +194,7 @@ export const AGENDA_CSS = `
   min-height: 52px;
   padding-block: 4px;
   padding-inline: 12px 4px;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-surface);
   font-size: 14px;
   line-height: 1.35;
@@ -213,7 +213,7 @@ export const AGENDA_CSS = `
 .ch-card {
   margin: 12px 16px 0;
   padding: 4px 14px;
-  border-radius: 16px;
+  border-radius: var(--ch-r-card);
   background: var(--ch-card);
 }
 .ch-card-head {
@@ -381,7 +381,7 @@ export const AGENDA_CSS = `
   display: inline-block;
   margin-inline-start: 6px;
   padding-inline: 6px;
-  border-radius: 10px;
+  border-radius: var(--ch-r-pill);
   background: var(--ch-surface);
   color: var(--ch-muted);
   font-size: 12px;
@@ -476,7 +476,7 @@ export const AGENDA_CSS = `
 .ch-fold {
   margin: 18px 16px 0;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-surface);
   font-size: 14px;
   color: var(--ch-muted);
@@ -489,7 +489,7 @@ export const AGENDA_CSS = `
 }
 .ch-ghost,
 .ch-ghost-head {
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-surface);
   animation: ch-pulse 1.4s ease-in-out infinite;
 }
@@ -509,7 +509,7 @@ export const AGENDA_CSS = `
 .ch-empty {
   margin: 24px 16px 0;
   padding: 24px 16px;
-  border-radius: 16px;
+  border-radius: var(--ch-r-card);
   background: var(--ch-surface);
   text-align: center;
 }

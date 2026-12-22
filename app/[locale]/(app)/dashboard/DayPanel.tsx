@@ -180,7 +180,7 @@ export const DAY_PANEL_CSS = `
   margin-block: 8px 0;
   margin-inline: 16px;
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-surface);
   color: var(--ch-muted);
   font-size: 14px;

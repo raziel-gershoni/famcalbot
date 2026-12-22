@@ -104,8 +104,9 @@ const tokenBlock = (P: Palette, brand: { bg: string; text: string; accent: strin
   --ch-partner-line-text: ${P.partnerLineText};
   --ch-dot-mine: var(--ch-accent);
   --ch-dot-partner: ${P.dotPartner};
-  --ch-today: var(--ch-button);
-  --ch-today-text: var(--ch-button-text);
+  --ch-today: ${P.today};
+  --ch-today-text: ${P.todayText};
+  --ch-today-ring: ${P.todayRing};
   --ch-selected: var(--ch-text);
   --ch-selected-text: var(--ch-bg);
   --ch-pill-bg: var(--ch-card);
@@ -127,6 +128,10 @@ ${tokenBlock(L, { bg: 'var(--bg-white)', text: 'var(--text-primary)', accent: 'v
   background: var(--ch-bg);
   color: var(--ch-text);
   font-family: ${APP_FONT_STACK};
+  --ch-r-card: 18px;
+  --ch-r-sheet: 28px;
+  --ch-r-band: 15px;
+  --ch-r-pill: 999px;
   font-size: 16px;
   line-height: 1.4;
   -webkit-text-size-adjust: 100%;
@@ -172,7 +177,7 @@ ${tokenBlock(D, D)}
   min-width: 44px;
   padding: 0 14px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-surface);
   color: var(--ch-accent);
   font-family: inherit;
@@ -238,8 +243,8 @@ ${tokenBlock(D, D)}
   overscroll-behavior: contain;
   background: var(--ch-section);
   color: var(--ch-text);
-  border-start-start-radius: 20px;
-  border-start-end-radius: 20px;
+  border-start-start-radius: var(--ch-r-sheet);
+  border-start-end-radius: var(--ch-r-sheet);
   box-shadow: var(--ch-sheet-shadow);
   padding: 8px 16px calc(16px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
   animation: ch-sheet-in 180ms ease-out;
@@ -290,7 +295,7 @@ ${tokenBlock(D, D)}
     inline-size: 480px;
     max-inline-size: 100%;
     max-block-size: min(85vh, 100%);
-    border-radius: 20px;
+    border-radius: var(--ch-r-sheet);
     padding-block-end: 16px;
     animation: ch-card-in 180ms ease-out;
   }
@@ -314,7 +319,7 @@ ${tokenBlock(D, D)}
     block-size: min(85vh, 100%);
     max-block-size: min(85vh, 100%);
     padding: 0;
-    border-radius: 20px;
+    border-radius: var(--ch-r-sheet);
     overflow: hidden;
     animation: ch-card-in 180ms ease-out;
   }

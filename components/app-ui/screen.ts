@@ -77,7 +77,7 @@ html:has(.ch-screen[data-theme='dark']) {
   min-height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ch-r-band);
   background: var(--ch-surface);
   color: var(--ch-text);
   cursor: pointer;
@@ -127,7 +127,7 @@ html:has(.ch-screen[data-theme='dark']) {
   flex-direction: column;
   align-items: flex-start;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: var(--ch-r-card);
   background: var(--ch-section);
   color: var(--ch-text);
   font-size: 14px;
@@ -157,7 +157,7 @@ html:has(.ch-screen[data-theme='dark']) {
 .ch-tag {
   display: inline-block;
   padding: 4px 10px;
-  border-radius: 10px;
+  border-radius: var(--ch-r-pill);
   background: var(--ch-accent-soft);
   color: var(--ch-accent);
   font-size: 12px;
@@ -179,7 +179,7 @@ html:has(.ch-screen[data-theme='dark']) {
   flex-direction: column;
   gap: 10px;
   padding: 16px;
-  border-radius: 16px;
+  border-radius: var(--ch-r-card);
   background: var(--ch-section);
 }
 .ch-panel-ring {
@@ -256,7 +256,7 @@ html:has(.ch-screen[data-theme='dark']) {
 .ch-home-card {
   margin: 24px 16px 0;
   padding: 24px 16px;
-  border-radius: 16px;
+  border-radius: var(--ch-r-card);
   background: var(--ch-surface);
   text-align: center;
 }

@@ -14,7 +14,7 @@ export const REGION_DECLS = `
   block-size: calc(var(--tg-viewport-stable-height, 100dvh) - var(--ch-top-h, 0px) - var(--tg-safe-area-inset-top, 0px) - var(--tg-content-safe-area-inset-top, 0px));
   min-block-size: 0;
   overflow: hidden;
-  border-start-start-radius: 28px;
-  border-start-end-radius: 28px;
+  border-start-start-radius: var(--ch-r-sheet);
+  border-start-end-radius: var(--ch-r-sheet);
   background: var(--ch-bg);
 `;
