@@ -27,7 +27,9 @@ import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { FORM_CSS, TextField } from '../components/app-ui/form-kit';
 import { FEEDBACK_LIMITS } from '../src/lib/feedback-limits';
-import { byRole, elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { byRole, elements, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { resetSkyTimesMemory } from '../src/lib/sky/sky-times';
+import { instantToWallTime } from '../src/utils/wall-time';
 import { colourProblem } from './lib/telegram-colours';
 
 const ROOT = path.resolve(__dirname, '..');
@@ -82,10 +84,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const world = {
   feedback: (): Response | Promise<Response> => json({ success: true }),
 };
+/** GET /api/zmanim with no date (the sky's times, spec 2026-12-21 §6.1): today's list in Tel Aviv, with no rows (a day the sky draws as the fallback). */
+const todayList = () => ({ day: instantToWallTime(new Date(), 'Asia/Jerusalem').slice(0, 10), tz: 'Asia/Jerusalem', community: 'sephardi', place: null, rows: [], hours: [] });
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const url = String(input);
   fetchCalls.push({ url, init });
   if (url === '/api/feedback') return world.feedback();
+  if (url.startsWith('/api/zmanim?')) return json(todayList());
   throw new Error(`an unexpected request: ${url}`);
 }) as typeof fetch;
 const reset = () => {
@@ -460,6 +465,28 @@ async function main() {
     };
     const readers = ['app', 'components', 'src'].flatMap((dir) => walk(dir)).filter((f) => /useTranslations\(\s*'dashboard'|getTranslations\(\s*'dashboard'|['"]dashboard\.feedback/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
     assert(readers.length === 0, `still reading the old namespace: ${show(readers)}`);
+  });
+
+  await check('F9 the sky\'s times (spec 2026-12-21 §6.1: every screen with none stored asks once in the background): the screen, opened straight from the bot (no PageGate), asks for today\'s once, GET /api/zmanim for the page\'s user with no date; once they are stored, another open asks nothing', async () => {
+    fakeWindow.localStorage = memoryStorage();
+    resetSkyTimesMemory();
+    reset();
+    const first = open('en', { version: '7.7' });
+    try {
+      await settle();
+      const asks = fetchCalls.filter((c) => c.url.startsWith('/api/zmanim'));
+      assert(asks.length === 1 && asks[0].url === '/api/zmanim?user_id=5', `the asks: ${show(asks.map((c) => c.url))}`);
+    } finally {
+      close(first);
+    }
+    reset();
+    const again = open('he', { version: '7.7' });
+    try {
+      await settle();
+      assert(!fetchCalls.some((c) => c.url.startsWith('/api/zmanim')), `asked again with today's stored: ${show(fetchCalls.map((c) => c.url))}`);
+    } finally {
+      close(again);
+    }
   });
 
   await check('F8 React logged no warning', () => {

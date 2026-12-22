@@ -66,6 +66,7 @@ import PushCard from './PushCard';
 import AccountDelete from './AccountDelete';
 import { LocationSheet, type LocationProblem } from './LocationSheet';
 import { validateLocation } from './location-lookup';
+import { refreshSkyTimes } from '@/src/lib/sky/sky-times';
 import { buildSettingsBody, defaultsForCulture, sameSettings, toggleSummaryDay, valuesOf, type Gender, type SettingsValues } from './settings-body';
 
 interface SubscriptionInfo {
@@ -273,6 +274,9 @@ export default function SettingsClient({ userId, currentSettings, weekStart, rem
         body: JSON.stringify(buildSettingsBody(posting, nativeRemindersSupported, readInitData() || undefined)),
       });
       if (!response.ok) throw new Error(`Failed to save settings (${response.status})`);
+      // A new place (and with it the zone) or another zmanim set moves the day's times: the sky asks for them again now
+      // (spec 2026-12-21 §6.1), so it turns at the new place's sunrise today
+      if (posting.location.trim() !== saved.location.trim() || posting.zmanimCommunity !== saved.zmanimCommunity) refreshSkyTimes(userId);
       setSaved(posting);
       setJustSaved(true);
       // The page is in the language it was opened in: a new one reloads it (a full page load, src/lib/locale-move.ts).

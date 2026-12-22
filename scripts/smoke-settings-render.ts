@@ -32,7 +32,9 @@ import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { buildSettingsBody, defaultsForCulture, toggleSummaryDay, type SettingsValues } from '../app/[locale]/(app)/settings/settings-body';
 import { checkFromHits } from '../src/lib/location-place';
-import { byRole, elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { byRole, elements, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { SKY_STORAGE_KEY, readStoredSky, resetSkyTimesMemory } from '../src/lib/sky/sky-times';
+import { instantToWallTime } from '../src/utils/wall-time';
 import { colourProblem } from './lib/telegram-colours';
 
 const ROOT = path.resolve(__dirname, '..');
@@ -108,6 +110,8 @@ const world = {
   /** What Nominatim's search answers our server's check of a typed place (app/api/location/check). */
   search: (): Response | Promise<Response> => json([{ place_rank: 16, addresstype: 'city' }]),
   reverse: (): Response | Promise<Response> => json({ address: { city: 'Haifa', country: 'Israel' } }),
+  /** The zone GET /api/zmanim answers in. */
+  zmanimZone: 'Asia/Jerusalem',
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 /** A Telegram account with no web sign-in added, every way configured, opened in the Mini App. */
@@ -124,6 +128,8 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
     const { place } = JSON.parse(String(init.body)) as { place: string };
     return json({ check: checkFromHits(await nominatim.json(), place) });
   }
+  // The sky's times (spec 2026-12-21 §6.1): today's list, in the zone of the place the save left (world.zmanimZone)
+  if (url.startsWith('/api/zmanim?')) return json({ day: instantToWallTime(new Date(), world.zmanimZone).slice(0, 10), tz: world.zmanimZone, community: 'sephardi', place: null, rows: [], hours: [] });
   // The browser asks OpenStreetMap only for "use my location" (the reverse lookup); never the search
   if (url.includes('nominatim.openstreetmap.org/reverse')) return world.reverse();
   throw new Error(`an unexpected request: ${url}`);
@@ -1339,6 +1345,54 @@ async function main() {
       assert(elements(admin.m.container).some((e) => e.localName === 'button' && flat(e) === word('en', 'feedbackRow')), 'no feedback row without Delete account');
     } finally {
       close(admin);
+    }
+  });
+
+  await check('S17 the sky\'s times (spec 2026-12-21 §6.1): a saved change of place or of the zmanim set forgets the day\'s times kept on the device and asks for them again at once (one GET /api/zmanim for the page\'s user, no date), so the sky turns at the new place today; a save that changes neither asks nothing', async () => {
+    const keepToday = () => {
+      fakeWindow.localStorage = memoryStorage(new Map([[SKY_STORAGE_KEY, JSON.stringify({ userId: 1, day: instantToWallTime(new Date(), 'Asia/Jerusalem').slice(0, 10), zone: 'Asia/Jerusalem', times: null })]]));
+      resetSkyTimesMemory();
+    };
+    const asks = () => fetchCalls.filter((c) => c.url.startsWith('/api/zmanim'));
+    // The set
+    keepToday();
+    reset();
+    world.zmanimZone = 'Europe/Kyiv';
+    const a = open('en', propsOf({}, { zmanimCommunity: 'ashkenazi' }));
+    try {
+      a.m.change(selectOf(a.m, 'Zmanim') as FakeElement, 'chabad');
+      a.m.click(saveButton(a.m) as FakeElement);
+      await settle();
+      assert(posts().length === 1 && asks().length === 1 && asks()[0].url === '/api/zmanim?user_id=1', `a new set: ${show(fetchCalls.map((c) => c.url))}`);
+      assert(readStoredSky()?.zone === 'Europe/Kyiv', `the stored times: ${show(readStoredSky())}`);
+      // Another change, of neither: nothing asked
+      a.m.change(selectOf(a.m, word('en', 'gender.label')) as FakeElement, 'female');
+      a.m.click(saveButton(a.m) as FakeElement);
+      await settle();
+      assert(posts().length === 2 && asks().length === 1, `a save of neither asked: ${show(fetchCalls.map((c) => c.url))}`);
+    } finally {
+      close(a);
+      world.zmanimZone = 'Asia/Jerusalem';
+    }
+    // The place
+    keepToday();
+    reset();
+    world.zmanimZone = 'America/New_York';
+    const b = open('en', propsOf());
+    try {
+      b.m.click(rowOf(b.m, word('en', 'location.label')) as FakeElement);
+      const field = elements(b.m.container).find((e) => e.localName === 'input');
+      assert(field, 'the location field');
+      b.m.input(field, 'New York');
+      b.m.click(buttonsOf(b.m).find((x) => flat(x) === word('en', 'done', 'ui')) as FakeElement);
+      await settle();
+      b.m.click(saveButton(b.m) as FakeElement);
+      await settle();
+      assert(posts().length === 1 && asks().length === 1 && asks()[0].url === '/api/zmanim?user_id=1', `a new place: ${show(fetchCalls.map((c) => c.url))}`);
+      assert(readStoredSky()?.zone === 'America/New_York', `the stored times: ${show(readStoredSky())}`);
+    } finally {
+      close(b);
+      world.zmanimZone = 'Asia/Jerusalem';
     }
   });
 

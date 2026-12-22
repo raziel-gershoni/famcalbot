@@ -206,6 +206,25 @@ async function main() {
     assert(dev.stops.length === 3 && (dev.ink === 'day' || dev.ink === 'night'), 'a null zone gave no sky');
   });
 
+  await check('fallback: a zone this device does not know (a new IANA name on an old WebView) takes the device\'s own zone, not UTC, and says so once', () => {
+    const device = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const warnings: string[] = [];
+    const quiet = console.warn;
+    console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(' '));
+    try {
+      for (const hhmm of ['04:59', '06:00', '12:00', '18:00', '18:40', '23:00']) {
+        const now = at(`2026-12-21T${hhmm}:00`, device);
+        const got = skyAt(now, null, 'Mars/Olympus_Mons');
+        const want = skyAt(now, null, device);
+        assert(JSON.stringify(got) === JSON.stringify(want), `${hhmm} on the device's clock (${device}): ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
+      }
+    } finally {
+      console.warn = quiet;
+    }
+    const said = warnings.filter((w) => w.startsWith('[sky]'));
+    assert(said.length === 1 && /not known to this device/.test(said[0]), `the warnings: ${JSON.stringify(warnings)}`);
+  });
+
   await check('a non-finite now never throws', () => {
     for (const t of [null, DEC]) {
       const s = skyAt(NaN, t, TLV);

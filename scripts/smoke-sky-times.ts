@@ -64,8 +64,9 @@ let gate: Promise<void> | null = null;
 g.fetch = async (input: unknown) => {
   const url = new URL(String(input), 'http://x');
   calls.push(url.pathname + url.search);
-  if (gate) await gate;
+  // The answer is the server's at the moment it is asked; the gate holds it on its way back
   const { status, body } = serve(url);
+  if (gate) await gate;
   return new Response(JSON.stringify(body), { status });
 };
 const tick = async () => {
@@ -242,6 +243,138 @@ async function main() {
     sky.ensureSkyTimes(7, NOON('2026-12-21'));
     await tick();
     assert(callCount() === 3 && sky.readStoredSky() !== null, 'recovered');
+  });
+
+  await check('other-user-reader: an entry stored for user 1 is no sky for a page of user 2: the screens draw none (the fallback day) once the page names its user, are told so, and draw user 2\'s own when it comes', async () => {
+    reset();
+    store.set('zehayom-sky:v1', JSON.stringify({ userId: 1, day: '2026-12-21', zone: TZ, times: sky.skyTimesFromList(listFor('2026-12-21')) }));
+    assert(sky.screenSkyEntry()?.userId === 1, 'before any page names its user the stored entry is drawn (a loader)');
+    let told = 0;
+    const off = sky.subscribeSky(() => told++);
+    let open!: () => void;
+    gate = new Promise<void>((r) => (open = r));
+    try {
+      sky.ensureSkyTimes(2, NOON('2026-12-21'));
+      assert(told >= 1, 'the screens were not told the page is another user\'s');
+      assert(sky.screenSkyEntry() === null, `user 2's page draws user 1's sky: ${JSON.stringify(sky.screenSkyEntry())}`);
+      open();
+      await tick();
+      assert(sky.screenSkyEntry()?.userId === 2, `user 2's own: ${JSON.stringify(sky.screenSkyEntry())}`);
+    } finally {
+      off();
+    }
+  });
+
+  await check('home-shares: the ensure\'s request settles before the home asks for today (the home asks once its facts come): one request, the home gets the ensure\'s list; its next ask reads again', async () => {
+    reset();
+    sky.ensureSkyTimes(5, NOON('2026-12-21'));
+    await tick();
+    assert(callCount() === 1, `the ensure: ${callCount()}`);
+    const out = await sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
+    assert(out.kind === 'ok' && out.list.day === '2026-12-21', `the home's list: ${JSON.stringify(out).slice(0, 80)}`);
+    assert(callCount() === 1, `today's list was asked twice: ${callCount()}`);
+    await sky.sharedZmanimList(5, '2026-12-21', NOON('2026-12-21'));
+    assert(callCount() === 2, `a kept answer hid a changed set: ${callCount()}`);
+    // Another user's ask, and another day's, never take it
+    reset();
+    sky.ensureSkyTimes(5, NOON('2026-12-21'));
+    await tick();
+    serve = (u) => ({ status: 200, body: listFor(u.searchParams.get('date') ?? '2026-12-21') });
+    await sky.sharedZmanimList(6, '2026-12-21', NOON('2026-12-21'));
+    await sky.sharedZmanimList(5, '2026-12-22', NOON('2026-12-21'));
+    assert(callCount() === 3, `another user's or day's ask took the ensure's list: ${callCount()}`);
+  });
+
+  await check('refresh: a change of place, zone or set (Settings) forgets the entry and asks once again; the old list is never handed to the home', async () => {
+    reset();
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    assert(callCount() === 1 && sky.readStoredSky()?.userId === 7, 'stored');
+    let open!: () => void;
+    gate = new Promise<void>((r) => (open = r));
+    serve = () => ({ status: 200, body: { ...listFor('2026-12-21'), tz: 'America/New_York' } });
+    sky.refreshSkyTimes(7, NOON('2026-12-21'));
+    assert(sky.readStoredSky() === null && sky.screenSkyEntry() === null, `the old entry is still drawn: ${JSON.stringify(sky.readStoredSky())}`);
+    open();
+    await tick();
+    assert(callCount() === 2 && sky.readStoredSky()?.zone === 'America/New_York', `asked again: ${callCount()}, ${JSON.stringify(sky.readStoredSky())}`);
+    // A request for the old place still on its way when the place changed: its late answer never replaces the new one
+    reset();
+    let late!: () => void;
+    gate = new Promise<void>((r) => (late = r));
+    sky.ensureSkyTimes(7, NOON('2026-12-21'));
+    gate = null;
+    serve = () => ({ status: 200, body: { ...listFor('2026-12-21'), tz: 'America/New_York' } });
+    sky.refreshSkyTimes(7, NOON('2026-12-21'));
+    await tick();
+    late();
+    await tick();
+    assert(callCount() === 2 && sky.readStoredSky()?.zone === 'America/New_York', `the old place's late answer won: ${callCount()} calls, ${JSON.stringify(sky.readStoredSky())}`);
+    const home = await sky.sharedZmanimList(7, '2026-12-21', NOON('2026-12-21'));
+    assert(home.kind === 'ok' && home.list.tz === 'America/New_York', `the home got the old place's list: ${JSON.stringify(home).slice(0, 120)}`);
+    // With storage that cannot keep it, the memory copy goes too
+    reset();
+    const w = g.window as { localStorage: { setItem: (k: string, v: string) => void } };
+    const orig = w.localStorage.setItem;
+    w.localStorage.setItem = () => {
+      throw new Error('blocked');
+    };
+    try {
+      sky.ensureSkyTimes(7, NOON('2026-12-21'));
+      await tick();
+      gate = new Promise<void>(() => undefined);
+      sky.refreshSkyTimes(7, NOON('2026-12-21'));
+      assert(sky.readStoredSky() === null, 'the memory copy outlived the refresh');
+    } finally {
+      w.localStorage.setItem = orig;
+      gate = null;
+    }
+  });
+
+  await check('unknown-zone: an answer in a zone this device does not know is stored under the device\'s own day and asked once a day, said once', async () => {
+    reset();
+    const warnings: string[] = [];
+    const quiet = console.warn;
+    console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(' '));
+    try {
+      serve = () => ({ status: 200, body: { ...listFor('2026-12-21'), tz: 'Mars/Olympus_Mons' } });
+      sky.ensureSkyTimes(7, NOON('2026-12-21'));
+      await tick();
+      sky.ensureSkyTimes(7, NOON('2026-12-21'));
+      await tick();
+      sky.ensureSkyTimes(7, NOON('2026-12-21') + 3_600_000);
+      await tick();
+    } finally {
+      console.warn = quiet;
+    }
+    assert(callCount() === 1, `asked on every page: ${callCount()}`);
+    assert(sky.readStoredSky()?.day === '2026-12-21', `stored: ${JSON.stringify(sky.readStoredSky())}`);
+    const said = warnings.filter((w) => w.startsWith('[sky-times]') && /not known to this device/.test(w));
+    assert(said.length === 1, `the warnings: ${JSON.stringify(warnings)}`);
+  });
+
+  await check('blocked-read: a storage that cannot be read is said once, and the times are kept in memory', async () => {
+    reset();
+    const w = g.window as { localStorage: { getItem: (k: string) => string | null } };
+    const orig = w.localStorage.getItem;
+    w.localStorage.getItem = () => {
+      throw new Error('denied');
+    };
+    const warnings: string[] = [];
+    const quiet = console.warn;
+    console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(' '));
+    try {
+      sky.ensureSkyTimes(7, NOON('2026-12-21'));
+      await tick();
+      sky.ensureSkyTimes(7, NOON('2026-12-21'));
+      await tick();
+      assert(sky.readStoredSky()?.day === '2026-12-21' && callCount() === 1, `kept in memory: ${callCount()} calls`);
+    } finally {
+      w.localStorage.getItem = orig;
+      console.warn = quiet;
+    }
+    const said = warnings.filter((x) => x.startsWith('[sky-times]') && /cannot be read/.test(x));
+    assert(said.length === 1, `the warnings: ${JSON.stringify(warnings)}`);
   });
 
   console.error = noQuiet;

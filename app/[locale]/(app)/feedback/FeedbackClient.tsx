@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { FEEDBACK_LIMITS } from '@/src/lib/feedback-limits';
 import { readInitData } from '@/src/lib/read-init-data';
+import { ensureSkyTimes } from '@/src/lib/sky/sky-times';
 import { AppScreen } from '@/components/app-ui/AppScreen';
 import { FORM_CSS, FormCard, SaveBar, TextField } from '@/components/app-ui/form-kit';
 import { ScreenHeader } from '@/components/app-ui/ScreenHeader';
@@ -47,6 +48,10 @@ export default function FeedbackClient({ userId, locale, from }: FeedbackClientP
   useEffect(() => {
     startMiniApp();
   }, []);
+  // The day's times for the sky (spec 2026-12-21 §6.1): opened straight from the bot, no PageGate asks for them
+  useEffect(() => {
+    ensureSkyTimes(userId);
+  }, [userId]);
 
   const home = () => router.push(`/${locale}/dashboard?user_id=${userId}`);
   const back = from === 'settings' ? () => router.push(`/${locale}/settings?user_id=${userId}`) : home;

@@ -35,14 +35,13 @@ export type SkyState = { stops: [string, string, string]; top: string; ink: SkyI
 export const SKY_TOP_INSETS = 'var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)';
 
 /** What the ink is drawn in, over the band. The round and plus values are the header buttons' (spec §5). */
-export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: string; plusBg: string; plusFg: string; pill: string }> = {
+export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: string; plusBg: string; plusFg: string }> = {
   day: {
     text: '#2B1F45',
     text2: '#553456',
     round: 'rgba(255,246,236,.6)',
     plusBg: '#2B1F45',
     plusFg: '#FFF6EC',
-    pill: 'rgba(255,246,236,.6)',
   },
   night: {
     text: '#FFF6EC',
@@ -52,7 +51,6 @@ export const SKY_INK: Record<SkyInk, { text: string; text2: string; round: strin
     round: 'rgba(255,255,255,.14)',
     plusBg: '#FFF6EC',
     plusFg: '#141030',
-    pill: 'rgba(255,255,255,.14)',
   },
 };
 
@@ -111,16 +109,28 @@ function deviceZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
-/** The fallback day (spec §6.2): 05:00, 06:00, 12:00, 18:00, 18:40 on the zone's clock, on `now`'s date there. */
+let warnedZone = false;
+
+/**
+ * The fallback day (spec §6.2): 05:00, 06:00, 12:00, 18:00, 18:40 on the zone's clock, on `now`'s date there. A zone the
+ * device's Intl does not know (a new IANA name on an older WebView) takes the device's own zone, then UTC, said once.
+ */
 function fallbackDay(now: number, zone: string): Day {
   // A non-finite `now` has no date (instantToWallTime throws on it): the date is today's.
   const instant = new Date(Number.isFinite(now) ? now : Date.now());
-  let date: string;
-  try {
-    date = instantToWallTime(instant, zone).slice(0, 10);
-  } catch {
-    zone = 'UTC';
-    date = instantToWallTime(instant, zone).slice(0, 10);
+  let date = '';
+  for (const z of [zone, deviceZone(), 'UTC']) {
+    try {
+      date = instantToWallTime(instant, z).slice(0, 10);
+    } catch (err) {
+      if (!warnedZone) {
+        warnedZone = true;
+        console.warn("[sky] the zone is not known to this device; the fallback day takes the device's own zone:", err);
+      }
+      continue;
+    }
+    zone = z;
+    break;
   }
   const at = (hhmm: string) => wallTimeToInstant(`${date}T${hhmm}`, zone).getTime();
   return { dawn: at('05:00'), sunrise: at('06:00'), midday: at('12:00'), sunset: at('18:00'), nightfall: at('18:40') };

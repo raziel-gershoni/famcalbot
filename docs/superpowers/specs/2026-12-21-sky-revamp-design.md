@@ -63,6 +63,11 @@ The mockups are the reference. Values below come from them. The builder maps the
 - From its rows the sky reads the person's own set's `ALOT` (dawn), `NETZ` (sunrise), `CHATZOT` (midday), `SHKIA` (sunset) and `TZEIT` (nightfall), any of them null, and the answer's `tz`.
 - **At most once a day per device:** the times are kept in `localStorage` (the user id, the day, the zone and the five instants; no place) and asked again only when the stored day is not today in the stored zone, or the user id differs. The home's own zman-lines request for today fills the same store, so it is never asked twice. Every other screen and every loader reads the store, and with none asks once in the background, drawing the fallback (§6.2) meanwhile.
 - No rows (no place and no main city) is stored too, and the sky draws the fallback that day.
+- A stored entry for another user than the page's (a browser two accounts share) counts as missing: the screens draw the fallback until the page's own user's times come, never the other person's day. The page's user is the last one a screen asked for (`ensureSkyTimes` / `sharedZmanimList`).
+- When the home asks for today's list after the background request has already answered, that answer is handed over once, so today's list is still asked once. A later ask reads again.
+- **A change of place or of the zmanim set** in Settings forgets the stored times and asks for today's again at once (`refreshSkyTimes`, after the save succeeds), so the sky turns at the new place's sunrise today, not tomorrow. An answer still on its way for the old place does not overwrite the new one.
+- A zone the device's `Intl` does not know (a new IANA name on an older WebView) keeps the times by the device's own day, said once in the console; a storage that cannot be read keeps them in memory, said once.
+- The screens opened straight from the bot with no page gate (Feedback, the story share) ask for the times themselves. The admin panel is opened by a Telegram id, not the person's own user id: it reads the store or draws the fallback and asks for nothing.
 - The pages that are not the person's own (the connect pages, `invite`) use the fallback.
 - `page-data` is not changed: looking up the zone on every page would cost a Redis read, and on a miss would make the page wait.
 

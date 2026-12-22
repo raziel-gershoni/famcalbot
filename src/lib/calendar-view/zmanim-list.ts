@@ -120,8 +120,6 @@ export async function fetchZmanimList(userId: number, day: string | null): Promi
   return { kind: 'failed', status: res.status };
 }
 
-export const REAL_ZMANIM: ZmanimApi = { list: fetchZmanimList };
-
 /**
  * A halachic hour as minutes and seconds: 55:25, and 66:30 on a long summer day (more than 60 minutes is minutes, not
  * hours). Whole seconds, rounded. '—' where the day has none.

@@ -26,7 +26,9 @@ import { createRequire } from 'module';
 import { act, createElement, type ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
-import { elements, fakeTelegram, fakeWindow, installWindow, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { elements, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
+import { resetSkyTimesMemory } from '../src/lib/sky/sky-times';
+import { instantToWallTime } from '../src/utils/wall-time';
 import { parseMarkup } from './lib/fake-markup';
 import { contrast } from './lib/css-resolve';
 
@@ -79,10 +81,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const world = {
   sign: (): Response | Promise<Response> => json({ url: 'https://zehayom.app/api/weather-image?user_id=7&sig=abc' }),
 };
+/** GET /api/zmanim with no date (the sky's times, spec 2026-12-21 §6.1): today's list in Tel Aviv, with no rows. */
+const todayList = () => ({ day: instantToWallTime(new Date(), 'Asia/Jerusalem').slice(0, 10), tz: 'Asia/Jerusalem', community: 'sephardi', place: null, rows: [], hours: [] });
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const url = String(input);
   fetchCalls.push({ url, init });
   if (url.startsWith('/api/weather-image/sign')) return world.sign();
+  if (url.startsWith('/api/zmanim?')) return json(todayList());
   throw new Error(`an unexpected request: ${url}`);
 }) as typeof fetch;
 
@@ -240,7 +245,7 @@ async function main() {
           await settle();
           assert(o.recoverable.length === 0, `${locale}: hydration reported ${show(o.recoverable)}`);
           assert(o.calls.includes('ready()') && !o.calls.some((c) => c.startsWith('expand(')), `${locale}: the calls ${show(o.calls)}`);
-          assert(signCalls().length === 1 && fetchCalls.length === 1, `${locale} ${query}: ${fetchCalls.length} requests`);
+          assert(signCalls().length === 1 && fetchCalls.filter((c) => !c.url.startsWith('/api/zmanim?')).length === 1, `${locale} ${query}: ${fetchCalls.length} requests`);
           assert(signCalls()[0].url === url, `${locale}: the URL ${signCalls()[0].url}, want ${url}`);
           assert(show(signCalls()[0].init.headers) === show({ 'X-Telegram-Init-Data': 'fake-init-data' }), `${locale}: the headers ${show(signCalls()[0].init.headers)}`);
           assert(show(o.shared) === show([{ url: 'https://zehayom.app/api/weather-image?user_id=7&sig=abc', params: { widget_link: { url: 'https://zehayom.app', name: 'ZeHayom' } } }]), `${locale}: the story ${show(o.shared)}`);
@@ -393,6 +398,29 @@ async function main() {
     const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
     for (const stop of gradient.slice(1)) assert(contrast(rgbOf(ink), rgbOf(stop)) >= 4.5, `the ink on ${stop}: ${contrast(rgbOf(ink), rgbOf(stop)).toFixed(2)}`);
     assert(!/#667eea|#764ba2|color: 'white'/i.test(code), 'the old purple or its white text is still there');
+  });
+
+  await check('H8 the sky\'s times (spec 2026-12-21 §6.1: every screen with none stored asks once in the background): inside Telegram, with none stored, the page asks for today\'s once (GET /api/zmanim for the page\'s user, no date) besides the image; with today\'s stored it asks nothing more; outside Telegram nothing (H3)', async () => {
+    fakeWindow.localStorage = memoryStorage();
+    resetSkyTimesMemory();
+    reset();
+    const first = open('en', 'user_id=7&source=cached', {});
+    try {
+      await settle();
+      const asks = fetchCalls.filter((c) => c.url.startsWith('/api/zmanim'));
+      assert(asks.length === 1 && asks[0].url === '/api/zmanim?user_id=7', `the asks: ${show(fetchCalls.map((c) => c.url))}`);
+      assert(signCalls().length === 1, `the image: ${signCalls().length}`);
+    } finally {
+      close(first);
+    }
+    reset();
+    const again = open('he', 'user_id=7&source=cached', {});
+    try {
+      await settle();
+      assert(!fetchCalls.some((c) => c.url.startsWith('/api/zmanim')), `asked again with today's stored: ${show(fetchCalls.map((c) => c.url))}`);
+    } finally {
+      close(again);
+    }
   });
 
   await check('H6 React logged no warning', () => {

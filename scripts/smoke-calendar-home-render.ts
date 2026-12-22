@@ -153,7 +153,7 @@ import { calendarVars } from '../src/lib/calendar-view/colours';
 import { postReminderAction } from '../src/lib/calendar-view/reminder-client';
 import { REAL_EDITING } from '../src/lib/calendar-view/editor-client';
 import { REAL_HOME_WEATHER } from '../src/lib/calendar-view/home-weather';
-import { REAL_ZMANIM } from '../src/lib/calendar-view/zmanim-list';
+import { resetSkyTimesMemory, sharedZmanimList } from '../src/lib/sky/sky-times';
 import { liftVerdict } from '../src/lib/calendar-view/drag-model';
 import { resetHolidaysCache } from '../src/lib/calendar-view/holidays-client';
 import type { EditorInfoResponse, ItemEditInfoResponse, RepeatInfo } from '../src/lib/calendar-view/editor-types';
@@ -218,7 +218,7 @@ for (const level of ['error', 'warn'] as const) {
     if (text.startsWith('[telegram-ui]')) return original(...args);
     // Node's own warnings (tsx's module.register() deprecation on Node 26 lands here, at a time that varies) aren't React's.
     if (text.startsWith('(node:')) return original(...args);
-    if (text.startsWith('[command-client]') || text.startsWith('[calendar-home]') || text.startsWith('[holidays]') || text.startsWith('[zmanim-list]') || text.startsWith('[zmanim-sheet]') || text.startsWith('[next-zman]') || text.startsWith('[telegram-connect]') || text.startsWith('[sign-in-again]') || text.startsWith('[month mode]')) {
+    if (text.startsWith('[command-client]') || text.startsWith('[calendar-home]') || text.startsWith('[holidays]') || text.startsWith('[zmanim-list]') || text.startsWith('[sky-times]') || text.startsWith('[zmanim-sheet]') || text.startsWith('[next-zman]') || text.startsWith('[telegram-connect]') || text.startsWith('[sign-in-again]') || text.startsWith('[month mode]')) {
       appLogs.push(text.slice(0, 300));
       return;
     }
@@ -1018,6 +1018,8 @@ const reports: { error: unknown; context: string; extra: Record<string, unknown>
 
 /** A clock for CalendarHomeContainer's deps: its timers run only on advance(). */
 function fakeClock(startIso: string, deviceZone: string | null = TZ) {
+  // Each run starts with no list in flight and none kept: the zmanim go through the app's own shared path (CalendarHome's REAL_DEPS)
+  resetSkyTimesMemory();
   let now = Date.parse(startIso);
   let seq = 0;
   const timers: { id: number; at: number; run: () => void }[] = [];
@@ -1034,7 +1036,7 @@ function fakeClock(startIso: string, deviceZone: string | null = TZ) {
     deviceTimeZone: () => deviceZone,
     reminderAction: postReminderAction,
     editing: REAL_EDITING,
-    zmanim: REAL_ZMANIM,
+    zmanim: { list: (userId, day) => sharedZmanimList(userId, day) },
     weather: REAL_HOME_WEATHER,
     report: (error, context, extra) => void reports.push({ error, context, extra }),
   };

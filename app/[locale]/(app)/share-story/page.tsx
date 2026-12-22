@@ -25,6 +25,7 @@ import { AppScreen } from '@/components/app-ui/AppScreen';
 import { MissingParameterCard, StateCard } from '@/components/app-ui/StateCard';
 import { initDataHeaders } from '@/src/lib/read-init-data';
 import { isInTelegram, showTelegramAlert, telegramSupports } from '@/src/lib/telegram-ui';
+import { ensureSkyTimes } from '@/src/lib/sky/sky-times';
 import { PageLoader } from '../PageGate';
 import { APP_ORIGIN, BRAND_NAME } from '@/src/config/brand';
 
@@ -65,6 +66,10 @@ export default function ShareStoryPage() {
       sayAndClose(updateTelegram);
       return;
     }
+
+    // The day's times for the sky (spec 2026-12-21 §6.1): opened straight from the bot, no PageGate asks for them
+    const skyUser = Number(userId);
+    if (Number.isSafeInteger(skyUser) && skyUser > 0) ensureSkyTimes(skyUser);
 
     const signUrl = `/api/weather-image/sign?user_id=${userId}&source=${source}${msg ? `&msg=${msg}` : ''}`;
 
