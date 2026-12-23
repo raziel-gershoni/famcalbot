@@ -396,8 +396,9 @@ async function main() {
 
   // ---- What T keeps ----
 
-  await check('#8 T keeps its own chat: a WhatsApp-only Shir keeps her phone and messagingPlatform, has no Telegram, and gets the notice on WhatsApp in Hebrew; a Tal on both chats stays on both', async () => {
+  await check('#8 T keeps its own chat: a WhatsApp-only Shir keeps her phone and messagingPlatform, has no Telegram, and gets the notice on WhatsApp (her 24-hour window is open) in Hebrew; a Tal on both chats stays on both', async () => {
     seed();
+    redisStore.set(`wa:window:${SHIR}`, String(Date.now() + 23 * 60 * 60 * 1000));
     const shir: Auth = { cookie: await sessionCookie(SHIR, 'wa') };
     const res = await addEmail(SHIR, shir, 'dana@example.com');
     const b = await body(res);

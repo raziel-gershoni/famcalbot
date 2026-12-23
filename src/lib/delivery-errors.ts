@@ -44,7 +44,8 @@ const TERMINAL_403_MARKERS = [
  *    All recipient-side; Meta's remedy is on the recipient (confirm they can message us).
  *
  * Deliberately NOT here: 131047 (24-hour window: a template fixes it), 131056 and 130429
- * (rate limits), 131000 (unknown, retry), 131050 (opted out of marketing only, other
+ * (rate limits), 130497 (a country Meta refuses: isCountryBlockedError), 130472 (Meta's
+ * experiment), 131000 (unknown, retry), 131050 (opted out of marketing only, other
  * messages still arrive), 131403 (we blocked them), 131049 (engagement limit, wait),
  * and the sender-side ones (131031, 131045, 133010, 368, 80007, 131021).
  */
@@ -62,6 +63,14 @@ export function whatsappErrorCode(error: unknown): number | null {
   // The adapter's message is the API body as JSON: {"error":{"message":..,"type":..,"code":131026,..}}
   const match = /"code"\s*:\s*(\d+)/.exec(message);
   return match ? Number(match[1]) : null;
+}
+
+/** "Business account is restricted from messaging users in this country": the person is fine, our number may not write there. */
+const WHATSAPP_COUNTRY_BLOCKED_CODE = 130497;
+
+/** True when Meta refuses our WhatsApp sends to the person's country (whatsapp-country-block.ts says what follows). */
+export function isCountryBlockedError(error: unknown): boolean {
+  return whatsappErrorCode(error) === WHATSAPP_COUNTRY_BLOCKED_CODE;
 }
 
 /**

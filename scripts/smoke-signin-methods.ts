@@ -137,6 +137,10 @@ async function main() {
   const aMinutePasses = () => {
     for (const k of [...redisStore.keys()]) if (k.includes(':email-minute:')) redisStore.delete(k);
   };
+  /** The person's 24-hour WhatsApp window is open (as the webhook stores it). */
+  const openWindow = (userId: number): void => { redisStore.set(`wa:window:${userId}`, String(Date.now() + 23 * 60 * 60 * 1000)); };
+  /** The notices sent by email (Resend's idempotency key names them), apart from the codes. */
+  const noticesByMail = () => mails.filter(m => (m.idempotencyKey ?? '').startsWith('signin-notice-'));
   /** "Email me a code" on /signin with this text (Task 5's real route): its response, and the mail it sent after the answer (null when none). */
   const askForCode = async (email: string) => {
     const before = mails.length;
@@ -282,8 +286,11 @@ async function main() {
     assert(fourth.status === 429 && (await body(fourth)).error === 'limit' && mails.length === 3, `4th: ${fourth.status} ${show(await body(fourth))}, mails ${mails.length}`);
   });
 
-  await check('#12 a WhatsApp-only account gets the notice on WhatsApp, in its own language (Hebrew), the address masked', async () => {
+  await check('#12 a WhatsApp-only account whose 24-hour window is open gets the notice on WhatsApp, in its own language (Hebrew), the address masked, and no notice email', async () => {
     seed();
+    // An address from before, so an email sent beside the WhatsApp notice would show
+    DB.signInIdentity.push(identityRow({ userId: DANA, kind: 'google', subject: 'g-dana', address: 'dana.before@gmail.com' }));
+    openWindow(DANA);
     const dana: Auth = { cookie: await sessionCookie(DANA, 'wa') };
     const code = await startAdd(DANA, 'dana@example.com', dana);
     const res = await confirm(DANA, code, dana);
@@ -291,6 +298,37 @@ async function main() {
     assert(sent.length === 1 && sent[0].platform === 'whatsapp' && sent[0].chatId === DANA_PHONE, `sent ${show(sent)}`);
     assert(sent[0].text.includes('d•••@example.com') && /[֐-׿]/.test(sent[0].text), `text ${sent[0].text}`);
     assert(sent[0].text.includes('הגדרות ← כניסה מהדפדפן ← הסרה'), `the Hebrew notice does not name the Settings path: ${sent[0].text}`);
+    assert(!sent[0].options.whatsappTemplate && noticesByMail().length === 0, `template or email: ${show(sent[0].options)} ${show(noticesByMail().map(m => m.to))}`);
+  });
+
+  await check('#12b a WhatsApp-only account whose window is closed, whose country Meta refuses (130497), or whose send WhatsApp refuses gets the notice by email, once, to the sign-in address it had before, never to the one just added and never as a template', async () => {
+    for (const why of ['closed', 'country', 'refused']) {
+      seed();
+      DB.signInIdentity.push(identityRow({ userId: DANA, kind: 'google', subject: 'g-dana', address: 'dana.before@gmail.com' }));
+      if (why !== 'closed') openWindow(DANA);
+      if (why === 'country') redisStore.set(`wa:country-blocked:${DANA}`, '1');
+      world.whatsappFails = why === 'refused';
+      const dana: Auth = { cookie: await sessionCookie(DANA, 'wa') };
+      const res = await confirm(DANA, await startAdd(DANA, 'dana@example.com', dana), dana);
+      assert(res.status === 200 && identitiesOf(DANA).length === 2, `${why}: confirm ${res.status}`);
+      assert(sent.length === 0, `${why}: WhatsApp got ${show(sent)}`);
+      const notices = noticesByMail();
+      assert(notices.length === 1 && show(notices[0].to) === show(['dana.before@gmail.com']), `${why}: notices ${show(notices.map(m => m.to))}`);
+      const text = String(notices[0].body.text);
+      assert(text.includes('d•••@example.com') && /[֐-׿]/.test(text), `${why}: ${text}`);
+      assert(!logs.some(l => l.includes('SECURITY')), `${why}: ${show(logs.filter(l => l.includes('SECURITY')))}`);
+      if (why === 'refused') assert(logs.some(l => l.includes(`[signin-notice] user ${DANA}: WhatsApp refused`)) && captured.some(c => c.context === 'signin-notice'), `the refusal is not logged and captured: ${show(logs)} ${show(captured)}`);
+    }
+  });
+
+  await check('#12c a WhatsApp-only account with no sign-in address from before and no open window is told nowhere: nothing is sent, to the address just added included, and one SECURITY line says so', async () => {
+    seed();
+    const dana: Auth = { cookie: await sessionCookie(DANA, 'wa') };
+    const res = await confirm(DANA, await startAdd(DANA, 'dana@example.com', dana), dana);
+    assert(res.status === 200 && identitiesOf(DANA).length === 1, `confirm ${res.status}`);
+    assert(sent.length === 0 && noticesByMail().length === 0, `sent ${show(sent)} mails ${show(noticesByMail().map(m => m.to))}`);
+    const lines = logs.filter(l => l.includes('SECURITY'));
+    assert(show(lines) === show([`[signin-notice] SECURITY: notice for user ${DANA} not sent (no address to send it to)`]), show(lines));
   });
 
   await check('#13 a notice that fails to send is logged and captured, and the way is still made and answered', async () => {
@@ -739,8 +777,6 @@ async function main() {
   };
   const rina = async (): Promise<Auth> => ({ cookie: await sessionCookie(RINA, 'email') });
   const omer = async (): Promise<Auth> => ({ cookie: await sessionCookie(OMER, 'google') });
-  /** The notice emails (Resend's idempotency key names them), apart from the codes. */
-  const noticeMails = () => mails.filter(m => (m.idempotencyKey ?? '').startsWith('signin-notice-'));
 
   await check('#44 a Google way added to an account with no chat: the notice is emailed to its email way, in its language, the new address masked, and no mail goes to the new Google address, nor to a chat (the skip of the just-added kind is pinned by #45, for email, and #49, for Google)', async () => {
     seedWeb();
@@ -748,7 +784,7 @@ async function main() {
     world.claims = { sub: 'g-rina', email: 'rina.g@gmail.com', emailVerified: true };
     const res = await callback(state, cookie);
     assert(pathOf(res) === '/ru/dashboard?user_id=60', `location ${location(res)}; captured ${show(captured)}`);
-    const notices = noticeMails();
+    const notices = noticesByMail();
     assert(notices.length === 1 && show(notices[0].to) === show(['rina@example.com']) && sent.length === 0, `notices ${show(notices.map(m => m.to))} sent ${show(sent)}`);
     const mail = JSON.stringify(notices[0].body);
     assert(mail.includes('r•••@gmail.com') && !mail.includes('rina.g@gmail.com') && /[а-яё]/i.test(mail), `mail ${mail}`);
@@ -761,7 +797,7 @@ async function main() {
     const res = await confirm(OMER, code, await omer());
     const b = await body(res);
     assert(res.status === 200 && b.ok === true && b.methods?.chat === false, `confirm ${res.status} ${show(b)}`);
-    const notices = noticeMails();
+    const notices = noticesByMail();
     assert(notices.length === 1 && show(notices[0].to) === show(['omer@gmail.com']), `notices ${show(notices.map(m => m.to))}`);
     assert(mails.filter(m => m.to.includes('omer@example.com')).length === 1 && sent.length === 0, `mails ${show(mails.map(m => [m.to, m.idempotencyKey?.slice(0, 14)]))}`);
   });
@@ -771,7 +807,7 @@ async function main() {
     const code = await startAdd(TAL_TG, 'tal@example.com', tal);
     const res = await confirm(TAL_TG, code, tal);
     assert(res.status === 200 && (await body(res)).methods?.chat === true, `confirm ${res.status}`);
-    assert(sent.length === 1 && sent[0].chatId === String(TAL_TG) && noticeMails().length === 0, `sent ${show(sent)} notices ${noticeMails().length}`);
+    assert(sent.length === 1 && sent[0].chatId === String(TAL_TG) && noticesByMail().length === 0, `sent ${show(sent)} notices ${noticesByMail().length}`);
   });
 
   await check('#47 Telegram connected to an account made on zehayom.app: the notice is emailed to its email way (the new chat is the way just added), in its own words, with no Remove and with privacy@zehayom.app', async () => {
@@ -780,7 +816,7 @@ async function main() {
     row.telegramId = BigInt(666666666); // as Task 6's Connect leaves it
     const { getUserById } = await load('src/services/user-service.ts');
     await sendSignInNotice(await getUserById(RINA), { kind: 'telegram', via: 'connected' });
-    const notices = noticeMails();
+    const notices = noticesByMail();
     assert(notices.length === 1 && show(notices[0].to) === show(['rina@example.com']) && sent.length === 0, `notices ${show(notices.map(m => m.to))} sent ${show(sent)}`);
     const text = String(notices[0].body.text);
     assert(text.includes('privacy@zehayom.app') && text.includes('Telegram') && !text.includes('«Убрать»'), `text ${text}`);
@@ -798,17 +834,17 @@ async function main() {
     const security = () => logs.filter(l => l.includes('SECURITY'));
     // One account's share: its 4th notice of the day is refused, and another account's is still sent
     for (let n = 0; n < 4; n++) await notify(RINA, n);
-    assert(noticeMails().length === 3, `Rina's notices ${noticeMails().length}`);
+    assert(noticesByMail().length === 3, `Rina's notices ${noticesByMail().length}`);
     assert(logs.some(l => l === `[signin-notice] SECURITY: notice for user ${RINA} not sent (the account's notices are spent)`), `logs ${show(security())}`);
     await notify(62, 0);
-    assert(noticeMails().length === 4 && show(noticeMails()[3].to) === show(['web62@example.com']), `another account's notice: ${show(noticeMails().map(m => m.to))}`);
+    assert(noticesByMail().length === 4 && show(noticesByMail()[3].to) === show(['web62@example.com']), `another account's notice: ${show(noticesByMail().map(m => m.to))}`);
     // The day's 10 across accounts (Rina's refused 4th took none of them): 62's other two, 63's three, 64's first
     for (let n = 1; n < 3; n++) await notify(62, n);
     for (let n = 0; n < 3; n++) await notify(63, n);
     await notify(64, 0);
-    assert(noticeMails().length === 10, `notices ${noticeMails().length}`);
+    assert(noticesByMail().length === 10, `notices ${noticesByMail().length}`);
     await notify(64, 1);
-    assert(noticeMails().length === 10, `the 11th of the day went out: ${noticeMails().length}`);
+    assert(noticesByMail().length === 10, `the 11th of the day went out: ${noticesByMail().length}`);
     assert(logs.some(l => l === `[signin-notice] SECURITY: notice for user 64 not sent (the day's notices are spent)`), `logs ${show(security())}`);
     assert(security().length === 2, `SECURITY lines ${show(security())}`);
     const warned = captured.filter(c => c.context === 'signin-notice').map(c => c.extra.user_id);
@@ -821,7 +857,7 @@ async function main() {
     seedWeb();
     const { getUserById } = await load('src/services/user-service.ts');
     await sendSignInNotice(await getUserById(OMER), { kind: 'google', address: 'omer@gmail.com', via: 'calendar' });
-    assert(logs.some(l => l === `[signin-notice] SECURITY: notice for user ${OMER} not sent (no address to send it to)`) && noticeMails().length === 0, `logs ${show(logs)}`);
+    assert(logs.some(l => l === `[signin-notice] SECURITY: notice for user ${OMER} not sent (no address to send it to)`) && noticesByMail().length === 0, `logs ${show(logs)}`);
     world.resendFails = true;
     await sendSignInNotice(await getUserById(RINA), { kind: 'google', address: 'rina.g@gmail.com', via: 'added' });
     assert(logs.some(l => l.startsWith(`[signin-notice] SECURITY: notice for user ${RINA} not sent (HTTP 422`)), `logs ${show(logs)}`);
@@ -900,7 +936,7 @@ async function main() {
     DB.user.find(u => u.id === RINA)!.name = NAME;
     const { getUserById } = await load('src/services/user-service.ts');
     await sendSignInNotice(await getUserById(RINA), { kind: 'google', address: 'rina.g@gmail.com', via: 'added' });
-    const notices = noticeMails();
+    const notices = noticesByMail();
     assert(notices.length === 1 && !String(notices[0].body.html).includes('<b>'), `notice html ${show(notices.map(m => m.body.html))}`);
   });
 

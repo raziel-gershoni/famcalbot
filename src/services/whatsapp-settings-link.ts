@@ -12,6 +12,7 @@ import { generateMagicLink } from './magic-link';
 import { getBotMessages } from '../lib/bot-messages';
 import { buildWhatsAppTemplate } from './messaging/whatsapp-template';
 import { whatsAppDirect } from './messaging/whatsapp-window';
+import { whatsAppCountryBlocked } from './messaging/whatsapp-country-block';
 
 type LinkUser = { id: number; language?: string | null };
 
@@ -27,16 +28,19 @@ export async function sendWhatsAppSettingsLink(chatId: string, user: LinkUser): 
 
 /**
  * A settings notice: while the window is open, `notice` (HTML, the words the Telegram copy carries) with a Settings
- * reply button whose tap sends the link; else the template whose tap sends it. Throws a refused send.
+ * reply button whose tap sends the link; else the template whose tap sends it. False when it was left out because Meta
+ * refuses the person's country (whatsapp-country-block.ts): the caller marks nothing as sent. Throws a refused send.
  */
-export async function sendWhatsAppSettingsNotice(user: LinkUser, chatId: string, notice: string): Promise<void> {
+export async function sendWhatsAppSettingsNotice(user: LinkUser, chatId: string, notice: string): Promise<boolean> {
+  if (await whatsAppCountryBlocked(user.id, 'settings notice')) return false;
   if (await whatsAppDirect(user.id, 'settings')) {
     const wa = (await getBotMessages(user.language || 'en')).whatsapp || {};
     await getWhatsAppService().sendMessage(chatId, notice, {
       format: MessageFormat.HTML,
       whatsappButtons: [{ id: 'settings', title: wa.settingsButton || 'Open Settings' }],
     });
-    return;
+    return true;
   }
   await getWhatsAppService().sendMessage(chatId, '', { whatsappTemplate: buildWhatsAppTemplate(user.language || 'en', 'settings') });
+  return true;
 }

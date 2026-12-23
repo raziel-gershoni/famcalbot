@@ -40,16 +40,25 @@ export async function noteWhatsAppWindow(userId: number, metaTimestamp: unknown,
  * the window is left. Logs one `[wa-window] user <id>: <kind> direct|template` line. A Redis failure is the template.
  */
 export async function whatsAppDirect(userId: number, kind: string, now: number = Date.now()): Promise<boolean> {
+  return windowOpen(userId, kind, 'template', now);
+}
+
+/** The same question for a message that is never a template: WhatsApp (true) or email (false), and the line says `email`. */
+export async function whatsAppOrEmail(userId: number, kind: string, now: number = Date.now()): Promise<boolean> {
+  return windowOpen(userId, kind, 'email', now);
+}
+
+async function windowOpen(userId: number, kind: string, otherwise: 'template' | 'email', now: number): Promise<boolean> {
   let openUntil = 0;
   try {
     const stored = await redis.get<string | number>(REDIS_KEYS.waWindow(userId));
     openUntil = stored == null ? 0 : Number(stored);
   } catch (error) {
-    console.error(`[wa-window] user ${userId}: could not read the window (${errorKindForLog(error)}); ${kind} template`);
+    console.error(`[wa-window] user ${userId}: could not read the window (${errorKindForLog(error)}); ${kind} ${otherwise}`);
     captureError(error, 'wa-window', { user_id: userId, stage: 'read' }, 'warning');
     return false;
   }
   const direct = Number.isFinite(openUntil) && openUntil - now >= SPARE_MS;
-  console.log(`[wa-window] user ${userId}: ${kind} ${direct ? 'direct' : 'template'}`);
+  console.log(`[wa-window] user ${userId}: ${kind} ${direct ? 'direct' : otherwise}`);
   return direct;
 }

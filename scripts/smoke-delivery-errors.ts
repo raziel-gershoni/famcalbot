@@ -76,6 +76,14 @@ async function main() {
     assert(!isUnreachableError(new Error('fetch failed')), 'network error classified');
   });
 
+  await check('130497 (Meta refuses the country) is its own kind, from a send error and from a status, and flags nobody unreachable; the marketing cap (131049), the experiment (130472) and 131026 are not it', async () => {
+    const { isCountryBlockedError } = await import('../src/lib/delivery-errors');
+    assert(isCountryBlockedError(apiError(130497)) && isCountryBlockedError(Object.assign(new Error('x'), { whatsappError: { code: 130497 } })), 'not classified');
+    assert(!isUnreachableError(apiError(130497)), 'classified as unreachable');
+    for (const code of [131049, 130472, 131026, 131047, 131050]) assert(!isCountryBlockedError(apiError(code)), `${code} classified as a country block`);
+    assert(!isCountryBlockedError(new Error('fetch failed')) && !isCountryBlockedError(null), 'no code');
+  });
+
   await check('a WhatsApp-only user is flagged for 131026; 131047 flags nobody', async () => {
     updates.length = 0;
     assert(await markUnreachableAfterWhatsAppFailure({ id: 5, telegramId: null }, apiError(131026)) === true, 'not flagged');

@@ -9,9 +9,8 @@ import { redis } from '../utils/redis';
 import { CalendarEvent, CalendarAssignment, UserConfig } from '../types';
 import { fetchEventsInRange, getCalendarAssignmentsForUser, hasUsableCalendar } from './calendar-provider';
 import { getBot } from './telegram';
-import { getTelegramService, getWhatsAppService } from './messaging/factory';
+import { getTelegramService } from './messaging/factory';
 import { MessageFormat } from './messaging/types';
-import { getWhatsAppChatId } from './user-service';
 import { trackActivityAsync } from './analytics-service';
 import { checkFeatureAccess, incrementUsage } from './subscription-service';
 import { REDIS_KEYS } from '../config/redis-keys';
@@ -598,7 +597,8 @@ async function sendAlertByPush(user: UserConfig, reminder: DueReminder, timezone
 }
 
 /**
- * Send a reminder to a user
+ * Send a reminder to a user: on Telegram, or with no chat as a notification. Never on WhatsApp, whatever platform the
+ * person saved.
  */
 export async function sendReminder(
   user: UserConfig,
@@ -607,31 +607,14 @@ export async function sendReminder(
 ): Promise<boolean> {
   // An account with no chat is in the alert cache only with a device on (reminder-cache.ts alertChannelOf): a notification.
   if (!hasChat(user)) return sendAlertByPush(user, reminder, timezone);
-  const platform = user.messagingPlatform || 'telegram';
+  if (!user.telegramId) {
+    console.log(`[Reminders] No delivery channel for user ${user.id}`);
+    return false;
+  }
   const message = await formatReminderMessage(reminder, user.language, timezone);
-  let sent = false;
 
   try {
-    // Send to Telegram if applicable
-    if ((platform === 'telegram' || platform === 'all') && user.telegramId) {
-      const bot = getBot();
-      const service = getTelegramService(bot);
-      await service.sendMessage(user.telegramId, message, { format: MessageFormat.HTML });
-      sent = true;
-    }
-
-    // Send to WhatsApp if applicable
-    const waChatId = getWhatsAppChatId(user);
-    if ((platform === 'whatsapp' || platform === 'all') && waChatId) {
-      const waService = getWhatsAppService();
-      await waService.sendMessage(waChatId, message, { format: MessageFormat.HTML });
-      sent = true;
-    }
-
-    if (!sent) {
-      console.log(`[Reminders] No delivery channel for user ${user.id}`);
-      return false;
-    }
+    await getTelegramService(getBot()).sendMessage(user.telegramId, message, { format: MessageFormat.HTML });
 
     // Mark as sent, under the key getDueReminders checked; the activity and the plan's count
     await recordAlertSent(user, reminder);

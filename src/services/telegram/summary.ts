@@ -51,6 +51,7 @@ import { captureError, captureWarning } from '../../lib/error-capture';
 import { waMessageForLog } from '../../lib/log-safe';
 import { getMessagingService } from './bot';
 import { whatsAppDirect } from '../messaging/whatsapp-window';
+import { whatsAppCountryBlocked } from '../messaging/whatsapp-country-block';
 import { sendVoiceMessage } from './voice';
 import { isPaused } from '../zmanim/pause';
 import { fastTimesFor } from '../zmanim/reminder-clock';
@@ -767,7 +768,7 @@ async function sendSummaryToAll(
       if (await paused(user)) return;
       // The saved choice narrowed to the channels the person has (a saved platform that names one they lack still delivers);
       // an account with no chat and a browser with notifications on gets the briefing there (web push spec §3.5)
-      const platform: BatchPlatform | null = deliveryPlatformFor(user) ?? (canReachByPush({ ...user, pushDeviceCount: user.pushDeviceCount ?? 0 }) ? 'push' : null);
+      let platform: BatchPlatform | null = deliveryPlatformFor(user) ?? (canReachByPush({ ...user, pushDeviceCount: user.pushDeviceCount ?? 0 }) ? 'push' : null);
       if (!platform) {
         console.log(`[Summary] Skipping user ${user.id}: no Telegram and no WhatsApp to deliver to`);
         return;
@@ -787,6 +788,13 @@ async function sendSummaryToAll(
       if (!hasCalendars && !hasLocation) {
         console.log(`[Summary] Skipping user ${user.id}: No calendars or location`);
         return;
+      }
+
+      // A country Meta refuses: nothing goes to WhatsApp, the reconnect notice of this summary included. Telegram's copy
+      // goes on; with none, nothing is made, counted or marked sent (the next run that chooses them is the next day's).
+      if ((platform === 'whatsapp' || platform === 'all') && (await whatsAppCountryBlocked(user.id, `${summaryDate ? 'tomorrow' : 'daily'} summary`))) {
+        if (platform === 'whatsapp') return;
+        platform = 'telegram';
       }
 
       // (the weather-only message is a chat message; a browser briefing has no weather)

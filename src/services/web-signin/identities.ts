@@ -143,8 +143,9 @@ function durableWays(user: { telegramId: unknown; whatsappPhone?: string | null;
 }
 
 /**
- * Where a notice goes for an account with no chat (notice.ts): its email way's address, else its Google way's, skipping
- * the kinds just added (`gained`: the notice must reach a way that was there before). null when there is none.
+ * Where a notice goes by email (notice.ts: no chat before, or WhatsApp can't carry it): the account's email way's
+ * address, else its Google way's, skipping the kinds just added (`gained`: the notice must reach a way that was there
+ * before). null when there is none.
  */
 export async function noticeAddress(userId: number, gained: readonly IdentityKind[]): Promise<{ kind: IdentityKind; address: string } | null> {
   const rows = await prisma.signInIdentity.findMany({ where: { userId }, select: { kind: true, address: true } });

@@ -2034,6 +2034,24 @@ async function main() {
     assert(sent.length === 1 && sent[0].via === 'whatsapp' && !sent[0].options?.whatsappTemplate && String(sent[0].text).includes('permission') && sent[0].options?.whatsappButtons?.[0]?.id === 'settings', `wa direct ${show(sent)}`);
   });
 
+  await check('a country Meta refuses (130497): a WhatsApp-only user gets no reconnect message and no notified stamp, with one line; the copies still go to token, and the pass does not come back for it; the next outage after the mark tells them', async () => {
+    seedCopy();
+    Object.assign(DB.user[0], { googleRefreshToken: '', telegramId: null, whatsappPhone: '972500000001' });
+    redisStore.set(`wa:country-blocked:${TAL}`, { value: '1' });
+    seriesRow('a', 'home');
+    itemRow('L', 'a');
+    await pass();
+    assert(link('L').state === 'token' && sent.length === 0 && !DB.user[0].googleSyncNotifiedAt, `link ${link('L').state}, sent ${show(sent)}, stamped ${show(DB.user[0].googleSyncNotifiedAt)}`);
+    const lines = () => logs.filter((l) => l === `[wa-country] skipped settings notice on WhatsApp for user ${TAL}: Meta refuses their country (130497)`).length;
+    assert(lines() === 1 && !logs.some((l) => l.includes('reconnect message sent')), `logged: ${show(logs)}`);
+    await pass();
+    assert(lines() === 1, `the next pass tried again: ${lines()} lines`);
+    redisStore.delete(`wa:country-blocked:${TAL}`);
+    link('L').state = 'ok';
+    await pass();
+    assert(via() === 'whatsapp' && DB.user[0].googleSyncNotifiedAt, `after the mark: sent ${show(sent)}`);
+  });
+
   await check('otherAccount: a token of another Google account than the copy\'s sets otherAccount and writes nothing; a copy with no account yet adopts the token\'s', async () => {
     seedCopy({ googleAccount: 'old@example.com' });
     seriesRow('a', 'home');

@@ -138,12 +138,15 @@ const fakePrisma = {
 type Sent = { chatId: string; text: string };
 let sent: Sent[] = [];
 const recorder = { sendMessage: async (chatId: string | number, text: string) => { sent.push({ chatId: String(chatId), text }); } };
+/** The WhatsApp chats a template went to. */
+let whatsAppSent: string[] = [];
 let trialNotices: number[] = [];
 let pushes: { user: Row; input: Row }[] = [];
 const earlyAdopters = new Set<number>();
 let activity: string[] = [];
 let logs: string[] = [];
 let skips: string[] = [];
+let countries: string[] = [];
 
 // A stub is served to require() from Module._cache and to import() by a load hook that writes it out as an ES module.
 const stubs: Record<string, Row> = {};
@@ -181,7 +184,7 @@ function installStubs(): void {
   });
   stub('src/services/messaging/factory.ts', {
     getTelegramService: () => recorder,
-    getWhatsAppService: () => ({ sendMessage: async () => { throw new Error('the subscription messages went to WhatsApp'); } }),
+    getWhatsAppService: () => ({ sendMessage: async (chatId: string) => { whatsAppSent.push(chatId); } }),
   });
   stub('src/services/analytics-service.ts', {
     trackActivity: async (userId: number, action: string) => { activity.push(`${userId}:${action}`); },
@@ -198,12 +201,14 @@ function installStubs(): void {
 function reset(): void {
   redisStore.clear();
   sent = [];
+  whatsAppSent = [];
   trialNotices = [];
   pushes = [];
   earlyAdopters.clear();
   activity = [];
   logs = [];
   skips = [];
+  countries = [];
   subscriptionWrites.length = 0;
   for (const key of Object.keys(users)) delete users[Number(key)];
   users[1] = { id: 1, telegramId: BigInt(1001), whatsappPhone: null, whatsappBsuid: null, messagingPlatform: 'telegram', language: 'en', name: 'Dana', location: 'somewhere', pauseOnShabbat: true, zmanimCommunity: 'sephardi', ...JERUSALEM };
@@ -231,6 +236,7 @@ async function main(): Promise<void> {
   console.log = (...args: unknown[]) => {
     const line = args.map(String).join(' ');
     if (line.startsWith('[pause]')) logs.push(line);
+    else if (line.startsWith('[wa-country]')) countries.push(line);
     else if (/^\[[^\]]+\] skipped user \d+: /.test(line)) skips.push(line);
     else if (!hide(line)) realLog(...args);
   };
@@ -332,12 +338,33 @@ async function main(): Promise<void> {
     subscriptions = [trialOver(2), trialOver(3), trialOver(4), trialOver(5), trialOver(6)];
     for (const id of [2, 3, 4, 5, 6]) await service.getSubscriptionWithUsage(id);
     assert(subscriptions.every(s => s.status === 'EXPIRED' && s.plan === 'FREE'), `trials: ${show(subscriptions.map(s => [s.userId, s.status]))}`);
-    assert(trialNotices.join(',') === '1002', `Telegram notices: ${trialNotices.join(',') || '(nothing)'}`);
+    assert(trialNotices.join(',') === '1002' && whatsAppSent.length === 0, `Telegram notices: ${trialNotices.join(',') || '(nothing)'}, WhatsApp ${show(whatsAppSent)}`);
     assert(show(pushes.map(p => [p.user.id, p.input.kind, p.input.tag, p.input.lang])) === show([[3, 'plan-ended', 'plan-ended', 'he'], [6, 'plan-ended', 'plan-ended', 'en']]), `pushes ${show(pushes.map(p => p.input))}`);
     const [he, en] = pushes;
     assert(he.input.title === PUSH_WORDS.he.planEndedTitle && he.input.body === PUSH_WORDS.he.planEndedBody && String(he.input.url).endsWith('/he/subscription?user_id=3'), `Hebrew push ${show(he.input)}`);
     assert(en.input.title === PUSH_WORDS.en.planEndedTitle && en.input.body === PUSH_WORDS.en.planEndedBody && String(en.input.url).endsWith('/en/subscription?user_id=6'), `English push ${show(en.input)}`);
     assert(skips.join('|') === '[trial-expired notice] skipped user 4: no Telegram and no device with notifications on|[trial-expired notice] skipped user 5: no Telegram and no device with notifications on', `logged: ${skips.join('|') || '(nothing)'}`);
+  });
+
+  await check('a country Meta refuses (130497): the renewal reminder to a WhatsApp-only person is not sent and not marked sent (one line), and the next daily run after the mark sends it; a person on both apps gets Telegram alone, marked sent', async () => {
+    reset();
+    const end = at('2026-10-23T07:00:00Z'); // 3 days after Tuesday: the 3-day reminder
+    noChat(5, { whatsappPhone: '+972500000005', messagingPlatform: 'whatsapp' });
+    users[6] = { ...users[2], id: 6, telegramId: BigInt(1006), whatsappPhone: '+972500000006', messagingPlatform: 'all' };
+    redisStore.set('tz:user:6', 'Asia/Jerusalem');
+    subscriptions = [paid(5, end), paid(6, end)];
+    redisStore.set(REDIS_KEYS.waCountryBlocked(5), '1');
+    redisStore.set(REDIS_KEYS.waCountryBlocked(6), '1');
+    await run(TUESDAY);
+    assert(whatsAppSent.length === 0 && to(6).length === 1, `WhatsApp ${show(whatsAppSent)}, Telegram ${to(6).length}`);
+    assert(!redisStore.has(REDIS_KEYS.subscriptionReminder('5', '2026-10-23', '3day')), 'the skipped one is marked sent');
+    assert(redisStore.has(REDIS_KEYS.subscriptionReminder(BigInt(1006), '2026-10-23', '3day')), "the Telegram one isn't marked");
+    assert(!activity.some(a => a.startsWith('5:')), `activity ${activity.join(',')}`);
+    assert(countries.join('|') === [5, 6].map(id => `[wa-country] skipped 3day subscription reminder on WhatsApp for user ${id}: Meta refuses their country (130497)`).join('|'), `logged: ${countries.join('|') || '(nothing)'}`);
+    redisStore.delete(REDIS_KEYS.waCountryBlocked(5));
+    await run('2026-10-21T07:00:00Z');
+    assert(whatsAppSent.join() === '+972500000005' && to(6).length === 1, `the next run: WhatsApp ${show(whatsAppSent)}, Telegram ${to(6).length}`);
+    assert(redisStore.has(REDIS_KEYS.subscriptionReminder('5', '2026-10-23', '3day')), 'the sent one is not marked');
   });
 
   await check('no chat, paused: a trial found over inside Shabbat sends no browser notification to an account whose switch is on (the pause line), and the trial ends', async () => {

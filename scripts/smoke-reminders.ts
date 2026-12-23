@@ -329,6 +329,9 @@ async function fakeUpdateUserById(id: number, data: Record<string, unknown>) {
 const fakeOver = (real: Record<string, unknown>, fakes: Record<string, unknown>) =>
   new Proxy(real, { get: (target, key) => (typeof key === 'string' && key in fakes ? fakes[key] : Reflect.get(target, key)) });
 
+/** Alerts that reached the WhatsApp service: none may. */
+let whatsAppAlerts = 0;
+
 /** Modules replaced by fakes, by package name or file path; a function fakes part of the real module. */
 const stubs: Record<string, object | ((real: Record<string, unknown>) => object)> = {
   '@googleapis/calendar': fakeGoogle,
@@ -358,7 +361,7 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
   },
   [`${SRC}/services/messaging/factory.ts`]: {
     getTelegramService: () => recorder,
-    getWhatsAppService: () => ({ sendMessage: async () => { throw new Error('reminders went to WhatsApp'); } }),
+    getWhatsAppService: () => ({ sendMessage: async () => { whatsAppAlerts++; throw new Error('reminders went to WhatsApp'); } }),
   },
   // The sender reads the devices when an alert is due (one query, recorded as the real one would be).
   [`${SRC}/services/web-push/send.ts`]: {
@@ -375,7 +378,7 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
       return ((userRows.find(r => r.id === userId)?._count as { pushDevices?: number } | undefined)?.pushDevices) ?? 0;
     },
   },
-  [`${SRC}/services/user-service.ts`]: { getWhatsAppChatId: () => null, updateUserById: fakeUpdateUserById },
+  [`${SRC}/services/user-service.ts`]: { getWhatsAppChatId: (user: { whatsappPhone?: string | null }) => user.whatsappPhone ?? null, updateUserById: fakeUpdateUserById },
   [`${SRC}/services/analytics-service.ts`]: { trackActivityAsync: () => {} },
   // The rest is real: invalidateFeatureAccessCache (a plan regained) opens the event alerts gate.
   [`${SRC}/services/subscription-service.ts`]: real => fakeOver(real, {
@@ -743,6 +746,21 @@ async function main() {
       assert(sent[0].text.includes(want) && sent[0].text.includes('17:00'), JSON.stringify(sent[0].text));
     });
   }
+
+  await check('an event alert never goes to WhatsApp, whatever platform the person saved: a person on both apps gets the one Telegram message, a WhatsApp-only one gets nothing', async () => {
+    const { sendReminder } = await import('../src/services/reminders');
+    const reminder = { event: { eventId: 'wa1', summary: 'Piano', start: '', end: '', calendarName: 'Dana', calendarId: kidsCal }, type: 'start' as const, reminderTime: at('2026-10-14 16:30', IL), eventTime: at('2026-10-14 17:00', IL), isAutoReminder: false, sentKeyDate: '2026-10-14' };
+    for (const messagingPlatform of [undefined, 'telegram', 'all', 'whatsapp']) {
+      reset({ id: 9, language: 'en' });
+      whatsAppAlerts = 0;
+      const ok = await sendReminder({ id: 9, telegramId: 1009, language: 'en', messagingPlatform, whatsappPhone: '+972500000009' } as never, reminder, IL);
+      assert(ok && sent.length === 1 && whatsAppAlerts === 0, `${messagingPlatform}: ok ${ok}, Telegram ${sent.length}, WhatsApp ${whatsAppAlerts}`);
+    }
+    reset({ id: 9, language: 'en' });
+    whatsAppAlerts = 0;
+    const alone = await sendReminder({ id: 9, telegramId: null, language: 'en', messagingPlatform: 'whatsapp', whatsappPhone: '+972500000009' } as never, reminder, IL);
+    assert(!alone && sent.length === 0 && pushes.length === 0 && whatsAppAlerts === 0, `WhatsApp-only: ok ${alone}, Telegram ${sent.length}, push ${pushes.length}, WhatsApp ${whatsAppAlerts}`);
+  });
 
   await check('all the alert timing wording (same day, tomorrow, further) is read from bot.eventAlertWhen in the messages files, none inline', async () => {
     const { readFileSync } = await import('node:fs');

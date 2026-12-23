@@ -16,6 +16,7 @@ import { getEarlyAdoptionMode } from './reminder-cache';
 import { invalidateFeatureAccessCache } from './subscription-service';
 import { REDIS_KEYS, SUBSCRIPTION_REMINDER_TYPES, subscriptionReminderDay } from '../config/redis-keys';
 import { isPaused } from './zmanim/pause';
+import { whatsAppCountryBlocked } from './messaging/whatsapp-country-block';
 import { createTranslator } from 'next-intl';
 
 
@@ -155,6 +156,13 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
     // below, when that run is outside the window.
     if (await isPaused({ ...sub.user, id: sub.userId }, new Date(), `${reminderType} subscription reminder`)) continue;
 
+    // Prefer phone (Meta-reliable) over BSUID until June 2026 transition; see getWhatsAppChatId.
+    const waChatId = whatsappPhone || sub.user.whatsappBsuid;
+    const wantsWhatsApp = Boolean(waChatId) && (!telegramId || sub.user.messagingPlatform === 'whatsapp' || sub.user.messagingPlatform === 'all');
+    // A country Meta refuses: Telegram's copy alone; with none, not sent and not marked sent, so the next daily run asks again
+    const onWhatsApp = wantsWhatsApp && !(await whatsAppCountryBlocked(sub.userId, `${reminderType} subscription reminder`));
+    if (!telegramId && !onWhatsApp) continue;
+
     const locale = sub.user.language || 'en';
     const t = await getSubscriptionMessages(locale);
     const planConfig = PLAN_CONFIGS[sub.plan as PlanId];
@@ -221,9 +229,7 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
       }
 
       // Send to WhatsApp if available — template notification only (no free-form).
-      // Prefer phone (Meta-reliable) over BSUID until June 2026 transition; see getWhatsAppChatId.
-      const waChatId = whatsappPhone || sub.user.whatsappBsuid;
-      if (waChatId && (!telegramId || sub.user.messagingPlatform === 'whatsapp' || sub.user.messagingPlatform === 'all')) {
+      if (waChatId && onWhatsApp) {
         const { getWhatsAppService } = await import('./messaging/factory');
         const { buildWhatsAppTemplate } = await import('./messaging/whatsapp-template');
         const template = buildWhatsAppTemplate(sub.user.language || 'en');

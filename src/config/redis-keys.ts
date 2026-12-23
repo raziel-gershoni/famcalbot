@@ -94,6 +94,8 @@ export const REDIS_KEYS = {
   waDedup: (messageId: string) => `wa:dedup:${messageId}`,
   // A person's WhatsApp window (src/services/messaging/whatsapp-window.ts): open-until epoch ms, expiring with it
   waWindow: (userId: number) => `wa:window:${userId}`,
+  // Meta refused the person's country (130497, src/services/messaging/whatsapp-country-block.ts), 7 days
+  waCountryBlocked: (userId: number) => `wa:country-blocked:${userId}`,
 
   // Setup reminder tracking (multi-attempt, prevents duplicate sends)
   setupReminder: (userId: number, type: string, attempt: number) =>

@@ -719,13 +719,18 @@ export async function handleWhatsAppWebhook(
           },
           'warning',
         );
-        // A recipient Meta says can never receive is skipped from now on, like a blocked Telegram chat.
+        // A recipient Meta says can never receive is skipped from now on, like a blocked Telegram chat; one in a country
+        // Meta refuses (130497) gets no scheduled WhatsApp send for 7 days.
         if (errorInfo) {
           try {
-            const { isUnreachableError } = await import('../lib/delivery-errors');
+            const { isUnreachableError, isCountryBlockedError } = await import('../lib/delivery-errors');
             const failure = Object.assign(new Error(`WhatsApp delivery failed: ${errorInfo.title}`), { whatsappError: errorInfo });
-            if (isUnreachableError(failure)) {
-              if (failedUser) {
+            const countryBlocked = isCountryBlockedError(failure);
+            if (countryBlocked || isUnreachableError(failure)) {
+              if (failedUser && countryBlocked) {
+                const { markCountryBlocked } = await import('./messaging/whatsapp-country-block');
+                await markCountryBlocked(failedUser.id);
+              } else if (failedUser) {
                 const { markUnreachableAfterWhatsAppFailure } = await import('../lib/user-reachability');
                 await markUnreachableAfterWhatsAppFailure(failedUser, failure);
               } else {

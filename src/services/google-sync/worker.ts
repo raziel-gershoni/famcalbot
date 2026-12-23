@@ -444,8 +444,9 @@ async function outage(run: UserRun, reason: 'token' | 'scopes', cause: string): 
  * page, where "Copy to Google" asks for it. A WhatsApp-only user gets it through sendWhatsAppSettingsNotice (the
  * message with a Settings button while their window is open, else the Settings template). An account with no chat and a browser with notifications on gets a
  * notification: the title without its bold, the message's first sentence, and the same page the Telegram button opens
- * (web push spec §3.5); the caller has asked the pause already (outage). False when there was no one to send to, and
- * when no device took the notification, so the outage is not marked told and a chat connected later is still told.
+ * (web push spec §3.5); the caller has asked the pause already (outage). False when there was no one to send to,
+ * when Meta refuses the person's country (whatsapp-country-block.ts) and when no device took the notification, so the
+ * outage is not marked told and a chat connected later is still told.
  */
 async function sendReconnect(user: UserRow, reason: 'token' | 'scopes'): Promise<boolean> {
   if (user.unreachableSince) {
@@ -468,8 +469,7 @@ async function sendReconnect(user: UserRow, reason: 'token' | 'scopes'): Promise
   const waChatId = user.whatsappPhone || user.whatsappBsuid;
   if (waChatId) {
     const { sendWhatsAppSettingsNotice } = await import('../whatsapp-settings-link');
-    await sendWhatsAppSettingsNotice({ id: user.id, language: lang }, waChatId, `${t.title}\n\n${reason === 'token' ? t.messageToken : t.messageScopes}`);
-    return true;
+    return sendWhatsAppSettingsNotice({ id: user.id, language: lang }, waChatId, `${t.title}\n\n${reason === 'token' ? t.messageToken : t.messageScopes}`);
   }
   // No Telegram and no WhatsApp (an account made on famcal.bot): its browsers with notifications on hear it
   if (canReachByPush({ ...user, pushDeviceCount: pushDeviceCountOf(user) })) {

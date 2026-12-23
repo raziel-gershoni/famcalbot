@@ -167,9 +167,12 @@ function model(name: string): Row {
   };
 }
 const models: Record<string, Row> = {};
+/** The Prisma models asked, in order. */
+const dbCalls: string[] = [];
 const fakePrisma: Row = new Proxy({} as Row, {
   get(_t, prop) {
     if (typeof prop !== 'string' || prop === 'then') return undefined;
+    dbCalls.push(prop);
     if (prop === '$transaction') return async (arg: unknown) => (typeof arg === 'function' ? arg(fakePrisma) : Promise.all(arg as Promise<unknown>[]));
     if (prop.startsWith('$')) return async () => undefined;
     return (models[prop] ??= model(prop));
@@ -217,6 +220,8 @@ const voiceChats: string[] = [];
 const weatherCalls: { chatId: unknown; platform: string }[] = [];
 /** The person has no calendar (the weather-only summary). */
 let noCalendars = false;
+/** The summary's calendar read fails with this error message. */
+let readFails = '';
 /** Reading a WhatsApp window from Redis fails. */
 let windowReadFails = false;
 /** WhatsApp refuses a free-form (non-template) send. */
@@ -289,6 +294,7 @@ function reset() {
   failing.clear();
   for (const list of [sent, logs, captured, tracked, usage, generated, marks, unreachable, voiceSent, voiceChats, weatherCalls, created]) list.length = 0;
   noCalendars = false;
+  readFails = '';
   windowReadFails = false;
   waTextFails = false;
   summaryFails = false;
@@ -380,7 +386,7 @@ Object.assign(stubs, {
       createEvent: async (_user: unknown, calendarId: string, input: Row) => { created.push({ calendarId, ...input }); return { success: true, eventId: `ev-${created.length}` }; },
     }),
   },
-  [`${SRC}/services/calendar-read/digest.ts`]: (real: Record<string, unknown>) => fakeOver(real, { readDigestDay: async () => [] }),
+  [`${SRC}/services/calendar-read/digest.ts`]: (real: Record<string, unknown>) => fakeOver(real, { readDigestDay: async () => { if (readFails) throw new Error(readFails); return []; } }),
   [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => personZone, resolveLocation: async () => null, TIMEZONE_CACHE_TTL: 86_400 },
   [`${SRC}/services/native-reminders/open-reminders.ts`]: { addDigestReminders: async (_u: unknown, events: unknown[]) => ({ events, moreCount: 0 }) },
   [`${SRC}/services/week-lookahead.ts`]: { getWeekLookahead: async () => ({ events: [] }), formatTomorrowLookahead: () => '' },
@@ -1255,6 +1261,116 @@ async function windowSends() {
   });
 }
 
+// ---- A country Meta blocks (130497) ----
+
+/** A failed delivery status from Meta for `to`. */
+async function waFailedStatus(to: string, code: number): Promise<void> {
+  const { handleWhatsAppWebhook } = await import('../src/services/webhook-handlers');
+  await handleWhatsAppWebhook(
+    { body: { object: 'whatsapp_business_account', entry: [{ changes: [{ value: { metadata: { phone_number_id: 'PN' }, statuses: [{ id: `wamid.out${++seq}`, status: 'failed', recipient_id: to.replace('+', ''), timestamp: '1', errors: [{ code, title: 'x' }] }] } }] }] } },
+    res([])
+  );
+}
+const countryKey = (userId: number) => `wa:country-blocked:${userId}`;
+const countryLines = () => logs.filter(l => l.startsWith('[wa-country] skipped'));
+
+async function countryBlock() {
+  await check('country: a 130497 status marks the person, with no more database reads than any other refusal, and does not flag them unreachable; 131049, 130472 and 131047 mark nobody; an unknown number is logged and marks nobody', async () => {
+    dbCalls.length = 0;
+    for (const code of [131049, 130472, 131047]) await waFailedStatus(WA_RU, code);
+    assert(![...redisStore.keys()].some(k => k.startsWith('wa:country-blocked:')), `marked: ${show([...redisStore.keys()])}`);
+    const perStatus = dbCalls.length / 3;
+    dbCalls.length = 0;
+    await waFailedStatus(WA_RU, 130497);
+    assert(redisStore.has(countryKey(4)), `not marked: ${show([...redisStore.keys()])}`);
+    assertSame(dbCalls.length, perStatus, 'database reads of the 130497 status');
+    assertSame(unreachable, [], 'flagged unreachable');
+    redisStore.clear();
+    await waFailedStatus('+972500000098', 130497);
+    assertSame([...redisStore.keys()].filter(k => k.startsWith('wa:country-blocked:')), [], 'marks for an unknown number');
+    assert(logs.some(l => l.includes('No user for the failed recipient')), `not logged: ${show(logs)}`);
+  });
+
+  await check('country: a WhatsApp-only person gets no scheduled summary, window open or not: nothing made, sent, counted, marked sent or processed, one line; with the mark gone the next one goes out', async () => {
+    for (const open of [false, true]) for (const tomorrow of [false, true]) {
+      logs.length = 0;
+      scheduled = [4];
+      if (open) openWindow(4);
+      redisStore.set(countryKey(4), '1');
+      const result = await runBatch(tomorrow);
+      assertSame([sent.length, generated.length, usage.length, voiceSent.length, marks.length, result.processed], [0, 0, 0, 0, 0, 0], `window ${open}: sent, made, counted, voiced, marked, processed`);
+      assertSame(countryLines(), [`[wa-country] skipped ${tomorrow ? 'tomorrow' : 'daily'} summary on WhatsApp for user 4: Meta refuses their country (130497)`], 'the line');
+    }
+    redisStore.clear();
+    const result = await runBatch(false);
+    assert(templatesTo(WA_RU).length === 1 && marks.length === 1 && result.processed === 1, `the retry: ${show(sent)} ${show(marks)}`);
+  });
+
+  await check('country: a person on both apps keeps the whole Telegram copy (made and counted once, marked sent) and gets nothing on WhatsApp, window open or not', async () => {
+    for (const open of [false, true]) {
+      for (const list of [sent, logs, usage, generated, marks]) list.length = 0;
+      scheduled = [6];
+      if (open) openWindow(6);
+      redisStore.set(countryKey(6), '1');
+      const result = await runBatch(false);
+      assertSame(sentTo('whatsapp'), [], `window ${open}: WhatsApp sends`);
+      assertSame(sentTo('telegram').filter(s => s.method === 'sendMessage').map(s => [s.chatId, s.text]), [[1006, 'AI summary']], 'the Telegram text');
+      assertSame([generated.length, usage, marks, result.processed], [1, ['6:textSummaries'], [{ userId: 6, type: 'daily' }], 1], 'made, counted, marked, processed');
+      assertSame(countryLines().length, 1, 'lines');
+    }
+  });
+
+  await check('country: the weather-only summary goes to nobody on WhatsApp: a WhatsApp-only person gets nothing and is not marked, one on both apps gets Telegram alone', async () => {
+    noCalendars = true;
+    for (const id of [4, 6]) {
+      DB.user.find(u => u.id === id)!.weatherEnabled = true;
+      redisStore.set(countryKey(id), '1');
+      openWindow(id);
+    }
+    scheduled = [4, 6];
+    const result = await runBatch(false);
+    assertSame([sentTo('whatsapp').length, weatherCalls.length, sentTo('telegram').length, result.processed], [0, 0, 1, 1], 'WhatsApp sends, Weather commands, Telegram sends, processed');
+    assertSame(marks, [{ userId: 6, type: 'daily' }], 'the dedup marks');
+  });
+
+  await check('country: the Google reconnect notice of a summary goes on Telegram alone and is not marked sent on WhatsApp', async () => {
+    scheduled = [6];
+    redisStore.set(countryKey(6), '1');
+    readFails = 'GOOGLE_TOKEN_EXPIRED';
+    await runBatch(false);
+    assertSame(sentTo('whatsapp'), [], 'WhatsApp sends');
+    assertSame(sentTo('telegram').length, 1, 'the Telegram notice');
+    assert(!DB.user.find(u => u.id === 6)!.googleReconnectWaNotifiedAt, 'marked sent on WhatsApp');
+    redisStore.clear();
+    sent.length = 0;
+    await runBatch(false);
+    assertSame(sentTo('whatsapp').length, 1, 'the WhatsApp notice once the mark is gone');
+  });
+
+  await check('country: a settings notice is not sent and says so (false); the partner-accepted notice is one line and no send; a sent one answers true', async () => {
+    const { sendWhatsAppSettingsNotice } = await import('../src/services/whatsapp-settings-link');
+    const { notifyInviterOfAccept } = await import('../src/services/telegram/pair-handler');
+    openWindow(5);
+    assert(await sendWhatsAppSettingsNotice({ id: 5, language: 'he' }, WA_HE, 'x') === true && sentTo('whatsapp').length === 1, 'a sent notice');
+    sent.length = 0;
+    redisStore.set(countryKey(5), '1');
+    assert(await sendWhatsAppSettingsNotice({ id: 5, language: 'he' }, WA_HE, 'x') === false, 'a skipped notice answered true');
+    logs.length = 0;
+    await notifyInviterOfAccept(5, 'Noa');
+    assertSame(sent, [], 'sends');
+    assertSame(countryLines(), ['[wa-country] skipped settings notice on WhatsApp for user 5: Meta refuses their country (130497)'], 'the line');
+  });
+
+  await check("country: the person's own messages and taps are answered as always", async () => {
+    redisStore.set(countryKey(5), '1');
+    await whatsappMessage(WA_HE, { type: 'button', button: { payload: 'settings', text: 'View' } });
+    assert(sentTo('whatsapp').some(s => s.chatId === WA_HE && s.options?.whatsappUrlButton), `the settings link: ${show(sentTo('whatsapp'))}`);
+    await whatsappMessage(WA_HE, { type: 'button', button: { payload: 'summary', text: 'View' } });
+    await until(() => generated.length > 0 && textsTo(WA_HE).some(s => s.text.includes('AI summary')), 'the summary a tap asked for');
+    assertSame(countryLines(), [], 'skip lines');
+  });
+}
+
 async function main() {
   disclosure = await import('../src/lib/plan-disclosure');
   const original = { log: console.log, warn: console.warn, error: console.error, info: console.info };
@@ -1270,6 +1386,7 @@ async function main() {
     await fix7();
     await windowRecording();
     await windowSends();
+    await countryBlock();
   } finally {
     Object.assign(console, original);
   }
