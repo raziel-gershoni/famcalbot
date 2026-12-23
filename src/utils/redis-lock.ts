@@ -15,12 +15,12 @@ const VOICE_LOCK_KEY_PREFIX = 'voice:lock:';
 // the last renewal, so a crashed job's lock still goes away.
 const VOICE_LOCK_TTL_SECONDS = 120;
 
-/** Whose work is running: the claim key of the Telegram update being handled; nobody's for anything else. */
+/** Whose work is running: the claim key of the Telegram update or WhatsApp message being handled; nobody's for anything else. */
 const lockHolder = new AsyncLocalStorage<string>();
 
 /**
  * Runs `work` as `holder`: the locks acquireVoiceLock takes inside carry its name, and the same holder may take one of them
- * again. Only for a holder that has one live run at a time (a Telegram update under its claim, handleTelegramWebhook): a
+ * again. Only for a holder that has one live run at a time (a webhook's delivery under its claim, handleDeliveryOnce): a
  * lock already in its name is then what a killed run left behind, and must not drop the delivery that redoes the work.
  */
 export function asLockHolder<T>(holder: string, work: () => Promise<T>): Promise<T> {
@@ -53,7 +53,7 @@ export async function acquireVoiceLock(
 
     if (holder && (await redis.get<string | number>(lockKey)) === holder) {
       await redis.set(lockKey, holder, { ex: ttlSeconds });
-      console.log(`[Voice Lock] Taken over ${keyForLog(fileUniqueId)}: a killed run of the same update left it`);
+      console.log(`[Voice Lock] Taken over ${keyForLog(fileUniqueId)}: a killed run of the same delivery left it`);
       return true;
     }
 

@@ -35,20 +35,24 @@ import type { ReminderFailure } from './native-reminders/resolve';
 import { writeFailureText, writeFailureReason } from './voice/write-failure';
 import { logCardPress } from './voice/press-log';
 
-/** An update's claim, renewed while a live process handles it (keepLockAlive): a killed process's is gone this long after its last renewal. */
-const UPDATE_CLAIM_SECONDS = 30;
-/** How long an update handled to the end is remembered, as a WhatsApp message (waDedup). */
+/** How long an update handled to the end is remembered. */
 const UPDATE_DONE_SECONDS = 300;
-const UPDATE_DONE = 'done';
 
 /**
- * Handle a Telegram webhook update, once. The answer goes out only after the work, so a slow one (a summary, a send that is
- * asked again) can outlast Telegram's wait, and the update is delivered again: its id is claimed first, and the claim
- * becomes a "done" mark at the end. A second delivery is answered 200 and dropped once the update is done; before that it
- * gets a 503, so Telegram asks again, and finds the mark, or no claim when the process that held it was killed (a deploy, an
- * out-of-memory crash), and then the update is handled in full. A failure gives the claim back, so the delivery Telegram
- * makes after the route's 500 is handled. A payment and its pre-checkout question are never claimed: they must not wait for
- * a dead process's claim, and creditPayment already credits a charge once. With Redis down the update is handled unclaimed.
+ * How long a WhatsApp message handled to the end is remembered: as long as Meta goes on delivering one it got no 200 for,
+ * with growing waits. The delivery after a 503 can come hours later, and a retry goes to every app that reads the number,
+ * so ours sees again a message that failed in another one.
+ */
+const WHATSAPP_DONE_SECONDS = 7 * 24 * 60 * 60;
+/**
+ * A WhatsApp message that still fails this long after it was sent is given up (answered 200): WhatsApp's 24 hours for a
+ * free reply are over, so the person could not be answered any more, and Meta would go on asking for the rest of its 7 days.
+ */
+const WHATSAPP_GIVE_UP_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Handle a Telegram webhook update, once (handleDeliveryOnce). A payment and its pre-checkout question are never claimed:
+ * they must not wait for a dead process's claim, and creditPayment already credits a charge once.
  */
 export async function handleTelegramWebhook(
   req: WebhookRequest,
@@ -59,44 +63,14 @@ export async function handleTelegramWebhook(
     await handleTelegramUpdate(req, res);
     return;
   }
-  const { redis } = await import('../utils/redis');
   const { REDIS_KEYS } = await import('../config/redis-keys');
-  const { asLockHolder, keepLockAlive } = await import('../utils/redis-lock');
-  const key = REDIS_KEYS.telegramUpdate(update.update_id);
-  const claimFailed = (what: string) => (error: unknown) => {
-    console.error(`[Webhook] Telegram update ${update.update_id} ${what} (${errorKindForLog(error)})`);
-    captureError(error, 'telegram-update-claim', {}, 'warning');
-  };
-
-  let claimed: boolean;
-  try {
-    claimed = (await redis.set(key, 'working', { nx: true, ex: UPDATE_CLAIM_SECONDS })) === 'OK';
-  } catch (error) {
-    claimFailed('could not be claimed; handled all the same')(error);
-    await handleTelegramUpdate(req, res);
-    return;
-  }
-  if (!claimed) {
-    // A claim that cannot be read is asked about again, never handled beside its holder
-    const state = await redis.get<string>(key).catch(claimFailed('is claimed and its claim could not be read'));
-    const done = state === UPDATE_DONE;
-    if (done) console.log(`[Webhook] Telegram update ${update.update_id} was delivered again: skipped`);
-    else if (state !== undefined) console.log(`[Webhook] Telegram update ${update.update_id} was delivered again while it is handled: answered 503, Telegram asks again`);
-    res.status(done ? 200 : 503).json({ ok: done });
-    return;
-  }
-
-  const stopRenewing = keepLockAlive(key, UPDATE_CLAIM_SECONDS);
-  try {
-    // The locks taken inside are this update's, so a later delivery takes over the ones a killed process left behind
-    await asLockHolder(key, () => handleTelegramUpdate(req, res));
-  } catch (error) {
-    stopRenewing();
-    await redis.del(key).catch(claimFailed('could not give its claim back'));
-    throw error;
-  }
-  stopRenewing();
-  await redis.set(key, UPDATE_DONE, { ex: UPDATE_DONE_SECONDS }).catch(claimFailed('is handled but could not be marked done'));
+  const { handleDeliveryOnce } = await import('./webhook-claim');
+  await handleDeliveryOnce({
+    key: REDIS_KEYS.telegramUpdate(update.update_id),
+    name: `Telegram update ${update.update_id}`,
+    reportAs: 'telegram-update-claim',
+    doneSeconds: UPDATE_DONE_SECONDS,
+  }, res, () => handleTelegramUpdate(req, res));
 }
 
 async function handleTelegramUpdate(
@@ -739,7 +713,7 @@ const WORDLESS_OPENS_WINDOW = new Set(['image', 'video', 'sticker', 'document', 
 /**
  * A message with nothing to answer: it only shows that WhatsApp reaches the person, who is looked up, never created. One
  * that may open no window records none, because a send in a window that isn't open is lost; it still ends the pause. Never
- * throws: the message is already marked as handled, so Meta's retry of a failed answer would be skipped as a duplicate.
+ * throws: there is nothing in it to do again, so Meta isn't asked for another delivery.
  */
 async function noteWordlessMessage(message: { type?: string; timestamp?: unknown }, fromId: string, bsuid: string | undefined): Promise<void> {
   // WhatsApp's own notice (the person's number changed), not their message
@@ -762,8 +736,10 @@ async function noteWordlessMessage(message: { type?: string; timestamp?: unknown
 }
 
 /**
- * Handle WhatsApp webhook updates
- * Supports auto-registration, account linking, and command routing
+ * Handle WhatsApp webhook updates: the statuses in the payload, then its message, once (handleDeliveryOnce), as a Telegram
+ * update. A message whose handling throws is a 500, and Meta delivers the whole payload again. So a status can come any
+ * number of times, before a claim could tell: a delivery or a refusal noted twice changes nothing, and what else a failed
+ * one does (the report, the flags) is done the first time only.
  */
 export async function handleWhatsAppWebhook(
   req: WebhookRequest,
@@ -788,12 +764,17 @@ export async function handleWhatsAppWebhook(
   }>;
   if (statuses.length > 0) {
     // What arrived, and what Meta refused, for the summaries that pause when none arrives (Redis only, never throws)
-    const { noteWhatsAppArrived, noteWhatsAppRefused } = await import('./messaging/whatsapp-undelivered');
+    const { firstWhatsAppFailure, noteWhatsAppArrived, noteWhatsAppRefused } = await import('./messaging/whatsapp-undelivered');
     for (const status of statuses) {
       const errorInfo = status.errors?.[0];
       if (status.status === 'delivered' || status.status === 'read') await noteWhatsAppArrived(status.id, status.timestamp);
       if (status.status === 'failed') {
         await noteWhatsAppRefused(status.id);
+        // Done again, it would flag a person who wrote since, or start the country mark's 7 days over
+        if (!(await firstWhatsAppFailure(status.id))) {
+          console.log(`[WhatsApp Status] failed msg=${waMessageForLog(status.id)} was delivered again: skipped`);
+          continue;
+        }
         // Who it was for, by their FamCal id: the recipient's number stays out of the logs and Sentry
         let failedUser: UserConfig | null = null;
         try {
@@ -858,25 +839,41 @@ export async function handleWhatsAppWebhook(
   }
 
   const message = value.messages[0];
-  const rawPhone = message.from;
-
-  if (!rawPhone) {
+  if (!message.from) {
     res.status(200).json({ ok: true });
     return;
   }
 
-  // Dedup: prevent WhatsApp webhook retries from re-processing the same message
-  const waMessageId = message.id;
-  if (waMessageId) {
-    const { redis } = await import('../utils/redis');
-    const { REDIS_KEYS } = await import('../config/redis-keys');
-    const result = await redis.set(REDIS_KEYS.waDedup(waMessageId), '1', { nx: true, ex: 300 });
-    if (result !== 'OK') {
-      console.log(`[WhatsApp] Skipping duplicate message: ${waMessageForLog(waMessageId)}`);
-      res.status(200).json({ ok: true });
+  const { metaInstant, whatsAppIdHash } = await import('./messaging/whatsapp-undelivered');
+  const name = `WhatsApp message ${waMessageForLog(message.id)}`;
+  const work = () => handleWhatsAppMessage(value, message, res);
+  try {
+    if (!message.id) {
+      await work();
       return;
     }
+    const { REDIS_KEYS } = await import('../config/redis-keys');
+    const { handleDeliveryOnce } = await import('./webhook-claim');
+    await handleDeliveryOnce({
+      key: REDIS_KEYS.waDedup(whatsAppIdHash(message.id)),
+      name,
+      reportAs: 'whatsapp-message-claim',
+      doneSeconds: WHATSAPP_DONE_SECONDS,
+    }, res, work);
+  } catch (error) {
+    const now = Date.now();
+    if (now - metaInstant(message.timestamp, now) < WHATSAPP_GIVE_UP_MS) throw error;
+    console.error(`[Webhook] ${name} still fails a day after it was sent: given up (${errorKindForLog(error)})`);
+    captureError(error, 'whatsapp-message-given-up', { api_route: '/api/webhook' });
+    res.status(200).json({ ok: true });
   }
+}
+
+/** One message a person sent on WhatsApp. What it throws is a 500, so Meta delivers the message again. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function handleWhatsAppMessage(value: any, message: any, res: WebhookResponse): Promise<void> {
+  const rawPhone = message.from;
+  const waMessageId = message.id;
 
   // Detect BSUID vs phone number — don't blindly add + prefix
   const isBsuid = !rawPhone.match(/^\+?\d+$/);

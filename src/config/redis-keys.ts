@@ -90,11 +90,13 @@ export const REDIS_KEYS = {
   // WhatsApp onboarding state machine
   waOnboard: (phone: string) => `wa:onboard:${phone}`,
 
-  // A Telegram update's claim (src/services/webhook-handlers.ts): 30 s and renewed while it is handled, then a done mark of 5 minutes
+  // A Telegram update's claim (src/services/webhook-claim.ts): 30 s and renewed while it is handled, then a done mark of 5 minutes
   telegramUpdate: (updateId: number) => `tg:update:${updateId}`,
 
-  // WhatsApp message dedup (prevents webhook retry from re-processing)
-  waDedup: (messageId: string) => `wa:dedup:${messageId}`,
+  // A WhatsApp message's claim, the same way, by its id's SHA-256 (the id holds the phone number); its done mark lasts 7 days
+  waDedup: (idHash: string) => `wa:dedup:${idHash}`,
+  // A "failed" status already acted on (src/services/messaging/whatsapp-undelivered.ts), by the same hash, 7 days
+  waFailureSeen: (idHash: string) => `wa:failure-seen:${idHash}`,
   // A person's WhatsApp window (src/services/messaging/whatsapp-window.ts): open-until epoch ms, expiring with it
   waWindow: (userId: number) => `wa:window:${userId}`,
   // Meta refused the person's country (130497, src/services/messaging/whatsapp-country-block.ts), 7 days

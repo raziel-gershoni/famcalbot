@@ -150,8 +150,14 @@ const fakeRedis = {
     redisData.set(key, set);
     return added;
   },
+  sismember: async (key: string, member: string) => {
+    await tick();
+    if (redisFail?.('sismember')) throw new Error('redis down');
+    return (redisData.get(key) as Set<string> | undefined)?.has(member) ? 1 : 0;
+  },
   rpush: async (key: string, ...items: unknown[]) => {
     await tick();
+    if (redisFail?.('rpush')) throw new Error('redis down');
     const list = (redisData.get(key) as unknown[] | undefined) ?? [];
     list.push(...items);
     redisData.set(key, list);
@@ -577,6 +583,39 @@ async function main() {
     await settle();
     assert(geminiCalls.length === 1 && geminiCalls[0].parts.length === 2, `${geminiCalls.length} calls, parts ${geminiCalls[0]?.parts.length}`);
     assert(cards.length + bulkCards.length === 1, 'the retry made another card');
+  });
+
+  await check('album: a part whose process was killed is read by the delivery after it, once, whatever step it had reached', async () => {
+    // What a kill leaves is what a failure at the same step leaves (before anything, after the first of the two writes,
+    // before the lock), and no mark of the update: its claim runs out
+    const claimGone = () => { for (const k of [...redisData.keys()]) if (k.startsWith('tg:update:')) redisData.delete(k); };
+    const steps: Array<[string, (op: string, writes: number) => boolean]> = [
+      ['nothing written', (op, writes) => (op === 'sadd' || op === 'rpush') && writes === 1],
+      ['one of the two writes', (op, writes) => (op === 'sadd' || op === 'rpush') && writes === 2],
+      ['stored, with no leader', op => op === 'set'],
+    ];
+    const reads = () => geminiCalls.length;
+    for (const [step, fails] of steps) {
+      reset();
+      geminiAnswers = [answerOf(ev('A', '2026-11-01'))];
+      let writes = 0;
+      redisFail = op => { if (op === 'sadd' || op === 'rpush') writes++; return fails(op, writes); };
+      const part = photoUpdate(MAYA, 'k1', { gid: 'GK', messageId: 1051 });
+      await deliver(part);
+      redisFail = null;
+      await settle();
+      assert(reads() === 0, `${step}: the check is empty, the album was read`);
+      claimGone();
+      await deliver(part);
+      await settle();
+      assert(reads() === 1 && geminiCalls[0].parts.length === 1 && cards.length === 1, `${step}: ${geminiCalls.length} reads, ${geminiCalls[0]?.parts.length} parts, ${cards.length} cards`);
+      const typed = typingCalls;
+      claimGone();
+      await deliver(part);
+      await settle();
+      assert(reads() === 1 && cards.length === 1, `${step}: read again by one more delivery`);
+      assert(typingCalls === typed, `${step}: one more delivery led an empty album`);
+    }
   });
 
   await check('album: a part that cannot be downloaded is dropped with a note, the rest go through', async () => {

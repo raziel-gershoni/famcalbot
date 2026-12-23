@@ -39,10 +39,14 @@ const RETRY_CLAIM_SECONDS = 60 * 60;
 /** A status can come before its send is written down (moments); a reply's, which nothing writes down, leaves the same mark. */
 const EARLY_STATUS_SECONDS = 10 * 60;
 
+/** As long as Meta asks again for a payload it got no 200 for. */
+const FAILURE_SEEN_SECONDS = 7 * 24 * 60 * 60;
+
 const ARRIVED = 'arrived';
 const REFUSED = 'refused';
 
-const idHash = (messageId: string | number): string => createHash('sha256').update(String(messageId)).digest('hex');
+/** A WhatsApp message id as a Redis key may hold it: it has the phone number in it, so its SHA-256 only. */
+export const whatsAppIdHash = (messageId: string | number): string => createHash('sha256').update(String(messageId)).digest('hex');
 
 function failed(what: string, stage: string, error: unknown, userId?: number): void {
   console.error(`[wa-undelivered] ${userId === undefined ? '' : `user ${userId}: `}could not ${what} (${errorKindForLog(error)})`);
@@ -84,7 +88,7 @@ export async function noteWhatsAppSummarySent(userId: number, messageId: string 
     return;
   }
   try {
-    const hash = idHash(messageId);
+    const hash = whatsAppIdHash(messageId);
     const key = REDIS_KEYS.waUndelivered(userId);
     // Counted before the id is written down: a status in between finds no person and leaves its mark for rememberSend
     // One transaction, so an entry never exists without its life
@@ -99,7 +103,7 @@ export async function noteWhatsAppSummarySent(userId: number, messageId: string 
 export async function noteWhatsAppSent(userId: number, messageId: string | number | undefined): Promise<void> {
   if (!messageId) return;
   try {
-    await rememberSend(userId, idHash(messageId), Date.now());
+    await rememberSend(userId, whatsAppIdHash(messageId), Date.now());
   } catch (error) {
     failed('write down a message', 'record', error, userId);
   }
@@ -109,7 +113,7 @@ export async function noteWhatsAppSent(userId: number, messageId: string | numbe
 export async function noteWhatsAppArrived(messageId: string, timestamp: unknown, now: number = Date.now()): Promise<void> {
   let userId: number | undefined;
   try {
-    const hash = idHash(messageId);
+    const hash = whatsAppIdHash(messageId);
     const key = REDIS_KEYS.waSent(hash);
     if ((await redis.set(key, ARRIVED, { nx: true, ex: EARLY_STATUS_SECONDS })) === 'OK') return;
     const owner = Number(await redis.get<string | number>(key));
@@ -125,7 +129,7 @@ export async function noteWhatsAppArrived(messageId: string, timestamp: unknown,
 export async function noteWhatsAppRefused(messageId: string): Promise<void> {
   let userId: number | undefined;
   try {
-    const hash = idHash(messageId);
+    const hash = whatsAppIdHash(messageId);
     const key = REDIS_KEYS.waSent(hash);
     if ((await redis.set(key, REFUSED, { nx: true, ex: EARLY_STATUS_SECONDS })) === 'OK') return;
     const owner = Number(await redis.get<string | number>(key));
@@ -134,6 +138,19 @@ export async function noteWhatsAppRefused(messageId: string): Promise<void> {
     await redis.hdel(REDIS_KEYS.waUndelivered(userId), hash);
   } catch (error) {
     failed('record a refusal', 'refused', error, userId);
+  }
+}
+
+/**
+ * Whether a "failed" status is read for the first time: Meta delivers a payload again for 7 days when a message in it was
+ * not answered 200. A failure of Redis is a first time.
+ */
+export async function firstWhatsAppFailure(messageId: string): Promise<boolean> {
+  try {
+    return (await redis.set(REDIS_KEYS.waFailureSeen(whatsAppIdHash(messageId)), '1', { nx: true, ex: FAILURE_SEEN_SECONDS })) === 'OK';
+  } catch (error) {
+    failed('mark a refusal as read', 'refused-once', error);
+    return true;
   }
 }
 

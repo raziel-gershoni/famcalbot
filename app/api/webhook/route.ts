@@ -7,6 +7,7 @@ import { matchesSecret } from '@/src/lib/secret-compare';
 /**
  * How long Telegram waits before it delivers again an update that is still being handled. It sends a chat's updates in
  * order, so the person's next message waits too, and without this header its wait doubles with each try, up to 2 minutes.
+ * Meta documents no such header: it asks again with waits of its own, for up to 7 days, and nobody else's message waits.
  */
 const STILL_HANDLED_RETRY_SECONDS = 5;
 
@@ -69,9 +70,10 @@ export async function POST(request: NextRequest) {
 
     // Create minimal request/response objects for webhook handlers
     const mockReq = { body };
-    let telegramStatus = 200;
+    // The handler's status is the answer: a 503 for what is still being handled makes the platform deliver it again
+    let status = 200;
     const mockRes = {
-      status: () => ({ json: () => {} })
+      status: (code: number) => { status = code; return { json: () => {} }; }
     };
 
     // Route to platform-specific handler
@@ -82,13 +84,12 @@ export async function POST(request: NextRequest) {
     } else {
       console.log('[Webhook] Routing to Telegram handler');
       const { handleTelegramWebhook } = await import('@/src/services/webhook-handlers');
-      // Its status is the answer: a 503 for an update still being handled makes Telegram deliver it again
-      await handleTelegramWebhook(mockReq, { status: code => { telegramStatus = code; return { json: () => {} }; } });
+      await handleTelegramWebhook(mockReq, mockRes);
     }
 
-    return NextResponse.json({ ok: telegramStatus === 200 }, {
-      status: telegramStatus,
-      headers: telegramStatus === 503 ? { 'Retry-After': String(STILL_HANDLED_RETRY_SECONDS) } : undefined,
+    return NextResponse.json({ ok: status === 200 }, {
+      status,
+      headers: status === 503 ? { 'Retry-After': String(STILL_HANDLED_RETRY_SECONDS) } : undefined,
     });
   } catch (error) {
     captureError(error, 'webhook', { api_route: '/api/webhook' });

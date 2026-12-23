@@ -133,15 +133,21 @@ export async function handleAlbumPart(message: AlbumMessage): Promise<void> {
   const label = `${groupId} message ${message.message_id}`;
 
   try {
-    const isNew = await redis.sadd(seenKey, found.uniqueId);
-    if (!isNew) {
-      console.log(`[Album] ${label}: part ${found.uniqueId} already seen, ignoring (Telegram retry)`);
-      return;
+    if (await redis.sismember(seenKey, found.uniqueId)) {
+      // Delivered again. A process killed right after it stored the part led no read: then this delivery does
+      if ((await redis.llen(partsKey)) === 0) {
+        console.log(`[Album] ${label}: part ${found.uniqueId} already seen, ignoring (Telegram retry)`);
+        return;
+      }
+      console.log(`[Album] ${label}: part ${found.uniqueId} already stored, the album waits for its read`);
+    } else {
+      // Marked as seen only once it is stored: killed in between, the next delivery stores it twice and it is read once
+      await redis.rpush(partsKey, JSON.stringify(found.part));
+      await redis.expire(partsKey, KEY_TTL_SECONDS);
+      await redis.sadd(seenKey, found.uniqueId);
+      await redis.expire(seenKey, KEY_TTL_SECONDS);
+      console.log(`[Album] ${label}: stored ${found.part.kind} part ${found.uniqueId}`);
     }
-    await redis.rpush(partsKey, JSON.stringify(found.part));
-    await redis.expire(partsKey, KEY_TTL_SECONDS);
-    await redis.expire(seenKey, KEY_TTL_SECONDS);
-    console.log(`[Album] ${label}: stored ${found.part.kind} part ${found.uniqueId}`);
   } catch (error) {
     // The part is not handled as a single photo; the album is read without it.
     console.error(`[Album] ${label}: could not store the part:`, error);
@@ -210,7 +216,7 @@ async function leadAlbum(
       // Take everything collected so far; parts landing from now on stay in the list.
       const raw = await redis.lrange(partsKey, 0, -1);
       await redis.ltrim(partsKey, raw.length, -1);
-      const parts = raw.map(parsePart).sort((a, b) => a.messageId - b.messageId);
+      const parts = [...new Map(raw.map(parsePart).map(p => [p.messageId, p])).values()].sort((a, b) => a.messageId - b.messageId);
       console.log(`[Album] ${groupId}: reading ${parts.length} part(s): ${parts.map(p => p.kind).join(',')}`);
 
       const files: MediaFile[] = parts

@@ -108,8 +108,13 @@ async function main() {
     const passed = [...handlers.matchAll(/sendSetupReminder\([^;]*?,\s*(tracks\.[A-Z_]+)\)/g)].map((m) => m[1]);
     assert(passed.length >= 3, `the setup reminders' callers: ${show(passed)}`);
     for (const expr of passed) found.push({ at: 'src/cron/handlers.ts (sendSetupReminder)', expr, seconds: resolve(expr) });
+    // So does a webhook's done mark (handleDeliveryOnce)
+    const webhooks = sources.find((s) => s.file === 'src/services/webhook-handlers.ts')?.text ?? '';
+    const marks = [...webhooks.matchAll(/\bdoneSeconds:\s*([^,}\n]+)/g)].map((m) => m[1]);
+    assert(marks.length === 2 && sources.filter((s) => s.text.includes('await handleDeliveryOnce(')).length === 1, `the webhooks' done marks: ${show(marks)}`);
+    for (const expr of marks) found.push({ at: 'src/services/webhook-handlers.ts (handleDeliveryOnce)', expr, seconds: resolve(expr) });
     for (const f of found) if (f.seconds === null && COMPUTED[f.expr]) f.seconds = await COMPUTED[f.expr]();
-    const unread = found.filter((f) => f.seconds === null && f.expr !== 'ttlSeconds');
+    const unread = found.filter((f) => f.seconds === null && f.expr !== 'ttlSeconds' && f.expr !== 'doneSeconds');
     assert(unread.length === 0, `expiries the check can't read (write them as a number or a constant): ${show(unread)}`);
     const long = found.filter((f) => f.seconds !== null && f.seconds > LIMIT_S);
     assert(long.length === 0, `longer than 30 days: ${show(long)}`);

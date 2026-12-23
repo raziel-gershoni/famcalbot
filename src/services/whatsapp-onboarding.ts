@@ -11,6 +11,7 @@ import { generateMagicLink } from './magic-link';
 import { getWhatsAppService } from './messaging';
 import { UserConfig } from '../types';
 import { captureError } from '../lib/error-capture';
+import { errorKindForLog } from '../lib/log-safe';
 import { sendAddressQuestionWhatsApp } from './address-choice';
 
 
@@ -43,11 +44,17 @@ export async function startOnboarding(phone: string, user: UserConfig): Promise<
 }
 
 /**
- * Check if user is in onboarding flow
+ * Check if user is in onboarding flow. When Redis cannot say, no: their message is then read as anyone's, not dropped.
  */
 export async function isInOnboarding(phone: string): Promise<boolean> {
-  const state = await redis.get<string>(REDIS_KEYS.waOnboard(phone));
-  return state !== null;
+  try {
+    const state = await redis.get<string>(REDIS_KEYS.waOnboard(phone));
+    return state !== null;
+  } catch (error) {
+    console.error(`[WhatsApp] Could not read whether a person is in onboarding (${errorKindForLog(error)}); read as not`);
+    captureError(error, 'wa-onboarding', {}, 'warning');
+    return false;
+  }
 }
 
 /**
