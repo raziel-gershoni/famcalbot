@@ -320,6 +320,7 @@ function installStubs() {
   stub('src/services/analytics-service.ts', {
     trackActivityAsync: (userId: number, action: string, meta: Row) => { tracked.push({ userId, action, meta }); },
     trackActivity: async () => undefined,
+    setUserContext: () => undefined,
   });
   stub('src/services/native-reminders/moved-pings.ts', {
     stripMovedPings: async (pings: Row[], original: Row, updates: Row, editor: Row, extra?: Row) => {

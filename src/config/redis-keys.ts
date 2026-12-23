@@ -90,6 +90,9 @@ export const REDIS_KEYS = {
   // WhatsApp onboarding state machine
   waOnboard: (phone: string) => `wa:onboard:${phone}`,
 
+  // A Telegram update's claim, 5 minutes (src/services/webhook-handlers.ts): a repeated delivery is not handled again
+  telegramUpdate: (updateId: number) => `tg:update:${updateId}`,
+
   // WhatsApp message dedup (prevents webhook retry from re-processing)
   waDedup: (messageId: string) => `wa:dedup:${messageId}`,
   // A person's WhatsApp window (src/services/messaging/whatsapp-window.ts): open-until epoch ms, expiring with it

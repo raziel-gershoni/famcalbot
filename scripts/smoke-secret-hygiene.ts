@@ -117,7 +117,7 @@ async function main() {
 
   await check('#2 server event: secret, sig and hub.verify_token query values scrubbed in url, query_string (string, object, pairs) and the nextjs request path; other values kept', () => {
     const query = `user_id=9&secret=${CRON}&sig=${SIG}&ts=1760000000&hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=ch-1&signal=on`;
-    const want = 'user_id=9&secret=[scrubbed]&sig=[scrubbed]&ts=1760000000&hub.mode=subscribe&hub.verify_token=[scrubbed]&hub.challenge=ch-1&signal=on';
+    const want = 'user_id=[scrubbed]&secret=[scrubbed]&sig=[scrubbed]&ts=1760000000&hub.mode=subscribe&hub.verify_token=[scrubbed]&hub.challenge=ch-1&signal=on';
     const out = scrub.scrubServerEvent({
       request: { url: `https://zehayom.app/api/weather-image?${query}`, query_string: query },
       contexts: { nextjs: { request_path: `/api/weather-image?${query}` } },
@@ -126,9 +126,9 @@ async function main() {
     assert(out.request.query_string === want, `query_string ${out.request.query_string}`);
     assert(out.contexts.nextjs.request_path === `/api/weather-image?${want}`, `request_path ${out.contexts.nextjs.request_path}`);
     const obj = scrub.scrubServerEvent({ request: { query_string: { user_id: '9', secret: CRON, sig: SIG, 'hub.verify_token': VERIFY, ts: '1' } } }).request.query_string;
-    assert(show(obj) === show({ user_id: '9', secret: '[scrubbed]', sig: '[scrubbed]', 'hub.verify_token': '[scrubbed]', ts: '1' }), `object ${show(obj)}`);
+    assert(show(obj) === show({ user_id: '[scrubbed]', secret: '[scrubbed]', sig: '[scrubbed]', 'hub.verify_token': '[scrubbed]', ts: '1' }), `object ${show(obj)}`);
     const pairs = scrub.scrubServerEvent({ request: { query_string: [['user_id', '9'], ['sig', SIG], ['hub.verify_token', VERIFY]] } }).request.query_string;
-    assert(show(pairs) === show([['user_id', '9'], ['sig', '[scrubbed]'], ['hub.verify_token', '[scrubbed]']]), `pairs ${show(pairs)}`);
+    assert(show(pairs) === show([['user_id', '[scrubbed]'], ['sig', '[scrubbed]'], ['hub.verify_token', '[scrubbed]']]), `pairs ${show(pairs)}`);
   });
 
   await check('#3 a bot token in a URL path becomes /bot[scrubbed]/ (plain and %3A-encoded colon); the method and query stay', () => {
@@ -174,7 +174,7 @@ async function main() {
     const http = before({ category: 'http', type: 'http', data: { url: `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, method: 'POST', status_code: 200 } }, {});
     assert(show(http) === show({ category: 'http', type: 'http', data: { url: 'https://api.telegram.org/bot[scrubbed]/sendMessage', method: 'POST', status_code: 200 } }), `http ${show(http)}`);
     const fetchCrumb = before({ category: 'fetch', data: { url: `https://zehayom.app/api/weather-image?user_id=9&sig=${SIG}`, method: 'GET' } }, {});
-    assert(fetchCrumb.data.url === 'https://zehayom.app/api/weather-image?user_id=9&sig=[scrubbed]', `fetch ${show(fetchCrumb)}`);
+    assert(fetchCrumb.data.url === 'https://zehayom.app/api/weather-image?user_id=[scrubbed]&sig=[scrubbed]', `fetch ${show(fetchCrumb)}`);
     const consoleCrumb = before({ category: 'console', message: `request to https://api.telegram.org/bot${BOT_TOKEN}/getMe failed`, data: { arguments: ['x'] } }, {});
     assert(consoleCrumb.message === 'request to https://api.telegram.org/bot[scrubbed]/getMe failed', `console ${show(consoleCrumb)}`);
     assert(show(consoleCrumb.data) === show({ arguments: ['x'] }), `console data ${show(consoleCrumb.data)}`);

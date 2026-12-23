@@ -88,11 +88,16 @@ const NAME = new Set(['name', 'first_name', 'firstName', 'last_name', 'lastName'
 const CALENDAR_ID = /^(?:(?!native)\w*calendar_?id|onCalendar|moveTo)$/i;
 /**
  * A Telegram id or a chat id, by the names the code gives them (and the webhook's `<kind>UserId`s, which are the sender's
- * Telegram id). The console and Sentry show it only through callerForLog, and only where no account was read.
+ * Telegram id; `callerId` is a command's caller, `requestedId` a request's user_id). The console and Sentry show it only through callerForLog, and only where no account was read.
  */
-const TELEGRAM_ID = /^(?:\w*telegram_?(?:user_?)?id|tg_?(?:user_?)?id|\w*chat_?id|(?:voice|callback|reply|photo|fwd|text|caller|query)UserId)$/i;
+const TELEGRAM_ID = /^(?:\w*telegram_?(?:user_?)?id|tg_?(?:user_?)?id|\w*chat_?id|(?:voice|callback|reply|photo|fwd|text|caller|query)UserId|callerId|requestedId)$/i;
 /** The owners whose `.id` is a Telegram sender's: `from.id`, `query.from.id`, `albumFrom.id`. */
 const TELEGRAM_SENDER = /^(?:\w*From|from|tgUser)$/;
+/**
+ * callerForLog given an id read from an account (`user.telegramId`, `account.whatsappPhone`, an admin's): the account is in
+ * hand, so the line has its `user.id` to name. Scanned in the whole file: the answer is often put in a variable first.
+ */
+const CALLER_OF_AN_ACCOUNT = /\bcallerForLog\s*\([^,)]*?(?:\.\s*(?:telegramId|whatsappPhone|whatsappBsuid)\b|\badmin\w*(?:telegram|chat)Id\b)/gi;
 /** A log field named for a Telegram or chat id (`telegram_id: …`, `chat_id: …`) with any value but callerForLog(...). */
 const UNSAFE_TELEGRAM_ENTRY = /\b(?:telegram_?id|chat_?id)\s*:(?!\s*(?:callerForLog\(\)\s*[,}]|string\b|number\b|bigint\b))/gi;
 /** The same field anywhere in a file (`telegram_id` is the codebase's name for a log field only): an extras object is often built before its call. */
@@ -131,20 +136,40 @@ const UNSAFE_CALENDAR_ENTRY = /\b(?!native)\w*calendar_?id\s*:(?!\s*(?:calendarI
 const UNSAFE_CALENDAR_FIELD = /\b(?!native)[a-z_]*calendar_id\s*:(?!\s*(?:calendarIdForLog\(\)\s*[,}]|string\b))/g;
 
 /**
- * The variables of a file (its text masked) written from a Telegram or chat id: `const key = \`album:${chatId}:…\``, and one
- * written from such a variable. A log line that prints one prints the id.
+ * What a plain initializer (no template, no object) gives its variable: a choice's condition, the arguments of every call but
+ * a cast (`String(chatId)` is the id, `await getUserByTelegramId(telegramId)` is not) and a cast's type left out; empty for
+ * a comparison, which is true or false.
+ */
+function valueOf(init: string): string {
+  let text = init.replace(TELEGRAM_ID_TEST, '').replace(/^[^?]*?[^?]\?(?![?.])/, '');
+  for (let before = ''; before !== text; ) {
+    before = text;
+    text = text.replace(/\b(?:String|Number|BigInt|parseInt)\s*\(([^()]*)\)/g, ' $1 ').replace(/[\w$.]+\s*\([^()]*\)/g, '');
+  }
+  return /[=!]==?|[<>]/.test(text) ? '' : text.replace(/\bas\s+\w+/g, '');
+}
+
+/**
+ * The variables of a file (its text masked) written from a Telegram or chat id: `const key = \`album:${chatId}:…\``, a plain
+ * alias (`const who = chatId`, `String(from.id)`), and one written from such a variable. A log line that prints one prints
+ * the id.
  */
 function telegramTexts(masked: string): Set<string> {
   const names = new Set<string>();
+  const safe = withoutSafeIds(masked);
+  const written: [string, string][] = [
+    ...[...safe.matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;]+)?=([^;]*\$\{[^;]*);/g)].map((m): [string, string] =>
+      [m[1], [...m[2].matchAll(/\$\{([^}]*)\}/g)].map(t => `(${t[1]})`).join(',').replace(TELEGRAM_ID_TEST, '')]),
+    ...[...safe.matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;{}]+)?=(?![=>])([^;{}`]*);/g)].map((m): [string, string] => [m[1], `(${valueOf(m[2])})`]),
+  ];
+  const isId = (w: ReturnType<typeof wordsOf>[number]) =>
+    TELEGRAM_ID.test(w.word) || (w.word === 'id' && w.owner !== null && TELEGRAM_SENDER.test(w.owner)) || (!w.owner && !w.afterDot && names.has(w.word));
   for (let grew = true; grew; ) {
     grew = false;
-    for (const m of withoutSafeIds(masked).matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;]+)?=([^;]*\$\{[^;]*);/g)) {
-      if (names.has(m[1])) continue;
-      const inside = [...m[2].matchAll(/\$\{([^}]*)\}/g)].map(t => `(${t[1]})`).join(',');
-      if (wordsOf(inside.replace(TELEGRAM_ID_TEST, '')).some(w => w.isValue && !w.isKey && (TELEGRAM_ID.test(w.word) || (!w.owner && names.has(w.word))))) {
-        names.add(m[1]);
-        grew = true;
-      }
+    for (const [name, value] of written) {
+      if (names.has(name) || !wordsOf(value).some(w => w.isValue && !w.isKey && isId(w))) continue;
+      names.add(name);
+      grew = true;
     }
   }
   return names;
@@ -195,6 +220,10 @@ function personalCalls(text: string): string[] {
   const masked = withoutSafeIds(maskCode(text));
   for (const m of masked.matchAll(UNSAFE_CALENDAR_FIELD)) {
     out.add(`line ${masked.slice(0, m.index).split('\n').length}: ${m[0].replace(/\s*:.*$/, '')}: not through calendarIdForLog (calendar id)`);
+  }
+  const raw = maskCode(text);
+  for (const m of raw.matchAll(CALLER_OF_AN_ACCOUNT)) {
+    out.add(`line ${raw.slice(0, m.index).split('\n').length}: ${m[0]}…: the account is read, so log its user.id`);
   }
   for (const m of masked.matchAll(UNSAFE_TELEGRAM_FIELD)) {
     out.add(`line ${masked.slice(0, m.index).split('\n').length}: telegram_id: not through callerForLog (Telegram id)`);
@@ -252,6 +281,17 @@ async function main() {
       "captureError(error, 'voice-confirmations', { pending_id: pendingId }, 'warning')",
       "addBreadcrumb('callback_received', { callback_data: data }, 'user_action')",
       "await replyAfterClaim(() => send(), { telegram_id: telegramId });",
+      // A command's caller and a request's user_id before the account is read, by the names the code gives them
+      'console.error(`User with ID ${callerId} not found`)',
+      'console.warn(`[${endpointName}] Unauthorized access attempt for user ${requestedId}`)',
+      // callerForLog with the account in hand: the line has user.id to name
+      'console.log(`[Summary Timing] user=${callerForLog(user.telegramId!, MessagingPlatform.TELEGRAM)} type=today`)',
+      "captureError(e, 'deploy-notify-send', { admin: callerForLog(adminTelegramId, MessagingPlatform.TELEGRAM) })",
+      // An id under a plain alias, a cast or one side of a choice
+      'const who = chatId; console.log(`[x] for ${who}`)',
+      'const who = String(from.id); console.log(`[x] for ${who}`)',
+      "const target = platform === 'telegram' ? chatId : null; console.warn('x', target)",
+      'const run = async () => { const who = user.telegramId as number; const it = who; console.log(it); };',
       "const why = !user ? `no user has Telegram id ${telegramId}` : 'none'; console.error(`can't be credited: ${why}`)",
     ]) assert(personalCalls(probe).length >= 1, `the scanner misses ${show(probe)}: ${show(personalCalls(probe))}`);
   });
@@ -294,6 +334,10 @@ async function main() {
       "addBreadcrumb('callback_received', { button: data?.split(':')[0], user_id: caller }, 'user_action')",
       'const who = `user ${user.id}`; await sendMessage(chatId, text); console.log(`${who}: sent`)',
       'const key = `album:${chatId}:${groupId}`; await redis.del(key); console.log(`[Album] ${groupId}: read`)',
+      'const caller = user?.id ?? callerForLog(telegramId, MessagingPlatform.TELEGRAM); console.log(`user ${caller}`)',
+      'const same = a.telegramId === b.telegramId; console.log(`same ${same}`)',
+      'const user = await getUserByTelegramId(telegramId); console.log(`user ${user}`)',
+      "const kind = typeof chatId === 'number' ? 'telegram' : 'whatsapp'; console.log(kind)",
     ]) assert(personalCalls(fine).length === 0, `the scanner flags ${show(fine)}: ${show(personalCalls(fine))}`);
   });
 
@@ -339,18 +383,24 @@ async function main() {
     for (const none of [null, undefined, '']) assert(waMessageForLog(none) === '#none', `${show(none)} → ${waMessageForLog(none)}`);
   });
 
-  await check('#9 an id given to a function that takes a Telegram id is named as one (telegramId, chatId, <kind>UserId, from.id), so the scanner sees it wherever it is logged; a request\'s user_id, proved or not, is the one other name', () => {
-    const TAKES_TELEGRAM_ID = /\b(?:getUserByTelegramId|getBotMessagesForTelegramUser|setUserMenuButton)\s*\(/g;
+  await check('#9 an id given to a function that takes a Telegram id (or a WhatsApp number) is named as one (telegramId, chatId, callerId, requestedId, <kind>UserId, from.id), so the scanner sees it wherever it is logged; a request\'s user_id, proved or not, is the one other name; and no parameter or field of the server code is a `userId` that may be a string, which is a chat\'s or a request\'s id, not an account\'s', () => {
+    const TAKES_TELEGRAM_ID = /\b(?:getUserByTelegramId|getUserByIdentifier|isUserAuthorized|getBotMessagesForTelegramUser|setUserMenuButton)\s*\(/g;
+    const NOT_AN_ACCOUNT_ID = /\buserId\??\s*:\s*(?:number\s*\|\s*(?:bigint\s*\|\s*)?string|string)\b/g;
+    const SERVER_CODE = [...files('src/services'), ...files('src/cron'), 'src/lib/api-auth.ts', 'src/lib/admin-auth.ts'].filter(f => /\.ts$/.test(f));
     const hits: string[] = [];
     let calls = 0;
     for (const f of CODE_FILES) {
       for (const call of callsIn(fs.readFileSync(path.join(ROOT, f), 'utf8'), TAKES_TELEGRAM_ID)) {
         calls++;
-        const id = wordsOf(argsOf(call.args)[0] ?? '').filter(w => w.isValue && !['Number', 'parseInt', 'number', 'bigint', 'BigInt'].includes(w.word));
+        const id = wordsOf(argsOf(call.args)[0] ?? '').filter(w => w.isValue && !['Number', 'parseInt', 'number', 'string', 'bigint', 'BigInt'].includes(w.word));
         if (f === 'src/services/user-service.ts') continue; // where the lookups are written
         const named = id.length > 0 && id.every(w => TELEGRAM_ID.test(w.word) || w.word === 'user_id' || (w.word === 'id' && w.owner !== null && TELEGRAM_SENDER.test(w.owner)));
         if (!named) hits.push(`${f}:${call.line}: ${argsOf(call.args)[0]}`);
       }
+    }
+    for (const f of SERVER_CODE) {
+      const masked = maskCode(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+      for (const m of masked.matchAll(NOT_AN_ACCOUNT_ID)) hits.push(`${f}:${masked.slice(0, m.index).split('\n').length}: ${m[0]}`);
     }
     assert(calls > 25, `only ${calls} calls found: the scanner is broken`);
     assert(hits.length === 0, `a Telegram id under another name:\n  ${hits.join('\n  ')}`);

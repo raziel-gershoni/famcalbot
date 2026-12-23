@@ -4,7 +4,8 @@ import { MessagingPlatform } from '../services/messaging/types';
 /**
  * Who a line is about, before their account is read (or when they have none): their Telegram id, or only "whatsapp" (a
  * WhatsApp chat's id is the person's phone number or BSUID). Once the account is read, a line names its `user.id`.
- * scripts/smoke-no-personal-logs.ts fails on a Telegram or chat id logged without it.
+ * scripts/smoke-no-personal-logs.ts fails on a Telegram or chat id logged without it, and on an account's own
+ * (`user.telegramId`, an admin's) given to it.
  */
 export function callerForLog(caller: number | string, platform: MessagingPlatform): number | string {
   return platform === MessagingPlatform.TELEGRAM ? caller : 'whatsapp';

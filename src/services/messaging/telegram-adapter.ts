@@ -20,7 +20,6 @@ import {
 import { captureError } from '../../lib/error-capture';
 import { connectionNeverOpened, telegramErrorInfo, telegramRefusalSays } from '../../lib/telegram-errors';
 import { retryWithBackoff, type RetryVerdict } from '../../utils/fetch-retry';
-import { callerForLog } from '../../lib/log-safe';
 
 /**
  * The one result answerGuestQuery posts in a chat the bot is not in (Bot API 10.0 Guest Mode): an article whose text is
@@ -328,7 +327,7 @@ export class TelegramAdapter implements IMessagingService {
       });
       lastStageText = initialText;
     } catch (error) {
-      captureError(error, 'stream-message-placeholder-init', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+      captureError(error, 'stream-message-placeholder-init', { user_id: options?.userId }, 'warning');
     }
 
     // Streaming-phase state (only initialized when pushDelta first fires).
@@ -362,7 +361,7 @@ export class TelegramAdapter implements IMessagingService {
         await callSendMessageDraft(toSend);
         lastSentText = toSend;
       } catch (error) {
-        captureError(error, 'stream-message-draft-flush', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+        captureError(error, 'stream-message-draft-flush', { user_id: options?.userId }, 'warning');
       }
     };
 
@@ -387,17 +386,21 @@ export class TelegramAdapter implements IMessagingService {
         try {
           await this.deleteMessage(chatId, placeholderMessageId);
         } catch (error) {
-          captureError(error, 'stream-message-placeholder-delete', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+          captureError(error, 'stream-message-placeholder-delete', { user_id: options?.userId }, 'warning');
         }
         placeholderMessageId = null;
       }
+      // The answer (or an error) can go out while the delete is asked again: a draft or a timer after it would land over it
+      if (finalized || cancelled) return;
 
       try {
         await callSendMessageDraft(latestText);
         lastSentText = latestText;
       } catch (error) {
-        captureError(error, 'stream-message-draft-init', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+        captureError(error, 'stream-message-draft-init', { user_id: options?.userId }, 'warning');
       }
+      // The same while the first draft was on its way: finalize and cancel have already stopped the timers
+      if (finalized || cancelled) return;
 
       flushTimer = setInterval(() => {
         void flush();
@@ -416,7 +419,7 @@ export class TelegramAdapter implements IMessagingService {
               format: MessageFormat.HTML,
             });
           } catch (error) {
-            captureError(error, 'stream-message-safety-finalize', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+            captureError(error, 'stream-message-safety-finalize', { user_id: options?.userId }, 'warning');
           }
         })();
       }, DRAFT_SAFETY_GUARD_MS);
@@ -436,7 +439,7 @@ export class TelegramAdapter implements IMessagingService {
           if (streamingStarted || finalized || cancelled) return;
           await this.updateMessage(chatId, messageId, stageText, { format: MessageFormat.HTML });
         }).catch(error => {
-          captureError(error, 'stream-message-stage-update', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+          captureError(error, 'stream-message-stage-update', { user_id: options?.userId }, 'warning');
         });
       },
       pushDelta: (accumulated: string) => {
@@ -459,7 +462,7 @@ export class TelegramAdapter implements IMessagingService {
               ...finalizeOptions,
             });
           } catch (error) {
-            captureError(error, 'stream-message-finalize-placeholder', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+            captureError(error, 'stream-message-finalize-placeholder', { user_id: options?.userId }, 'warning');
             // Recover with a fresh send so the user still gets the text.
             return this.sendMessage(chatId, finalText, { ...options, ...finalizeOptions });
           }
@@ -477,7 +480,7 @@ export class TelegramAdapter implements IMessagingService {
                 ...finalizeOptions,
               });
             } catch (error) {
-              captureError(error, 'stream-message-finalize-update', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+              captureError(error, 'stream-message-finalize-update', { user_id: options?.userId }, 'warning');
             }
             return safetySentMessageId;
           }
@@ -508,7 +511,7 @@ export class TelegramAdapter implements IMessagingService {
             });
             return;
           } catch (error) {
-            captureError(error, 'stream-message-cancel-edit', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+            captureError(error, 'stream-message-cancel-edit', { user_id: options?.userId }, 'warning');
             // fall through to fresh send
           }
         }
@@ -516,7 +519,7 @@ export class TelegramAdapter implements IMessagingService {
         try {
           await this.sendMessage(chatId, errorText, cancelOptions);
         } catch (error) {
-          captureError(error, 'stream-message-cancel', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+          captureError(error, 'stream-message-cancel', { user_id: options?.userId }, 'warning');
         }
       },
     };

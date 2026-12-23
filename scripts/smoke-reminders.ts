@@ -281,6 +281,7 @@ const recorder = {
     sendAttempts++;
     if (sendError) throw sendError;
     sent.push({ at: clock, chatId, text });
+    clock += sendTakes;
   },
 };
 /** How many "your reminders are paused, upgrade" notices were sent (the plan downgrade). */
@@ -473,7 +474,10 @@ const at = (local: string, tz: string) => fromZonedTime(local, tz);
 /** The event alerts gate, as the code under test shares it (on globalThis). */
 let alertsGate: typeof import('../src/services/event-alerts-gate');
 
+/** How far the clock moves while a send is on its way (a connection that is asked again). */
+let sendTakes = 0;
 function reset(row: Partial<UserRow> & { id: number }) {
+  sendTakes = 0;
   // A fresh process: each check sets its data directly, not through a writer that opens the gate.
   alertsGate.__resetEventAlertsGateForTests();
   remindersAllowedByPlan = true;
@@ -760,6 +764,39 @@ async function main() {
     whatsAppAlerts = 0;
     const alone = await sendReminder({ id: 9, telegramId: null, language: 'en', messagingPlatform: 'whatsapp', whatsappPhone: '+972500000009' } as never, reminder, IL);
     assert(!alone && sent.length === 0 && pushes.length === 0 && whatsAppAlerts === 0, `WhatsApp-only: ok ${alone}, Telegram ${sent.length}, push ${pushes.length}, WhatsApp ${whatsAppAlerts}`);
+  });
+
+  await check('a pass whose sends are slow keeps the window it began with for everyone: an alert due on the tick reaches the last person, and the next pass, begun 5 minutes later, sends nothing twice', async () => {
+    reset({ id: 71 });
+    for (const id of [72, 73]) userRows.push({ ...userRows[0], id, telegramId: BigInt(1000 + id) });
+    for (const id of [71, 72, 73]) await fakeRedis.set(REDIS_KEYS.userTimezone(id), IL);
+    googleEvents = [
+      { calendarId: kidsCal, id: 'ontick', summary: 'On the tick', start: at('2026-10-13 08:00', IL), end: at('2026-10-13 16:00', IL) },
+      { calendarId: kidsCal, id: 'inwindow', summary: 'Later', start: at('2026-10-13 08:04', IL), end: at('2026-10-13 17:00', IL) },
+    ];
+    await syncCache(handlers, at('2026-10-13 07:00', IL));
+    sendTakes = 90_000;
+    await runTicks(handlers, at('2026-10-13 07:45', IL), at('2026-10-13 07:55', IL));
+    const got = [71, 72, 73].map(id => sent.filter(s => s.chatId === 1000 + id).map(s => (s.text.includes('On the tick') ? 'on' : 'in')).join());
+    assert(got.join(' ') === 'on,in on,in on,in', `per person: ${JSON.stringify(got)}`);
+  });
+
+  await check('an alert whose time passed with no pass to send it is logged once, by the event\'s id, and not sent; one that was sent is not', async () => {
+    const missed = () => logLines.filter(l => l.includes('already past'));
+    const schoolDay = async (id: number) => {
+      reset({ id });
+      await fakeRedis.set(REDIS_KEYS.userTimezone(id), IL);
+      googleEvents = [{ calendarId: kidsCal, id: 'swim', summary: 'Swimming', start: at('2026-10-13 08:00', IL), end: at('2026-10-13 16:00', IL) }];
+      await syncCache(handlers, at('2026-10-13 07:00', IL));
+    };
+    // The 07:45 alert, and the first pass after it a minute late
+    await schoolDay(74);
+    await runTicks(handlers, at('2026-10-13 07:46', IL), at('2026-10-13 08:01', IL));
+    assert(sent.length === 0, `sent ${sent.map(s => s.text).join(' | ')}`);
+    assert(missed().length === 1 && missed()[0].includes('user 74') && missed()[0].includes('swim') && missed()[0].includes('07:45') && !missed()[0].includes('Swimming'), `lines ${JSON.stringify(missed())}`);
+    await schoolDay(75);
+    await runTicks(handlers, at('2026-10-13 07:45', IL), at('2026-10-13 08:01', IL));
+    assert(sent.map(s => s.chatId).join() === '1075' && missed().length === 0, `sent ${sent.length}, lines ${JSON.stringify(missed())}`);
   });
 
   await check('all the alert timing wording (same day, tomorrow, further) is read from bot.eventAlertWhen in the messages files, none inline', async () => {

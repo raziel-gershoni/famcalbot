@@ -246,6 +246,8 @@ const fakeRedis = new Proxy(redisImpl, {
 
 type Sent = { via: string; platform: string; chatId: unknown; text?: string };
 const sent: Sent[] = [];
+/** What each streamMessage was opened with. */
+const streamOptions: Row[] = [];
 const commandRuns: { command: string; chatId: unknown; platform: unknown }[] = [];
 const captured: string[] = [];
 /** Every rate-limit check: the limiter's name and the key it was given. */
@@ -264,6 +266,7 @@ const recorder = (platform: string, prefix: string): Row =>
             const chatId = params ? params.chat_id : first;
             const text = params ? params.text : rest[0];
             sent.push({ via: `${prefix}.${p}`, platform, chatId, text: typeof text === 'string' ? text : undefined });
+            if (p === 'streamMessage') streamOptions.push(rest[0] as Row);
             if (p === 'streamMessage') return { finalize: async () => 1, cancel: async () => undefined, update: async () => undefined };
             return { message_id: 1 };
           },
@@ -788,6 +791,36 @@ async function main() {
     };
     const others = callers.filter(f => f !== path.join('src', 'lib', 'rate-limit.ts') && f !== path.join('src', 'lib', 'api-auth.ts') && !(f === guest && ownOnly(f)));
     assert(others.length === 0, `a limiter is also called from ${others.join(', ')}`);
+  });
+
+  await check('#28 verifyUserAuth names the proved account to Sentry (its own id, never the Telegram id of ?user_id=): on Telegram and on a session; a refused request names no one', async () => {
+    const sentry = nodeRequire('@sentry/nextjs') as Row;
+    const setUser = sentry.setUser;
+    const users: unknown[] = [];
+    sentry.setUser = (u: unknown) => { users.push(u); };
+    try {
+      seed();
+      assert((await postSettings(111111111, { initData: initDataFor(111111111) })).status === 200, 'the Telegram save failed');
+      assert((await postSettings(42, { cookie: waCookie })).status === 200, 'the session save failed');
+      assert(show(users) === show([{ id: '9' }, { id: '42' }]), `Sentry's users ${show(users)}`);
+      users.length = 0;
+      assert((await postSettings(111111111)).status === 401, 'an unproved request passed');
+      userRow(42).suspendedAt = new Date();
+      assert((await postSettings(42, { cookie: waCookie })).status === 403, 'a suspended account passed');
+      assert(users.length === 0, `a refused request: ${show(users)}`);
+    } finally {
+      sentry.setUser = setUser;
+    }
+  });
+
+  await check('#29 execute-command opens the streamed answer with the account\'s id for its error reports, never the Telegram id', async () => {
+    seed();
+    streamOptions.length = 0;
+    const { POST } = await load('app/api/execute-command/route.ts');
+    const res = await POST(req('/api/execute-command', { body: { user_id: 111111111, command: 'summary', initData: initDataFor(111111111) } }));
+    assert(res.status === 200, `status ${res.status} ${await bodyOf(res)}`);
+    await drainAfter();
+    assert(streamOptions.length === 1 && streamOptions[0].userId === 9 && !show(streamOptions).includes('111111111'), `opened with ${show(streamOptions)}`);
   });
 
   let failed = 0;

@@ -27,16 +27,56 @@ import { handleVoiceMessage, handleEventCallback, handleEditCallback, handleDele
 import { handlePreCheckoutQuery, handleSuccessfulPayment } from './payment-handler';
 import { setUserContext, addBreadcrumb } from './analytics-service';
 import { captureError } from '../lib/error-capture';
-import { callerForLog, waMessageForLog } from '../lib/log-safe';
+import { callerForLog, errorKindForLog, waMessageForLog } from '../lib/log-safe';
 import { isIdentifierBlocked, isUserSuspended } from '../lib/user-moderation';
 import type { ReminderFailure } from './native-reminders/resolve';
 import { writeFailureText, writeFailureReason } from './voice/write-failure';
 import { logCardPress } from './voice/press-log';
 
+/** How long an update's claim lives, as a WhatsApp message's (waDedup): Telegram delivers again within a minute or so. */
+const UPDATE_CLAIM_SECONDS = 300;
+
 /**
- * Handle Telegram webhook updates
+ * Handle a Telegram webhook update, once. The answer goes out only after the work, so a slow one (a summary, a send that is
+ * asked again) can outlast Telegram's wait, and the update is delivered again: its id is claimed first, and a second
+ * delivery is answered 200 and dropped. A failure gives the claim back, so the delivery Telegram makes after the route's
+ * 500 is handled. A payment and its pre-checkout question are never claimed: a claim left by a process that died would
+ * drop the payment, and creditPayment already credits a charge once. With Redis down the update is handled.
  */
 export async function handleTelegramWebhook(
+  req: WebhookRequest,
+  res: WebhookResponse
+): Promise<void> {
+  const update = req.body;
+  if (update.update_id === undefined || update.pre_checkout_query || update.message?.successful_payment) {
+    await handleTelegramUpdate(req, res);
+    return;
+  }
+  const { redis } = await import('../utils/redis');
+  const { REDIS_KEYS } = await import('../config/redis-keys');
+  const key = REDIS_KEYS.telegramUpdate(update.update_id);
+  try {
+    if ((await redis.set(key, '1', { nx: true, ex: UPDATE_CLAIM_SECONDS })) !== 'OK') {
+      console.log(`[Webhook] Telegram update ${update.update_id} was delivered again: skipped`);
+      res.status(200).json({ ok: true });
+      return;
+    }
+  } catch (error) {
+    console.error(`[Webhook] Telegram update ${update.update_id} could not be claimed (${errorKindForLog(error)}); handled all the same`);
+    captureError(error, 'telegram-update-claim', {}, 'warning');
+  }
+  try {
+    await handleTelegramUpdate(req, res);
+  } catch (error) {
+    await redis.del(key).catch((releaseError: unknown) => {
+      console.error(`[Webhook] the claim of Telegram update ${update.update_id} could not be given back (${errorKindForLog(releaseError)})`);
+      captureError(releaseError, 'telegram-update-claim', {}, 'warning');
+    });
+    throw error;
+  }
+}
+
+async function handleTelegramUpdate(
   req: WebhookRequest,
   res: WebhookResponse
 ): Promise<void> {

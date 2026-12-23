@@ -23,7 +23,8 @@
 // - Every removal signs out the other browsers (the server moves sessionsValidAfter; this device keeps a fresh cookie).
 // - The account's only durable way (view.lastWay, web sign-up spec 2026-11-03 §2.12) shows with no Remove, and says
 //   why; the server refuses it too ('last-way'), which the remove sheet words the same.
-// - The notice for a way added goes to the chat, or by email with no chat (view.chat): the success line says which.
+// - The notice for a way added goes to the chat or by email, or nowhere when neither can carry it (web-signin/notice.ts): the
+//   success line says what the confirm answer says of it, never what the account's chat suggests.
 // - Sign out (only on a web session: there is a cookie to clear) goes to /signin; Sign out on all devices goes there too
 //   on the web, and says it is done in the Mini App.
 // - Adding a way from a browser needs a sign-in from the last hour (6c-1 follow-ups, src/lib/recent-sign-in.ts): the routes
@@ -46,6 +47,7 @@ import { Notice } from '@/components/app-ui/Notice';
 import { SectionLabel } from '@/components/app-ui/ScreenHeader';
 import { isInTelegram, openExternalLink } from '@/src/lib/telegram-ui';
 import type { SignInMethodsView } from '@/src/services/web-signin/identities';
+import type { SignInNoticeRoute } from '@/src/services/web-signin/notice';
 import { joinDateText, joinLines, type JoinSummary } from '@/src/lib/join-summary';
 import { signInHref } from '@/src/site/signin';
 import { signInAgain } from '@/src/lib/sign-in-again';
@@ -83,6 +85,9 @@ const JOIN_ERROR_KEY: Record<Exclude<JoinError, 'stale'>, string> = { failed: 'f
 /** Turn on's failures: shared and reconnect have words of their own, the rest are the group's plain ones. */
 // (stale is handled by markStale or worded 'failed', never looked up here)
 const TURN_ON_KEY: Record<Exclude<TurnOnError, 'stale'>, string> = { failed: 'failed', busy: 'busy', shared: 'turnOnShared', reconnect: 'turnOnReconnect' };
+
+/** The line after Add email, by where the notice went: a key of settings.signIn. */
+const NOTICE_KEY: Record<SignInNoticeRoute, string> = { telegram: 'added', whatsapp: 'added', email: 'noticeSentEmail', none: 'addedNoNotice' };
 
 const noop = () => {};
 
@@ -210,7 +215,7 @@ export default function SignInMethods({ userId, onSheet }: { userId: number; onS
     if (result.kind === 'ok') {
       setSheet(null);
       showMethods(result.methods);
-      setStatus({ tone: 'info', text: t(result.methods.chat ? 'added' : 'noticeSentEmail', { kind: 'email' }) });
+      setStatus({ tone: 'info', text: t(NOTICE_KEY[result.notice], { kind: 'email' }) });
       return;
     }
     if (result.kind === 'join') {

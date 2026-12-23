@@ -1191,6 +1191,7 @@
       "emailHasOne": "לחשבון הזה כבר יש מייל לכניסה. כדי להוסיף מייל אחר, צריך להסיר אותו קודם.",
       "added": "מעכשיו אפשר להיכנס עם {kind, select, google {Google} other {המייל}}. שלחנו על זה הודעה בצ׳אט.",
       "noticeSentEmail": "מעכשיו אפשר להיכנס עם {kind, select, google {Google} other {המייל}}. שלחנו על זה הודעה במייל לכתובת שאיתה כבר נכנסים.",
+      "addedNoNotice": "מעכשיו אפשר להיכנס עם {kind, select, google {Google} other {המייל}}.",
       "removeTitle": "להסיר את הכניסה עם {kind, select, google {Google} other {המייל}}?",
       "removeBody": "לא יהיה אפשר להיכנס איתו ל״זה היום״, וכל דפדפן אחר שמחובר ל״זה היום״ ינותק.",
       "removeCalendarBody": "לא יהיה אפשר להיכנס עם חשבון ה־Google שהיומן מחובר ממנו, וכל דפדפן אחר שמחובר ל״זה היום״ ינותק. יומן Google נשאר מחובר.",

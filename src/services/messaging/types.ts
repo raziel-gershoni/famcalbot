@@ -34,7 +34,7 @@ export interface ParsedCommand {
  * User context for platform-agnostic user identification
  */
 export interface UserContext {
-  userId: number | string;  // Platform-specific user ID
+  callerId: number | string;  // Platform-specific user ID
   chatId: number | string;  // Platform-specific chat ID
   platform: MessagingPlatform;
   username?: string;
@@ -118,6 +118,8 @@ export interface VoiceOptions {
 export interface StreamMessageOptions extends MessageOptions {
   /** Localized placeholder shown while the model is generating. Empty string is allowed. */
   initialPlaceholder?: string;
+  /** The account the answer is for (its own id), for the stream's error reports: the adapter knows only the chat. */
+  userId?: number;
 }
 
 /**
@@ -155,7 +157,7 @@ export interface PhotoOptions {
  */
 export interface CallbackQuery {
   id: string;
-  userId: number | string;
+  callerId: number | string;
   chatId?: number | string;
   data?: string;
   messageId?: number | string;

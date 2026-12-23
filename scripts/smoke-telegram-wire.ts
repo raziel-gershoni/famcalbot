@@ -18,6 +18,7 @@
 
 import dns from 'node:dns';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import net, { type AddressInfo, type Socket } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -401,6 +402,84 @@ async function main() {
       }, () => held);
       const texts = sent.map(s => s.fields.text);
       assert(show(texts) === show(['Working', 'Composing', 'Composing', 'The answer']), `${end}: ${show(texts)}`);
+    }
+  });
+
+  await check('a placeholder whose delete is asked again while the answer (or an error) goes out: no draft lands after it, and no flush timer is left running', async () => {
+    for (const end of ['finalize', 'cancel'] as const) {
+      const ok = () => json({ ok: true, result: { message_id: 4242 } });
+      // The placeholder, then the delete twice (its first connection never opened), then whatever follows
+      const { adapter, sent } = build([ok(), neverOpened()]);
+      let release = () => {};
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const live = new Set<unknown>();
+      const { setInterval: realSet, clearInterval: realClear } = globalThis;
+      globalThis.setInterval = ((...args: Parameters<typeof realSet>) => { const timer = realSet(...args); live.add(timer); return timer; }) as typeof realSet;
+      globalThis.clearInterval = ((timer: Parameters<typeof realClear>[0]) => { live.delete(timer); realClear(timer); }) as typeof realClear;
+      try {
+        await withWaits(async waits => {
+          const handle = await adapter.streamMessage(555, { initialPlaceholder: 'Working' });
+          handle.pushDelta('The ans');
+          for (let i = 0; i < 100 && waits.length === 0; i++) await new Promise(r => setTimeout(r, 5));
+          assert(waits.length === 1 && sent[1]?.method === 'deleteMessage', `the delete did not fail first: ${show(sent.map(s => s.method))}`);
+          if (end === 'finalize') await handle.finalize('The answer');
+          else await handle.cancel('The answer');
+          release();
+          for (let i = 0; i < 100 && sent.length < 4; i++) await new Promise(r => setTimeout(r, 5));
+          // Time enough for a draft after the delete, and for one flush of a timer started then
+          await new Promise(r => setTimeout(r, 400));
+        }, () => held);
+        const got = sent.map(s => s.method);
+        assert(show(got) === show(['sendMessage', 'deleteMessage', 'sendMessage', 'deleteMessage']) && sent[2].fields.text === 'The answer', `${end}: ${show(got)}`);
+        assert(live.size === 0, `${end}: ${live.size} interval(s) still running`);
+      } finally {
+        for (const timer of live) realClear(timer as Parameters<typeof realClear>[0]);
+        Object.assign(globalThis, { setInterval: realSet, clearInterval: realClear });
+      }
+    }
+  });
+
+  await check('the first draft still on its way while the answer goes out starts no flush or safety timer after it', async () => {
+    const { adapter, api } = build();
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let drafts = 0;
+    api.sendMessageDraft = (async () => { drafts++; await held; return true; }) as unknown as typeof api.sendMessageDraft;
+    const started: unknown[] = [];
+    const { setInterval: realSet, clearInterval: realClear } = globalThis;
+    globalThis.setInterval = ((...args: Parameters<typeof realSet>) => { const timer = realSet(...args); started.push(timer); return timer; }) as typeof realSet;
+    try {
+      const handle = await adapter.streamMessage(555, { initialPlaceholder: 'Working' });
+      handle.pushDelta('The ans');
+      for (let i = 0; i < 100 && drafts === 0; i++) await new Promise(r => setTimeout(r, 5));
+      assert(drafts === 1, 'no first draft');
+      await handle.finalize('The answer');
+      release();
+      await new Promise(r => setTimeout(r, 20));
+      assert(started.length === 0, `${started.length} interval(s) started after the answer`);
+    } finally {
+      globalThis.setInterval = realSet;
+      for (const timer of started) realClear(timer as Parameters<typeof realClear>[0]);
+    }
+  });
+
+  await check('a streamed answer that fails is reported with the account\'s id (the caller\'s userId), never the chat\'s', async () => {
+    const sentry = createRequire(__filename)('@sentry/nextjs') as Record<string, unknown>;
+    const real = sentry.withScope;
+    const extras: unknown[] = [];
+    sentry.withScope = (fn: (scope: unknown) => void) => fn({ setTag: () => {}, setLevel: () => {}, setExtras: (e: unknown) => extras.push(e) });
+    const refused = () => json({ ok: false, error_code: 400, description: 'Bad Request: smoke' }, 400);
+    const silenced = { warn: console.warn, error: console.error };
+    Object.assign(console, { warn: () => {}, error: () => {} });
+    try {
+      // The placeholder and the error message are refused: two of the stream's reports
+      const { adapter } = build([refused(), refused(), refused()]);
+      const handle = await adapter.streamMessage(555, { initialPlaceholder: 'Working', userId: 41 });
+      await handle.cancel('Something went wrong');
+      assert(show(extras) === show([{ user_id: 41 }, { user_id: 41 }]), show(extras));
+    } finally {
+      sentry.withScope = real;
+      Object.assign(console, silenced);
     }
   });
 

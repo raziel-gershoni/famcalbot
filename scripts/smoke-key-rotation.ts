@@ -40,7 +40,7 @@ import { fileURLToPath } from 'url';
 type Row = Record<string, any>;
 
 function stubAnalytics() {
-  stub('src/services/analytics-service.ts', { trackActivityAsync: (userId: number, action: string, meta?: object) => { activityRows.push(`${userId}:${action} ${JSON.stringify(meta ?? {})}`); }, addBreadcrumb: () => undefined });
+  stub('src/services/analytics-service.ts', { trackActivityAsync: (userId: number, action: string, meta?: object) => { activityRows.push(`${userId}:${action} ${JSON.stringify(meta ?? {})}`); }, addBreadcrumb: () => undefined, setUserContext: () => undefined });
 }
 /** The activity rows the code under test writes: "<user id>:<action> <json>". */
 const activityRows: string[] = [];

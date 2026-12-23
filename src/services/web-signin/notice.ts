@@ -7,7 +7,7 @@
  * - an account with Telegram: its chat, as in 6b;
  * - one with WhatsApp alone (the phone, else the BSUID): there while its 24-hour window is open (whatsAppOrEmail), since
  *   Meta refuses free text outside it; with the window closed, a country Meta refuses (130497) or a refused send, by
- *   email. Never a template;
+ *   email. Never a template. A person in such a country with no address to email is tried on WhatsApp all the same;
  * - an account with no chat (hasChat, src/lib/has-chat.ts), and every Telegram connect (the chat is the new way): by
  *   email.
  * The email goes to the account's email way, else to its Google way's address, never the way of the kind just added
@@ -18,7 +18,8 @@
  * It is the answer to the person's own action, so the Shabbat pause doesn't hold it (CLAUDE.md; scripts/smoke-pause.ts
  * lists this file and email-send.ts as NOT_PAUSED). A notice that can't go out (no address to send to, the account's or
  * the day's notices spent, the mail or Telegram refused) is a security event: one `[signin-notice] SECURITY:` line and a
- * captured warning. It never throws: the way is made either way. No log line holds an address.
+ * captured warning. It never throws: the way is made either way. No log line holds an address. It answers where the notice
+ * went (SignInNoticeRoute), and Settings says that and nothing more.
  */
 
 import enMessages from '../../../messages/en.json';
@@ -55,6 +56,9 @@ export type SignInNoticeEvent =
       also: Array<{ kind: IdentityKind; address: string }>;
     }
   | { kind: 'telegram'; via: 'connected' };
+
+/** Where the notice went: a chat that took it, an email, or nowhere (refused, or nothing to send it to). */
+export type SignInNoticeRoute = 'telegram' | 'whatsapp' | 'email' | 'none';
 
 type NoticeCopy = typeof enMessages.signinNotice;
 const WORDS: Record<Locale, NoticeCopy> = {
@@ -93,17 +97,19 @@ const REFUSED: Record<NoticeRefusal, string> = {
 };
 
 /** A notice that did not go out: the security line and a captured warning, with the user id and why only. */
-function dropped(user: UserConfig, what: string, why: string): void {
+function dropped(user: UserConfig, what: string, why: string): 'none' {
   console.error(`[signin-notice] SECURITY: notice for user ${user.id} not sent (${why})`);
   captureError(new SafeSignInError(`signin-notice not sent: ${why}`), 'signin-notice', { user_id: user.id, purpose: what }, 'warning');
+  return 'none';
 }
 
 /**
  * The notice in the person's WhatsApp chat: true once WhatsApp took it. False when it would not arrive (the window is
- * closed, Meta refuses the country) and when WhatsApp refused it (logged and captured): the caller emails it.
+ * closed, or Meta refuses the country and it `canEmail`: with no address, the try costs one refusal at worst) and when
+ * WhatsApp refused it (logged and captured): the caller emails it.
  */
-async function sentOnWhatsApp(user: UserConfig, chatId: string, text: string, what: string): Promise<boolean> {
-  if (await whatsAppCountryBlocked(user.id, 'sign-in notice')) return false;
+async function sentOnWhatsApp(user: UserConfig, chatId: string, text: string, what: string, canEmail: boolean): Promise<boolean> {
+  if (canEmail && (await whatsAppCountryBlocked(user.id, 'sign-in notice'))) return false;
   if (!(await whatsAppOrEmail(user.id, 'sign-in notice'))) return false;
   try {
     await getWhatsAppService().sendMessage(chatId, text);
@@ -117,11 +123,14 @@ async function sentOnWhatsApp(user: UserConfig, chatId: string, text: string, wh
   return true;
 }
 
-export async function sendSignInNotice(user: UserConfig, event: SignInNoticeEvent): Promise<void> {
+export async function sendSignInNotice(user: UserConfig, event: SignInNoticeEvent): Promise<SignInNoticeRoute> {
   const what = `${event.kind} (${event.via})`;
   try {
     const copy = WORDS[normalizeLocale(user.language)];
     const text = noticeText(copy, event);
+    // The account's email way, else its Google way's address, never a kind just added
+    const addressBefore = () => noticeAddress(user.id, gainedWays(event).map(w => w.kind));
+    let to: Awaited<ReturnType<typeof noticeAddress>> | undefined;
 
     // The chat, when it was there before: never for a Telegram connect, whose chat is the way just added
     if (event.kind !== 'telegram' && hasChat(user)) {
@@ -130,27 +139,25 @@ export async function sendSignInNotice(user: UserConfig, event: SignInNoticeEven
         const { getMessagingService } = await import('../telegram/bot');
         await getMessagingService().sendMessage(user.telegramId, text);
         console.log(`[signin-notice] user ${user.id}: the ${what} notice was sent on Telegram`);
-        return;
+        return 'telegram';
       }
       // hasChat without Telegram is WhatsApp: the phone, else the BSUID
       const chatId = getWhatsAppChatId(user);
-      if (chatId && (await sentOnWhatsApp(user, chatId, text, what))) return;
+      if (chatId) {
+        to = await addressBefore();
+        if (await sentOnWhatsApp(user, chatId, text, what, to !== null)) return 'whatsapp';
+      }
     }
 
-    // No chat before, or WhatsApp can't carry it: the account's email way, else its Google way's address, never a kind just added
-    const to = await noticeAddress(user.id, gainedWays(event).map(w => w.kind));
-    if (!to) {
-      dropped(user, what, 'no address to send it to');
-      return;
-    }
+    // No chat before, or WhatsApp can't carry it
+    if (to === undefined) to = await addressBefore();
+    if (!to) return dropped(user, what, 'no address to send it to');
     const subject = event.kind === 'telegram' ? copy.emailSubjectTelegram : copy.emailSubject;
     const outcome = await sendNoticeEmail({ to: to.address, locale: user.language, subject, lines: [text, copy.emailWhy], userId: user.id });
-    if (outcome !== 'sent') {
-      dropped(user, what, REFUSED[outcome]);
-      return;
-    }
+    if (outcome !== 'sent') return dropped(user, what, REFUSED[outcome]);
     console.log(`[signin-notice] user ${user.id}: the ${what} notice was emailed to the ${to.kind} way`);
+    return 'email';
   } catch (error) {
-    dropped(user, what, safeErrorSummary(error));
+    return dropped(user, what, safeErrorSummary(error));
   }
 }

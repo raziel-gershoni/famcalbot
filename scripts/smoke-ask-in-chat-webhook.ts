@@ -5,7 +5,9 @@
 //     no account made, no database, and the breadcrumb says guest_message;
 //   - a blocked or suspended caller is dropped by the moderation gate first;
 //   - a guest message never clears the unreachable flag (it proves nothing about the person's own chat);
-//   - a normal update still reaches its handler and never the guest handler.
+//   - a normal update still reaches its handler and never the guest handler;
+//   - an update Telegram delivers again (it waited too long for the answer) is handled once: the update's id is claimed
+//     in Redis for 5 minutes, given back when the handling fails, and never claimed for a payment.
 // Faked: the guest handler, the bot, the user lookup, Prisma, Redis, the moderation lists, analytics and error capture.
 // The webhook handler is the real one. No network, no database.
 //
@@ -79,7 +81,26 @@ const fakePrisma: unknown = new Proxy(() => undefined, {
   }),
 });
 
+/** Redis: `set` with nx and an expiry, `del`, and an empty `get` (no card waits for a correction). */
+const redisStore = new Map<string, { value: string; ex?: number }>();
+let redisDown = false;
+const fakeRedis = {
+  set: async (key: string, value: string, options: { nx?: boolean; ex?: number } = {}) => {
+    if (redisDown) throw new Error('smoke: Redis is down');
+    if (options.nx && redisStore.has(key)) return null;
+    redisStore.set(key, { value, ex: options.ex });
+    return 'OK';
+  },
+  get: async () => null,
+  del: async (key: string) => (redisStore.delete(key) ? 1 : 0),
+};
+/** What /summary does while a check sets it (a slow run, a failure). */
+let summaryRun: (() => Promise<void>) | null = null;
+
 function reset() {
+  redisStore.clear();
+  redisDown = false;
+  summaryRun = null;
   logs = [];
   handlerCalls = [];
   guestCalls = [];
@@ -119,14 +140,14 @@ async function main() {
     getBot: () => ({ sendMessage: record('bot.sendMessage') }),
     getMessagingService: () => ({ sendMessage: record('messaging.sendMessage') }),
     handleStartCommand: record('handleStartCommand'),
-    handleSummaryCommand: record('handleSummaryCommand'),
+    handleSummaryCommand: async () => { handlerCalls.push('handleSummaryCommand'); await summaryRun?.(); },
     handleWeatherCommand: record('handleWeatherCommand'),
     handleFeedbackCommand: record('handleFeedbackCommand'),
     handleSupportCommand: record('handleSupportCommand'),
     handleConnectCommand: record('handleConnectCommand'),
   };
   stub('utils/prisma.ts', { prisma: fakePrisma });
-  stub('utils/redis.ts', { redis: {} });
+  stub('utils/redis.ts', { redis: fakeRedis });
   stub('services/telegram/bot.ts', telegram);
   stub('services/telegram/index.ts', telegram);
   stub('services/ask-in-chat/handler.ts', {
@@ -202,6 +223,56 @@ async function main() {
   await check('control: a pre-checkout query reaches its handler and never the guest handler', async () => {
     await send({ update_id: 1, pre_checkout_query: { id: 'q', from: { id: STRANGER } } });
     assert(show(handlerCalls) === show(['handlePreCheckoutQuery']) && guestCalls.length === 0, show({ handlerCalls, guestCalls }));
+  });
+
+  const summary = (updateId: number) => ({ update_id: updateId, message: { message_id: 5, from: { id: KNOWN }, chat: { id: KNOWN, type: 'private' }, text: '/summary' } });
+  const deliver = async (update: Record<string, unknown>) => {
+    const { statuses, res } = makeRes();
+    await handleTelegramWebhook({ body: update }, res);
+    return show(statuses);
+  };
+
+  await check('an update delivered again, while the first is still being handled or after it, is answered 200 and handled once; the next update is handled; the claim lives 5 minutes', async () => {
+    reset();
+    let finish = () => {};
+    summaryRun = () => new Promise<void>(resolve => { finish = resolve; });
+    const first = deliver(summary(71));
+    for (let i = 0; i < 100 && handlerCalls.length === 0; i++) await new Promise(r => setTimeout(r, 1));
+    summaryRun = null; // only the first run is held
+    assert(await deliver(summary(71)) === '[200]' && handlerCalls.length === 1, `while it runs: ${show(handlerCalls)}`);
+    finish();
+    assert(await first === '[200]', 'the first was not answered');
+    assert(await deliver(summary(71)) === '[200]' && handlerCalls.length === 1, `after it: ${show(handlerCalls)}`);
+    assert(logs.filter(l => l.includes('update 71') && l.includes('again')).length === 2, `lines ${show(logs)}`);
+    await deliver(summary(72));
+    assert(show(handlerCalls) === show(['handleSummaryCommand', 'handleSummaryCommand']), `the next update: ${show(handlerCalls)}`);
+    assert([...redisStore.values()].every(v => v.ex === 300), `lives ${show([...redisStore])}`);
+  });
+
+  await check('an update whose handling throws gives its claim back, so the delivery Telegram makes after the 500 is handled', async () => {
+    reset();
+    summaryRun = async () => { throw new Error('smoke: the handler failed'); };
+    let thrown = '';
+    try { await deliver(summary(81)); } catch (e) { thrown = (e as Error).message; }
+    assert(thrown === 'smoke: the handler failed', `the failure did not reach the route: ${thrown || 'nothing thrown'}`);
+    summaryRun = null;
+    assert(await deliver(summary(81)) === '[200]' && handlerCalls.length === 2, `the second delivery: ${show(handlerCalls)}`);
+  });
+
+  await check('a payment and its pre-checkout question are never claimed: a repeated delivery reaches the handler, which credits a charge once', async () => {
+    reset();
+    const paid = { update_id: 91, message: { message_id: 6, from: { id: KNOWN }, chat: { id: KNOWN }, successful_payment: { telegram_payment_charge_id: 'ch' } } };
+    await deliver(paid);
+    await deliver(paid);
+    await deliver({ update_id: 92, pre_checkout_query: { id: 'q', from: { id: KNOWN } } });
+    assert(show(handlerCalls) === show(['handleSuccessfulPayment', 'handleSuccessfulPayment', 'handlePreCheckoutQuery']) && redisStore.size === 0, `${show(handlerCalls)}, claims ${show([...redisStore.keys()])}`);
+  });
+
+  await check('with Redis down the update is handled, and a line says it could not be claimed', async () => {
+    reset();
+    redisDown = true;
+    assert(await deliver(summary(95)) === '[200]' && handlerCalls.length === 1, `${show(handlerCalls)}`);
+    assert(logs.some(l => l.includes('update 95') && l.includes('could not be claimed')), show(logs));
   });
 
   console.log = realLog;

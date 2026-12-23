@@ -294,7 +294,7 @@ async function main() {
     const dana: Auth = { cookie: await sessionCookie(DANA, 'wa') };
     const code = await startAdd(DANA, 'dana@example.com', dana);
     const res = await confirm(DANA, code, dana);
-    assert(res.status === 200, `confirm ${res.status} ${show(await body(res))}`);
+    assert(res.status === 200 && (await body(res)).notice === 'whatsapp', `confirm ${res.status} ${show(await body(res))}`);
     assert(sent.length === 1 && sent[0].platform === 'whatsapp' && sent[0].chatId === DANA_PHONE, `sent ${show(sent)}`);
     assert(sent[0].text.includes('d•••@example.com') && /[֐-׿]/.test(sent[0].text), `text ${sent[0].text}`);
     assert(sent[0].text.includes('הגדרות ← כניסה מהדפדפן ← הסרה'), `the Hebrew notice does not name the Settings path: ${sent[0].text}`);
@@ -310,7 +310,7 @@ async function main() {
       world.whatsappFails = why === 'refused';
       const dana: Auth = { cookie: await sessionCookie(DANA, 'wa') };
       const res = await confirm(DANA, await startAdd(DANA, 'dana@example.com', dana), dana);
-      assert(res.status === 200 && identitiesOf(DANA).length === 2, `${why}: confirm ${res.status}`);
+      assert(res.status === 200 && identitiesOf(DANA).length === 2 && (await body(res)).notice === 'email', `${why}: confirm ${res.status} ${show(await body(res))}`);
       assert(sent.length === 0, `${why}: WhatsApp got ${show(sent)}`);
       const notices = noticesByMail();
       assert(notices.length === 1 && show(notices[0].to) === show(['dana.before@gmail.com']), `${why}: notices ${show(notices.map(m => m.to))}`);
@@ -325,18 +325,32 @@ async function main() {
     seed();
     const dana: Auth = { cookie: await sessionCookie(DANA, 'wa') };
     const res = await confirm(DANA, await startAdd(DANA, 'dana@example.com', dana), dana);
-    assert(res.status === 200 && identitiesOf(DANA).length === 1, `confirm ${res.status}`);
+    assert(res.status === 200 && identitiesOf(DANA).length === 1 && (await body(res)).notice === 'none', `confirm ${res.status} ${show(await body(res))}`);
     assert(sent.length === 0 && noticesByMail().length === 0, `sent ${show(sent)} mails ${show(noticesByMail().map(m => m.to))}`);
     const lines = logs.filter(l => l.includes('SECURITY'));
     assert(show(lines) === show([`[signin-notice] SECURITY: notice for user ${DANA} not sent (no address to send it to)`]), show(lines));
   });
 
-  await check('#13 a notice that fails to send is logged and captured, and the way is still made and answered', async () => {
+  await check('#12d a WhatsApp-only account in a country Meta refuses (130497) with no sign-in address from before: with the window open WhatsApp is tried all the same, since nothing else can carry the notice; with the window closed nothing is', async () => {
+    for (const open of [true, false]) {
+      seed();
+      if (open) openWindow(DANA);
+      redisStore.set(`wa:country-blocked:${DANA}`, '1');
+      const dana: Auth = { cookie: await sessionCookie(DANA, 'wa') };
+      const res = await confirm(DANA, await startAdd(DANA, 'dana@example.com', dana), dana);
+      assert(res.status === 200 && (await body(res)).notice === (open ? 'whatsapp' : 'none'), `open ${open}: confirm ${res.status} ${show(await body(res))}`);
+      assert(sent.length === (open ? 1 : 0) && noticesByMail().length === 0, `open ${open}: sent ${show(sent)} mails ${show(noticesByMail().map(m => m.to))}`);
+      assert(logs.some(l => l.includes('SECURITY')) !== open, `open ${open}: ${show(logs.filter(l => l.includes('signin-notice')))}`);
+      assert(!logs.some(l => l.includes('skipped sign-in notice')), `a line says it was skipped: ${show(logs.filter(l => l.includes('wa-country')))}`);
+    }
+  });
+
+  await check('#13 a notice that fails to send is logged and captured, and the way is still made and answered, with no notice claimed', async () => {
     seed();
     world.telegramFails = true;
     const code = await startAdd(TAL_TG, 'tal@example.com', tal);
     const res = await confirm(TAL_TG, code, tal);
-    assert(res.status === 200 && (await body(res)).ok === true, `confirm ${res.status} ${show(await body(res))}`);
+    assert(res.status === 200 && (await body(res)).ok === true && (await body(res)).notice === 'none', `confirm ${res.status} ${show(await body(res))}`);
     assert(identitiesOf(TAL).length === 1, 'no way');
     assert(logs.some(l => l.startsWith('[signin-notice] SECURITY: notice for user 9 not sent')), `logs ${show(logs)}`);
     assert(captured.some(c => c.context === 'signin-notice' && c.extra.user_id === TAL), `captured ${show(captured)}`);
@@ -791,12 +805,12 @@ async function main() {
     assert(!mails.some(m => m.to.includes('rina.g@gmail.com')), 'a mail went to the Google address just added');
   });
 
-  await check('#45 an email way added to an account whose only way is Google: the notice goes to the Google way\'s address, never to the new email (which gets only its code); the answer says the account has no chat, so Settings words the notice as an email', async () => {
+  await check('#45 an email way added to an account whose only way is Google: the notice goes to the Google way\'s address, never to the new email (which gets only its code); the answer says the notice was emailed, so Settings words it so', async () => {
     seedWeb();
     const code = await startAdd(OMER, 'omer@example.com', await omer());
     const res = await confirm(OMER, code, await omer());
     const b = await body(res);
-    assert(res.status === 200 && b.ok === true && b.methods?.chat === false, `confirm ${res.status} ${show(b)}`);
+    assert(res.status === 200 && b.ok === true && b.methods?.chat === false && b.notice === 'email', `confirm ${res.status} ${show(b)}`);
     const notices = noticesByMail();
     assert(notices.length === 1 && show(notices[0].to) === show(['omer@gmail.com']), `notices ${show(notices.map(m => m.to))}`);
     assert(mails.filter(m => m.to.includes('omer@example.com')).length === 1 && sent.length === 0, `mails ${show(mails.map(m => [m.to, m.idempotencyKey?.slice(0, 14)]))}`);
@@ -806,7 +820,7 @@ async function main() {
     seedWeb();
     const code = await startAdd(TAL_TG, 'tal@example.com', tal);
     const res = await confirm(TAL_TG, code, tal);
-    assert(res.status === 200 && (await body(res)).methods?.chat === true, `confirm ${res.status}`);
+    assert(res.status === 200 && (await body(res)).methods?.chat === true && (await body(res)).notice === 'telegram', `confirm ${res.status} ${show(await body(res))}`);
     assert(sent.length === 1 && sent[0].chatId === String(TAL_TG) && noticesByMail().length === 0, `sent ${show(sent)} notices ${noticesByMail().length}`);
   });
 
@@ -909,13 +923,15 @@ async function main() {
     assert(tx >= 0 && lock > tx && count > lock, `calls ${show(prismaCalls)}`);
   });
 
-  await check('#54 the words: noticeSentEmail and lastWay in Settings, and the notice email\'s subjects and why line, in all three catalogues; the Telegram notice (Task 6\'s telegramConnected) names privacy@zehayom.app and no Remove', async () => {
+  await check('#54 the words: noticeSentEmail, addedNoNotice and lastWay in Settings, and the notice email\'s subjects and why line, in all three catalogues; the Telegram notice (Task 6\'s telegramConnected) names privacy@zehayom.app and no Remove', async () => {
     const read = (lang: string): Row => JSON.parse(fs.readFileSync(path.join(ROOT, 'messages', `${lang}.json`), 'utf8'));
     const remove3: Record<string, string> = { en: 'Remove', he: 'הסרה', ru: 'Убрать' };
     for (const lang of ['en', 'he', 'ru']) {
       const m = read(lang);
-      for (const key of ['noticeSentEmail', 'lastWay']) assert(typeof m.settings.signIn[key] === 'string' && m.settings.signIn[key].length > 0, `${lang} settings.signIn.${key}`);
-      assert(String(m.settings.signIn.noticeSentEmail).includes('{kind, select,'), `${lang} noticeSentEmail has no {kind}`);
+      for (const key of ['noticeSentEmail', 'addedNoNotice', 'lastWay']) assert(typeof m.settings.signIn[key] === 'string' && m.settings.signIn[key].length > 0, `${lang} settings.signIn.${key}`);
+      for (const key of ['noticeSentEmail', 'addedNoNotice']) assert(String(m.settings.signIn[key]).includes('{kind, select,'), `${lang} ${key} has no {kind}`);
+      // The line with no notice claim is the other two's first sentence, and nothing after it
+      for (const key of ['added', 'noticeSentEmail']) assert(String(m.settings.signIn[key]).startsWith(`${m.settings.signIn.addedNoNotice} `), `${lang} addedNoNotice: ${m.settings.signIn.addedNoNotice}`);
       for (const key of ['emailSubject', 'emailSubjectTelegram', 'emailWhy']) assert(typeof m.signinNotice[key] === 'string' && m.signinNotice[key].length > 0, `${lang} signinNotice.${key}`);
       // Task 6 Step 8's words, read as they are
       const tg = String(m.signinNotice.telegramConnected);

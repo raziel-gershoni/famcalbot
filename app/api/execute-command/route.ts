@@ -96,6 +96,7 @@ export async function POST(request: NextRequest) {
         const tgService = getMessagingService();
         streamHandle = await tgService.streamMessage(chatId, {
           initialPlaceholder: placeholder,
+          userId: user.id,
         });
       } catch (err) {
         captureError(err, 'execute-command-open-stream', { user_id: user.id, command }, 'warning');

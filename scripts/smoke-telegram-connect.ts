@@ -602,6 +602,20 @@ async function main() {
     assert(everyLog.some(l => l.startsWith('[signin-notice]') && l.includes(`user ${DANA}`)), 'no notice line');
   });
 
+  await check('no log line ties an account to the Telegram that opened its link or pressed its question: the question, a stranger\'s Connect and a stranger\'s Cancel name accounts by their own ids only', async () => {
+    seed();
+    const from = everyLog.length;
+    const pressId = await askedBy(DANA, NEW_TG);
+    await press(OTHER_TG, pressId);
+    await connect.handleConnectCancel(OTHER_TG, OTHER_TG, pressId, 'en');
+    await press(TAL_TG, pressId);
+    await connect.handleConnectCancel(TAL_TG, TAL_TG, pressId, 'en');
+    const lines = everyLog.slice(from).filter(l => l.startsWith('[tg-connect]') && l.includes(`user ${DANA}`));
+    assert(lines.some(l => l.includes('was asked')), `no line for the question: ${show(lines)}`);
+    for (const id of [NEW_TG, OTHER_TG, TAL_TG]) assert(!lines.some(l => l.includes(String(id))), `a Telegram id beside the account: ${show(lines)}`);
+    assert(lines.filter(l => l.includes('no account')).length === 2 && lines.filter(l => l.includes(`user ${TAL})`)).length === 2, `who pressed: ${show(lines)}`);
+  });
+
   await check('Cancel: both records dropped and "cancelled"; Connect afterwards is "expired"; a Cancel from another Telegram changes nothing', async () => {
     seed();
     let pressId = await askedBy(DANA, NEW_TG);

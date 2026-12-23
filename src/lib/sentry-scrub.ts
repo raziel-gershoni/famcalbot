@@ -27,6 +27,10 @@
  * The Jewish times API's place (spec 2026-11-07-zmanim-api §3.6): the lat, lon and city query values leave URLs and
  * queries, so an error event of /api/v1/* holds no place.
  *
+ * The account a request names, `user_id`: in the Mini App it is the person's Telegram id. Its value leaves URLs, queries, the
+ * Referer and breadcrumbs, on the server and in the browser; a report names the person by an extra, tag or Sentry's user
+ * that holds the account's own id (verifyUserAuth sets it, src/lib/api-auth.ts).
+ *
  * A Google calendar's id, which for a person's calendar is their email address: it leaves the Calendar API's URL paths
  * in every URL, breadcrumb, name and description (GOOGLE_CALENDAR_ID_PATH).
  *
@@ -57,7 +61,7 @@ interface ScrubbableBreadcrumb {
 interface ScrubbableEvent {
   request?: ScrubbableRequest;
   /** An error's type and message: a Google request that got no answer names its URL, a calendar id in its path */
-  exception?: { values?: { value?: string }[] };
+  exception?: { values?: { value?: string; stacktrace?: { frames?: { filename?: string }[] } }[] };
   message?: string;
   logentry?: { message?: string };
   /** A transaction event's name: a root span for an outgoing call is named by its URL */
@@ -82,6 +86,12 @@ const SECRET_PARAM = /(^|[?&])(secret|sig|hub\.verify_token|code|state|token|id_
  */
 const PLACE_PARAM_NAMES = ['lat', 'lon', 'city'];
 const PLACE_PARAM = /(^|[?&])(lat|lon|city)=[^&#]*/gi;
+/**
+ * The account a request names: every Mini App call and page carries `?user_id=<Telegram id>` (verifyUserAuth), and no Sentry
+ * field holds a person's Telegram id. A browser session's is the account's own id, scrubbed with it: the URL can't tell.
+ */
+const PERSON_PARAM_NAMES = ['user_id'];
+const PERSON_PARAM = /(^|[?&])(user_id)=[^&#\s"')]*/gi;
 /**
  * Body fields dropped from a request body, any case: initData, sign-in's code, state, token, id_token, email and invite,
  * a name, and a browser's push subscription (endpoint, keys, p256dh, auth).
@@ -161,8 +171,8 @@ const GOOGLE_CALENDAR_ID_PATH = /(googleapis\.com\/calendar\/v3\/(?:calendars|us
  */
 const HEIGHT_MAP_PATH = /(https?:\/\/copernicus-dem-90m\.s3\.amazonaws\.com(?::\d+)?)\/(?!\[scrubbed\])[^\s?#"']+/gi;
 const WIKIDATA_ENTITY = /([?&])entity=Q\d+/gi;
-/** Request headers that carry a credential, lower-cased. */
-const SECRET_HEADERS = new Set(['x-telegram-init-data', 'cookie', 'authorization', 'x-telegram-bot-api-secret-token']);
+/** Request headers that carry a credential, or (Next's router state) the page's query as encoded JSON, its user_id included. Lower-cased. */
+const SECRET_HEADERS = new Set(['x-telegram-init-data', 'cookie', 'authorization', 'x-telegram-bot-api-secret-token', 'next-router-state-tree']);
 /**
  * The messaging webhook, on either host. Meta calls it with the User-Agent "facebookexternalua", which Sentry's inbound
  * web-crawlers filter takes for Facebook's crawler and drops: until 2026-12-23 no report made while handling a WhatsApp
@@ -171,14 +181,15 @@ const SECRET_HEADERS = new Set(['x-telegram-init-data', 'cookie', 'authorization
  */
 const WEBHOOK_URL = /^https?:\/\/[^/?#]+\/api\/webhook(?:[/?#]|$)/i;
 /** The same headers as span attribute names: http.request.header.<name>, '-' as '_'. */
-const SECRET_HEADER_ATTRIBUTE = /^http\.request\.header\.(x_telegram_init_data|cookie|authorization|x_telegram_bot_api_secret_token)(\..*)?$/;
+const SECRET_HEADER_ATTRIBUTE = /^http\.request\.header\.(x_telegram_init_data|cookie|authorization|x_telegram_bot_api_secret_token|next_router_state_tree)(\..*)?$/;
 
-/** initData, the secret query values, a bot token, a push service's path, a Google calendar id, the height map's tile and a Wikidata town scrubbed from a URL, a path or a description. */
+/** initData, the secret query values, a place's and the account's (user_id), a bot token, a push service's path, a Google calendar id, the height map's tile and a Wikidata town scrubbed from a URL, a path or a description. */
 function scrubSecrets(text: string): string {
   return scrubWhatsAppIds(text
     .replace(INIT_DATA_PARAM, `initData=${SCRUBBED}`)
     .replace(SECRET_PARAM, `$1$2=${SCRUBBED}`)
     .replace(PLACE_PARAM, `$1$2=${SCRUBBED}`)
+    .replace(PERSON_PARAM, `$1$2=${SCRUBBED}`)
     .replace(BOT_TOKEN_PATH, `/bot${SCRUBBED}`)
     .replace(GOOGLE_CONNECT_ID, `gc_${SCRUBBED}`)
     .replace(COPY_TOKEN, `$1${SCRUBBED}`)
@@ -208,7 +219,7 @@ export function scrubUrl(url: string): string {
 }
 
 const isSecretParam = (name: unknown) =>
-  name === 'initData' || (typeof name === 'string' && (SECRET_PARAM_NAMES.includes(name.toLowerCase()) || PLACE_PARAM_NAMES.includes(name.toLowerCase())));
+  name === 'initData' || (typeof name === 'string' && [SECRET_PARAM_NAMES, PLACE_PARAM_NAMES, PERSON_PARAM_NAMES].some(names => names.includes(name.toLowerCase())));
 
 function scrubQuery(query: unknown): unknown {
   if (typeof query === 'string') return scrubSecrets(query);
@@ -291,6 +302,13 @@ function scrubConnectBody(data: unknown): unknown {
   }
 }
 
+/** Every header left, the Referer above all, without a secret or user_id in a URL it holds. */
+function scrubHeaderUrls(headers: Record<string, string>) {
+  for (const [name, value] of Object.entries(headers)) {
+    if (typeof value === 'string') headers[name] = scrubSecrets(value);
+  }
+}
+
 /** Drops the credential header attributes; scrubs initData, secret query values and a bot token from any string. */
 function scrubSpanData(data: Dict | undefined) {
   if (!data) return;
@@ -312,6 +330,7 @@ export function scrubServerEvent<E extends ScrubbableEvent>(event: E): E {
       for (const name of Object.keys(request.headers)) {
         if (SECRET_HEADERS.has(name.toLowerCase()) || (isWebhook && name.toLowerCase() === 'user-agent')) delete request.headers[name];
       }
+      scrubHeaderUrls(request.headers);
     }
     delete request.cookies;
     if (typeof request.url === 'string') request.url = scrubUrl(request.url);
@@ -395,9 +414,15 @@ export function scrubBreadcrumb<B extends ScrubbableBreadcrumb>(breadcrumb: B): 
   return breadcrumb;
 }
 
-/** Client `beforeSend` and `beforeSendTransaction`: request.url and the breadcrumbs. */
+/** Client `beforeSend` and `beforeSendTransaction`: request.url, the Referer, an inline script's frames (named by the page's URL) and the breadcrumbs. */
 export function scrubBrowserEvent<E extends ScrubbableEvent>(event: E): E {
   if (typeof event.request?.url === 'string') event.request.url = scrubUrl(event.request.url);
+  if (event.request?.headers) scrubHeaderUrls(event.request.headers);
+  for (const exception of event.exception?.values ?? []) {
+    for (const frame of exception.stacktrace?.frames ?? []) {
+      if (typeof frame.filename === 'string') frame.filename = scrubUrl(frame.filename);
+    }
+  }
   event.breadcrumbs?.forEach(scrubBreadcrumb);
   return event;
 }

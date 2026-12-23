@@ -158,6 +158,8 @@ const redisCalls: string[] = [];
 const setOptions: { key: string; opts?: Row }[] = [];
 /** Every command throws while set, as a Redis outage does. */
 let redisDown = false;
+/** The bot's sends fail while set. */
+let botDown = false;
 const decode = (raw: string | undefined) => {
   if (raw === undefined) return null;
   try { return JSON.parse(raw); } catch { return raw; }
@@ -251,7 +253,7 @@ function installStubs() {
     notifyAdminFeedback: async () => undefined,
     getAdminUserIds: async () => [ADMIN_ID],
   });
-  const bot = { sendMessage: async ({ chat_id: chatId, text }: { chat_id: unknown; text: string }) => { botSends.push({ chatId, text }); return { message_id: 1 }; } };
+  const bot = { sendMessage: async ({ chat_id: chatId, text }: { chat_id: unknown; text: string }) => { if (botDown) throw new Error('smoke: Telegram is down'); botSends.push({ chatId, text }); return { message_id: 1 }; } };
   stub('src/services/telegram/bot.ts', { getBot: () => bot });
   // The scheduler syncs the bot's profile once at start (Telegram); its own smoke is smoke-bot-profile.ts
   stub('src/services/telegram/profile.ts', { syncBotProfile: async () => undefined });
@@ -288,6 +290,7 @@ function reset() {
   redisCalls.length = 0;
   setOptions.length = 0;
   redisDown = false;
+  botDown = false;
   captured.length = 0;
   adminNotes.length = 0;
   botSends.length = 0;
@@ -475,6 +478,20 @@ async function main() {
     await run(2400);
     assert(lines('[key-sweep] SAFE:').length === 2 && botSends.length === 1, `SAFE lines ${lines('[key-sweep] SAFE:').length}, sends ${botSends.length}`);
     assert(writes.length === 0 && captured.length === 0, `writes ${show(writes)}, captures ${show(captured)}`);
+  });
+
+  await check('#7b a SAFE message that fails is logged and captured with how many admins there are, never an admin\'s Telegram id', async () => {
+    reset();
+    setKeys(KEY_B, KEY_A);
+    DB.user = [{ id: 1, googleRefreshToken: sealWith(KEY_B, 'rt') }];
+    store.set(V2_KEY, JSON.stringify([{ id: 1, googleToken: sealWith(KEY_B, 'rt') }]));
+    botDown = true;
+    await run(600);
+    await run(1800);
+    const failed = captured.filter(c => c.context === 'key-sweep-safe-notify');
+    assert(failed.length === 1 && show(failed[0].extra) === show({ admins: 1 }), `captured ${show(captured)}`);
+    const line = lines('[key-sweep] SAFE message');
+    assert(line.length === 1 && line[0].includes('failed') && !line[0].includes(String(ADMIN_ID)), `lines ${show(line)}`);
   });
 
   await check('#8 no SAFE while the legacy reminders:users key exists or a v2 entry is not under the current key', async () => {

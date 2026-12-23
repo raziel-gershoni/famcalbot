@@ -1,7 +1,8 @@
 // Settings → Sign in on the web → Add email, the code (web sign-in spec §4, §5).
 //
 // POST /api/signin-methods/email/confirm?user_id=…  body { code }
-//   → { ok: true, methods }: the email way is made, the chat gets the notice (§2.10).
+//   → { ok: true, methods, notice }: the email way is made and the notice sent (§2.10); `notice` is where it went, telegram,
+//     whatsapp, email or none, and Settings says no more than that.
 //   → { ok: false, error: 'stale-sign-in' } (403) for a browser session signed in over an hour ago (src/lib/recent-sign-in.ts):
 //     the code and the waiting Add email are left as they are.
 //   → { ok: false, error }: wrong (400), limit (429: too many wrong codes for this address or from this IP),
@@ -108,8 +109,8 @@ export async function POST(request: NextRequest) {
       return answer({ ok: false, error: added }, 409);
     }
     // 'kept': this account already holds the address (a second tap on the same code), whose notice went out when the way was made
-    if (added === 'added') await sendSignInNotice(user, { kind: 'email', address: result.address, via: 'added' });
-    return answer({ ok: true, methods: await listSignInMethods(user) });
+    const notice = added === 'added' ? await sendSignInNotice(user, { kind: 'email', address: result.address, via: 'added' }) : 'none';
+    return answer({ ok: true, methods: await listSignInMethods(user), notice });
   } catch (error) {
     captureSignInFailure(error, 'signin-methods-email-confirm', { user_id: userId });
     return answer({ ok: false, error: 'failed' }, 500);

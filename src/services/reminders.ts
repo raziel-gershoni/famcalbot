@@ -309,12 +309,14 @@ const noAlerts = (famcalRead = false): DueAlerts => ({ due: [], nextFamcalAt: nu
  * @param options.famcal - Whether this pass reads FamCal (the event alerts gate is open). When
  *   false, only the Google choices are read, from the cached user (no database), and a user with
  *   none fetches nothing. Defaults to true: read everything.
+ * @param options.tick - The pass's own minute, the window's start for everyone in it: read anew for each person, a slow
+ *   send would slide the window past the alerts due on the tick, and onto the next pass's. Defaults to this minute.
  */
 export async function getDueReminders(
   user: UserConfig,
   windowMinutes: number = 5,
   timezone?: string,
-  options: { famcal?: boolean } = {}
+  options: { famcal?: boolean; tick?: Date } = {}
 ): Promise<DueAlerts> {
   const famcal = options.famcal ?? true;
   // The Google choices (pure, from the cached user), never a FamCal id: all a closed gate reads,
@@ -353,7 +355,7 @@ export async function getDueReminders(
   // e.g., now = 12:35:06 → 12:35:00, so window is [12:35:00, 12:40:00)
   // On the epoch, not through local fields: setSeconds(0, 0) reads the server's own clock, which in the
   // repeated hour of a clock change takes the first occurrence and sends "now" an hour back.
-  const now = new Date(Math.floor(Date.now() / 60_000) * 60_000);
+  const now = options.tick ?? new Date(Math.floor(Date.now() / 60_000) * 60_000);
   const windowEnd = new Date(now.getTime() + windowMinutes * 60 * 1000);
   const dueReminders: DueReminder[] = [];
 
@@ -416,8 +418,10 @@ export async function getDueReminders(
       if (isFamcalId(event.calendarId) && (nextFamcalAt === null || reminderTime < nextFamcalAt)) nextFamcalAt = reminderTime;
       continue;
     }
-    if (reminderTime < now) continue;
-    if (copyCount > 1) console.log(`[Reminders] user ${user.id}: ${copyCount} copies of one event, one ${type} alert`);
+    // Past alerts are the earlier passes' to send; one from the last window is looked at only to say it if none did
+    const past = reminderTime < now;
+    if (past && reminderTime.getTime() < now.getTime() - windowMinutes * 60 * 1000) continue;
+    if (!past && copyCount > 1) console.log(`[Reminders] user ${user.id}: ${copyCount} copies of one event, one ${type} alert`);
     // Check if already sent, under any copy's id. The key's date is the reminder's own, not the
     // server's today: a run whose window overlaps the last one must find its mark even when the
     // server's date turned in between (20:00 in New York on a UTC server).
@@ -436,7 +440,9 @@ export async function getDueReminders(
       ...(copyKeyDates.length > 0 ? { copyKeyDates } : {}),
       ...(type === 'start' && alsoOn.length > 0 ? { alsoOn } : {}),
     };
-    if (!(await isReminderSent(user.id, markIdsOf(reminder), type, markDatesOf(reminder)))) dueReminders.push(reminder);
+    if (await isReminderSent(user.id, markIdsOf(reminder), type, markDatesOf(reminder))) continue;
+    if (past) console.log(`[Reminders] user ${user.id}: the ${type} alert of event ${event.eventId} was due at ${hhmm(reminderTime)}, already past and not marked sent; not sent now`);
+    else dueReminders.push(reminder);
   }
 
   return { due: dueReminders, nextFamcalAt: famcal ? nextFamcalAt : null, famcalFailed, famcalRead: famcal && !famcalFailed };
@@ -643,8 +649,9 @@ export interface UserAlertsResult {
  * @param user - User configuration
  * @param windowMinutes - Time window in minutes (should match cron interval)
  * @param options.famcal - Whether this pass reads FamCal (the event alerts gate is open)
+ * @param options.tick - The pass's minute, the same for everyone in it (getDueReminders)
  */
-export async function processUserReminders(user: UserConfig, windowMinutes: number, options: { famcal: boolean }): Promise<UserAlertsResult> {
+export async function processUserReminders(user: UserConfig, windowMinutes: number, options: { famcal: boolean; tick: Date }): Promise<UserAlertsResult> {
   // Check subscription feature access for reminders (Pro feature)
   const reminderAccess = await checkFeatureAccess(user.id, 'reminders');
   if (!reminderAccess.allowed) {

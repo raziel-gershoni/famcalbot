@@ -155,7 +155,7 @@ export async function handleSummaryCommand(chatId: number, userId: number, args?
 export async function handleSummaryCommand(
   service: IMessagingService,
   chatId: number | string,
-  userId: number | string,
+  callerId: number | string,
   args?: string
 ) {
   await service.sendMessage(chatId, summary, { format: MessageFormat.HTML });

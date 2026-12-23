@@ -204,7 +204,7 @@ export async function handleTomorrowSummary(): Promise<CronResult> {
  * (settleFamcalFailures). Only the latest pass that read FamCal settles the failures.
  */
 export async function handleReminders(windowMinutes: number = 5): Promise<CronResult> {
-  // The pass's minute, on the epoch as getDueReminders takes its window's start.
+  // The pass's minute, on the epoch: the window's start for every person in it, however long the sends before them take.
   const tick = new Date(Math.floor(Date.now() / 60_000) * 60_000);
   const { getCachedReminderUsers, getGlobalRemindersEnabled } = await import('../services/reminder-cache');
   const { shouldReadFamcal, startFamcalPass, setNextFamcalAlert, settleFamcalFailures, holdReportDue, isLatestFamcalPass, FAMCAL_FAILURE_HOLD_MS, FAMCAL_FAILURE_MAX_HOLD_MS } = await import('../services/event-alerts-gate');
@@ -289,7 +289,7 @@ export async function handleReminders(windowMinutes: number = 5): Promise<CronRe
         remindersEnabled: true,
         // No messagingPlatform on purpose: reminders go to Telegram only (or, with no chat, as a notification).
       } as import('../types').UserConfig;
-      const result = await processUserReminders(user, windowMinutes, { famcal });
+      const result = await processUserReminders(user, windowMinutes, { famcal, tick });
       totalRemindersSent += result.sent;
       if (result.famcalFailed) famcalFailed.push(cachedUser.id);
       else if (result.famcalRead) famcalRead.push(cachedUser.id);

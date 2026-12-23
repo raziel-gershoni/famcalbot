@@ -313,7 +313,7 @@ async function main() {
         o.m.submit(formOf(o.m));
         await settle();
         o.m.input(inputOf(o.m), '123456');
-        routes['POST /api/signin-methods/email/confirm'] = () => json({ ok: true, methods: methodsOf(VIEW({ email: { address: ADDRESS } })) });
+        routes['POST /api/signin-methods/email/confirm'] = () => json({ ok: true, notice: 'telegram', methods: methodsOf(VIEW({ email: { address: ADDRESS } })) });
         o.m.submit(formOf(o.m));
         await settle();
         assert(last('/api/signin-methods/email/confirm')?.url === '/api/signin-methods/email/confirm?user_id=7' && show(last('/api/signin-methods/email/confirm')?.body) === show({ code: '123456' }), `${l}: the confirm request ${show(last('/api/signin-methods/email/confirm'))}`);
@@ -582,7 +582,7 @@ async function main() {
     }
   });
 
-  await check('U14 the last way: the only durable way shows its address with no Remove and says why (Google or email); a removal the server refuses (last-way) says the same; with no chat, adding an email says the notice went by email', async () => {
+  await check('U14 the last way: the only durable way shows its address with no Remove and says why (Google or email); a removal the server refuses (last-way) says the same', async () => {
     for (const l of LOCALES) {
       const t = w(l);
       for (const [kind, label] of [['email', t.email], ['google', t.google]] as const) {
@@ -605,7 +605,15 @@ async function main() {
       } finally {
         closeAll(raced);
       }
-      const noChat = open(l, VIEW({ telegram: false, chat: false, google: { address: 'd@example.org' }, lastWay: 'google', session: 'google' }));
+    }
+  });
+
+  await check('U14b the line after Add email says where the notice went, as the server answers it and whatever chat the account has: the chat, an email, or no word of a notice when none was sent (or the answer does not say)', async () => {
+    for (const l of LOCALES) for (const [chat, notice, key] of [
+      [true, 'telegram', 'added'], [true, 'whatsapp', 'added'], [true, 'email', 'noticeSentEmail'], [true, 'none', 'addedNoNotice'], [true, undefined, 'addedNoNotice'], [false, 'email', 'noticeSentEmail'], [false, 'none', 'addedNoNotice'],
+    ] as const) {
+      const t = w(l);
+      const noChat = open(l, VIEW({ telegram: false, chat, google: { address: 'd@example.org' }, lastWay: 'google', session: 'google' }));
       await settle();
       try {
         routes['POST /api/signin-methods/email/add'] = () => json({ ok: true });
@@ -614,10 +622,12 @@ async function main() {
         noChat.m.submit(formOf(noChat.m));
         await settle();
         noChat.m.input(inputOf(noChat.m), '123456');
-        routes['POST /api/signin-methods/email/confirm'] = () => json({ ok: true, methods: methodsOf(VIEW({ telegram: false, chat: false, google: { address: 'd@example.org' }, email: { address: ADDRESS } })) });
+        routes['POST /api/signin-methods/email/confirm'] = () => json({ ok: true, notice, methods: methodsOf(VIEW({ telegram: false, chat, google: { address: 'd@example.org' }, email: { address: ADDRESS } })) });
         noChat.m.submit(formOf(noChat.m));
         await settle();
-        assert(statusLine(noChat.m).includes(say(l, 'noticeSentEmail', { kind: 'email' })) && !statusLine(noChat.m).includes(say(l, 'added', { kind: 'email' })), `${l}: the notice line ${show(statusLine(noChat.m))}`);
+        const line = statusLine(noChat.m);
+        const others = ['added', 'noticeSentEmail'].filter(k => k !== key).map(k => say(l, k, { kind: 'email' }));
+        assert(line.includes(say(l, key, { kind: 'email' })) && !others.some(other => line.includes(other)), `${l} chat ${chat}, ${notice}: the line ${show(line)}`);
       } finally {
         closeAll(noChat);
       }

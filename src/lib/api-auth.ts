@@ -9,6 +9,7 @@ import { validateInitData } from './telegram-auth';
 import { clearSessionCookie, readSession, type WebSession } from './session-auth';
 import { checkRateLimit, getRateLimitHeaders } from './rate-limit';
 import { getUserById, getUserByTelegramId } from '../services/user-service';
+import { setUserContext } from '../services/analytics-service';
 import type { UserConfig } from '../types';
 import { callerForLog } from './log-safe';
 import { MessagingPlatform } from '../services/messaging/types';
@@ -49,7 +50,10 @@ function fail(error: string, status: number, opts: { headers?: Record<string, st
  * at or after the row's sessionsValidAfter (milliseconds; a pre-6b cookie counts its iat).
  *
  * @param request - The NextRequest
- * @param userId - User ID from query params (telegramId for TG, DB id for a session)
+ * The proved account becomes Sentry's user for the request, by its own id: a report's URL loses `user_id`, which can be a
+ * Telegram id (src/lib/sentry-scrub.ts).
+ *
+ * @param requestedId - user_id from the query (a telegramId for TG, the DB id for a session): never logged as it is
  * @param initData - Telegram initData for verification (null outside Telegram)
  * @param rateLimiter - Rate limiter instance to use
  * @param endpointName - Name for logging (e.g., 'settings', 'select-calendars')
@@ -60,17 +64,17 @@ function fail(error: string, status: number, opts: { headers?: Record<string, st
  */
 export async function verifyUserAuth(
   request: NextRequest,
-  userId: string | null,
+  requestedId: string | null,
   initData: string | null | undefined,
   rateLimiter: Ratelimit,
   endpointName: string
 ): Promise<AuthResult> {
   // Check for missing user_id
-  if (!userId) {
+  if (!requestedId) {
     return fail('Missing user_id parameter', 400);
   }
 
-  const userIdNum = parseInt(userId);
+  const requestedIdNum = parseInt(requestedId);
   let via: AuthVia | null = null;
   let user: UserConfig | null = null;
   let session: WebSession | null = null;
@@ -79,7 +83,7 @@ export async function verifyUserAuth(
   const tgUser = initData ? validateInitData(initData) : null;
   if (tgUser) {
     const tgRow = await getUserByTelegramId(tgUser.id);
-    if (tgUser.id === userIdNum || (tgRow !== null && tgRow.id === userIdNum)) {
+    if (tgUser.id === requestedIdNum || (tgRow !== null && tgRow.id === requestedIdNum)) {
       via = 'telegram';
       user = tgRow;
     }
@@ -88,7 +92,7 @@ export async function verifyUserAuth(
   // Fall back to the session cookie; user_id is the DB id.
   if (!via) {
     const cookieSession = readSession(request);
-    if (cookieSession !== null && cookieSession.userId === userIdNum) {
+    if (cookieSession !== null && cookieSession.userId === requestedIdNum) {
       via = 'session';
       session = cookieSession;
       user = await getUserById(cookieSession.userId);
@@ -96,14 +100,14 @@ export async function verifyUserAuth(
   }
 
   if (!via) {
-    console.warn(`[${endpointName}] Unauthorized access attempt for user ${callerForLog(userId, MessagingPlatform.TELEGRAM)}`);
+    console.warn(`[${endpointName}] Unauthorized access attempt for user ${callerForLog(requestedId, MessagingPlatform.TELEGRAM)}`);
     return fail('Unauthorized', 401);
   }
 
   const clearSession = via === 'session';
 
   if (!user) {
-    if (clearSession) console.warn(`[${endpointName}] Session for user ${userId} names no account; cookie cleared`);
+    if (session) console.warn(`[${endpointName}] Session for user ${session.userId} names no account; cookie cleared`);
     return fail('User not found', 404, { clearSession });
   }
 
@@ -118,6 +122,8 @@ export async function verifyUserAuth(
     console.warn(`[${endpointName}] Session of user ${user.id} (${session.method}) was ended; cookie cleared`);
     return fail('Session ended', 401, { clearSession: true });
   }
+
+  setUserContext(user.id);
 
   // Rate limit the proved row, not the raw user_id: '123', '0123' and the DB id of one
   // user share a bucket, and two users who send the same number never do.

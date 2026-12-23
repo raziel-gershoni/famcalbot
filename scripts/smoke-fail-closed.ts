@@ -441,14 +441,14 @@ async function main() {
     assert(sends.length === 2 && sends.every(s => s.text === `${DEPLOYED}\nmissing: ENCRYPTION_KEY`), `sent ${show(sends)}`);
   });
 
-  await check('#11 a deploy message that fails is logged and captured (deploy-notify-send per admin, deploy-notify for the admin list), never swallowed', async () => {
+  await check('#11 a deploy message that fails is logged and captured (deploy-notify-send per admin, with how many there are and never an admin\'s Telegram id, deploy-notify for the admin list), never swallowed', async () => {
     sendFails = true;
     adminIds = async () => [1001];
     try {
       await registerWith({ NODE_ENV: 'production', RAILWAY_GIT_COMMIT_SHA: 'abcdef1234567' });
       await settle(() => captured.some(c => c.ctx === 'deploy-notify-send'));
       const send = captured.filter(c => c.ctx === 'deploy-notify-send');
-      assert(send.length === 1 && send[0].extra?.admin_telegram_id === 1001, `send failure: ${show(captured)}`);
+      assert(send.length === 1 && show(send[0].extra) === show({ admins: 1 }), `send failure: ${show(captured)}`);
       adminIds = async () => { throw new Error('db down (smoke)'); };
       await registerWith({ NODE_ENV: 'production', RAILWAY_GIT_COMMIT_SHA: 'abcdef1234567' });
       await settle(() => captured.some(c => c.ctx === 'deploy-notify'));

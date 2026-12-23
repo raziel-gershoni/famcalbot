@@ -157,12 +157,14 @@ async function main() {
     const events = envelopes.flatMap((envelope) => (envelope[1] as Row[][]).filter((item) => item[0].type === 'event').map((item) => item[1] as Row));
     const signin = events.find((event) => event.exception?.values?.[0]?.value === 'smoke: a sign-in route failed');
     assert(signin, `no sign-in error event: ${events.length} events`);
+    // The request before it put a person on its own scope (verifyUserAuth does): they are not on this one's
+    assert(!signin.user?.id, `another request's person is on the event: ${show(signin.user)}`);
     // Without the stack frames: their context lines are this file's own source
     const text = show({ ...signin, exception: { values: (signin.exception.values as Row[]).map(({ stacktrace: _frames, ...rest }) => rest) } });
     const found = [['the email', SIGNIN.email], ['the email (encoded)', encodeURIComponent(SIGNIN.email)], ['the OAuth code', SIGNIN.code], ['the state', SIGNIN.state], ['the email code', `"code":"${SIGNIN.otp}"`]]
       .filter(([, secret]) => text.includes(secret)).map(([name]) => name);
     assert(found.length === 0, `in the event: ${found.join(', ')}: ${text.slice(0, 600)}`);
-    assert(String(signin.request?.url ?? '').includes('/signin-fails?user_id=9&code=[scrubbed]'), `request.url ${signin.request?.url}`);
+    assert(String(signin.request?.url ?? '').includes('/signin-fails?user_id=[scrubbed]&code=[scrubbed]'), `request.url ${signin.request?.url}`);
   });
 
   const sentEvents = () => envelopes.flatMap((envelope) => (envelope[1] as Row[][]).filter((item) => item[0].type === 'event').map((item) => item[1] as Row));

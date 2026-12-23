@@ -46,8 +46,8 @@ function trackCommandCompleted(userId: number, command: string, platform: Messag
  * Check if user is authorized (supports both Telegram ID and WhatsApp phone).
  * Suspended users are treated as unauthorized so their commands silently no-op.
  */
-export async function isUserAuthorized(userId: number | string): Promise<boolean> {
-  const user = await getUserByIdentifier(userId);
+export async function isUserAuthorized(callerId: number | string): Promise<boolean> {
+  const user = await getUserByIdentifier(callerId);
   if (!user) return false;
   if (user.suspendedAt) return false;
   return true;
@@ -91,7 +91,7 @@ export async function sendSetupNudgeIfNeeded(
  */
 export async function handleStartCommand(
   chatId: number | string,
-  userId: number | string,
+  callerId: number | string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
   telegramUser?: TelegramUserInfo,
   args?: string,
@@ -104,7 +104,7 @@ export async function handleStartCommand(
   // which would record the id.
   if (args?.startsWith('gc_') && platform === MessagingPlatform.TELEGRAM) {
     const { handleGoogleConnectTelegram } = await import('../google-connect');
-    await handleGoogleConnectTelegram(chatId, Number(userId), args.slice('gc_'.length), telegramUser?.language_code);
+    await handleGoogleConnectTelegram(chatId, Number(callerId), args.slice('gc_'.length), telegramUser?.language_code);
     return;
   }
 
@@ -120,19 +120,19 @@ export async function handleStartCommand(
       return;
     }
     const { handleConnectStart } = await import('../telegram-connect');
-    await handleConnectStart(chatId, Number(userId), args.slice('w_'.length), telegramUser?.language_code);
+    await handleConnectStart(chatId, Number(callerId), args.slice('w_'.length), telegramUser?.language_code);
     return;
   }
 
   addBreadcrumb('command_started', {
     command: '/start',
-    user_id: callerForLog(userId, platform),
+    user_id: callerForLog(callerId, platform),
     platform,
     has_args: Boolean(args),
   }, 'command');
 
-  const userIdNum = typeof userId === 'number' ? userId : parseInt(String(userId));
-  const { user, created } = await getOrCreateUser(userIdNum, telegramUser);
+  const callerIdNum = typeof callerId === 'number' ? callerId : parseInt(String(callerId));
+  const { user, created } = await getOrCreateUser(callerIdNum, telegramUser);
 
   trackActivityAsync(user.id, 'bot_start', {
     language: user.language,
@@ -184,7 +184,7 @@ export async function handleStartCommand(
   // accounts see too. Linked already (by phone or BSUID): the usual reply below, with the
   // dashboard button.
   if (args === 'connect' && !user.whatsappPhone && !user.whatsappBsuid) {
-    await handleConnectCommand(Number(chatId), userIdNum, platform, true, links);
+    await handleConnectCommand(Number(chatId), callerIdNum, platform, true, links);
     return;
   }
 
@@ -222,19 +222,19 @@ export async function handleStartCommand(
  */
 export async function handleSummaryCommand(
   chatId: number | string,
-  userId: number | string,
+  callerId: number | string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
   args?: string,
   streamHandle?: StreamMessageHandle,
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/summary',
-    user_id: callerForLog(userId, platform),
+    user_id: callerForLog(callerId, platform),
     platform,
     has_args: Boolean(args),
   }, 'command');
 
-  if (!(await isUserAuthorized(userId))) {
+  if (!(await isUserAuthorized(callerId))) {
     const service = platform === MessagingPlatform.TELEGRAM
       ? getMessagingService()
       : getMessagingServiceByPlatform(platform);
@@ -243,7 +243,7 @@ export async function handleSummaryCommand(
     return;
   }
 
-  const user = await getUserByIdentifier(userId);
+  const user = await getUserByIdentifier(callerId);
   if (!user) return;
 
   // Check if user has invalid/legacy language setting
@@ -288,18 +288,18 @@ export async function handleSummaryCommand(
  */
 export async function handleWeatherCommand(
   chatId: number | string,
-  userId: number | string,
+  callerId: number | string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
   args?: string,
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/weather',
-    user_id: callerForLog(userId, platform),
+    user_id: callerForLog(callerId, platform),
     platform,
     has_args: Boolean(args),
   }, 'command');
 
-  if (!(await isUserAuthorized(userId))) {
+  if (!(await isUserAuthorized(callerId))) {
     const service = platform === MessagingPlatform.TELEGRAM
       ? getMessagingService()
       : getMessagingServiceByPlatform(platform);
@@ -308,9 +308,9 @@ export async function handleWeatherCommand(
     return;
   }
 
-  const user = await getUserByIdentifier(userId);
+  const user = await getUserByIdentifier(callerId);
   if (!user) {
-    console.error(`User with ID ${callerForLog(userId, platform)} not found`);
+    console.error(`User with ID ${callerForLog(callerId, platform)} not found`);
     return;
   }
 
@@ -447,17 +447,17 @@ export async function handleWeatherCommand(
  */
 export async function handleLookaheadCommand(
   chatId: number | string,
-  userId: number | string,
+  callerId: number | string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
   streamHandle?: StreamMessageHandle,
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/lookahead',
-    user_id: callerForLog(userId, platform),
+    user_id: callerForLog(callerId, platform),
     platform,
   }, 'command');
 
-  if (!(await isUserAuthorized(userId))) {
+  if (!(await isUserAuthorized(callerId))) {
     const service = platform === MessagingPlatform.TELEGRAM
       ? getMessagingService()
       : getMessagingServiceByPlatform(platform);
@@ -466,9 +466,9 @@ export async function handleLookaheadCommand(
     return;
   }
 
-  const user = await getUserByIdentifier(userId);
+  const user = await getUserByIdentifier(callerId);
   if (!user) {
-    console.error(`User with ID ${callerForLog(userId, platform)} not found`);
+    console.error(`User with ID ${callerForLog(callerId, platform)} not found`);
     return;
   }
 
@@ -556,17 +556,17 @@ export async function handleLookaheadCommand(
  */
 export async function handleNextWeekCommand(
   chatId: number | string,
-  userId: number | string,
+  callerId: number | string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
   streamHandle?: StreamMessageHandle,
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/nextweek',
-    user_id: callerForLog(userId, platform),
+    user_id: callerForLog(callerId, platform),
     platform,
   }, 'command');
 
-  if (!(await isUserAuthorized(userId))) {
+  if (!(await isUserAuthorized(callerId))) {
     const service = platform === MessagingPlatform.TELEGRAM
       ? getMessagingService()
       : getMessagingServiceByPlatform(platform);
@@ -575,9 +575,9 @@ export async function handleNextWeekCommand(
     return;
   }
 
-  const user = await getUserByIdentifier(userId);
+  const user = await getUserByIdentifier(callerId);
   if (!user) {
-    console.error(`User with ID ${callerForLog(userId, platform)} not found`);
+    console.error(`User with ID ${callerForLog(callerId, platform)} not found`);
     return;
   }
 
@@ -693,20 +693,20 @@ async function paymentFacts(userId: number): Promise<Record<string, string>> {
  * Allows users to submit feedback via Telegram or WhatsApp
  * Usage: /feedback <text> (10-1000 characters)
  * Rate limited to 3 submissions per 24 hours, payment questions counted apart from feedback so one never blocks the other
- * `userId` is the Telegram id (a number) or the WhatsApp phone/BSUID (a string), as getUserByIdentifier reads it.
+ * `callerId` is the Telegram id (a number) or the WhatsApp phone/BSUID (a string), as getUserByIdentifier reads it.
  */
 export async function handleFeedbackCommand(
   chatId: number | string,
-  userId: number | string,
+  callerId: number | string,
   feedbackText: string | undefined,
   options: { platform?: MessagingPlatform; source?: FeedbackSource } = {}
 ): Promise<void> {
   const platform = options.platform ?? MessagingPlatform.TELEGRAM;
   const source: FeedbackSource = options.source ?? (platform === MessagingPlatform.WHATSAPP ? 'whatsapp' : 'telegram');
 
-  const user = await getUserByIdentifier(userId);
+  const user = await getUserByIdentifier(callerId);
   if (!user) {
-    console.error(`[Feedback] User ${callerForLog(userId, platform)} (${platform}) not found`);
+    console.error(`[Feedback] User ${callerForLog(callerId, platform)} (${platform}) not found`);
     return;
   }
 

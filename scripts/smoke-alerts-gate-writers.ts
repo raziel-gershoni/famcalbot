@@ -210,7 +210,7 @@ async function runAudit(): Promise<void> {
     const pass = functionBody(handlers, 'handleReminders');
     assert(pass.indexOf('shouldReadFamcal(tick)') >= 0 && pass.indexOf('shouldReadFamcal(tick)') < pass.indexOf('await getCachedReminderUsers()'), 'the gate is taken after the cached users are read');
     assert(/const famcal = shouldReadFamcal\(tick\);\n  const famcalToken = famcal \? startFamcalPass\(\) : 0;/.test(handlers), 'handleReminders does not take the gate once per pass');
-    assert(/processUserReminders\(user, windowMinutes, \{ famcal \}\)/.test(handlers), 'the users are not processed with the gate\'s answer');
+    assert(/processUserReminders\(user, windowMinutes, \{ famcal, tick \}\)/.test(handlers), 'the users are not processed with the gate\'s answer and the pass\'s own minute');
     assert(/setNextFamcalAlert\([^;]*famcalToken\)/.test(handlers), 'the gate is not closed with the pass\'s token');
     const stale = pass.indexOf('if (famcal && !isLatestFamcalPass(famcalToken))');
     assert(stale >= 0 && stale < pass.indexOf('settleFamcalFailures(') && stale < pass.indexOf('holdReportDue('), 'an older overlapping pass settles the failures or uses up a report');

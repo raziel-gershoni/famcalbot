@@ -127,13 +127,13 @@ async function main() {
     const out = scrub.scrubServerEvent(serverEvent());
     const r = out.request;
     assert(leaks(out).length === 0, `leaks ${leaks(out).join(', ')}: ${show(out)}`);
-    assert(r.url === 'https://zehayom.app/api/native-calendars?user_id=9&initData=[scrubbed]', `url ${r.url}`);
-    assert(r.query_string === 'user_id=9&initData=[scrubbed]', `query_string ${r.query_string}`);
+    assert(r.url === 'https://zehayom.app/api/native-calendars?user_id=[scrubbed]&initData=[scrubbed]', `url ${r.url}`);
+    assert(r.query_string === 'user_id=[scrubbed]&initData=[scrubbed]', `query_string ${r.query_string}`);
     assert(!('cookies' in r), `cookies ${show(r.cookies)}`);
     assert(show(r.headers) === show({ host: 'zehayom.app', 'user-agent': 'TelegramBot' }), `headers ${show(r.headers)}`);
     assert(show(r.data) === show({ user_id: 9, color: 'blue' }), `data ${show(r.data)}`);
     assert(r.method === 'GET' && out.event_id === 'e1', `other fields: ${show(out)}`);
-    assert(out.contexts.nextjs.request_path === '/api/native-calendars?user_id=9&initData=[scrubbed]' && out.contexts.nextjs.router_kind === 'App Router',
+    assert(out.contexts.nextjs.request_path === '/api/native-calendars?user_id=[scrubbed]&initData=[scrubbed]' && out.contexts.nextjs.router_kind === 'App Router',
       `contexts.nextjs ${show(out.contexts.nextjs)}`);
   });
 
@@ -152,9 +152,9 @@ async function main() {
 
   await check('#3 query_string as an object or as pairs: initData scrubbed, the rest kept', () => {
     const obj = scrub.scrubServerEvent({ request: { query_string: { user_id: '9', initData: INIT } } }).request.query_string;
-    assert(show(obj) === show({ user_id: '9', initData: '[scrubbed]' }), `object: ${show(obj)}`);
+    assert(show(obj) === show({ user_id: '[scrubbed]', initData: '[scrubbed]' }), `object: ${show(obj)}`);
     const pairs = scrub.scrubServerEvent({ request: { query_string: [['user_id', '9'], ['initData', INIT]] } }).request.query_string;
-    assert(show(pairs) === show([['user_id', '9'], ['initData', '[scrubbed]']]), `pairs: ${show(pairs)}`);
+    assert(show(pairs) === show([['user_id', '[scrubbed]'], ['initData', '[scrubbed]']]), `pairs: ${show(pairs)}`);
   });
 
   await check('#4 server transaction: no initData header or cookie keys in the trace context or span data; its request scrubbed too', () => {
@@ -168,7 +168,7 @@ async function main() {
     for (const [where, data] of [['trace', out.contexts.trace.data], ['span', out.spans[0].data]] as [string, Row][]) {
       const keys = Object.keys(data).sort();
       assert(show(keys) === show(['http.method', 'http.request.header.user_agent', 'url.full']), `${where} keys ${show(keys)}`);
-      assert(data['url.full'] === 'https://zehayom.app/api/pair?user_id=9&initData=[scrubbed]', `${where} url.full ${data['url.full']}`);
+      assert(data['url.full'] === 'https://zehayom.app/api/pair?user_id=[scrubbed]&initData=[scrubbed]', `${where} url.full ${data['url.full']}`);
     }
   });
 
@@ -184,10 +184,10 @@ async function main() {
       ],
     });
     assert(leaks(out).length === 0, `leaks ${leaks(out).join(', ')}: ${show(out)}`);
-    assert(out.request.url === 'https://zehayom.app/he/dashboard?user_id=9', `request.url ${out.request.url}`);
+    assert(out.request.url === 'https://zehayom.app/he/dashboard?user_id=[scrubbed]', `request.url ${out.request.url}`);
     const [nav, fetchCrumb, xhr, consoleCrumb] = out.breadcrumbs;
-    assert(nav.data.from === '/he/dashboard?user_id=9' && nav.data.to === '/he/settings?user_id=9', `navigation ${show(nav)}`);
-    assert(fetchCrumb.data.url === '/api/x?user_id=9' && fetchCrumb.data.status_code === 200, `fetch ${show(fetchCrumb)}`);
+    assert(nav.data.from === '/he/dashboard?user_id=[scrubbed]' && nav.data.to === '/he/settings?user_id=[scrubbed]', `navigation ${show(nav)}`);
+    assert(fetchCrumb.data.url === '/api/x?user_id=[scrubbed]' && fetchCrumb.data.status_code === 200, `fetch ${show(fetchCrumb)}`);
     assert(xhr.data.url === '/api/y', `xhr ${show(xhr)}`);
     assert(show(consoleCrumb) === show({ category: 'console', message: 'hello', data: { arguments: ['hello'] } }), `console ${show(consoleCrumb)}`);
   });
@@ -351,7 +351,7 @@ async function main() {
 
   await check('#12 server event: code, state, token, id_token and email scrubbed from url, query_string (string, object, pairs) and the nextjs request path; names that only contain them (barcode, statement) and the rest kept', () => {
     const query = `state=${STATE}&code=${encodeURIComponent(CODE)}&scope=openid%20email&authuser=0&token=${TOKEN}&id_token=${ID_TOKEN}&email=${encodeURIComponent(EMAIL)}&barcode=5&statement=x&user_id=9`;
-    const want = 'state=[scrubbed]&code=[scrubbed]&scope=openid%20email&authuser=0&token=[scrubbed]&id_token=[scrubbed]&email=[scrubbed]&barcode=5&statement=x&user_id=9';
+    const want = 'state=[scrubbed]&code=[scrubbed]&scope=openid%20email&authuser=0&token=[scrubbed]&id_token=[scrubbed]&email=[scrubbed]&barcode=5&statement=x&user_id=[scrubbed]';
     const out = scrub.scrubServerEvent({
       request: { url: `https://zehayom.app/api/auth/google/callback?${query}`, query_string: query },
       contexts: { nextjs: { request_path: `/api/auth/google/callback?${query}` } },
@@ -390,7 +390,7 @@ async function main() {
       breadcrumbs: [{ category: 'navigation', data: { from: `/he/signin/add-google?token=${TOKEN}`, to: '/he/dashboard?user_id=9' } }],
     });
     assert(signInLeaks(browser).length === 0, `browser ${show(browser)}`);
-    assert(browser.breadcrumbs[0].data.to === '/he/dashboard?user_id=9', `navigation ${show(browser.breadcrumbs[0])}`);
+    assert(browser.breadcrumbs[0].data.to === '/he/dashboard?user_id=[scrubbed]', `navigation ${show(browser.breadcrumbs[0])}`);
   });
 
   // ---- Browser notifications (spec 2026-11-05-web-push §3.4): a device's endpoint and keys, and the push services' paths ----
@@ -545,6 +545,36 @@ async function main() {
     assert(scrub.scrubServerEvent({ message: business }).message === business, 'the business id or a date range was changed');
     assert(scrub.scrubServerEvent({ message: 'no id here, wamid is a word' }).message === 'no id here, wamid is a word', 'the bare word was changed');
     assert(scrub.scrubServerEvent({ message: `again ${scrub.scrubServerEvent({ message: wamid }).message}` }).message === 'again wamid.[scrubbed]', 'a second scrub changes the text');
+  });
+
+  await check('#20 the user_id of a Mini App call (the person\'s Telegram id) scrubbed from url, query_string (string, object, pairs), the Referer and every other header, the nextjs request path, an error\'s message, server and browser breadcrumbs and the browser\'s own event (its Referer and an inline script\'s frame included); names that only contain it, and an extra or tag named user_id (the account\'s id), kept; a second scrub changes nothing', () => {
+    const TG = '555000111';
+    const at = (path: string) => `https://zehayom.app${path}?user_id=${TG}&from=settings`;
+    const tree = encodeURIComponent(show(['', { children: [`__PAGE__?{"user_id":"${TG}"}`, {}] }]));
+    const out = scrub.scrubServerEvent({
+      request: { url: at('/api/settings'), query_string: `user_id=${TG}&from=settings&old_user_id=7`, headers: { host: 'zehayom.app', Referer: at('/he/settings'), 'next-router-state-tree': tree } },
+      contexts: { nextjs: { request_path: `/api/settings?user_id=${TG}` } },
+      exception: { values: [{ value: `GET ${at('/api/settings')} failed` }] },
+      extra: { user_id: 41 }, tags: { user_id: '41' },
+    });
+    assert(!show(out).includes(TG), `server event: ${show(out)}`);
+    assert(out.request.url === 'https://zehayom.app/api/settings?user_id=[scrubbed]&from=settings' && out.request.query_string === 'user_id=[scrubbed]&from=settings&old_user_id=7', `request ${show(out.request)}`);
+    assert(out.request.headers.host === 'zehayom.app' && out.request.headers.Referer === 'https://zehayom.app/he/settings?user_id=[scrubbed]&from=settings', `headers ${show(out.request.headers)}`);
+    assert(out.extra.user_id === 41 && out.tags.user_id === '41', `the account's id: ${show([out.extra, out.tags])}`);
+    for (const query of [{ user_id: TG, a: '1' }, [['user_id', TG], ['a', '1']]]) {
+      const q = scrub.scrubServerEvent({ request: { query_string: query } }).request.query_string;
+      assert(!show(q).includes(TG) && show(q).includes('"1"'), `query_string ${show(q)}`);
+    }
+    const crumb = scrub.scrubServerBreadcrumb({ category: 'console', message: `opened /he/dashboard?user_id=${TG}`, data: { arguments: [`/he/dashboard?user_id=${TG}`] } });
+    assert(!show(crumb).includes(TG), `server breadcrumb ${show(crumb)}`);
+    const browser = scrub.scrubBrowserEvent({
+      request: { url: at('/he/dashboard'), headers: { Referer: at('/he/settings'), 'User-Agent': 'x' } },
+      exception: { values: [{ value: 'x is not defined', stacktrace: { frames: [{ filename: at('/he/dashboard'), lineno: 1 }, { filename: 'app:///_next/a.js', lineno: 2 }, { lineno: 3 }] } }] },
+      breadcrumbs: [{ category: 'navigation', data: { from: at('/he/dashboard'), to: at('/he/settings') } }, { category: 'fetch', data: { url: `/api/settings?user_id=${TG}` } }],
+    });
+    assert(!show(browser).includes(TG), `browser event ${show(browser)}`);
+    assert(browser.request.headers['User-Agent'] === 'x' && browser.exception.values[0].stacktrace.frames[1].filename === 'app:///_next/a.js', `the rest of the browser event ${show(browser)}`);
+    assert(scrub.scrubUrl(scrub.scrubUrl(at('/x'))) === scrub.scrubUrl(at('/x')), 'a second scrub changes the URL');
   });
 
   let failed = 0;

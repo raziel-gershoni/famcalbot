@@ -403,7 +403,7 @@ export async function sendSummaryToUser(
     },
     onSuccess: async (result) => {
       delivered = await deliverSummary({
-        userId: chatId,
+        chatId,
         summary: result.summary,
         user,
         platform: platform === MessagingPlatform.TELEGRAM ? 'telegram' : 'whatsapp',
@@ -697,11 +697,11 @@ async function sendSummaryToAll(
         );
 
         // Use telegramId for TG delivery, whatsappPhone for WA, or user.id as fallback
-        const deliveryUserId = user.telegramId ?? getWhatsAppChatId(user) ?? user.id;
+        const deliveryChatId = user.telegramId ?? getWhatsAppChatId(user) ?? user.id;
         // On both apps, WhatsApp gets the summary's text itself while the person's window is open, not the template
         const waDirect = platform === 'all' && (await whatsAppDirect(user.id, waButtonPayload));
         await deliverSummary({
-          userId: deliveryUserId,
+          chatId: deliveryChatId,
           summary,
           user,
           platform,
@@ -1127,7 +1127,7 @@ async function sendWhatsAppSummaryTemplate(user: UserConfig, payload: string): P
  * Route text message to appropriate platform(s)
  */
 export async function routeTextMessage(
-  userId: number | string,
+  chatId: number | string,
   text: string,
   user: UserConfig,
   platform?: DeliveryPlatform,
@@ -1215,7 +1215,7 @@ export async function routeTextMessage(
  * Delivery options for unified summary delivery
  */
 interface DeliveryOptions {
-  userId: number | string;
+  chatId: number | string;
   summary: string;
   user: UserConfig;
   platform?: DeliveryPlatform;
@@ -1241,7 +1241,7 @@ interface DeliveryOptions {
 async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
   const t0 = Date.now();
   const {
-    userId,
+    chatId,
     summary,
     user,
     platform,
@@ -1270,7 +1270,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
     if (streamHandle) {
       await streamHandle.cancel(errorText, { format: MessageFormat.HTML });
     } else {
-      await msgService.sendMessage(userId, errorText, { format: MessageFormat.HTML });
+      await msgService.sendMessage(chatId, errorText, { format: MessageFormat.HTML });
     }
     trackActivityAsync(user.id, 'user_error_shown', { error_type: 'empty_summary' });
     return false;
@@ -1306,7 +1306,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
   // Handle text delivery
   const tTextDelivery = Date.now();
   if (sendText) {
-    await routeTextMessage(userId, summaryWithWarning, user, platform, !!waButtonPayload, waButtonPayload, streamHandle);
+    await routeTextMessage(chatId, summaryWithWarning, user, platform, !!waButtonPayload, waButtonPayload, streamHandle);
 
     trackActivityAsync(user.id, 'text_summary_generated', {
       word_count: summary.split(/\s+/).length,
@@ -1333,7 +1333,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
 
     if (!sendText && dateHeader) {
       // The header announces the voice note: on Telegram only when the voice stays there (waDirect)
-      await routeTextMessage(userId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload, waButtonPayload);
+      await routeTextMessage(chatId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload, waButtonPayload);
     }
 
     const tVoice = Date.now();

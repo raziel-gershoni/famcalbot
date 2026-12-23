@@ -1191,6 +1191,7 @@
       "emailHasOne": "This account already has an email for signing in. Remove it first.",
       "added": "{kind, select, google {Google} other {Your email}} can now sign you in. We sent a notice to your chat.",
       "noticeSentEmail": "{kind, select, google {Google} other {Your email}} can now sign you in. We emailed a notice to the address you already sign in with.",
+      "addedNoNotice": "{kind, select, google {Google} other {Your email}} can now sign you in.",
       "removeTitle": "Remove {kind, select, google {Google} other {email}} sign-in?",
       "removeBody": "It will no longer sign you in to ZeHayom, and every other browser signed in to ZeHayom is signed out.",
       "removeCalendarBody": "The Google account your calendar is connected from will no longer sign you in, and every other browser signed in to ZeHayom is signed out. Your Google Calendar stays connected.",

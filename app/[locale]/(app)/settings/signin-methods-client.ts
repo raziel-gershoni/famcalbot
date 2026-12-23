@@ -11,6 +11,7 @@ import { initDataHeaders } from '@/src/lib/read-init-data';
 import { readJsonBody } from '@/src/lib/read-json';
 import { currentPushEndpoint, turnOffPush } from '@/src/lib/web-push-client';
 import type { SignInMethodsView } from '@/src/services/web-signin/identities';
+import type { SignInNoticeRoute } from '@/src/services/web-signin/notice';
 import { isJoinSummary, type JoinSummary } from '@/src/lib/join-summary';
 
 export type MethodsView = SignInMethodsView & { session: SignInMethod | null };
@@ -99,13 +100,16 @@ export async function addEmail(userId: number, email: string): Promise<{ kind: '
   return { kind: 'error', code: statusError(r.status) };
 }
 
+/** Where the security notice went, for the line after Add email: 'none' for an answer that doesn't say, so nothing is claimed. */
+const noticeRoute = (value: unknown): SignInNoticeRoute => (value === 'telegram' || value === 'whatsapp' || value === 'email' ? value : 'none');
+
 export async function confirmEmail(
   userId: number,
   code: string,
-): Promise<{ kind: 'ok'; methods: SignInMethodsView } | { kind: 'join'; joinId: string; summary: JoinSummary } | { kind: 'error'; code: ConfirmEmailError }> {
+): Promise<{ kind: 'ok'; methods: SignInMethodsView; notice: SignInNoticeRoute } | { kind: 'join'; joinId: string; summary: JoinSummary } | { kind: 'error'; code: ConfirmEmailError }> {
   const r = await post('/api/signin-methods/email/confirm', userId, { code });
   if (!r) return { kind: 'error', code: 'failed' };
-  if (r.ok && r.body?.ok === true && isMethodsView(r.body.methods)) return { kind: 'ok', methods: r.body.methods };
+  if (r.ok && r.body?.ok === true && isMethodsView(r.body.methods)) return { kind: 'ok', methods: r.body.methods, notice: noticeRoute(r.body.notice) };
   if (isStale(r)) return { kind: 'error', code: 'stale' };
   const error = r.body?.error;
   if (error === 'join' && typeof r.body?.joinId === 'string' && isJoinSummary(r.body.summary)) return { kind: 'join', joinId: r.body.joinId, summary: r.body.summary };
