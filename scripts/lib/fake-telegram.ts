@@ -11,6 +11,14 @@ export function tgRefused(status: number, description: string, retryAfterSeconds
 export function tgNoAnswer(method = 'sendMessage', causeMessage = 'fetch failed'): Error {
   return new NetworkError(`Network request failed: ${method}`, { cause: new TypeError(causeMessage) });
 }
+/** No answer, with the reason Node gave fetch under it (its `TypeError: fetch failed` carries it as `cause`), as the library throws it. */
+export function tgFetchFailed(cause: unknown, method = 'sendMessage'): Error {
+  return new NetworkError(`Network request failed: ${method}`, { cause: new TypeError('fetch failed', { cause }) });
+}
+/** A socket's or a lookup's failure as Node shapes it: a message, a code and the system call that failed. */
+export function nodeFailure(syscall: string | undefined, code: string): Error {
+  return Object.assign(new Error(`${syscall ?? 'socket'} ${code}`), { code, ...(syscall !== undefined ? { syscall } : {}) });
+}
 /** A 5xx whose body is not Telegram's JSON (a gateway's page): 2.4.0 throws a NetworkError, the status only in the words. */
 export function tgServerPage(status: number, method = 'sendMessage'): Error {
   return new NetworkError(`Server error ${status} on ${method}`);

@@ -1,5 +1,5 @@
 // Smoke test for what the Bot API client puts on the wire (src/services/telegram/bot.ts, src/services/messaging/telegram-adapter.ts,
-// node-telegram-bot-api 2.x). The real `Api` is built with TELEGRAM_API_OPTIONS and a recording fetch, wrapped in a TelegramAdapter:
+// node-telegram-bot-api 2.x). The app's client (createTelegramApi) is built and a recording fetch, wrapped in a TelegramAdapter:
 //   - sendMessage: one POST, reply_markup sent once as JSON, link previews off through link_preview_options;
 //   - an edit: reply_markup sent once as JSON (never a string inside a string);
 //   - a voice note and the weather photo: files with today's names and types (voice-….opus / application/octet-stream,
@@ -7,19 +7,27 @@
 //   - a guest answer: `result` as JSON once; a draft: a numeric chat_id;
 //   - the menu button: a Hebrew label with a left-to-right mark first (menuButtonLabel), English and Russian as written;
 //   - no library retry or timeout: a lost answer, a gateway's 502 and a 429 each reach Telegram exactly once, also through the
-//     client getBot() itself builds (the recorder stands in for the global fetch while it is built).
+//     client getBot() itself builds (the recorder stands in for the global fetch while it is built);
+//   - one retry of our own, in the client: a connection that never opened (a closed port, a name that does not resolve) is
+//     asked again up to 3 times, an upload whole; a request that may have been sent (a reset, a closed socket) never is.
+//     These run Node's real fetch against listeners on 127.0.0.1, with the waits skipped.
 // 2.x sends a plain call as application/x-www-form-urlencoded (fields as strings, objects JSON-encoded once) and a call with a
-// file as multipart/form-data. No network: the fetch is the recorder.
+// file as multipart/form-data. No network beyond 127.0.0.1: the fetch is the recorder, or the listener is ours.
 //
 //   npx tsx scripts/smoke-telegram-wire.ts
 
+import dns from 'node:dns';
+import http from 'node:http';
+import net, { type AddressInfo, type Socket } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Api } from 'node-telegram-bot-api';
-import { getBot, menuButtonLabel, setUserMenuButton, TELEGRAM_API_OPTIONS } from '../src/services/telegram/bot';
+import { InputFile } from 'node-telegram-bot-api';
+import { createTelegramApi, getBot, menuButtonLabel, setUserMenuButton, TELEGRAM_API_OPTIONS } from '../src/services/telegram/bot';
 import { guestAnswerArticle, TelegramAdapter } from '../src/services/messaging/telegram-adapter';
 import { MessageFormat } from '../src/services/messaging/types';
+import { __useRetryForTests } from '../src/utils/fetch-retry';
+import { nodeFailure } from './lib/fake-telegram';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -76,9 +84,67 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 function build(answers: Answer[] = []) {
   const rec = recorder(answers);
-  const api = new Api('123:test', { ...TELEGRAM_API_OPTIONS, fetch: rec.fetchImpl as typeof fetch });
+  const api = createTelegramApi('123:test', { fetch: rec.fetchImpl as typeof fetch });
   return { ...rec, api, adapter: new TelegramAdapter(api) };
 }
+
+// ---- Real local failures ----
+
+/** What fetch throws when the connection never opened, for the recorder. */
+const neverOpened = () => new TypeError('fetch failed', { cause: nodeFailure('connect', 'ECONNREFUSED') });
+
+/** Runs `fn` with the retry's waits skipped; each wait is counted, and `onWait` runs in its place. Returns the console lines too. */
+async function withWaits(fn: (waits: number[]) => Promise<void>, onWait: (n: number) => void | Promise<void> = () => {}): Promise<string[]> {
+  const waits: number[] = [];
+  const lines: string[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+  __useRetryForTests({ random: () => 1, sleep: async ms => { waits.push(ms); await onWait(waits.length); } });
+  try {
+    await fn(waits);
+  } finally {
+    __useRetryForTests(null);
+    console.warn = warn;
+  }
+  return lines;
+}
+async function failureOf(call: Promise<unknown>): Promise<{ code?: string; cause?: { cause?: unknown } } | null> {
+  try { await call; return null; } catch (e) { return e as { code?: string; cause?: { cause?: unknown } }; }
+}
+/** A Bot API on 127.0.0.1 that keeps each request's method, type and bytes, and answers ok. */
+function localBotApi() {
+  const got: { method: string; contentType: string; body: Buffer }[] = [];
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      got.push({ method: req.url?.split('/').pop() ?? '', contentType: req.headers['content-type'] ?? '', body: Buffer.concat(chunks) });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: { message_id: 4242 } }));
+    });
+  });
+  const listen = (port = 0) => new Promise<number>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)); });
+  const close = () => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+  return { got, listen, close };
+}
+/** A port on 127.0.0.1 nothing listens on. */
+async function closedPort(): Promise<number> {
+  const probe = localBotApi();
+  const port = await probe.listen();
+  await probe.close();
+  return port;
+}
+/** A raw listener that counts the Bot API requests it was sent and lets `onRequest` end each connection its own way. */
+async function rawServer(onRequest: (socket: Socket, nth: number) => void) {
+  const state = { requests: 0 };
+  const server = net.createServer(socket => {
+    socket.on('error', () => { /* the reset this test makes */ });
+    socket.on('data', data => { if (data.toString().includes('POST /bot')) onRequest(socket, ++state.requests); });
+  });
+  const port = await new Promise<number>(resolve => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
+  return { state, port, stopListening: () => server.close() };
+}
+const apiAt = (host: string) => createTelegramApi('123:test', { apiRoot: `http://${host}` });
 
 /** The requests of the client getBot() builds (its recorder, set by the getBot() check). */
 let botSent: Sent[] = [];
@@ -186,11 +252,163 @@ async function main() {
     assert((thrown as { code?: string } | undefined)?.code === 'ETELEGRAM' && limited.sent.length === 1, `429: ${(thrown as { code?: string } | undefined)?.code} after ${limited.sent.length}`);
   });
 
-  await check('getBot() builds the client with TELEGRAM_API_OPTIONS: a lost answer and a gateway\'s 502 each make exactly one request, and no request carries a timeout', async () => {
+  await check('a connection that never opened (a closed port) is asked again: the message arrives once when the port opens', async () => {
+    const port = await closedPort();
+    const server = localBotApi();
+    try {
+      const lines = await withWaits(async waits => {
+        const message = await apiAt(`127.0.0.1:${port}`).sendMessage({ chat_id: 555, text: 'hi' });
+        assert(message.message_id === 4242 && waits.length === 2, `message ${message.message_id} after ${show(waits)}`);
+      }, async n => { if (n === 2) await server.listen(port); });
+      assert(server.got.length === 1 && server.got[0].method === 'sendMessage', show(server.got.map(g => g.method)));
+      assert(lines.length === 2 && lines.every(l => l.startsWith('[telegram] ') && l.includes('sendMessage')), show(lines));
+      assert(!lines.some(l => l.includes('123:test')), 'a line holds the token');
+    } finally {
+      await server.close();
+    }
+  });
+
+  await check('every address refused (an AggregateError) and a name that does not resolve: 3 retries, then the library\'s own error, with one line that says it gave up', async () => {
+    const port = await closedPort();
+    const lookup = dns.lookup;
+    // Two addresses for one name, without asking a name server
+    dns.lookup = ((_host: string, _options: unknown, done: (e: null, a: { address: string; family: number }[]) => void) => done(null, [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }])) as unknown as typeof dns.lookup;
+    try {
+      const lines = await withWaits(async waits => {
+        const failure = await failureOf(apiAt(`two.invalid:${port}`).sendMessage({ chat_id: 555, text: 'hi' }));
+        const cause = failure?.cause?.cause;
+        assert(cause instanceof AggregateError && cause.errors.length === 2, `the failure is not the two-address one: ${String(cause)}`);
+        assert(failure?.code === 'EFETCH' && show(waits) === show([500, 1000, 2000]), `${failure?.code} after ${show(waits)}`);
+      });
+      assert(lines.length === 4 && lines[3].includes('sendMessage') && lines[3].includes('gave up after 3 retries'), show(lines));
+    } finally {
+      dns.lookup = lookup;
+    }
+    await withWaits(async waits => {
+      // A label over 63 characters fails in the resolver itself: no name server is asked
+      const failure = await failureOf(apiAt(`${'a'.repeat(64)}.invalid`).sendMessage({ chat_id: 555, text: 'hi' }));
+      assert((failure?.cause?.cause as { syscall?: string } | undefined)?.syscall === 'getaddrinfo', String(failure?.cause?.cause));
+      assert(failure?.code === 'EFETCH' && waits.length === 3, `${failure?.code} after ${show(waits)}`);
+    });
+  });
+
+  await check('a request that may have been sent is never asked again: the connection reset, or closed, after it arrived', async () => {
+    for (const [label, end] of [['reset', (s: Socket) => s.resetAndDestroy()], ['closed', (s: Socket) => s.end()]] as [string, (s: Socket) => void][]) {
+      const server = await rawServer(end);
+      try {
+        await withWaits(async waits => {
+          const failure = await failureOf(apiAt(`127.0.0.1:${server.port}`).sendMessage({ chat_id: 555, text: 'hi' }));
+          assert(failure?.code === 'EFETCH' && server.state.requests === 1 && waits.length === 0, `${label}: ${failure?.code}, ${server.state.requests} requests, waits ${show(waits)}`);
+        });
+      } finally {
+        server.stopListening();
+      }
+    }
+  });
+
+  await check('a kept-alive connection that dies under the second message, with nothing listening any more: still never asked again', async () => {
+    const server = await rawServer((socket, nth) => {
+      if (nth === 1) return void socket.write('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 38\r\n\r\n{"ok":true,"result":{"message_id":11}}');
+      server.stopListening();
+      socket.resetAndDestroy();
+    });
+    const api = apiAt(`127.0.0.1:${server.port}`);
+    await withWaits(async waits => {
+      await api.sendMessage({ chat_id: 555, text: 'one' });
+      const failure = await failureOf(api.sendMessage({ chat_id: 555, text: 'two' }));
+      assert(failure?.code === 'EFETCH' && server.state.requests === 2 && waits.length === 0, `${failure?.code}, ${server.state.requests} requests, waits ${show(waits)}`);
+    });
+  });
+
+  await check('an upload is sent again whole: a voice note from its file and a photo from its buffer', async () => {
+    const path = join(scratch, 'voice-again.opus');
+    const bytes = Buffer.alloc(200_000, 'OggS-again-');
+    writeFileSync(path, bytes);
+    for (const kind of ['voice', 'photo'] as const) {
+      const port = await closedPort();
+      const server = localBotApi();
+      try {
+        await withWaits(async waits => {
+          const adapter = new TelegramAdapter(apiAt(`127.0.0.1:${port}`));
+          if (kind === 'voice') await adapter.sendVoice(555, path, { caption: 'Your summary' });
+          else await adapter.sendPhoto(555, bytes, { caption: 'Your summary' });
+          assert(waits.length === 1, `${kind}: waits ${show(waits)}`);
+        }, async () => { await server.listen(port); });
+        assert(server.got.length === 1, `${kind}: ${server.got.length} requests`);
+        const form = await new Response(new Uint8Array(server.got[0].body), { headers: { 'content-type': server.got[0].contentType } }).formData();
+        const part = form.get(kind);
+        assert(part instanceof Blob && Buffer.from(await part.arrayBuffer()).equals(bytes), `${kind}: the bytes that arrived are not the file's`);
+        assert(form.get('caption') === 'Your summary' && form.get('chat_id') === '555', `${kind}: ${show([...form.keys()])}`);
+      } finally {
+        await server.close();
+      }
+    }
+  });
+
+  await check('an upload whose body is a one-time stream is not asked again, alone or inside a media group, and a line says so', async () => {
+    const port = await closedPort();
+    const once = () => new InputFile(new Response('bytes').body as ReadableStream<Uint8Array>, { filename: 'a.png' });
+    const api = apiAt(`127.0.0.1:${port}`);
+    const calls: [string, () => Promise<unknown>][] = [
+      ['sendPhoto', () => api.sendPhoto({ chat_id: 555, photo: once() })],
+      ['sendMediaGroup', () => api.sendMediaGroup({ chat_id: 555, media: [{ type: 'photo', media: once() }, { type: 'photo', media: 'file-id' }] })],
+    ];
+    for (const [method, call] of calls) {
+      const lines = await withWaits(async waits => {
+        const failure = await failureOf(call());
+        assert((failure?.cause?.cause as { syscall?: string } | undefined)?.syscall === 'connect', `${method}: ${String(failure?.cause?.cause)}`);
+        assert(waits.length === 0, `${method}: waits ${show(waits)}`);
+      });
+      assert(lines.length === 1 && lines[0].includes(method) && lines[0].includes('one-time stream'), show(lines));
+    }
+  });
+
+  await check('a call the next one replaces (a typing indicator, a streamed draft) is not asked again: late, it would land over the answer', async () => {
+    const { api, sent } = build([neverOpened(), neverOpened()]);
+    await withWaits(async waits => {
+      assert((await failureOf(api.sendChatAction({ chat_id: 555, action: 'typing' })))?.code === 'EFETCH', 'sendChatAction');
+      assert((await failureOf(api.sendMessageDraft({ chat_id: 555, draft_id: 1, text: 'Hel' })))?.code === 'EFETCH', 'sendMessageDraft');
+      assert(waits.length === 0 && sent.length === 2, `${sent.length} requests, waits ${show(waits)}`);
+    });
+  });
+
+  await check('a guest answer (a caller with a loop of its own) is asked 4 times in all when nothing opens, not 16', async () => {
+    const { adapter, sent } = build(Array.from({ length: 16 }, neverOpened));
+    await withWaits(async waits => {
+      const failure = await failureOf(adapter.answerGuestQuery('gq-1', guestAnswerArticle('Friday: free all day')));
+      assert(failure?.code === 'EFETCH' && sent.length === 4 && waits.length === 3, `${failure?.code}, ${sent.length} requests, waits ${show(waits)}`);
+    });
+  });
+
+  await check('a stage line asked again never lands over the final text: finalize and cancel wait for it, and a stage line behind it is dropped', async () => {
+    for (const end of ['finalize', 'cancel'] as const) {
+      const ok = json({ ok: true, result: { message_id: 4242 } });
+      const { adapter, sent } = build([ok, neverOpened()]);
+      let release = () => {};
+      const held = new Promise<void>(resolve => { release = resolve; });
+      await withWaits(async waits => {
+        const handle = await adapter.streamMessage(555, { initialPlaceholder: 'Working' });
+        handle.pushStage('Composing');
+        for (let i = 0; i < 100 && waits.length === 0; i++) await new Promise(r => setTimeout(r, 5));
+        assert(waits.length === 1, `the stage line did not fail first: ${show(sent.map(s => s.fields.text))}`);
+        handle.pushStage('Nearly there');
+        const done = end === 'finalize' ? handle.finalize('The answer') : handle.cancel('The answer');
+        // Time enough for an answer that does not wait to go out before the stage line
+        await new Promise(r => setTimeout(r, 50));
+        release();
+        await done;
+        for (let i = 0; i < 100 && sent.length < 4; i++) await new Promise(r => setTimeout(r, 5));
+      }, () => held);
+      const texts = sent.map(s => s.fields.text);
+      assert(show(texts) === show(['Working', 'Composing', 'Composing', 'The answer']), `${end}: ${show(texts)}`);
+    }
+  });
+
+  await check('getBot() builds the client with TELEGRAM_API_OPTIONS: a lost answer and a gateway\'s 502 each make exactly one request, a connection that never opened is asked again, and no request carries a timeout', async () => {
     // 2.x's transport takes the global fetch when the client is built: the recorder stands in for it until getBot() has built
     // the one client (nothing earlier in this smoke calls getBot()). The URL holds the token, so no assertion prints it.
     process.env.TELEGRAM_BOT_TOKEN ||= '000000:fake';
-    const rec = recorder([new TypeError('fetch failed'), new Response('<html>Bad Gateway</html>', { status: 502 })]);
+    const rec = recorder([new TypeError('fetch failed'), new Response('<html>Bad Gateway</html>', { status: 502 }), neverOpened()]);
     botSent = rec.sent;
     const realFetch = globalThis.fetch;
     globalThis.fetch = rec.fetchImpl as typeof fetch;
@@ -209,6 +427,10 @@ async function main() {
     assert(lost === 'EFETCH' && requests() === 1, `lost: ${lost} after ${requests()} requests`);
     const page = await codeOf();
     assert(page === 'EFETCH' && requests() === 2, `502: ${page} after ${requests()} requests in all`);
+    await withWaits(async waits => {
+      const unopened = await codeOf();
+      assert(unopened === 'sent' && requests() === 4 && waits.length === 1, `never opened: ${unopened} after ${requests()} requests in all`);
+    });
     assert(rec.sent.every(r => r.method === 'sendMessage' && !r.signal), `methods ${show(rec.sent.map(r => r.method))}, signals ${show(rec.sent.map(r => r.signal))}`);
   });
 

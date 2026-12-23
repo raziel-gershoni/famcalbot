@@ -2,7 +2,9 @@
 // telegramErrorInfo (src/lib/telegram-errors.ts), and gets for each failure what it got under 0.66: the guest answer's
 // retry verdict, the refund's refusal, the guest answer's log words and "already answered", the reminder pass's "try
 // again on a later tick", the blocked-user flag and the reason stored with it (without 2.x's "403: " prefix), and the
-// edits' "message is not modified" / "message to edit not found" checks (telegramRefusalSays).
+// edits' "message is not modified" / "message to edit not found" checks (telegramRefusalSays). And connectionNeverOpened,
+// the proof the client's own retry asks for: true only when every failure under fetch's error is one of opening the
+// connection (the shapes are the ones Node 22, 24 and 26 gave for real local failures, 2026-12-23).
 //
 // The failures are the library's own classes (scripts/lib/fake-telegram.ts). Nothing is faked but the env (fake values
 // from ci-smokes); no DB, Redis or network.
@@ -11,7 +13,7 @@
 
 import Module from 'node:module';
 import path from 'node:path';
-import { tgNoAnswer, tgRefused, tgServerPage, tgUnreadable } from './lib/fake-telegram';
+import { nodeFailure, tgFetchFailed, tgNoAnswer, tgRefused, tgServerPage, tgUnreadable } from './lib/fake-telegram';
 
 // @hebcal/core is ESM-only and tsx loads src/ as CommonJS: the reminder pass and the guest answer read its ESM build.
 const ModuleInternals = Module as unknown as { _resolveFilename: (request: string, parent: unknown, isMain: boolean) => string };
@@ -54,7 +56,7 @@ interface Row {
 }
 
 async function main() {
-  const { telegramErrorInfo, telegramRefusalSays } = await import('../src/lib/telegram-errors');
+  const { connectionNeverOpened, telegramErrorInfo, telegramRefusalSays } = await import('../src/lib/telegram-errors');
   const { telegramRetryVerdict } = await import('../src/services/messaging/telegram-adapter');
   const { telegramRefusal } = await import('../src/services/admin-refund');
   const { refusalText, alreadyAnswered } = await import('../src/services/ask-in-chat/handler');
@@ -176,6 +178,58 @@ async function main() {
     assert(!telegramRefusalSays(notModified, 'message to edit not found'), 'the other words matched');
     assert(!telegramRefusalSays(new Error('Bad Request: message is not modified'), 'message is not modified'), 'a plain error read as a refusal');
     assert(!telegramRefusalSays(tgNoAnswer('editMessageText', 'message is not modified'), 'message is not modified'), 'no answer read as a refusal');
+  });
+
+  const refused = nodeFailure('connect', 'ECONNREFUSED');
+  const timedOut = nodeFailure('connect', 'ETIMEDOUT');
+  const reset = nodeFailure('read', 'ECONNRESET');
+  const connectTimeout = Object.assign(new Error('Connect Timeout Error (attempted address: 127.0.0.1:443, timeout: 10000ms)'), { name: 'ConnectTimeoutError', code: 'UND_ERR_CONNECT_TIMEOUT' });
+  const neverOpened: [string, unknown][] = [
+    ['one address refused', refused],
+    ['one address timed out in connect', timedOut],
+    ['no route', nodeFailure('connect', 'EHOSTUNREACH')],
+    ['every address failed (an AggregateError)', new AggregateError([timedOut, nodeFailure('connect', 'ENETUNREACH')])],
+    ['the name was not found', nodeFailure('getaddrinfo', 'ENOTFOUND')],
+    ['the name server did not answer', nodeFailure('getaddrinfo', 'EAI_AGAIN')],
+    ['undici\'s connect timeout', connectTimeout],
+  ];
+  const mayHaveBeenSent: [string, unknown][] = [
+    ['read ECONNRESET', reset],
+    ['write EPIPE', nodeFailure('write', 'EPIPE')],
+    ['a timeout after connecting (read ETIMEDOUT)', nodeFailure('read', 'ETIMEDOUT')],
+    ['the other side closed', Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' })],
+    ['no headers in time', Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' })],
+    ['a connection dropped in the TLS handshake (it names no system call)', nodeFailure(undefined, 'ECONNRESET')],
+    ['a connect code with no system call', nodeFailure(undefined, 'ECONNREFUSED')],
+    ['a mixed AggregateError', new AggregateError([refused, reset])],
+    ['a mixed AggregateError, the reset first', new AggregateError([reset, refused])],
+    ['a mixed AggregateError that says connect itself', Object.assign(new AggregateError([refused, reset]), { syscall: 'connect', code: 'ECONNREFUSED' })],
+    ['an empty AggregateError', new AggregateError([])],
+    ['no reason given', undefined],
+    ['a reason that is not an error', 'connect ECONNREFUSED'],
+  ];
+
+  check('connectionNeverOpened: true for a failed connect, a failed name lookup and undici\'s connect timeout, alone or as every error of an AggregateError; telegramRetryVerdict leaves them to the client, which has asked again already', () => {
+    for (const [label, cause] of neverOpened) {
+      const error = tgFetchFailed(cause);
+      assert(connectionNeverOpened(error), `${label}: not read as never opened`);
+      assert(show(telegramRetryVerdict(error)) === show({ retry: false }), `${label}: a second loop asks again (${show(telegramRetryVerdict(error))})`);
+      assert(isPassingFailure(error), `${label}: the reminder pass no longer tries again on a later tick`);
+    }
+  });
+
+  check('connectionNeverOpened: false for anything that may have been sent (a reset, a closed socket, a timeout after connecting, a mixed or empty AggregateError, an unknown shape), and telegramRetryVerdict stays as it was', () => {
+    for (const [label, cause] of mayHaveBeenSent) {
+      const error = tgFetchFailed(cause);
+      assert(!connectionNeverOpened(error), `${label}: read as never opened`);
+      assert(show(telegramRetryVerdict(error)) === show({ retry: true }), `${label}: ${show(telegramRetryVerdict(error))}`);
+    }
+  });
+
+  check('connectionNeverOpened: false for a refusal, a gateway\'s page, an unreadable answer, and a connect error that did not come from a Bot API call', () => {
+    for (const error of [noAnswer, serverPage, unreadable, tgRefused(500, 'Internal Server Error'), refused, new TypeError('fetch failed', { cause: refused }), new Error('our own', { cause: new TypeError('fetch failed', { cause: refused }) }), null, 'connect ECONNREFUSED']) {
+      assert(!connectionNeverOpened(error), String(error));
+    }
   });
 
   check('a WhatsApp error classifies as before: 131026 is unreachable, 131047 is not, and neither is a Telegram error', () => {

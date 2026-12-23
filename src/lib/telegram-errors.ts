@@ -33,3 +33,24 @@ export function telegramRefusalSays(error: unknown, words: string): boolean {
   const info = telegramErrorInfo(error);
   return info?.kind === 'refused' && info.description.includes(words);
 }
+
+/** One failure under fetch's error that is about opening the connection: `connect`, the name lookup, undici's connect timeout. */
+function isOpeningFailure(cause: unknown): boolean {
+  if (typeof cause !== 'object' || cause === null) return false;
+  const { errors, syscall, code } = cause as { errors?: unknown; syscall?: unknown; code?: unknown };
+  // Node tries a host's addresses one by one: an AggregateError holds one failure per address, and each must be proof
+  if (Array.isArray(errors)) return errors.length > 0 && errors.every(isOpeningFailure);
+  return syscall === 'connect' || syscall === 'getaddrinfo' || code === 'UND_ERR_CONNECT_TIMEOUT';
+}
+
+/**
+ * True only when a Bot API call's connection provably never opened, so nothing was sent and asking again cannot send
+ * twice. Read from the reason Node gives under fetch's `TypeError: fetch failed`. Everything else is false, because the
+ * request may have arrived: a reset (`read ECONNRESET`), a closed socket, a timeout after connecting, a mix of the two
+ * kinds, and any shape not known here (a drop inside the TLS handshake names no system call).
+ */
+export function connectionNeverOpened(error: unknown): boolean {
+  if (telegramErrorInfo(error)?.kind !== 'no-answer') return false;
+  const fetchFailure = (error as Error).cause;
+  return fetchFailure instanceof Error && isOpeningFailure(fetchFailure.cause);
+}

@@ -2,8 +2,9 @@
  * The one retry loop for calls to a third party FamCal has no policy of its own for: MET Norway's forecast, Copernicus's
  * dust files, Nominatim's place search (src/lib/place-search.ts), every browser push service (web-push/send.ts), FCM
  * included, WhatsApp's Cloud API
- * (messaging/whatsapp-adapter.ts: sends, uploads, the typing indicator, media downloads) and Telegram's guest answer
- * (messaging/telegram-adapter.ts: answerGuestQuery). Spec
+ * (messaging/whatsapp-adapter.ts: sends, uploads, the typing indicator, media downloads), Telegram's guest answer
+ * (messaging/telegram-adapter.ts: answerGuestQuery) and, for a connection that never opened only, every Bot API call
+ * (telegram/bot.ts). Spec
  * docs/superpowers/specs/2026-10-31-open-meteo-replacement-design.md, and 2026-11-05-web-push-design.md §3.4.
  *
  *   retryWithBackoff   any async step: a failure is retried up to 3 times after max(what the server asked, a full-jitter

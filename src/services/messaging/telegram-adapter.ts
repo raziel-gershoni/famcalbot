@@ -18,7 +18,7 @@ import {
   StreamMessageOptions,
 } from './types';
 import { captureError } from '../../lib/error-capture';
-import { telegramErrorInfo, telegramRefusalSays } from '../../lib/telegram-errors';
+import { connectionNeverOpened, telegramErrorInfo, telegramRefusalSays } from '../../lib/telegram-errors';
 import { retryWithBackoff, type RetryVerdict } from '../../utils/fetch-retry';
 import { callerForLog } from '../../lib/log-safe';
 
@@ -50,11 +50,13 @@ export function guestAnswerArticle(text: string, button?: { text: string; url: s
  * Whether a failed Bot API call is worth another attempt, for retryWithBackoff: no answer (EFETCH, which is also a 5xx
  * whose body is not Telegram's JSON, a gateway's page), a 429 (after the `retry_after` Telegram asks for) and a 5xx are;
  * every other refusal (a 400 "query already answered", a 403) is not. An answer under 500 that is not JSON (EPARSE, a
- * proxy's page) has no status in node-telegram-bot-api 2.x and is not retried (under 0.66 a proxy's HTML 429 was).
+ * proxy's page) has no status in node-telegram-bot-api 2.x and is not retried (under 0.66 a proxy's HTML 429 was). Nor is
+ * a connection that never opened: the client has asked that again itself (RetryingApi, telegram/bot.ts), and two loops
+ * would multiply.
  */
 export function telegramRetryVerdict(error: unknown): RetryVerdict {
   const info = telegramErrorInfo(error);
-  if (info?.kind === 'no-answer') return { retry: true };
+  if (info?.kind === 'no-answer') return { retry: !connectionNeverOpened(error) };
   if (info?.kind !== 'refused') return { retry: false };
   if (info.status === 429) return { retry: true, ...(info.retryAfterMs !== null ? { askedMs: info.retryAfterMs } : {}) };
   return { retry: info.status >= 500 };
@@ -317,6 +319,8 @@ export class TelegramAdapter implements IMessagingService {
     // animated LLM streaming. We delete the placeholder and open a draft.
     let placeholderMessageId: number | string | null = null;
     let lastStageText: string | null = null;
+    // The stage edits, one after the other. The final text waits for them: one the client asks again would land over it.
+    let stageEdits: Promise<void> = Promise.resolve();
     try {
       const initialText = options?.initialPlaceholder ?? ' ';
       placeholderMessageId = await this.sendMessage(chatId, initialText, {
@@ -426,10 +430,11 @@ export class TelegramAdapter implements IMessagingService {
         const stageText = text;
         const messageId = placeholderMessageId;
         lastStageText = stageText;
-        // Fire-and-forget: editMessageText is best-effort, the next stage or
-        // streaming transition can recover.
-        this.updateMessage(chatId, messageId, stageText, {
-          format: MessageFormat.HTML,
+        // Not awaited by the caller: editMessageText is best-effort, the next
+        // stage or streaming transition can recover.
+        stageEdits = stageEdits.then(async () => {
+          if (streamingStarted || finalized || cancelled) return;
+          await this.updateMessage(chatId, messageId, stageText, { format: MessageFormat.HTML });
         }).catch(error => {
           captureError(error, 'stream-message-stage-update', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
         });
@@ -447,6 +452,7 @@ export class TelegramAdapter implements IMessagingService {
         // with the final text + keyboard, so we don't leave debris.
         if (!streamingStarted && placeholderMessageId !== null && !finalized) {
           finalized = true;
+          await stageEdits;
           try {
             await this.updateMessage(chatId, placeholderMessageId, finalText, {
               ...options,
@@ -494,6 +500,7 @@ export class TelegramAdapter implements IMessagingService {
         // Phase 1 (still showing stage placeholder): edit it with the error
         // so we don't leave a stale "Composing…" above the error.
         if (!streamingStarted && placeholderMessageId !== null) {
+          await stageEdits;
           try {
             await this.updateMessage(chatId, placeholderMessageId, errorText, {
               format: MessageFormat.HTML,
