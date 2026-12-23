@@ -2455,7 +2455,7 @@
                   "if you connected Google Calendar: a scrambled form of that Google account’s address, so we can recognise it when you sign in with it."
                 ],
                 "after": [
-                  "We use them only to sign you in, to send you sign-in codes, to tell you when a way to sign in is added (in your chat, or by email if your account has no chat) and, if we ban the account, to stop it signing up again."
+                  "We use them only to sign you in, to send you sign-in codes, to tell you when a way to sign in is added (in your chat, or by email) and, if we ban the account, to stop it signing up again."
                 ]
               },
               {

@@ -15,8 +15,8 @@
 //    8 and 9 (2026-11-02) is pinned too: when the primary calendar id is read (at connect or Turn on, and at sign-in), the
 //    chat notice among the uses, the legal grounds naming the sign-in methods and counters, what stays after deletion
 //    (the counters, Resend's copies), and Telegram's and Google's sign-in pages seeing the IP address.
-//  - L3 LEGAL_UPDATED moved to the day the texts last changed (browser notifications, PUSH_WORDING_DAY, or later, for
-//    both), and is not a day that has not come yet in Israel.
+//  - L3 LEGAL_UPDATED moved to the day the texts last changed (the sign-in notice, NOTICE_WORDING_DAY, for the Policy,
+//    browser notifications, PUSH_WORDING_DAY, for the Terms, or later), and is not a day that has not come yet in Israel.
 //  - L5 each language says what web sign-up (spec 2026-11-03-web-sign-up §7, approved by the owner 2026-11-04) adds:
 //    an account made on zehayom.app with Google or an email address and used only in the browser, the one way to sign in
 //    an account needs, the name kept, the sign-up's 10 minutes and the connect link's, the new accounts counted, the
@@ -67,6 +67,8 @@ function assert(cond: unknown, message: string): asserts cond {
 const show = (v: unknown) => JSON.stringify(v);
 /** The day browser notifications' wording was added (the Israel date of its commit): both pages are dated this day or later. */
 const PUSH_WORDING_DAY = '2026-11-06';
+/** The day the sign-in notice became "in your chat, or by email" (cleanup batch spec §11): the Privacy Policy is dated it or later. */
+const NOTICE_WORDING_DAY = '2026-12-23';
 
 /** Every string under a node, with its path (keys and list positions). */
 function leaves(node: unknown, at: string): [string, string][] {
@@ -85,7 +87,7 @@ const SAYS: Record<Locale, [Doc, string][]> = {
     ['privacy', 'if you create your account with an email address, or add email sign-in: that email address;'],
     ['privacy', 'for each, when you added it and last used it;'],
     ['privacy', 'if you connected Google Calendar: a scrambled form of that Google account’s address, so we can recognise it when you sign in with it.'],
-    ['privacy', 'We use them only to sign you in, to send you sign-in codes, to tell you when a way to sign in is added (in your chat, or by email if your account has no chat) and, if we ban the account, to stop it signing up again.'],
+    ['privacy', 'We use them only to sign you in, to send you sign-in codes, to tell you when a way to sign in is added (in your chat, or by email) and, if we ban the account, to stop it signing up again.'],
     ['privacy', 'To stop misuse of sign-in, we also count sign-in attempts and new accounts in Upstash per IP address, per email address and, when you add an email, per account, under scrambled keys, for up to a day.'],
     ['privacy', '**Signing in.** If you sign in with Google, ZeHayom asks Google only for your account id and email address.'],
     ['privacy', 'we read your primary calendar’s id (its address) with the calendar permission you gave: when you connect Google Calendar, or turn this on in Settings, to keep its scrambled form, and when you sign in, to check it is the same account.'],
@@ -119,7 +121,7 @@ const SAYS: Record<Locale, [Doc, string][]> = {
     ['privacy', 'אם פתחתם את החשבון עם כתובת מייל, או הוספתם כניסה עם מייל: כתובת המייל הזו;'],
     ['privacy', 'לכל אחת מדרכי הכניסה: מתי הוספתם אותה ומתי השתמשתם בה לאחרונה;'],
     ['privacy', 'אם חיברתם את יומן Google: הכתובת של חשבון ה־Google הזה בצורה מעורבלת (hash), כדי שנזהה אותו כשתיכנסו איתו.'],
-    ['privacy', 'אנחנו משתמשים בהם רק כדי להכניס אתכם, לשלוח לכם קודי כניסה, להודיע לכם כשנוספת דרך כניסה (בצ׳אט, או במייל אם לחשבון שלכם אין צ׳אט), ואם חסמנו את החשבון, כדי שלא יוכל להירשם שוב.'],
+    ['privacy', 'אנחנו משתמשים בהם רק כדי להכניס אתכם, לשלוח לכם קודי כניסה, להודיע לכם כשנוספת דרך כניסה (בצ׳אט או במייל), ואם חסמנו את החשבון, כדי שלא יוכל להירשם שוב.'],
     ['privacy', 'כדי למנוע שימוש לרעה בכניסה, אנחנו גם סופרים ב־Upstash את ניסיונות הכניסה ואת החשבונות החדשים מכל כתובת IP, לכל כתובת מייל ולכל חשבון (כשמוסיפים כתובת מייל), למשך יום לכל היותר, והמזהים נשמרים שם רק בצורה מעורבלת (hash).'],
     ['privacy', '**כניסה.** אם נכנסים עם Google, ״זה היום״ מבקש מ־Google רק את המזהה של החשבון שלכם ואת כתובת המייל שלו.'],
     ['privacy', 'אנחנו קוראים את המזהה של היומן הראשי שלכם (הכתובת שלו) בעזרת ההרשאה ליומן שנתתם: כשמחברים את יומן Google, או מפעילים את זה בהגדרות, כדי לשמור אותו בצורה מעורבלת, וכשנכנסים, כדי לוודא שזה אותו חשבון.'],
@@ -153,7 +155,7 @@ const SAYS: Record<Locale, [Doc, string][]> = {
     ['privacy', 'если вы создали аккаунт по адресу электронной почты или добавили вход по электронной почте: этот адрес;'],
     ['privacy', 'для каждого способа входа: когда вы его добавили и когда в последний раз им пользовались;'],
     ['privacy', 'если вы подключили Google Календарь: адрес этого аккаунта Google в преобразованном виде (хеш), чтобы мы узнали этот аккаунт, когда вы войдёте через него.'],
-    ['privacy', 'Мы используем эти данные только для входа, для отправки вам кодов входа, для уведомления о том, что добавлен способ входа (в вашем чате или по электронной почте, если у вашего аккаунта нет чата), и — если мы заблокировали аккаунт — чтобы с ними нельзя было зарегистрироваться снова.'],
+    ['privacy', 'Мы используем эти данные только для входа, для отправки вам кодов входа, для уведомления о том, что добавлен способ входа (в вашем чате или по электронной почте), и — если мы заблокировали аккаунт — чтобы с ними нельзя было зарегистрироваться снова.'],
     ['privacy', 'Чтобы не допустить злоупотреблений при входе, мы также считаем в Upstash попытки входа и новые аккаунты с каждого IP-адреса, для каждого адреса электронной почты и — при добавлении адреса — для каждого аккаунта, не дольше суток, причём сами идентификаторы хранятся там только в преобразованном виде (хеш).'],
     ['privacy', '**Вход.** Если вы входите через Google, ZeHayom запрашивает у Google только идентификатор вашего аккаунта и адрес электронной почты.'],
     ['privacy', 'мы читаем идентификатор вашего основного календаря (его адрес) с помощью разрешения на доступ к календарю, которое вы дали: при подключении Google Календаря или при включении этого входа в «Настройках» — чтобы сохранить его в преобразованном виде, и при входе — чтобы убедиться, что это тот же аккаунт.'],
@@ -272,6 +274,7 @@ const GONE_SIGNUP: Record<Locale, [Doc, string][]> = {
     ['privacy', 'that Google account and its sign-in email address'],
     ['terms', 'You can stop using FamCal any time: block the bot, and'],
     ['privacy', 'and to tell you when a way to sign in is added: in your chat'],
+    ['privacy', '(in your chat, or by email if your account has no chat)'],
     ['privacy', 'We use these only to sign you in and, if your account has no chat'],
     ['terms', 'Briefings and reminders reach you once you connect Telegram in Settings.'],
   ],
@@ -289,6 +292,7 @@ const GONE_SIGNUP: Record<Locale, [Doc, string][]> = {
     ['terms', 'להיכנס איתו ב־zehayom.app'],
     ['terms', 'בדפדפן מוסיפים את האירועים'],
     ['privacy', 'ולהודיע לכם כשנוספת דרך כניסה: בצ׳אט'],
+    ['privacy', '(בצ׳אט, או במייל אם לחשבון שלכם אין צ׳אט)'],
     ['privacy', 'רק כדי להכניס אתכם, ואם לחשבון שלכם אין צ׳אט, גם'],
     ['terms', 'סיכומים ותזכורות מגיעים אליכם אחרי שמחברים את טלגרם בהגדרות.'],
   ],
@@ -306,6 +310,7 @@ const GONE_SIGNUP: Record<Locale, [Doc, string][]> = {
     ['privacy', 'писем с кодами для входа'],
     ['terms', 'Аккаунт, созданный на zehayom.app, можно оплатить'],
     ['privacy', 'и для уведомления о том, что добавлен способ входа: в вашем чате'],
+    ['privacy', '(в вашем чате или по электронной почте, если у вашего аккаунта нет чата)'],
     ['privacy', 'только для входа и — если у вашего аккаунта нет чата — для уведомления'],
     ['terms', 'Сводки и напоминания начнут приходить, когда вы подключите Telegram в «Настройках».'],
   ],
@@ -406,10 +411,10 @@ async function main() {
     assert(problems.length === 0, problems.join('\n'));
   });
 
-  await check('L3 LEGAL_UPDATED moved to the day each text last changed (both the day browser notifications were added, or later; not in the future)', async () => {
+  await check('L3 LEGAL_UPDATED moved to the day each text last changed (the Policy the day the sign-in notice changed, the Terms the day browser notifications were added, or later; not in the future)', async () => {
     const { LEGAL_UPDATED } = (await import(path.join(ROOT, 'src/site/legal.ts'))) as Row;
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    assert(LEGAL_UPDATED.privacy >= PUSH_WORDING_DAY && LEGAL_UPDATED.terms >= PUSH_WORDING_DAY, `LEGAL_UPDATED ${show(LEGAL_UPDATED)}`);
+    assert(LEGAL_UPDATED.privacy >= NOTICE_WORDING_DAY && LEGAL_UPDATED.terms >= PUSH_WORDING_DAY, `LEGAL_UPDATED ${show(LEGAL_UPDATED)}`);
     assert(LEGAL_UPDATED.privacy <= today && LEGAL_UPDATED.terms <= today, `LEGAL_UPDATED ${show(LEGAL_UPDATED)} is after today in Israel (${today})`);
   });
 
