@@ -89,6 +89,32 @@ function recordVoiceSent(user: UserConfig, durationSeconds: number): void {
 }
 
 /**
+ * Send the note, count it right away, then the admin's caption in a try of its own. The caption is a
+ * second send: when it fails the note has already reached the person, so that is logged and reported
+ * as a warning only, and must not look like a failed voice (no apology, no admin warning, no lost use).
+ */
+async function sendNoteThenCaption(
+  chatId: number | string,
+  msgService: IMessagingService,
+  filePath: string,
+  voice: ProducedVoice,
+  user: UserConfig
+): Promise<void> {
+  await msgService.sendVoice(chatId, filePath);
+  recordVoiceSent(user, voice.durationSeconds);
+
+  // The caption goes as separate text (WhatsApp doesn't support captions on audio)
+  if (voice.caption && user.isAdmin) {
+    try {
+      await msgService.sendMessage(chatId, voice.caption, { format: MessageFormat.HTML });
+    } catch (error) {
+      console.error(`[Voice] Admin caption failed for user ${user.id} (the voice note was sent):`, error);
+      captureError(error, 'voice-admin-caption', { user_id: user.id }, 'warning');
+    }
+  }
+}
+
+/**
  * Generate and send voice version of summary
  * Shows animated progress that gets deleted when voice arrives (optional)
  * Non-blocking - errors logged but don't affect text summary delivery
@@ -134,14 +160,7 @@ export async function sendVoiceMessage(
     if (stopTyping) stopTyping();
 
     // Send voice via platform-agnostic service
-    await msgService.sendVoice(chatId, voiceFilePath);
-
-    // Send admin caption as separate text (WhatsApp doesn't support captions on audio)
-    if (voice.caption && user.isAdmin) {
-      await msgService.sendMessage(chatId, voice.caption, { format: MessageFormat.HTML });
-    }
-
-    recordVoiceSent(user, voice.durationSeconds);
+    await sendNoteThenCaption(chatId, msgService, voiceFilePath, voice, user);
 
     console.log(`[Voice] Voice message sent successfully to user ${user.id}`);
   } catch (error) {
@@ -240,14 +259,7 @@ export async function sendWeeklyVoiceMessage(
     if (stopTyping) stopTyping();
 
     // Send voice via platform-agnostic service
-    await msgService.sendVoice(chatId, voiceFilePath);
-
-    // Send admin caption as separate text
-    if (voice.caption && user.isAdmin) {
-      await msgService.sendMessage(chatId, voice.caption, { format: MessageFormat.HTML });
-    }
-
-    recordVoiceSent(user, voice.durationSeconds);
+    await sendNoteThenCaption(chatId, msgService, voiceFilePath, voice, user);
 
     console.log(`[Voice] Weekly voice message sent successfully to user ${user.id}`);
   } catch (error) {

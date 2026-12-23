@@ -44,10 +44,27 @@ const voicesSent: string[] = [];
 const rows: string[] = [];
 const cleaned: string[] = [];
 const producedFor: string[] = [];
+let caption = '';
+let messageFails = false;
+let voiceSendFails = false;
+const messages: string[] = [];
+const warnings: string[] = [];
+const captureDetails: string[] = [];
+const events: string[] = [];
+const errorLines: string[] = [];
 
 const service = {
-  sendMessage: async () => 1,
-  sendVoice: async (chatId: number | string, file: string) => { voicesSent.push(`${chatId} ${file}`); },
+  sendMessage: async (_chatId: number | string, text: string) => {
+    messages.push(text);
+    events.push('message');
+    if (messageFails) throw new Error('message refused');
+    return 1;
+  },
+  sendVoice: async (chatId: number | string, file: string) => {
+    if (voiceSendFails) throw new Error('voice refused');
+    voicesSent.push(`${chatId} ${file}`);
+    events.push('voice');
+  },
   sendTypingIndicator: async () => undefined,
 };
 
@@ -55,13 +72,13 @@ const SRC = path.resolve(__dirname, '../src');
 const stubs: Record<string, Record<string, unknown>> = {
   [`${SRC}/services/subscription-service.ts`]: {
     checkFeatureAccess: async (userId: number, feature: string) => { featureChecks.push(`${userId}:${feature}`); if (accessThrows) throw new Error('redis down'); return { allowed: voiceAllowed }; },
-    incrementUsage: async (userId: number, kind: string) => { usage.push(`${userId}:${kind}`); },
+    incrementUsage: async (userId: number, kind: string) => { usage.push(`${userId}:${kind}`); events.push('usage'); },
   },
   [`${SRC}/services/analytics-service.ts`]: {
     trackActivityAsync: (_u: number, action: string) => { rows.push(action); },
     addBreadcrumb: () => undefined,
   },
-  [`${SRC}/lib/error-capture.ts`]: { captureError: (_e: unknown, context: string) => { captured.push(context); }, captureWarning: () => undefined, captureInfo: () => undefined },
+  [`${SRC}/lib/error-capture.ts`]: { captureError: (_e: unknown, context: string, extra?: { user_id?: number }, level?: string) => { captured.push(context); captureDetails.push(`${context}|${extra?.user_id}|${level}`); }, captureWarning: () => undefined, captureInfo: () => undefined },
   [`${SRC}/services/telegram/bot.ts`]: { getMessagingService: () => service },
   [`${SRC}/services/messaging/index.ts`]: { MessagingPlatform, MessageFormat: { HTML: 'html' }, getMessagingService: () => service },
   [`${SRC}/services/voice-show/produce.ts`]: {
@@ -70,11 +87,11 @@ const stubs: Record<string, Record<string, unknown>> = {
       produced.push(kind);
       producedFor.push(String((u as { voiceFormat?: string }).voiceFormat ?? 'none'));
       if (produceFails) throw new Error('TTS failed');
-      return { filePath: `/tmp/${kind}.ogg`, caption: '', durationSeconds: 30 };
+      return { filePath: `/tmp/${kind}.ogg`, caption, durationSeconds: 30 };
     },
   },
   [`${SRC}/services/voice-generator.ts`]: { cleanupVoiceFile: async (file: string) => { cleaned.push(file); } },
-  [`${SRC}/utils/error-notifier.ts`]: { notifyAdminWarning: async () => undefined, notifyAdminError: async () => undefined },
+  [`${SRC}/utils/error-notifier.ts`]: { notifyAdminWarning: async (title: string) => { warnings.push(title); }, notifyAdminError: async () => undefined },
   [`${SRC}/utils/redis.ts`]: { redis: { get: async () => null } },
 };
 const ModuleInternals = Module as unknown as {
@@ -106,13 +123,17 @@ function reset() {
   voiceAllowed = true;
   produceFails = false;
   accessThrows = false;
-  for (const list of [captured, featureChecks, usage, produced, voicesSent, rows, cleaned, producedFor]) list.length = 0;
+  caption = '';
+  messageFails = false;
+  voiceSendFails = false;
+  for (const list of [captured, featureChecks, usage, produced, voicesSent, rows, cleaned, producedFor, messages, warnings, captureDetails, events, errorLines]) list.length = 0;
 }
 
 async function main() {
   const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     const { log, error, warn } = console;
-    console.log = console.error = console.warn = () => undefined;
+    console.log = console.warn = () => undefined;
+    console.error = (...args: unknown[]) => { errorLines.push(args.map(String).join(' ')); };
     try {
       return await fn();
     } finally {
@@ -174,6 +195,59 @@ async function main() {
     assert(produced.join() === 'daily,daily,weekly' && producedFor.join() === 'calm,calm,calm', `produced ${produced.join()} for ${producedFor.join()}`);
     assert(voicesSent.length === 3 && usage.join() === '31:voiceSummaries,31:voiceSummaries,31:voiceSummaries', `sent ${voicesSent.length} usage ${usage.join()}`);
   });
+  // The admin's caption is a second send after the note. Its failure says nothing about the note.
+  const admin = { ...user, isAdmin: true } as unknown as UserConfig;
+  const runners: Array<[string, (u: UserConfig) => Promise<void>]> = [
+    ['daily', (u) => sendVoiceMessage(7031, 'the day', u, undefined, false)],
+    ['weekly', (u) => sendWeeklyVoiceMessage(7031, 'the week', u, false)],
+  ];
+  for (const [label, run] of runners) {
+    await check(`${label}: an admin's caption that fails after the note went out leaves the note counted, tells no one the voice failed, and is reported once as a warning`, async () => {
+      reset();
+      caption = '<b>admin caption</b>';
+      messageFails = true;
+      await quiet(() => run(admin));
+      await settle();
+      assert(voicesSent.length === 1, `notes ${voicesSent.length}`);
+      assert(usage.join() === '31:voiceSummaries', `usage ${usage.join() || '(none)'}`);
+      assert(rows.join() === 'voice_summary_generated', `rows ${rows.join()}`);
+      assert(messages.length === 1 && messages[0] === caption, `messages ${messages.join(' / ')}`);
+      assert(warnings.length === 0, `admin warnings ${warnings.join()}`);
+      assert(captureDetails.length === 1 && captureDetails[0].endsWith('|31|warning'), `captured ${captureDetails.join()}`);
+      assert(errorLines.length === 1 && errorLines[0].includes('user 31') && errorLines[0].includes('message refused') && !errorLines[0].includes(caption), `error lines ${errorLines.join(' / ') || '(none)'}`);
+      assert(cleaned.length === 1, `cleaned ${cleaned.length}`);
+    });
+
+    await check(`${label}: a note that fails to send behaves as before (nothing counted, the apology, the admin warning)`, async () => {
+      reset();
+      caption = '<b>admin caption</b>';
+      voiceSendFails = true;
+      await quiet(() => run(admin));
+      await settle();
+      assert(usage.length === 0 && !rows.includes('voice_summary_generated'), `usage ${usage.length} rows ${rows.join()}`);
+      assert(messages.length === 1 && messages[0] !== caption, `messages ${messages.join(' / ')}`);
+      assert(rows.includes('user_error_shown'), `rows ${rows.join()}`);
+      assert(warnings.length === 1, `admin warnings ${warnings.length}`);
+      assert(cleaned.length === 1, `cleaned ${cleaned.length}`);
+    });
+
+    await check(`${label}: all well, the admin's caption goes out after the note and the use is counted before it`, async () => {
+      reset();
+      caption = '<b>admin caption</b>';
+      await quiet(() => run(admin));
+      await settle();
+      assert(events.join() === 'voice,usage,message', `order ${events.join()}`);
+      assert(messages.join() === caption && captured.length === 0 && warnings.length === 0, `messages ${messages.join()} captured ${captured.join()}`);
+    });
+
+    await check(`${label}: a person who is not an admin gets no caption`, async () => {
+      reset();
+      caption = '<b>admin caption</b>';
+      await quiet(() => run(user));
+      await settle();
+      assert(voicesSent.length === 1 && messages.length === 0, `notes ${voicesSent.length} messages ${messages.length}`);
+    });
+  }
 }
 
 main().then(() => {
