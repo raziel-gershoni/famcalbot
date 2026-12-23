@@ -216,8 +216,9 @@ const stubs: Record<string, object> = {
   [`${SRC}/services/reminder-cache.ts`]: { getEarlyAdoptionMode: async () => false },
   [`${SRC}/services/zmanim/pause.ts`]: { isPaused: async () => false },
   [`${SRC}/services/calendar.ts`]: { getUserCalendarTimezone: async () => null },
-  [`${SRC}/services/weather/geocoding.ts`]: { geocodeLocation: async () => ({ timezone: null }), fetchWithTimeout: async () => new Response('{}') },
+  [`${SRC}/services/weather/geocoding.ts`]: { geocodeLocation: async () => ({ timezone: null }) },
 };
+globalThis.fetch = (async () => { throw new Error('the smoke reached the network'); }) as typeof fetch;
 const ModuleInternals = Module as unknown as {
   _load: (request: string, parent: unknown, isMain: boolean) => unknown;
   _resolveFilename: (request: string, parent: unknown, isMain: boolean) => string;

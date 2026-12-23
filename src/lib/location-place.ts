@@ -1,4 +1,4 @@
-// Settings' location: what a Nominatim search answer means for the place the person typed, and a city-level name from a
+// Settings' location: what the place a Nominatim search found means for the place the person typed, and a city-level name from a
 // Nominatim address. Shared by the server's check of a typed place (app/api/location/check: the person's browser never
 // calls OpenStreetMap for it, so OpenStreetMap sees our server, not the person) and the browser's "use my location"
 // (app/[locale]/(app)/settings/location-lookup.ts). Pure and client-safe: no import.
@@ -38,14 +38,13 @@ export const buildPlaceName = (addr: Record<string, string> | undefined): string
 export type LocationCheck = { kind: 'valid'; normalized: string } | { kind: 'notFound' } | { kind: 'failed' };
 
 /**
- * What Nominatim's search answer (format=json&limit=1&addressdetails=1) means for the place as typed: kept as typed when
- * the first hit is city-level or wider, collapsed to the city that contains it when it is narrower (a street address,
+ * What the place the search found (searchPlace, src/lib/place-search.ts) means for the place as typed: kept as typed when
+ * it is city-level or wider, collapsed to the city that contains it when it is narrower (a street address,
  * a building: weather is grid-based, so the precision buys nothing, and there is no reason to persist a house number),
  * or no such place.
  */
-export function checkFromHits(hits: unknown, typed: string): LocationCheck {
-  if (!Array.isArray(hits) || hits.length === 0) return { kind: 'notFound' };
-  const result = hits[0] as { place_rank?: number; addresstype?: string; address?: Record<string, string> };
+export function checkFromHit(result: { place_rank?: number; addresstype?: string; address?: Record<string, string> } | null, typed: string): LocationCheck {
+  if (result === null) return { kind: 'notFound' };
   // Anything geocodeLocation() can resolve is acceptable — this gate must never
   // be stricter than the weather pipeline that consumes the value. It decides
   // only whether to keep the string as typed. Deliberately not keyed on

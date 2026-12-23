@@ -31,7 +31,8 @@ import { act, createElement, type ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { buildSettingsBody, defaultsForCulture, toggleSummaryDay, type SettingsValues } from '../app/[locale]/(app)/settings/settings-body';
-import { checkFromHits } from '../src/lib/location-place';
+import { checkFromHit } from '../src/lib/location-place';
+import { pickPlace } from '../src/lib/place-search';
 import { byRole, elements, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, FakeElement, FakeText, type FakeNode, type Mounted, type Row } from './lib/fake-dom';
 import { SKY_STORAGE_KEY, readStoredSky, resetSkyTimesMemory } from '../src/lib/sky/sky-times';
 import { instantToWallTime } from '../src/utils/wall-time';
@@ -126,7 +127,7 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
     const nominatim = await world.search();
     if (!nominatim.ok) return json({ check: { kind: 'failed' } });
     const { place } = JSON.parse(String(init.body)) as { place: string };
-    return json({ check: checkFromHits(await nominatim.json(), place) });
+    return json({ check: checkFromHit(pickPlace(await nominatim.json()), place) });
   }
   // The sky's times (spec 2026-12-21 §6.1): today's list, in the zone of the place the save left (world.zmanimZone)
   if (url.startsWith('/api/zmanim?')) return json({ day: instantToWallTime(new Date(), world.zmanimZone).slice(0, 10), tz: world.zmanimZone, community: 'sephardi', place: null, rows: [], hours: [] });

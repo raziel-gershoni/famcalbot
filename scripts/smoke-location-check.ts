@@ -103,6 +103,8 @@ const reset = () => {
 async function main() {
   const { POST } = await import('../app/api/location/check/route');
   const { NextRequest } = await import('next/server');
+  const { __useRetryForTests } = await import('../src/utils/fetch-retry');
+  __useRetryForTests({ sleep: async () => {} }); // the retries' waits are asked for, not slept
   const ask = async (body: Row) => {
     const response = await quietly(() => POST(new NextRequest('https://famcal.test/api/location/check?user_id=5007', { method: 'POST', body: JSON.stringify({ initData: 'x', ...body }) })));
     return { status: response.status, body: (await response.json()) as Row };
@@ -115,8 +117,8 @@ async function main() {
     assert(show(a) === show({ status: 200, body: { check: { kind: 'valid', normalized: 'Haifa' } } }), `a city: ${show(a)}`);
     assert(asked.length === 1, `${asked.length} requests`);
     const url = new URL(asked[0].url);
-    assert(url.pathname === '/search' && url.searchParams.get('q') === 'Haifa' && url.searchParams.get('format') === 'json' && url.searchParams.get('limit') === '1' && url.searchParams.get('addressdetails') === '1', `the request ${asked[0].url}`);
-    assert(asked[0].headers['accept-language'] === 'en' && /FamilyCalendarBot/.test(asked[0].headers['user-agent'] ?? ''), `the headers ${show(asked[0].headers)}`);
+    assert(url.pathname === '/search' && url.searchParams.get('q') === 'Haifa' && url.searchParams.get('format') === 'json' && url.searchParams.get('limit') === '10' && url.searchParams.get('addressdetails') === '1', `the request ${asked[0].url}`);
+    assert(asked[0].headers['accept-language'] === 'en' && asked[0].headers['user-agent'] === 'ZeHayom/1.0 (+https://zehayom.app)', `the headers ${show(asked[0].headers)}`);
     reset();
     nominatim = () => json([{ place_rank: 30, addresstype: 'building', address: { house_number: '12', road: 'Herzl', city: 'Haifa', country: 'Israel' } }]);
     a = await ask({ place: 'Herzl 12, Haifa' });
@@ -129,9 +131,9 @@ async function main() {
       nominatim = answer;
       a = await ask({ place: 'Secret Street' });
       assert(show(a) === show({ status: 200, body: { check: { kind: 'failed' } } }), `${label}: ${show(a)}`);
-      assert(logs.some((l) => l.includes('[location-check]')), `${label}: not logged: ${show(logs)}`);
+      assert(logs.some((l) => l.includes('[location-check]') && l.includes('user 7')), `${label}: not logged with the user: ${show(logs)}`);
       assert(![...logs, ...captured].some((l) => /Secret|Street/.test(l)), `${label}: the place is in a log or in Sentry: ${show([...logs, ...captured])}`);
-      if (label === 'a throw') assert(captured.some((c) => c.startsWith('location-check')), `${label}: not captured: ${show(captured)}`);
+      assert(captured.some((c) => c.startsWith('location-check')), `${label}: not captured: ${show(captured)}`);
     }
   });
 

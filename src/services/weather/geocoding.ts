@@ -1,31 +1,14 @@
 /**
  * Geocoding Service
  * Converts location strings to coordinates and timezone.
- * Uses Nominatim (OpenStreetMap) for the coordinates and our own zone map (zoneForCoords) for the zone.
+ * Uses the one place search (src/lib/place-search.ts: Nominatim, OpenStreetMap's) for the coordinates and our own zone map (zoneForCoords) for the zone.
  * FREE, no API key needed
  */
 
+import { captureError } from '../../lib/error-capture';
+import { searchPlace } from '../../lib/place-search';
 import { zoneForCoords } from '../../lib/zone-for-coords';
 import { Coordinates } from '../../types';
-
-/**
- * Fetch with a timeout and automatic retries on timeout/network errors.
- * Default timeout: 5s, 3 retries (these APIs normally respond in 200-500ms).
- */
-export async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 5000, maxRetries = 3): Promise<Response> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
-    } catch (err) {
-      lastError = err;
-      if (attempt < maxRetries) {
-        await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
-      }
-    }
-  }
-  throw lastError;
-}
 
 export interface GeoLocation extends Coordinates {
   /** The zone our map gives the coordinates (zoneForCoords); null when it has none, logged there. Never a default. */
@@ -56,29 +39,11 @@ export async function geocodeLocation(location: string): Promise<GeoLocation> {
   console.log('[geocode] fresh lookup');
 
   try {
-    // Nominatim API (OpenStreetMap)
-    // Rate limit: 1 request per second (we respect this with cache)
-    const encodedLocation = encodeURIComponent(location);
-    const url = `https://nominatim.openstreetmap.org/search?q=${encodedLocation}&format=json&limit=1`;
+    const place = await searchPlace(location);
+    if (!place) throw new Error('Location not found');
 
-    const response = await fetchWithTimeout(url, {
-      headers: {
-        'User-Agent': 'FamilyCalendarBot/1.0'  // Required by Nominatim
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error(`Nominatim API error: ${response.status}`);
-    }
-
-    const results = await response.json() as Array<{ lat: string; lon: string }>;
-
-    if (!results || results.length === 0) {
-      throw new Error('Location not found');
-    }
-
-    const latitude = parseFloat(results[0].lat);
-    const longitude = parseFloat(results[0].lon);
+    const latitude = parseFloat(place.lat);
+    const longitude = parseFloat(place.lon);
 
     // The zone from our own map; null (logged there) for a point at sea, never Asia/Jerusalem by default
     const timezone = zoneForCoords(latitude, longitude);
@@ -109,8 +74,8 @@ export async function getTimezone(location: string): Promise<string> {
 }
 
 /**
- * Get localized display name for a location via Nominatim.
- * Cached per location+language for 24h. Falls back to original on failure.
+ * Get localized display name for a location (the place search, with its names in `language`).
+ * Cached per location+language for 24h. Falls back to the typed name when none is found or the search fails (logged).
  */
 export async function getLocalizedLocationName(location: string, language: string): Promise<string> {
   const cacheKey = `${location}:${language}`;
@@ -120,32 +85,24 @@ export async function getLocalizedLocationName(location: string, language: strin
   }
 
   try {
-    const encodedLocation = encodeURIComponent(location);
-    const url = `https://nominatim.openstreetmap.org/search?q=${encodedLocation}&format=json&limit=1&addressdetails=1`;
-    const response = await fetchWithTimeout(url, {
-      headers: {
-        'User-Agent': 'FamilyCalendarBot/1.0',
-        'Accept-Language': language,
-      },
-    });
-
-    if (!response.ok) return location;
-
-    const results = await response.json() as Array<{
-      display_name: string;
-      address?: { city?: string; town?: string; village?: string; state?: string; country?: string };
-    }>;
-    if (!results?.length) return location;
+    const place = await searchPlace(location, { language });
+    if (!place) {
+      console.info('[geocode] no such place for the localized name; the typed one is used');
+      return location;
+    }
 
     // Build a short name: city/town + country
-    const addr = results[0].address;
+    const addr = place.address;
     const city = addr?.city || addr?.town || addr?.village;
     const country = addr?.country;
-    const name = city && country ? `${city}, ${country}` : results[0].display_name.split(',').slice(0, 2).join(',');
+    const name = city && country ? `${city}, ${country}` : (place.display_name ?? location).split(',').slice(0, 2).join(',');
 
     displayNameCache.set(cacheKey, { name, timestamp: Date.now() });
     return name;
-  } catch {
+  } catch (error) {
+    // The search's error says why by its kind, never with the place
+    console.warn('[geocode] the localized name failed; the typed one is used:', error);
+    captureError(error, 'localized-place-name', { service: 'geocoding' }, 'warning');
     return location;
   }
 }

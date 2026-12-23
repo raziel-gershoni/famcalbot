@@ -7,13 +7,13 @@
 // tile is all sea) is no height. Server only; Israel's heights are the stored map's (heights.ts).
 
 import type { BaseClient } from 'geotiff';
-import { APP_ORIGIN, BRAND_NAME } from '../../config/brand';
+import { APP_USER_AGENT } from '../../config/brand';
 import { HttpStatusError, fetchAndReadWithRetry } from '../../utils/fetch-retry';
 import type { Coordinates } from './elevation-grid';
 
 const BUCKET = 'https://copernicus-dem-90m.s3.amazonaws.com';
 /** The User-Agent of the height lookups (the bucket's and Wikidata's), naming the app as MET's does. */
-export const HEIGHTS_USER_AGENT = `${BRAND_NAME}/1.0 (+${APP_ORIGIN})`;
+export const HEIGHTS_USER_AGENT = APP_USER_AGENT;
 /** A point on a pixel's edge is in the pixel that edge opens, whatever the floating point makes of the division (height-map.ts). */
 const EDGE_EPSILON = 1e-9;
 /** GLO-90's own no-data value, and anything below the Dead Sea's shore: no height. */

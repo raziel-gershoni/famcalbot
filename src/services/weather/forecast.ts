@@ -29,11 +29,11 @@ import { addDaysToDate } from '../../utils/day-events';
 import { fetchAndReadWithRetry, HttpStatusError } from '../../utils/fetch-retry';
 import { wholeJson } from '../../utils/whole-json';
 import { seaLevelSun } from '../zmanim/compute';
-import { APP_ORIGIN, BRAND_NAME } from '../../config/brand';
+import { APP_USER_AGENT } from '../../config/brand';
 
 export const MET_URL = 'https://api.met.no/weatherapi/locationforecast/2.0/complete';
 /** MET refuses a request without a User-Agent that names the app and a contact. */
-export const MET_USER_AGENT = `${BRAND_NAME}/1.0 (+${APP_ORIGIN})`;
+export const MET_USER_AGENT = APP_USER_AGENT;
 /** Days in the forecast, today included: MET forecasts about nine days ahead. */
 export const FORECAST_DAYS = 9;
 /** How long a place's answer stays in Redis after a fetch: past its Expires, for If-Modified-Since. */

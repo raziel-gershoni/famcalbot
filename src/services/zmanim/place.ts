@@ -20,14 +20,15 @@
  *  - none for a place with no zone (at sea).
  * A failure is logged and leaves the elevation null: it never blocks saving the place.
  *
- * The place lookup is resolveLocation's (src/lib/timezone.ts): Nominatim, 3 s, no retry; the zone is local. The lazy fills
- * (not a save from Settings) run one at a time, at least FILL_GAP_MS apart: Nominatim's usage policy is one request a second.
+ * The place lookup is resolveLocation's (src/lib/timezone.ts): the one place search; the zone is local. The lazy fills
+ * (not a save from Settings) run one at a time, at least NOMINATIM_GAP_MS apart: Nominatim's usage policy is one request a second.
  */
 
 import { prisma } from '../../utils/prisma';
 import { redis } from '../../utils/redis';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { captureError, captureWarning } from '../../lib/error-capture';
+import { NOMINATIM_GAP_MS } from '../../lib/place-search';
 import { TIMEZONE_CACHE_TTL, resolveLocation, resolveUserTimezone, type ResolvedLocation } from '../../lib/timezone';
 import { invalidateDueGate } from '../native-reminders/due-gate';
 import { inIsrael } from '../../utils/locale-rules';
@@ -41,8 +42,6 @@ export { elevationGrid, type Coordinates } from './elevation-grid';
 
 /** After a lazy fill finds nothing, the same person and place are not looked up again for this long. */
 const RETRY_AFTER_MS = 60 * 60 * 1000;
-/** The lazy fills start at least this far apart: each makes one Nominatim request, whose usage policy is one a second. */
-const FILL_GAP_MS = 1100;
 
 /** The fields of a user the place is read from. `UserConfig` has all of them. */
 export interface PlaceUser {
@@ -108,7 +107,7 @@ export function fetchHighestElevation(points: Coordinates[], userId: number): nu
  * only what the database or Redis throws.
  *
  * `paced` (the lazy fills): the place lookup waits its turn in the fill queue, one Nominatim request at a time and
- * FILL_GAP_MS apart; the height and the write that follow run outside it. A save from Settings is not paced.
+ * NOMINATIM_GAP_MS apart; the height and the write that follow run outside it. A save from Settings is not paced.
  */
 export async function saveUserPlace(userId: number, location: string, options: { paced?: boolean } = {}): Promise<SavedPlace | null> {
   const resolved = await (options.paced ? inFillQueue(() => resolveLocation(location)) : resolveLocation(location));
@@ -153,7 +152,7 @@ function hasCoordinates(user: Pick<PlaceUser, 'latitude' | 'longitude'>): user i
  * caller holding the user as it was before the fill gets it without another lookup), when
  * each that found nothing last tried, the places saved with no height where no later lookup would find one (every step
  * answered and none had a height, or a place at sea), and the queue the fills' place lookups run in: one Nominatim
- * request at a time, FILL_GAP_MS apart (its usage policy).
+ * request at a time, NOMINATIM_GAP_MS apart (its usage policy).
  */
 interface FillState {
   running: Map<string, Promise<(Coordinates & { elevationM: number | null }) | null>>;
@@ -161,11 +160,11 @@ interface FillState {
   failedAt: Map<string, number>;
   noHeightRetry: Set<string>;
   queue: Promise<unknown>;
-  /** performance.now() when the last fill started. */
-  lastStartedAt: number;
+  /** performance.now() when the last fill's place lookup ended: its last request (a retry) can be much later than its start. */
+  lastEndedAt: number;
 }
 const shared = globalThis as { __zmanimPlaceFill?: FillState; __zmanimFillPacingForTests?: { sleep?: (ms: number) => Promise<void> } | null };
-const fills: FillState = (shared.__zmanimPlaceFill ??= { running: new Map(), filled: new Map(), failedAt: new Map(), noHeightRetry: new Set(), queue: Promise.resolve(), lastStartedAt: -Infinity });
+const fills: FillState = (shared.__zmanimPlaceFill ??= { running: new Map(), filled: new Map(), failedAt: new Map(), noHeightRetry: new Set(), queue: Promise.resolve(), lastEndedAt: -Infinity });
 
 /** Tests only: replaces the wait between two fills. */
 export function __useFillPacingForTests(seam: { sleep?: (ms: number) => Promise<void> } | null): void {
@@ -173,13 +172,16 @@ export function __useFillPacingForTests(seam: { sleep?: (ms: number) => Promise<
 }
 const pause = (ms: number): Promise<void> => (shared.__zmanimFillPacingForTests?.sleep ?? (wait => new Promise<void>(resolve => setTimeout(resolve, wait))))(ms);
 
-/** Runs `task` (a fill's place lookup) after every one queued before it, at least FILL_GAP_MS after the last one started. */
+/** Runs `task` (a fill's place lookup) after every one queued before it, at least NOMINATIM_GAP_MS after the last one ended. */
 function inFillQueue<T>(task: () => Promise<T>): Promise<T> {
   const run = fills.queue.then(async () => {
-    const wait = fills.lastStartedAt + FILL_GAP_MS - performance.now();
+    const wait = fills.lastEndedAt + NOMINATIM_GAP_MS - performance.now();
     if (wait > 0) await pause(wait);
-    fills.lastStartedAt = performance.now();
-    return task();
+    try {
+      return await task();
+    } finally {
+      fills.lastEndedAt = performance.now();
+    }
   });
   fills.queue = run.catch(() => undefined);
   return run;
@@ -247,7 +249,7 @@ export function savePlaceNow(userId: number, location: string): Promise<SavedPla
  * again after an hour). Never throws: a failure is logged and reads as no place.
  *
  * `background`: a lookup this call would have to wait for is started (or joined) and the answer is null at once, for a
- * caller that has a stand-in for this one time and must not be held up for the 3 s place lookup (the editor's info).
+ * caller that has a stand-in for this one time and must not be held up for the place lookup (the editor's info).
  */
 export async function ensureUserCoordinates(user: PlaceUser, options: { background?: boolean } = {}): Promise<FilledPlace | null> {
   const key = fillKey(user);

@@ -142,7 +142,7 @@ const fakePrisma = {
   },
 };
 
-async function fakeFetchWithTimeout(url: string): Promise<Response> {
+async function fakeFetch(url: string): Promise<Response> {
   requests.push({ url });
   const parsed = new URL(url);
   const respond = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -198,7 +198,7 @@ function installStubs(): void {
     },
     getRateLimitHeaders: () => ({}),
   });
-  put('src/services/weather/geocoding.ts', { fetchWithTimeout: fakeFetchWithTimeout, geocodeLocation: async () => { throw new Error('the cached geocode path was used'); } });
+  put('src/services/weather/geocoding.ts', { geocodeLocation: async () => { throw new Error('the cached geocode path was used'); } });
   put('src/services/calendar.ts', { getUserCalendarTimezone: async () => null });
   put('src/services/zmanim/heights.ts', { highestHeight: () => 270 });
 }
@@ -292,6 +292,7 @@ const weekdayOf = (date: string): number => new Date(`${date}T00:00:00Z`).getUTC
 async function runChecks(): Promise<void> {
   console.log(`process TZ=${process.env.TZ} (Intl: ${Intl.DateTimeFormat().resolvedOptions().timeZone})`);
   installStubs();
+  globalThis.fetch = fakeFetch as typeof fetch;
   seed();
   const { NextRequest } = nodeRequire('next/server');
   const wall = nodeRequire(path.join(ROOT, 'src/utils/wall-time.ts')) as { instantToWallTime: (instant: Date, zone: string) => string };

@@ -131,11 +131,7 @@ stub('src/lib/timezone.ts', {
   resolveUserTimezone: async () => 'Asia/Jerusalem',
   resolveUserTimezoneById: async () => 'Asia/Jerusalem',
   resolveLocation: async () => null,
-  LOOKUP_TIMEOUT_MS: 3000,
   TIMEZONE_CACHE_TTL: 86_400,
-});
-stub('src/services/weather/geocoding.ts', {
-  fetchWithTimeout: async () => { throw new Error('the smoke reached the network'); },
 });
 globalThis.fetch = (async () => { throw new Error('the smoke reached the network'); }) as typeof fetch;
 

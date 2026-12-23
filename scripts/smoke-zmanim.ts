@@ -248,7 +248,7 @@ const stubbed = { redis: new Map<string, unknown>() };
 const redisSets: { key: string; value: unknown; opts: unknown }[] = [];
 const users = new Map<number, Row>();
 const writes: { where: Row; data: Row }[] = [];
-type Request = { url: string; timeoutMs: unknown; maxRetries: unknown };
+type Request = { url: string; signal: unknown };
 const requests: Request[] = [];
 const captured: { kind: string; context: string; message: string }[] = [];
 
@@ -279,8 +279,8 @@ function seedAnswers(): void {
   };
 }
 
-async function fakeFetchWithTimeout(url: string, _options?: unknown, timeoutMs?: unknown, maxRetries?: unknown): Promise<Response> {
-  requests.push({ url, timeoutMs, maxRetries });
+async function fakeFetch(url: string, options?: RequestInit): Promise<Response> {
+  requests.push({ url, signal: options?.signal });
   const parsed = new URL(url);
   if (parsed.host === 'nominatim.openstreetmap.org') {
     if (heldNominatim) await heldNominatim;
@@ -329,7 +329,6 @@ function installStubs(): void {
   });
   stub('src/services/calendar.ts', { getUserCalendarTimezone: async () => null });
   stub('src/services/weather/geocoding.ts', {
-    fetchWithTimeout: fakeFetchWithTimeout,
     geocodeLocation: async () => { throw new Error('the cached geocode path was used'); },
   });
   stub('src/services/zmanim/abroad-height.ts', {
@@ -365,12 +364,12 @@ function resetWorld(): void {
   fillWaits.length = 0;
   seedAnswers();
   // The lazy fill's memory is on globalThis; each scenario starts without it.
-  const fills = (globalThis as unknown as { __zmanimPlaceFill?: { running: Map<string, unknown>; filled: Map<string, unknown>; failedAt: Map<string, number>; noHeightRetry: Set<string>; lastStartedAt: number } }).__zmanimPlaceFill;
+  const fills = (globalThis as unknown as { __zmanimPlaceFill?: { running: Map<string, unknown>; filled: Map<string, unknown>; failedAt: Map<string, number>; noHeightRetry: Set<string>; lastEndedAt: number } }).__zmanimPlaceFill;
   fills?.running.clear();
   fills?.filled.clear();
   fills?.failedAt.clear();
   fills?.noHeightRetry.clear();
-  if (fills) fills.lastStartedAt = -Infinity;
+  if (fills) fills.lastEndedAt = -Infinity;
 }
 
 // The golden tables --------------------------------------------------------------------------------------
@@ -826,6 +825,7 @@ async function runChecks(): Promise<void> {
   // ============ The place: the location save and the lazy fill ============
 
   installStubs();
+  globalThis.fetch = fakeFetch as typeof fetch;
   const place = require('../src/services/zmanim/place') as { // eslint-disable-line @typescript-eslint/no-require-imports
     elevationGrid: (centre: { latitude: number; longitude: number }, box: [number, number, number, number] | null) => Array<{ latitude: number; longitude: number }>;
     saveUserPlace: (userId: number, location: string) => Promise<{ latitude: number; longitude: number; elevationM: number | null; timeZone: string | null; heightSource: string | null; heightRetry: boolean } | null>;
@@ -851,7 +851,7 @@ async function runChecks(): Promise<void> {
     users.set(id, row);
     return row as PlaceUserRow;
   };
-  const shape = () => requests.map(r => `${new URL(r.url).host} ${String(r.timeoutMs)}/${String(r.maxRetries)}`);
+  const shape = () => requests.map(r => `${new URL(r.url).host}${r.signal ? ' with a time limit' : ''}`);
   const nodeRequire = createRequire(__filename);
   /** The real module behind a stubbed one: loaded around the stub, which is put back. */
   const loadReal = <T>(rel: string): T => {
@@ -882,11 +882,11 @@ async function runChecks(): Promise<void> {
     assertSame(place.elevationGrid(centre, [40, 41, 10, 11]), [centre], 'a box that does not hold the centre gives just the centre');
   });
 
-  await check('a saved location: one Nominatim request (3 s, no retry), the zone from our map, the height from the stored map: the HIGHEST of the 25 points is stored once, the zone is cached, and the zone and the maximum are logged (not the centre: Sentry attaches console lines to later error reports)', async () => {
+  await check('a saved location: one Nominatim request (no time limit of our own), the zone from our map, the height from the stored map: the HIGHEST of the 25 points is stored once, the zone is cached, and the zone and the maximum are logged (not the centre: Sentry attaches console lines to later error reports)', async () => {
     resetWorld();
     userRow(7, 'Harish, Israel');
     const out = await logged(() => place.saveUserPlace(7, 'Harish, Israel'));
-    assertSame(shape(), ['nominatim.openstreetmap.org 3000/0'], 'requests');
+    assertSame(shape(), ['nominatim.openstreetmap.org'], 'requests');
     assertSame(heightReads, [25], 'one read of the 25 points');
     assertSame(out.value, { latitude: 32.46182, longitude: 35.04555, elevationM: 290, timeZone: 'Asia/Jerusalem', heightSource: 'copernicus', heightRetry: false }, 'the result: the highest of the 25 points');
     assertSame(writes.map(w => w.data), [{ latitude: 32.46182, longitude: 35.04555, elevationM: 290 }], 'one write of the coordinates and the maximum');
@@ -928,7 +928,7 @@ async function runChecks(): Promise<void> {
     answers.nominatim = () => json([]);
     const lost = await logged(() => place.saveUserPlace(7, 'Atlantis'));
     assert(lost.value === null && nWrites() === 0 && heightReads.length === 0, 'nothing written, no height read');
-    assertSame(shape(), ['nominatim.openstreetmap.org 3000/0'], 'only the place lookup was asked: no fetch for a height');
+    assertSame(shape(), ['nominatim.openstreetmap.org'], 'only the place lookup was asked: no fetch for a height');
     assert(lost.lines.some(l => l.startsWith('[zmanim]') && l.includes('user 7')), `logged: ${show(lost.lines)}`);
   });
 
@@ -1096,7 +1096,7 @@ async function runChecks(): Promise<void> {
     answers.nominatim = () => NEW_YORK_HIT({ ele: '10', wikidata: 'Q60', population: '8804190' });
     abroadAnswer = () => ({ metres: 10, source: 'osm', failed: false });
     const out = await logged(() => place.saveUserPlace(7, 'New York'));
-    assertSame(shape(), ['nominatim.openstreetmap.org 3000/0'], 'one place lookup, as in Israel');
+    assertSame(shape(), ['nominatim.openstreetmap.org'], 'one place lookup, as in Israel');
     assert(new URL(requests[0].url).searchParams.get('extratags') === '1', `the lookup asks for the tags: ${requests[0].url}`);
     assertSame(abroadCalls, [{ found: { latitude: 40.7127281, longitude: -74.0060152, ele: '10', wikidata: 'Q60' }, userId: 7 }], 'the rule got the town\'s point and its two tags');
     assert(heightReads.length === 0, 'Israel\'s map is not read abroad');
@@ -1187,6 +1187,30 @@ async function runChecks(): Promise<void> {
     userRow(63, 'Harish, Israel');
     await place.saveUserPlace(63, 'Harish, Israel');
     assert(nRequests() === 3 && fillWaits.length === 1, `the Settings save waited: ${show(fillWaits)}`);
+  });
+
+  await check('a fill whose place lookup is retried keeps the pace: its retries wait at least 1.1 s, and the next fill starts at least 1.1 s after its last request, not after its first', async () => {
+    resetWorld();
+    const { __useRetryForTests } = require('../src/utils/fetch-retry') as { __useRetryForTests: (seam: Row | null) => void }; // eslint-disable-line @typescript-eslint/no-require-imports
+    const retryWaits: number[] = [];
+    // Each retry's wait really passes 30 ms here, so a pace counted from the fill's start would ask for less than one from its end.
+    __useRetryForTests({ random: () => 0, sleep: async (ms: number) => { retryWaits.push(ms); await new Promise(resolve => setTimeout(resolve, 30)); } });
+    let lookups = 0;
+    const harish = answers.nominatim;
+    answers.nominatim = () => (++lookups <= 3 ? json({}, 503) : harish());
+    try {
+      await logged(async () => {
+        void place.ensureUserCoordinates({ ...userRow(68, 'Harish, Israel') }, { background: true });
+        void place.ensureUserCoordinates({ ...userRow(69, 'Harish, Israel') }, { background: true });
+        await backgroundDone(68, 'Harish, Israel');
+        await backgroundDone(69, 'Harish, Israel');
+      });
+    } finally {
+      __useRetryForTests(null);
+    }
+    assert(nRequests() === 5 && users.get(68)!.latitude !== null && users.get(69)!.latitude !== null, `both saved: ${nRequests()} requests`);
+    assert(retryWaits.length === 3 && retryWaits.every(ms => ms >= 1100), `the retries' waits: ${show(retryWaits)}`);
+    assert(fillWaits.length === 1 && fillWaits[0] > 1050 && fillWaits[0] <= 1100, `the next fill's wait: ${show(fillWaits)}`);
   });
 
   await check('a save from Settings (savePlaceNow) is a fill of its own: not queued, joined by a read meanwhile (one lookup), and its outcome remembered (a clean "no height" is not looked up again)', async () => {

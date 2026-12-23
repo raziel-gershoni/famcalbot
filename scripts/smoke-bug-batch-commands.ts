@@ -381,7 +381,7 @@ Object.assign(stubs, {
     }),
   },
   [`${SRC}/services/calendar-read/digest.ts`]: (real: Record<string, unknown>) => fakeOver(real, { readDigestDay: async () => [] }),
-  [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => personZone, resolveLocation: async () => null, LOOKUP_TIMEOUT_MS: 3000, TIMEZONE_CACHE_TTL: 86_400 },
+  [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => personZone, resolveLocation: async () => null, TIMEZONE_CACHE_TTL: 86_400 },
   [`${SRC}/services/native-reminders/open-reminders.ts`]: { addDigestReminders: async (_u: unknown, events: unknown[]) => ({ events, moreCount: 0 }) },
   [`${SRC}/services/week-lookahead.ts`]: { getWeekLookahead: async () => ({ events: [] }), formatTomorrowLookahead: () => '' },
   [`${SRC}/services/claude.ts`]: {

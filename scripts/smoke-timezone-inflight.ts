@@ -96,9 +96,6 @@ const fakeGeocoding = {
         fail: (message = 'geocoding is down') => reject(new Error(message)),
       });
     }),
-  fetchWithTimeout: async () => {
-    throw new Error('the lookup asked the network');
-  },
 };
 
 /** Google Calendar's timezone lookup (getUserCalendarTimezone): the calls it got, and what it answers (null: it found none). */
@@ -125,6 +122,7 @@ function installStubs() {
   };
   stub('src/utils/redis.ts', { redis: fakeRedis });
   stub('src/services/weather/geocoding.ts', fakeGeocoding);
+  globalThis.fetch = (async () => { throw new Error('the lookup asked the network'); }) as typeof fetch;
   stub('src/services/calendar.ts', {
     getUserCalendarTimezone: async (token: string) => {
       googleZoneCalls.push(token);
@@ -310,14 +308,10 @@ async function main() {
     captures.length = 0;
     consoleLines.length = 0;
     const SECRET = 'Springfield, Secret Street 5';
-    // A location whose geocoding fails twice (the retry waits 2 s), then no source at all.
-    // geocodeLocation's own error names the place ("Could not geocode location: <place>"), plain here and URL-encoded in the second.
+    // A location whose geocoding fails with an error that names the place, plain and URL-encoded, then no source at all.
     const failing = resolveUserTimezone({ id: 31, location: SECRET });
     await flush();
-    geocodeFor(SECRET).fail(`Could not geocode location: ${SECRET}`);
-    await new Promise((resolve) => setTimeout(resolve, 2100));
-    assert(geocodes.length === 2, `${geocodes.length} geocode calls`);
-    geocodes[1].fail(`fetch failed for q=${encodeURIComponent(SECRET)}`);
+    geocodeFor(SECRET).fail(`Could not geocode location: ${SECRET} (fetch failed for q=${encodeURIComponent(SECRET)})`);
     const none = resolveUserTimezone({ id: 32 });
     const zones = [await failing, await none];
     assert(zones.every((z) => z === 'UTC' || typeof z === 'string'), `zones ${show(zones)}`);
@@ -335,32 +329,23 @@ async function main() {
     assert(!consoleLines.some((l) => l.includes('Secret Street') || l.includes('Springfield') || l.includes(encodeURIComponent(SECRET))), 'the location reached the console');
   });
 
-  await check('a place lookup that fails is logged each time (a console line and a warning with the user id, the step and the attempt; the place cut out of the error), after the one retry waits about 2 s; a lookup that fails and then answers returns the answer and caches it', async () => {
+  await check('a place lookup that fails is logged (a console line and a warning with the user id and the step; the place cut out of the error) and not asked again here, with no wait: the place search has the one retry loop. The default answers', async () => {
     seed();
     captures.length = 0;
     consoleLines.length = 0;
     const PLACE = 'Atlantis';
-    const started = Date.now();
     const lookup = resolveUserTimezone({ id: 61, location: PLACE });
     await flush();
     geocodeFor(PLACE).fail(`Could not geocode location: ${PLACE}`);
-    await flush();
-    const mine = () => captures.filter((c) => (c.extra as Row | undefined)?.step === 'geocode');
-    const geocodeCalls = (): number => geocodes.length; // read afresh: an assert on `.length` narrows it for the checks after it
-    assert(mine().length === 1 && geocodeCalls() === 1, `after the first failure: ${mine().length} logged, ${geocodeCalls()} geocode calls (the retry waits)`);
-    // The retry's wait is the file's own: about 2 s.
-    for (let i = 0; i < 60 && geocodeCalls() < 2; i++) await new Promise((resolve) => setTimeout(resolve, 50));
-    const waited = Date.now() - started;
-    assert(geocodeCalls() === 2 && waited >= 1900 && waited < 3500, `${geocodeCalls()} geocode calls after ${waited} ms`);
-    geocodes[1].answer('Asia/Tokyo');
-    assert((await lookup) === 'Asia/Tokyo' && redisStore.get('tz:user:61') === 'Asia/Tokyo', `the retry's answer: cached ${show(redisStore.get('tz:user:61'))}`);
-    const first = mine()[0];
-    assert(mine().length === 1 && first.level === 'warning' && first.context === 'timezone-resolution' && (first.extra as Row).user_id === 61 && (first.extra as Row).attempt === 1, `captures ${show(captures.map((c) => [c.level, c.context, c.extra]))}`);
+    const answer = await Promise.race([lookup, new Promise<string>((resolve) => setTimeout(() => resolve('no answer in 1 s'), 1000))]);
+    assert(geocodes.length === 1 && answer !== 'no answer in 1 s' && redisStore.get('tz:user:61') === answer, `${geocodes.length} geocode calls, ${show(answer)}, cached ${show(redisStore.get('tz:user:61'))}`);
+    const mine = captures.filter((c) => (c.extra as Row | undefined)?.step === 'geocode');
+    const first = mine[0];
+    assert(mine.length === 1 && first.level === 'warning' && first.context === 'timezone-resolution' && (first.extra as Row).user_id === 61, `captures ${show(captures.map((c) => [c.level, c.context, c.extra]))}`);
     const logged: unknown = first.message; // captureError's first argument: the error itself
     assert(logged instanceof Error && logged.message.includes('Could not geocode location') && !logged.message.includes(PLACE) && !String(logged.stack).includes(PLACE), `the logged error: ${show(String(logged))}`);
-    assert(consoleLines.some((l) => l.includes('[timezone] user 61') && l.includes('attempt 1 of 2')), `console ${show(consoleLines)}`);
+    assert(consoleLines.some((l) => l.includes('[timezone] user 61') && l.includes('the place lookup failed')), `console ${show(consoleLines)}`);
     assert(!consoleLines.some((l) => l.includes(PLACE)), 'the place reached the console');
-    assert(!captures.some((c) => String(c.message).includes('using default')), 'the default-zone warning fired for a zone that was found');
   });
 
   await check('a zone the place lookup found is still the answer when caching it fails: returned at once, the failed write logged (warning, user id), no second lookup, no fall-through to the default; the next lookup caches it', async () => {
@@ -371,7 +356,7 @@ async function main() {
     const lookup = resolveUserTimezone({ id: 62, location: 'Reykjavik' });
     await flush();
     geocodeFor('Reykjavik').answer('Atlantic/Reykjavik');
-    // A lookup that retried (the old catch around the write) would wait 2 s for a second geocode call: the guard turns that into a failure.
+    // A lookup that asked for the place again would wait for a second geocode call: the guard turns that into a failure.
     let guard: ReturnType<typeof setTimeout> | undefined;
     const stuck = new Promise<string>((resolve) => { guard = setTimeout(() => resolve('no answer in 1 s'), 1000); });
     const zone = await Promise.race([lookup, stuck]);

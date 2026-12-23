@@ -286,12 +286,11 @@ const recorder = (): Row =>
 function installStubs() {
   stub('src/utils/prisma.ts', { prisma: fakePrisma, withRetry: (fn: () => unknown) => fn() });
   stub('src/utils/redis.ts', { redis: fakeRedis });
-  const noNetwork = async () => { throw new Error('the smoke reached for the network'); };
+  globalThis.fetch = (async () => { throw new Error('the smoke reached for the network'); }) as typeof fetch;
   stub('src/services/weather/geocoding.ts', {
     geocodeLocation: async () => ({ latitude: 32.0853, longitude: 34.7818, timezone: 'Asia/Jerusalem' }),
     getTimezone: async () => 'Asia/Jerusalem',
     getLocalizedLocationName: async (location: string) => location,
-    fetchWithTimeout: noNetwork,
     clearGeocodeCache: () => undefined,
   });
   stub('src/lib/error-capture.ts', {

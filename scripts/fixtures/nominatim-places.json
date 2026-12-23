@@ -1,0 +1,38 @@
+{
+  "_source": "Answers of nominatim.openstreetmap.org/search (format=json&limit=10) on 2026-12-23, trimmed to the fields the app reads. Data (c) OpenStreetMap contributors, ODbL 1.0 (http://osm.org/copyright). Read by scripts/smoke-place-search.ts.",
+  "Dnipro": [
+    {"lat":"51.9191343","lon":"30.8243039","class":"waterway","type":"river","addresstype":"river","place_rank":18},
+    {"lat":"51.5567163","lon":"30.6121981","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"49.6243131","lon":"31.6666824","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"51.1812985","lon":"30.5080315","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"48.4680221","lon":"35.0417711","class":"place","type":"city","addresstype":"city","place_rank":16}
+  ],
+  "Днепр": [
+    {"lat":"49.6243131","lon":"31.6666824","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"51.5438389","lon":"30.5726974","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"51.1812985","lon":"30.5080315","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"48.4680221","lon":"35.0417711","class":"place","type":"city","addresstype":"city","place_rank":16},
+    {"lat":"51.9191343","lon":"30.8243039","class":"waterway","type":"river","addresstype":"river","place_rank":18}
+  ],
+  "Дніпро": [
+    {"lat":"51.5567163","lon":"30.6121981","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"49.6243131","lon":"31.6666824","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"51.5438389","lon":"30.5726974","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"51.1812985","lon":"30.5080315","class":"waterway","type":"river","addresstype":"river","place_rank":19},
+    {"lat":"48.4680221","lon":"35.0417711","class":"place","type":"city","addresstype":"city","place_rank":16},
+    {"lat":"51.9191343","lon":"30.8243039","class":"waterway","type":"river","addresstype":"river","place_rank":18}
+  ],
+  "דניפרו": [
+    {"lat":"48.4680221","lon":"35.0417711","class":"place","type":"city","addresstype":"city","place_rank":16}
+  ],
+  "10 Downing Street, London": [
+    {"lat":"51.5034878","lon":"-0.1276965","class":"office","type":"government","addresstype":"office","place_rank":30}
+  ],
+  "Florentin, Tel Aviv": [
+    {"lat":"32.0575502","lon":"34.7692760","class":"place","type":"suburb","addresstype":"suburb","place_rank":19}
+  ],
+  "Haifa": [
+    {"lat":"32.8191218","lon":"34.9983856","class":"boundary","type":"administrative","addresstype":"city","place_rank":16},
+    {"lat":"32.6266598","lon":"34.9807274","class":"boundary","type":"administrative","addresstype":"state","place_rank":8}
+  ]
+}

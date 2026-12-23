@@ -132,7 +132,7 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
 const HARISH_BOX = ['32.4418', '32.4818', '35.0255', '35.0655'];
 let nominatim: () => Response = () => json([{ lat: '32.46182', lon: '35.04555', boundingbox: HARISH_BOX }]);
 
-async function fakeFetchWithTimeout(url: string): Promise<Response> {
+async function fakeFetch(url: string): Promise<Response> {
   requests.push(url);
   const parsed = new URL(url);
   if (parsed.host === 'nominatim.openstreetmap.org') return nominatim();
@@ -178,7 +178,6 @@ function installStubs(): void {
   });
   stub('src/services/calendar.ts', { getUserCalendarTimezone: async () => null });
   stub('src/services/weather/geocoding.ts', {
-    fetchWithTimeout: fakeFetchWithTimeout,
     geocodeLocation: async () => { throw new Error('the cached geocode path was used'); },
   });
   stub('src/services/zmanim/heights.ts', { highestHeight: () => { heightReads++; return 290; } });
@@ -218,6 +217,7 @@ const minute = (iso: string, deltaMinutes: number): Date => new Date(Date.parse(
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 installStubs();
+globalThis.fetch = fakeFetch as typeof fetch;
 const pause = require('../src/services/zmanim/pause') as Pause;
 const windows = require('../src/services/zmanim/pause-windows') as Windows;
 const hebcal = require('@hebcal/core') as Hebcal;

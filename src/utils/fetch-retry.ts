@@ -1,6 +1,7 @@
 /**
  * The one retry loop for calls to a third party FamCal has no policy of its own for: MET Norway's forecast, Copernicus's
- * dust files, every browser push service (web-push/send.ts), FCM included, WhatsApp's Cloud API
+ * dust files, Nominatim's place search (src/lib/place-search.ts), every browser push service (web-push/send.ts), FCM
+ * included, WhatsApp's Cloud API
  * (messaging/whatsapp-adapter.ts: sends, uploads, the typing indicator, media downloads) and Telegram's guest answer
  * (messaging/telegram-adapter.ts: answerGuestQuery). Spec
  * docs/superpowers/specs/2026-10-31-open-meteo-replacement-design.md, and 2026-11-05-web-push-design.md §3.4.
@@ -34,10 +35,14 @@ export interface RetryOptions {
   maxRetries?: number;
   /** A retry n (0, 1, 2 ...) waits random() * baseMs * 2^n ms at most. Default 500. */
   baseMs?: number;
+  /** No wait is shorter than this: the pace a provider's usage policy sets (Nominatim: one request a second). Default 0. */
+  minWaitMs?: number;
   /** A wait the server asks for (Retry-After) longer than this fails at once instead. Default 10 000. */
   maxAskedMs?: number;
   /** Prefix of the loop's console lines, e.g. '[weather-forecast]'. Default '[retry]'. */
   label?: string;
+  /** How the loop's console lines name a failure, for a request whose URL holds a person's data. Default: its message. */
+  describeError?: (error: unknown) => string;
   /** Whether a failure is worth another attempt, and how long the server asked to wait. Default: every failure, no ask. */
   retryable?: (error: unknown) => RetryVerdict;
   /** Before each wait: log, retire a reader whose file changed, forget a cache. Awaited; a throw ends the loop. */
@@ -80,7 +85,7 @@ function describe(error: unknown): string {
  * up (see RetryOptions).
  */
 export async function retryWithBackoff<T>(attempt: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
-  const { maxRetries = 3, baseMs = 500, maxAskedMs = 10_000, label = '[retry]', retryable = (): RetryVerdict => ({ retry: true }), onRetry, onGiveUp } = options;
+  const { maxRetries = 3, baseMs = 500, minWaitMs = 0, maxAskedMs = 10_000, label = '[retry]', describeError = describe, retryable = (): RetryVerdict => ({ retry: true }), onRetry, onGiveUp } = options;
   for (let retried = 0; ; retried++) {
     try {
       return await attempt();
@@ -98,8 +103,8 @@ export async function retryWithBackoff<T>(attempt: () => Promise<T>, options: Re
         onGiveUp?.(error, { retried, why });
         throw error;
       }
-      const waitMs = Math.max(asked ?? 0, Math.round(seam().random() * baseMs * 2 ** retried));
-      console.warn(`${label} ${describe(error)}; retry ${retried + 1} of ${maxRetries} in ${waitMs} ms`);
+      const waitMs = Math.max(asked ?? 0, minWaitMs, Math.round(seam().random() * baseMs * 2 ** retried));
+      console.warn(`${label} ${describeError(error)}; retry ${retried + 1} of ${maxRetries} in ${waitMs} ms`);
       await onRetry?.({ error, retry: retried + 1, maxRetries, waitMs });
       await seam().sleep(waitMs);
     }

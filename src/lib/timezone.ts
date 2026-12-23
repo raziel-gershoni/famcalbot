@@ -7,8 +7,9 @@ import { redis } from '@/src/utils/redis';
 import { TIMEZONE } from '../config/constants';
 import { REDIS_KEYS } from '../config/redis-keys';
 import { getUserCalendarTimezone } from '../services/calendar';
-import { fetchWithTimeout, geocodeLocation } from '../services/weather/geocoding';
+import { geocodeLocation } from '../services/weather/geocoding';
 import { captureError, captureInfo, captureWarning } from './error-capture';
+import { searchPlace } from './place-search';
 import { zoneForCoords } from './zone-for-coords';
 
 // A place's zone from its coordinates: one function, in a leaf module so geocoding.ts can use it without importing this
@@ -17,8 +18,6 @@ export { pickZone, zoneForCoords } from './zone-for-coords';
 
 /** How long a resolved zone stays in Redis (resolveUserTimezone, and a saved location's). */
 export const TIMEZONE_CACHE_TTL = 24 * 60 * 60; // 24 hours in seconds
-/** Nominatim's lookup of a place waits this long, with no retry (spec 2026-10-31 §7 leaves it as it is). */
-export const LOOKUP_TIMEOUT_MS = 3000;
 
 /** Nominatim's bounding box of a place: [south, north, west, east], in degrees. */
 export type BoundingBox = [number, number, number, number];
@@ -53,33 +52,27 @@ function readBoundingBox(raw: unknown): BoundingBox | null {
 }
 
 /**
- * A place looked up fresh: one Nominatim request for the place (its coordinates, bounding box and tags, 3 s, no retry), and
+ * A place looked up fresh: the one place search (searchPlace: its coordinates, bounding box and tags), and
  * its zone from our own map (zoneForCoords). Unlike geocodeLocation it neither reads nor fills the in-process geocode
  * cache. Null when Nominatim fails or does not find the place; the zone alone is null when the map has none, as the
  * coordinates are good without it. Every failure is logged (never with the place's name). Never throws.
  */
 export async function resolveLocation(location: string): Promise<ResolvedLocation | null> {
   try {
-    const searchUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(location)}&format=json&limit=1&extratags=1`;
-    const place = await fetchWithTimeout(searchUrl, { headers: { 'User-Agent': 'FamilyCalendarBot/1.0' } }, LOOKUP_TIMEOUT_MS, 0);
-    if (!place.ok) {
-      captureWarning(`Nominatim answered ${place.status}`, 'location-lookup', { service: 'timezone' });
-      return null;
-    }
-    const results = await place.json() as Array<{ lat: string; lon: string; boundingbox?: unknown; extratags?: unknown }>;
-    if (!Array.isArray(results) || results.length === 0) {
+    const place = await searchPlace(location);
+    if (!place) {
       console.info('[location-lookup] Nominatim found no such place');
       return null;
     }
-    const latitude = parseFloat(results[0].lat);
-    const longitude = parseFloat(results[0].lon);
+    const latitude = parseFloat(place.lat);
+    const longitude = parseFloat(place.lon);
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
       captureWarning('Nominatim sent coordinates that are not numbers', 'location-lookup', { service: 'timezone' });
       return null;
     }
 
     const timezone = zoneForCoords(latitude, longitude);
-    const { boundingbox, extratags } = results[0];
+    const { boundingbox, extratags } = place;
     return { latitude, longitude, boundingBox: readBoundingBox(boundingbox), timezone, ele: readTag(extratags, 'ele'), wikidata: readTag(extratags, 'wikidata') };
   } catch (error) {
     captureError(error, 'location-lookup', { service: 'timezone' }, 'warning');
@@ -169,8 +162,8 @@ export function resolveUserTimezoneById(id: number, location: string | null | un
 /**
  * How long a screen waits for the user's timezone (the calendar home's range answer, and
  * Settings, which shows the week start). A tz:user miss (once a day per user) asks
- * Nominatim, or Google's settings, with retries that take about 48 s when
- * those are slow. Past this the answer goes out in the fallback zone.
+ * Nominatim, or Google's settings, retried and with no time limit of our own. Past
+ * this the answer goes out in the fallback zone.
  */
 export const TZ_LOOKUP_MS = 2000;
 
@@ -213,27 +206,22 @@ async function lookUpUserTimezone(user: TimezoneUser): Promise<string> {
   const cached = await redis.get<string>(cacheKey);
   if (cached) return cached;
 
-  // 2. Try geocoding from location (with 1 retry). A failed lookup is logged and waited out once;
-  // a zone it found stands even when caching it fails (as in step 3), and a place that was
-  // found without a zone is not asked again.
+  // 2. Try geocoding from location. One call: the place search carries the one retry loop (place-search.ts). A failed
+  // lookup is logged, and a zone it found stands even when caching it fails (as in step 3).
   if (user.location) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let zone: string | null;
-      try {
-        zone = (await geocodeLocation(user.location)).timezone || null;
-      } catch (error) {
-        const retrying = attempt === 0;
-        const safe = withoutPlace(error, user.location);
-        console.warn(`[timezone] user ${user.id}: the place lookup failed (attempt ${attempt + 1} of 2; ${retrying ? 'retrying' : 'giving up'})`, safe);
-        captureError(safe, 'timezone-resolution', { user_id: user.id, service: 'timezone', step: 'geocode', attempt: attempt + 1 }, 'warning');
-        if (retrying) await new Promise(r => setTimeout(r, 2000));
-        continue;
-      }
-      if (!zone) break; // got result but no timezone, don't retry
+    let zone: string | null = null;
+    try {
+      zone = (await geocodeLocation(user.location)).timezone || null;
+    } catch (error) {
+      const safe = withoutPlace(error, user.location);
+      console.warn(`[timezone] user ${user.id}: the place lookup failed`, safe);
+      captureError(safe, 'timezone-resolution', { user_id: user.id, service: 'timezone', step: 'geocode' }, 'warning');
+    }
+    if (zone) {
       try {
         await redis.set(cacheKey, zone, { ex: TIMEZONE_CACHE_TTL });
       } catch (error) {
-        // The place answered: the zone stands, and the next lookup caches it. Retrying would ask Nominatim again and then fall through to the default.
+        // The place answered: the zone stands, and the next lookup caches it. Falling through would cache the default for a day over it.
         console.warn(`[timezone] user ${user.id}: caching the place's zone failed; used uncached`, error);
         captureError(error, 'timezone-resolution', { user_id: user.id, service: 'timezone', step: 'geocode-cache' }, 'warning');
       }

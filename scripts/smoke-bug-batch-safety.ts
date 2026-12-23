@@ -466,7 +466,7 @@ Object.assign(stubs, {
     },
     carryOutCopiesBeforeDelete: async (userId: number) => { carried.push(userId); deleteSteps.push(`carry ${userId}`); },
   }),
-  [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => 'Asia/Jerusalem', resolveLocation: async () => null, LOOKUP_TIMEOUT_MS: 3000, TIMEZONE_CACHE_TTL: 86_400 },
+  [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => 'Asia/Jerusalem', resolveLocation: async () => null, TIMEZONE_CACHE_TTL: 86_400 },
   [`${SRC}/services/zmanim/pause.ts`]: (real: Record<string, unknown>) => fakeOver(real, { isPaused: async () => false }),
   // The voice path
   [`${SRC}/services/native-reminders/support.ts`]: { getReminderSupport: async () => ({ supported: true }), canReceiveReminderPings: async () => false },

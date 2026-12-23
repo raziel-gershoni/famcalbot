@@ -190,9 +190,9 @@ function installStubs(): void {
   stub('src/services/reminder-cache.ts', { getEarlyAdoptionMode: async () => false });
   stub('src/services/calendar.ts', { getUserCalendarTimezone: async () => null });
   stub('src/services/weather/geocoding.ts', {
-    fetchWithTimeout: async () => { throw new Error('a lookup was attempted'); },
     geocodeLocation: async () => { throw new Error('the geocode path was used'); },
   });
+  globalThis.fetch = (async () => { throw new Error('the smoke reached the network'); }) as typeof fetch;
 }
 
 function reset(): void {

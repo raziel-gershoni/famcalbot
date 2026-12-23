@@ -131,6 +131,24 @@ async function main(): Promise<void> {
     assert(show(waits) === show([10_000]), `an ask of exactly the cap is waited: ${show(waits)}`);
   });
 
+  await check('the loop: minWaitMs is a floor under each wait (a provider\'s pace), never over a longer ask; describeError words the console line, so a message that holds a person\'s data is not in it', async () => {
+    reset();
+    let calls = 0;
+    const lines: string[] = [];
+    const { warn } = console;
+    console.warn = (...args: unknown[]) => void lines.push(args.join(' '));
+    try {
+      await retry.retryWithBackoff(async () => {
+        if (++calls < 4) throw new Error('fetch failed for q=Secretville');
+        return 'done';
+      }, { minWaitMs: 700, describeError: () => 'no answer', retryable: () => ({ retry: true, askedMs: calls === 2 ? 2000 : undefined }) });
+    } finally {
+      console.warn = warn;
+    }
+    assert(show(waits) === show([700, 2000, 1000]), `waits ${show(waits)}`); // the backoffs are 250, 500, 1000
+    assert(lines.length === 3 && lines.every(l => l.includes('no answer') && !l.includes('Secretville')), `the lines ${show(lines)}`);
+  });
+
   await check('the real wait: with no seam the loop sleeps for real (a few ms here) and still ends', async () => {
     reset();
     retry.__useRetryForTests(null);

@@ -3,7 +3,7 @@
 // settings save wrote the new location but left the old zone cached under tz:user:{id} for up
 // to 24 h, so the summaries, reminders and voice kept the old city's clock that long. A save
 // that changes the location now looks the place up after the response: one Nominatim request
-// (3 s, no retry), the zone from our own map (zoneForCoords, geo-tz) and, for a place in Israel
+// (the app's one place search, src/lib/place-search.ts), the zone from our own map (zoneForCoords, geo-tz) and, for a place in Israel
 // only, the highest ground from the stored height map (zmanim), no geocode cache and no Asia/Jerusalem fallback. Only a lookup that finds a valid
 // zone replaces the cached one, and only while the stored location is still the one it looked
 // up: two quick saves each schedule a lookup, and the older one can land last. The same save
@@ -17,8 +17,8 @@
 // The route, resolveTimezoneForLocation and REDIS_KEYS run for real. Faked: auth (a
 // Telegram user), the user row (written through updateUserById, its location read back
 // through prisma.user.findUnique), the reminder cache, Telegram, error capture, Redis (in
-// memory), the geocoding module (its fetchWithTimeout records every request, can hold a
-// Nominatim answer back, and answers from the scenario), the stored height map (records the
+// memory), fetch (it records every request, can hold a Nominatim answer back, and answers
+// from the scenario) and the retries' waits, the geocoding module, the stored height map (records the
 // points it is asked), the Google calendar service, and
 // Next's after() (queued, then run by the test, since it needs a live request scope). No
 // network, no DB.
@@ -101,8 +101,8 @@ const fakeRedis = {
   del: async (key: string) => (redisStore.delete(key) ? 1 : 0),
 };
 
-/** Every request the lookup made, with the timeout and retry count it passed. */
-type LookupRequest = { url: string; options: unknown; timeoutMs: unknown; maxRetries: unknown };
+/** Every request the lookup made. */
+type LookupRequest = { url: string; options: RequestInit | undefined };
 const requests: LookupRequest[] = [];
 /** How each host answers a request in the current scenario: a Response, or a thrown error. */
 let answers: { nominatim: (url: URL) => Response } = {
@@ -121,8 +121,8 @@ function hold(query: string): () => void {
   held.set(query, new Promise<void>(resolve => { release = resolve; }));
   return () => release();
 }
-async function fakeFetchWithTimeout(url: string, options?: unknown, timeoutMs?: unknown, maxRetries?: unknown): Promise<Response> {
-  requests.push({ url, options, timeoutMs, maxRetries });
+async function fakeFetch(url: string, options?: RequestInit): Promise<Response> {
+  requests.push({ url, options });
   const parsed = new URL(url);
   if (parsed.host === 'nominatim.openstreetmap.org') {
     await held.get(parsed.searchParams.get('q') ?? '');
@@ -245,7 +245,6 @@ function installStubs() {
     },
   });
   stub('src/services/weather/geocoding.ts', {
-    fetchWithTimeout: fakeFetchWithTimeout,
     geocodeLocation: async (location: string) => {
       cachedPathCalls.push(`geocodeLocation(${location})`);
       throw new Error('the cached geocode path was used');
@@ -295,6 +294,9 @@ function seed() {
 
 async function main() {
   installStubs();
+  globalThis.fetch = fakeFetch as typeof fetch;
+  // The retries' waits are asked for, not slept
+  (nodeRequire(path.join(ROOT, 'src/utils/fetch-retry.ts')) as { __useRetryForTests: (seam: Row) => void }).__useRetryForTests({ sleep: async () => {} });
   const { NextRequest } = nodeRequire('next/server');
   const { POST } = (await import(path.join(ROOT, 'app/api/settings/route.ts'))) as {
     POST: (req: unknown) => Promise<Response>;
@@ -315,12 +317,12 @@ async function main() {
     }
   };
 
-  /** Each request, as "host timeout/retries". */
-  const shape = () => requests.map(r => `${new URL(r.url).host} ${String(r.timeoutMs)}/${String(r.maxRetries)}`);
+  /** Each request's host, and whether it carries a time limit of ours (there is none: CLAUDE.md). */
+  const shape = () => requests.map(r => `${new URL(r.url).host}${r.options?.signal ? ' with a time limit' : ''}`);
   /** Function reads: TypeScript would otherwise keep a length narrowed by an earlier assert across seed(). */
   const nHeightReads = () => heightReads.length;
-  /** The requests a full lookup makes: the place (3 s, no retry); the zone and the height are local. */
-  const FULL_LOOKUP = ['nominatim.openstreetmap.org 3000/0'];
+  /** The requests a full lookup makes: the place; the zone and the height are local. */
+  const FULL_LOOKUP = ['nominatim.openstreetmap.org'];
 
   await check('(a) a new location: the save answers at once, then tz:user:{id} becomes the new zone for 24 h', async () => {
     seed();
@@ -375,15 +377,15 @@ async function main() {
     gate.__resetDueGateForTests();
   });
 
-  await check('(a) the lookup: one Nominatim request (3 s, no retry), no zone request, no height request, no geocode cache', async () => {
+  await check('(a) the lookup: one Nominatim request (no time limit of our own), no zone request, no height request, no geocode cache', async () => {
     seed();
     await save({ location: 'New York' });
     await drainAfter();
     assert(show(shape()) === show(FULL_LOOKUP), `requests ${show(shape())}`);
     const search = new URL(requests[0].url);
-    assert(search.pathname === '/search' && search.searchParams.get('q') === 'New York' && search.searchParams.get('format') === 'json' && search.searchParams.get('limit') === '1', `Nominatim url ${requests[0].url}`);
-    const headers = (requests[0].options as { headers?: Record<string, string> } | undefined)?.headers;
-    assert(headers?.['User-Agent'] === 'FamilyCalendarBot/1.0', `Nominatim headers ${show(headers)}`);
+    assert(search.pathname === '/search' && search.searchParams.get('q') === 'New York' && search.searchParams.get('format') === 'json' && search.searchParams.get('limit') === '10' && search.searchParams.get('extratags') === '1', `Nominatim url ${requests[0].url}`);
+    const headers = requests[0].options?.headers as Record<string, string> | undefined;
+    assert(headers?.['User-Agent'] === 'ZeHayom/1.0 (+https://zehayom.app)', `Nominatim headers ${show(headers)}`);
     assert(cachedPathCalls.length === 0, `cached path used: ${show(cachedPathCalls)}`);
   });
 
@@ -402,7 +404,7 @@ async function main() {
     answers.nominatim = () => json([]);
     await save({ location: 'Atlantis' });
     await drainAfter();
-    assert(show(shape()) === show(['nominatim.openstreetmap.org 3000/0']), `requests ${show(shape())}`);
+    assert(show(shape()) === show(['nominatim.openstreetmap.org']), `requests ${show(shape())}`);
     assert(redisStore.get(TZ_KEY) === OLD_ZONE && redisSets.length === 0, `zone ${show(redisStore.get(TZ_KEY))}, sets ${show(redisSets)}`);
   });
 
@@ -773,7 +775,7 @@ async function main() {
     assert(lines.length >= 7, `the lines: ${show(lines)}`);
     assert(!/Ariel|Secretville|32\.1|35\.17/i.test(all) && !all.includes(encodeURIComponent(PLACE)), `a console line names the place or its coordinates: ${all}`);
     assert(lines.some(l => l.startsWith('[geocode] fresh') && l.includes('Asia/Jerusalem')) && lines.some(l => l.startsWith('[geocode] cached') && l.includes('Asia/Jerusalem')), `no fresh and cached lines with the zone: ${show(lines)}`);
-    assert(lines.some(l => l.includes('Nominatim API error: 503')) && lines.some(l => l.includes('Location not found')) && lines.some(l => l.includes('fetch failed')), `the failures do not say why: ${show(lines)}`);
+    assert(lines.some(l => l.includes('HTTP 503')) && lines.some(l => l.includes('Location not found')) && lines.some(l => l.includes('The place search failed (TypeError)')), `the failures do not say why: ${show(lines)}`);
   });
 
   await check('(w) zoneForCoords never trusts or leaks its input: NaN, Infinity and out-of-range coordinates answer null with one fixed warning that holds no coordinate; a throw from the map is reported by its name only, never its message (which can hold the coordinate)', () => {
