@@ -65,7 +65,7 @@ function refusal(status: number, description: string, retryAfter?: number): Erro
 }
 
 function user(id: number, opts: Partial<RolloutUser> & { createdAt?: Date } = {}): RolloutUser & { createdAt: Date } {
-  return { id, telegramId: BigInt(1000 + id), language: 'he', pauseOnShabbat: false, createdAt: new Date(START.getTime() - 86_400_000), ...opts };
+  return { id, telegramId: BigInt(1000 + id), language: 'he', pauseOnShabbat: false, googleRefreshToken: '', createdAt: new Date(START.getTime() - 86_400_000), ...opts };
 }
 
 /** One world: Redis in memory (its JSON values as Upstash returns them), the users, and every outside call recorded. */

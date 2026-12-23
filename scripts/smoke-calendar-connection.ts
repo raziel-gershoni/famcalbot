@@ -262,6 +262,9 @@ let googleEditorAnswer: Row = { calendars: [] };
 /** The select-calendars page's live Google list (calendar.ts listUserCalendars is faked), or the error it throws. */
 let googleListed: Row[] = [];
 let googleListError: Error | null = null;
+/** The tokens Google's calendar settings were asked with, and the zone they answer (calendar.ts getUserCalendarTimezone is faked; null: none). */
+const googleZoneReads: string[] = [];
+let googleZone: string | null = null;
 /** The summary's day reads (calendar-read/digest.ts readDigestDay is faked): who, and which calendar ids. */
 const summaryReads: { userId: number; ids: string[] }[] = [];
 
@@ -341,6 +344,7 @@ function installStubs() {
       if (googleListError) throw googleListError;
       return googleListed;
     },
+    getUserCalendarTimezone: async (token: string) => { googleZoneReads.push(token); return googleZone; },
   });
   // The summary's read stops at the read: the smoke checks who is read, with which ids.
   stub('src/services/calendar-read/digest.ts', {
@@ -395,6 +399,8 @@ function seed() {
   captured.length = 0;
   googleEditorAnswer = { calendars: [] };
   googleListError = null;
+  googleZoneReads.length = 0;
+  googleZone = null;
   DB.user = [
     baseUser({ id: 1, name: 'Nava', telegramId: BigInt(5550001), pairingId: 'pair-12' }),
     baseUser({ id: 2, name: 'Pele', telegramId: BigInt(5550002), pairingId: 'pair-12' }),
@@ -964,31 +970,34 @@ async function main() {
     assert(omri.length === 1 && String(omri[0].options?.replyMarkup?.inline_keyboard?.[0]?.[0]?.web_app?.url).includes('/settings'), show(omri));
   });
 
-  await check('G4b pause: the setup nudge is not sent in Shabbat (and not marked sent), the next run sends it; with the switch off it is sent in Shabbat', async () => {
-    const RealDate = Date;
-    let fakeNow = 0;
-    class FakeDate extends RealDate {
-      constructor(...args: unknown[]) {
-        if (args.length === 0) super(fakeNow);
-        else super(...(args as [number]));
-      }
-      static now() { return fakeNow; }
+  // The nudges' run at a set instant, and the pause's lines of it
+  const RealDate = Date;
+  let fakeNow = 0;
+  class FakeDate extends RealDate {
+    constructor(...args: unknown[]) {
+      if (args.length === 0) super(fakeNow);
+      else super(...(args as [number]));
     }
+    static now() { return fakeNow; }
+  }
+  const nudgesAt = async (isoUtc: string): Promise<string[]> => {
     const log = console.log;
     const pauseLines: string[] = [];
+    fakeNow = RealDate.parse(isoUtc);
+    globalThis.Date = FakeDate as unknown as DateConstructor;
+    console.log = (...args: unknown[]) => { const line = args.map(String).join(' '); if (line.startsWith('[pause]')) pauseLines.push(line); };
+    try {
+      const { handleSetupReminders } = await load('src/cron/handlers.ts');
+      await handleSetupReminders();
+    } finally {
+      globalThis.Date = RealDate;
+      console.log = log;
+    }
+    return pauseLines;
+  };
+
+  await check('G4b pause: the setup nudge is not sent in Shabbat (and not marked sent), the next run sends it; with the switch off it is sent in Shabbat', async () => {
     const omriSends = () => sent.filter(s => String(s.chatId) === '5550005');
-    const run = async (isoUtc: string) => {
-      fakeNow = RealDate.parse(isoUtc);
-      globalThis.Date = FakeDate as unknown as DateConstructor;
-      console.log = (...args: unknown[]) => { const line = args.map(String).join(' '); if (line.startsWith('[pause]')) pauseLines.push(line); };
-      try {
-        const { handleSetupReminders } = await load('src/cron/handlers.ts');
-        await handleSetupReminders();
-      } finally {
-        globalThis.Date = RealDate;
-        console.log = log;
-      }
-    };
     const setUp = (over: Row) => {
       seed();
       for (const id of [1, 2, 3, 4, 6]) Object.assign(userRow(id), { location: 'Tel Aviv', createdAt: new RealDate(RealDate.parse('2026-01-01T00:00:00Z')) });
@@ -996,16 +1005,54 @@ async function main() {
     };
     // Saturday 17 October 2026, 10:00 in Israel (07:00 UTC): Shabbat. Omri has no place: Jerusalem's Shabbat stands in.
     setUp({});
-    await run('2026-10-17T07:00:00Z');
+    const pauseLines = await nudgesAt('2026-10-17T07:00:00Z');
     assert(omriSends().length === 0 && ![...redisStore.keys()].some(k => k.startsWith('setup:reminder:5:')), `sent in Shabbat: ${show(omriSends())} ${[...redisStore.keys()]}`);
     assert(pauseLines.join('|') === '[pause] skipped location setup nudge for 5', `logged: ${pauseLines.join('|') || '(nothing)'}`);
     // Sunday 10:00: the same attempt is still the one due, and it goes out
-    await run('2026-10-18T07:00:00Z');
+    await nudgesAt('2026-10-18T07:00:00Z');
     assert(omriSends().length === 1 && redisStore.has('setup:reminder:5:location:0'), `after Shabbat: ${show(omriSends())}`);
     // The switch off: sent on Saturday
     setUp({ pauseOnShabbat: false });
-    await run('2026-10-17T07:00:00Z');
+    await nudgesAt('2026-10-17T07:00:00Z');
     assert(omriSends().length === 1, `switch off: ${show(omriSends())}`);
+  });
+
+  await check('G4c the pause of a setup nudge is asked in the person\'s own zone (cleanup batch spec §12): with Google connected, no saved place and a cold zone cache, the choose-calendars and the location nudges are held by New York\'s Shabbat and not Israel\'s, both ways round, from the token the pass loaded (no read of the row more); Google is not asked for a person whose switch is off', async () => {
+    // Tami (token, none chosen, signed up long ago) is due the choose-calendars nudge; Gil (token, calendars chosen, a new account) the location one
+    const setUp = (iso: string, over: Row = {}) => {
+      seed();
+      (globalThis as Row).__pauseCache?.clear();
+      const now = RealDate.parse(iso);
+      for (const id of [1, 2, 4, 5]) Object.assign(userRow(id), { location: 'Tel Aviv', createdAt: new RealDate(now - 400 * DAY) });
+      const abroad = { location: '', latitude: null, longitude: null, elevationM: null, pauseOnShabbat: true, zmanimCommunity: 'sephardi', ...over };
+      Object.assign(userRow(6), { ...abroad, createdAt: new RealDate(now - 400 * DAY), googleNudgeStartedAt: new RealDate(now - 4 * DAY) });
+      Object.assign(userRow(3), { ...abroad, createdAt: new RealDate(now - 6 * DAY) });
+      googleZone = 'America/New_York';
+    };
+    const nudged = () => sent.map(s => String(s.chatId)).filter(id => id === '5550006' || id === '5550003').sort().join();
+    // Saturday 16:00 in New York: Shabbat there, over in Israel
+    const users = fakePrisma.user as Row;
+    const realFindUnique = users.findUnique;
+    let rowReads = 0;
+    users.findUnique = async (a: Row) => { rowReads++; return realFindUnique(a); };
+    try {
+      setUp('2026-10-17T20:00:00Z');
+      const lines = await nudgesAt('2026-10-17T20:00:00Z');
+      assert(nudged() === '', `sent in New York's Shabbat (Israel's was over): ${nudged()}`);
+      eq(lines, ['[pause] skipped calendars setup nudge for 6', '[pause] skipped location setup nudge for 3'], 'logged');
+      eq(googleZoneReads, ['google-rt-a', 'google-rt-a'], 'the tokens Google was asked with');
+      assert(rowReads === 0, `${rowReads} more reads of a row`);
+    } finally {
+      users.findUnique = realFindUnique;
+    }
+    // Friday noon in New York: Shabbat in Israel only
+    setUp('2026-10-16T16:00:00Z');
+    const friday = await nudgesAt('2026-10-16T16:00:00Z');
+    assert(nudged() === '5550003,5550006' && friday.length === 0, `held by Israel's Shabbat: sent ${nudged() || '(nothing)'}, ${friday.join('|')}`);
+    // The switch off: sent, and Google is not asked
+    setUp('2026-10-17T20:00:00Z', { pauseOnShabbat: false });
+    await nudgesAt('2026-10-17T20:00:00Z');
+    assert(nudged() === '5550003,5550006' && googleZoneReads.length === 0, `switch off: sent ${nudged() || '(nothing)'}, Google asked ${googleZoneReads.length} times`);
   });
 
   await check('G5 the bot\'s command nudge never asks a Google user to connect or choose calendars; a missing location still nudges', async () => {

@@ -76,8 +76,8 @@ function realDeps(): RolloutDeps {
         where: { telegramId: { not: null }, createdAt: { lt: at }, suspendedAt: null, id: { notIn: exclude, gt: afterId } },
         orderBy: { id: 'asc' },
         take,
-        // The Shabbat and Yom Tov pause (isPaused): the switch, and the place and community its windows are counted at
-        select: { id: true, telegramId: true, language: true, location: true, pauseOnShabbat: true, zmanimCommunity: true, latitude: true, longitude: true, elevationM: true },
+        // The Shabbat and Yom Tov pause (isPaused): the switch, the place and community its windows are counted at, and with no place the Google token (the zone)
+        select: { id: true, telegramId: true, language: true, location: true, pauseOnShabbat: true, zmanimCommunity: true, latitude: true, longitude: true, elevationM: true, googleRefreshToken: true },
       });
     },
     setMenuButton: async (params) => (await import('../telegram/bot')).getBot().setChatMenuButton(params),

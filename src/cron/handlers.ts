@@ -516,8 +516,8 @@ export async function handleSetupReminders(): Promise<CronResult> {
     type: ReminderResult['type'], attempt: number, ttlSeconds: number
   ): Promise<void> {
     // Shabbat and Yom Tov (the pause): no nudge now, and none marked sent, so the next run sends the attempt that is
-    // still due. The stored Google token is ciphertext here; the pause is not given it (a zone from the place only).
-    if (await isPaused({ ...user, googleRefreshToken: undefined }, new Date(), `${type} setup nudge`)) return;
+    // still due.
+    if (await isPaused(user, new Date(), `${type} setup nudge`)) return;
     const message = `${title}\n\n${body}`;
 
     // Telegram only: the loops leave a WhatsApp-only account out before they get here, and one that still did would
@@ -535,8 +535,8 @@ export async function handleSetupReminders(): Promise<CronResult> {
 
   const userSelect = {
     id: true, telegramId: true, language: true, name: true,
-    // The pause (isPaused): the switch, and the place and community its windows are counted at
-    location: true, pauseOnShabbat: true, zmanimCommunity: true, latitude: true, longitude: true, elevationM: true,
+    // The pause (isPaused): the switch, the place and community its windows are counted at, and with no place the Google token (the zone)
+    location: true, pauseOnShabbat: true, zmanimCommunity: true, latitude: true, longitude: true, elevationM: true, googleRefreshToken: true,
   } as const;
   const dateSelect = { ...userSelect, createdAt: true, reminderStartAt: true } as const;
 
@@ -561,7 +561,7 @@ export async function handleSetupReminders(): Promise<CronResult> {
   // 1. The Google tracks, at any account age: a token with no chosen calendars (choose
   // calendars), or a legacy Google user with no token while calendars are stored (reconnect;
   // a FamCal user's stale choices with no token are none, liveGoogleChoices). Their days count
-  // from the day this run first sees the state. The token is read only for being set.
+  // from the day this run first sees the state. The track reads the token only for being set.
   // Like the summary and reminder runs, skip a user who blocked the bot: a failed send records
   // no attempt, so it would be tried (and fail) again every day.
   const googleTrackUsers = await prisma.user.findMany({
@@ -570,7 +570,7 @@ export async function handleSetupReminders(): Promise<CronResult> {
       unreachableSince: null,
       AND: [hasMessagingPlatform, { OR: tracks.GOOGLE_NUDGE_WHERE }],
     },
-    select: { ...userSelect, googleRefreshToken: true, calendarSource: true, calendarAssignments: true, googleNudgeStartedAt: true },
+    select: { ...userSelect, calendarSource: true, calendarAssignments: true, googleNudgeStartedAt: true },
   });
 
   for (const user of googleTrackUsers) {

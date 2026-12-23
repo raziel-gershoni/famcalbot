@@ -553,8 +553,9 @@ async function expireTrialSubscription(userId: number): Promise<Subscription> {
         where: { id: userId },
         select: {
           telegramId: true, whatsappPhone: true, whatsappBsuid: true, language: true,
-          // The Shabbat and Yom Tov pause (isPaused): the switch, and the place and community its windows are counted at
-          location: true, pauseOnShabbat: true, zmanimCommunity: true, latitude: true, longitude: true, elevationM: true,
+          // The Shabbat and Yom Tov pause (isPaused): the switch, the place and community its windows are counted at, and
+          // with no place the Google token (the zone)
+          location: true, pauseOnShabbat: true, zmanimCommunity: true, latitude: true, longitude: true, elevationM: true, googleRefreshToken: true,
           // The browsers with notifications on, counted in the same statement (canReachByPush)
           ...PUSH_DEVICE_COUNT,
         },
@@ -570,7 +571,7 @@ async function expireTrialSubscription(userId: number): Promise<Subscription> {
           await sendTrialExpiredNotification(Number(user.telegramId), user.language || 'en');
         }
       } else if (canReachByPush({ ...user, pushDeviceCount: pushDeviceCountOf(user) })) {
-        if (!(await isPaused({ ...user, id: userId }, new Date(), 'trial-expired notice'))) await sendTrialEndedPush(userId, user);
+        if (!(await isPaused({ ...user, id: userId }, new Date(), 'trial-expired notice'))) await sendTrialEndedPush({ ...user, id: userId });
       } else {
         console.log(`[trial-expired notice] skipped user ${userId}: no Telegram and no device with notifications on`);
       }
@@ -592,18 +593,18 @@ async function expireTrialSubscription(userId: number): Promise<Subscription> {
  * is logged and not sent again: the trial is EXPIRED already, so no later check sends it (as with a failed Telegram send).
  * The caller has asked the pause. sendWebPush never throws and logs its own "[push] user <id>: plan-ended sent to N of M".
  */
-async function sendTrialEndedPush(userId: number, user: Omit<PauseUser, 'id'> & { language: string | null }): Promise<void> {
+async function sendTrialEndedPush(user: PauseUser & { language: string | null }): Promise<void> {
   const lang = normalizeLocale(user.language);
   const { sendWebPush } = await import('./web-push/send');
-  const result = await sendWebPush({ ...user, id: userId }, {
+  const result = await sendWebPush(user, {
     kind: 'plan-ended',
     title: await getBotMessage(lang, 'push.planEndedTitle'),
     body: await getBotMessage(lang, 'push.planEndedBody'),
-    url: buildUrl(`/${lang}/subscription?user_id=${userId}`),
+    url: buildUrl(`/${lang}/subscription?user_id=${user.id}`),
     tag: 'plan-ended',
     lang,
   });
-  if (result.sent === 0) console.log(`[trial-expired notice] user ${userId}: no device took the notification; it is not sent again`);
+  if (result.sent === 0) console.log(`[trial-expired notice] user ${user.id}: no device took the notification; it is not sent again`);
 }
 
 // ============================================

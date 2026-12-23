@@ -110,13 +110,15 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
           messagingPlatform: true,
           language: true,
           name: true,
-          // The Shabbat and Yom Tov pause (isPaused): the switch, and the place and community its windows are counted at
+          // The Shabbat and Yom Tov pause (isPaused): the switch, the place and community its windows are counted at,
+          // and with no place the Google token (the zone)
           location: true,
           pauseOnShabbat: true,
           zmanimCommunity: true,
           latitude: true,
           longitude: true,
           elevationM: true,
+          googleRefreshToken: true,
         },
       },
     },
@@ -284,13 +286,15 @@ async function expireSubscriptions(): Promise<void> {
           messagingPlatform: true,
           language: true,
           name: true,
-          // The Shabbat and Yom Tov pause (isPaused): the switch, and the place and community its windows are counted at
+          // The Shabbat and Yom Tov pause (isPaused): the switch, the place and community its windows are counted at,
+          // and with no place the Google token (the zone)
           location: true,
           pauseOnShabbat: true,
           zmanimCommunity: true,
           latitude: true,
           longitude: true,
           elevationM: true,
+          googleRefreshToken: true,
         },
       },
     },

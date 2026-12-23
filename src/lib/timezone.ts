@@ -142,21 +142,20 @@ export async function resolveUserTimezone(user: TimezoneUser): Promise<string> {
   return lookup;
 }
 
+/** A user's stored Google token, read from their row and opened; '' for none. For a `loadGoogleToken`. */
+export async function loadStoredGoogleToken(id: number): Promise<string> {
+  const [{ prisma }, { readStoredToken }] = await Promise.all([import('../utils/prisma'), import('../utils/encryption')]);
+  const row = await prisma.user.findUnique({ where: { id }, select: { googleRefreshToken: true } });
+  return row?.googleRefreshToken ? readStoredToken(row.googleRefreshToken, { userId: id, column: 'googleRefreshToken' }) : '';
+}
+
 /**
  * A user's zone when their row was read without the Google token (a partner's, a reminder's recipient): resolveUserTimezone
  * with the stored token read, and opened, only on a cache miss. A lookup given no token skips the Google step and caches
  * the default for a day over the zone Google would give.
  */
 export function resolveUserTimezoneById(id: number, location: string | null | undefined): Promise<string> {
-  return resolveUserTimezone({
-    id,
-    location: location ?? '',
-    loadGoogleToken: async () => {
-      const [{ prisma }, { readStoredToken }] = await Promise.all([import('../utils/prisma'), import('../utils/encryption')]);
-      const row = await prisma.user.findUnique({ where: { id }, select: { googleRefreshToken: true } });
-      return row?.googleRefreshToken ? readStoredToken(row.googleRefreshToken, { userId: id, column: 'googleRefreshToken' }) : '';
-    },
-  });
+  return resolveUserTimezone({ id, location: location ?? '', loadGoogleToken: () => loadStoredGoogleToken(id) });
 }
 
 /**

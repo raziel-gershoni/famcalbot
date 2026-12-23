@@ -14,8 +14,8 @@ import { describeDeliveryError } from '../../lib/delivery-errors';
 import { telegramErrorInfo } from '../../lib/telegram-errors';
 import { markUnreachableAfterSendFailure } from '../../lib/user-reachability';
 import { isIdentifierBlocked } from '../../lib/user-moderation';
-import { resolveUserTimezoneById } from '../../lib/timezone';
-import { isPaused } from '../zmanim/pause';
+import { loadStoredGoogleToken, resolveUserTimezoneById } from '../../lib/timezone';
+import { isPaused, type PauseUser } from '../zmanim/pause';
 import { zmanClockFor } from '../zmanim/reminder-clock';
 import { warnOnceADay } from '../zmanim/once';
 import { readZmanSpec, type ZmanClock } from '../../lib/calendar-view/zman-spec';
@@ -65,8 +65,11 @@ const USER_SELECT = {
   longitude: true,
   elevationM: true,
 } as const;
-/** A user as the pass reads them: the row, with how many devices have notifications on (canReachByPush reads it). */
-type PassUser = Prisma.UserGetPayload<{ select: typeof USER_SELECT }> & { pushDeviceCount: number };
+/**
+ * A user as the pass reads them: the row, with how many devices have notifications on (canReachByPush reads it) and the
+ * pause's way to their Google token (read only when no zone is cached, and the pass has asked for the zone by then).
+ */
+type PassUser = Prisma.UserGetPayload<{ select: typeof USER_SELECT }> & { pushDeviceCount: number } & PauseUser;
 
 /** One occurrence the pass may ping, with its due time and state. */
 interface Candidate {
@@ -543,7 +546,7 @@ export async function runNativeReminderPass(now: Date = new Date()): Promise<Nat
 
   const users = perPass(async (id: number): Promise<PassUser | null> => {
     const row = await prisma.user.findUnique({ where: { id }, select: USER_SELECT });
-    return row ? { ...row, pushDeviceCount: pushDeviceCountOf(row) } : null;
+    return row ? { ...row, pushDeviceCount: pushDeviceCountOf(row), loadGoogleToken: () => loadStoredGoogleToken(id) } : null;
   });
   const partnerOf = perPass(async (creatorId: number) => {
     const creator = await users(creatorId);

@@ -51,6 +51,8 @@ export interface PlaceUser {
   longitude: number | null;
   elevationM: number | null;
   googleRefreshToken?: string;
+  /** For a row read without the token (resolveUserTimezone reads it only when no zone is cached). */
+  loadGoogleToken?: () => Promise<string>;
   telegramId?: number | null;
 }
 

@@ -18,6 +18,7 @@
 
 import { Location } from '@hebcal/core';
 import { resolveUserTimezone } from '../../lib/timezone';
+import { readStoredToken } from '../../utils/encryption';
 import { DEFAULT_COMMUNITY, countsFromHeight, isCommunity, zmanimSet, type ZmanimCommunity } from './sets';
 import { inIsrael, shabbatYomTovWindows, type Place } from './compute';
 import { getUserPlace, type PlaceUser } from './place';
@@ -110,7 +111,9 @@ async function compute(user: PauseUser, at: Date, community: ZmanimCommunity, da
     latitude: user.latitude ?? null,
     longitude: user.longitude ?? null,
     elevationM: user.elevationM ?? null,
-    googleRefreshToken: user.googleRefreshToken,
+    // Opened here, so a pass hands over the row as it read it: a token already open comes back as it is
+    googleRefreshToken: readStoredToken(user.googleRefreshToken ?? '', { userId: user.id, column: 'googleRefreshToken' }),
+    loadGoogleToken: user.loadGoogleToken,
   };
   const endOfDay = (day + 1) * DAY_MS;
   let place = await getUserPlace(placeUser);

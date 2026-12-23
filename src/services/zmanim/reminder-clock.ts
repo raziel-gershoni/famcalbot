@@ -16,13 +16,13 @@
 
 import { captureError } from '../../lib/error-capture';
 import type { ZmanClock, ZmanimInfo } from '../../lib/calendar-view/zman-spec';
-import type { PauseUser } from './pause';
+import type { PausePerson } from './pause';
 import type { FastTimes } from './day-list';
 
 export type { ZmanClock };
 
-/** The fields of a user the clock reads: the pause's (place and community) and the place name. */
-export type ZmanUser = PauseUser;
+/** The fields of a user the clock reads: the pause's (place and community) and the place name. The zone is given, so no source of it is asked for. */
+export type ZmanUser = PausePerson;
 
 /** The person's zman clock for `zone` (their timezone), or null where there is no place to count from. */
 export async function zmanClockFor(user: ZmanUser, zone: string): Promise<ZmanClock | null> {

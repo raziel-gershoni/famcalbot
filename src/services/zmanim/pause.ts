@@ -26,8 +26,8 @@
 
 import { captureError } from '../../lib/error-capture';
 
-/** The fields of a user the pause reads. A `UserConfig`, a cached reminder entry and the selects of the passes all have them. */
-export interface PauseUser {
+/** The fields of a user the pause and the zman clock read. A `UserConfig`, a cached reminder entry and the selects of the passes all have them. */
+export interface PausePerson {
   id: number;
   /** The place name: the lazy fill's lookup, and the zone's source. */
   location?: string | null;
@@ -38,9 +38,18 @@ export interface PauseUser {
   zmanimCommunity?: string | null;
   /** The switch. Only `true` pauses: unset (an entry from before the column) and null read as off. */
   pauseOnShabbat?: boolean | null;
-  /** The decrypted token, when the caller has it: the zone may come from the Google calendar. Never the stored ciphertext. */
+  /** The Google token, as the row stores it or opened ('' for none): with no place, the zone is the Google calendar's. */
   googleRefreshToken?: string;
+  /** For a row read without the token: reads it, only when no zone is cached (loadStoredGoogleToken, src/lib/timezone.ts). */
+  loadGoogleToken?: () => Promise<string>;
 }
+
+/**
+ * Whom the pause is asked about: the person, and where their zone comes from when they have no saved place. One of the
+ * two is required, so a caller that leaves it out does not compile: the zone looked up without it is Israel's, kept in
+ * Redis for a day, over the one the person's Google calendar gives.
+ */
+export type PauseUser = PausePerson & ({ googleRefreshToken: string } | { loadGoogleToken: () => Promise<string> });
 
 /**
  * Whether the person's scheduled messages are paused at `at` (default now). `skipped` names the

@@ -17,6 +17,9 @@
 //     "[pause] skipped <kind> for <userId>";
 //   - nextPauseStart: when the next window begins within a span (a browser notification's lifetime ends there), at the
 //     person's place, from the same per-day computation;
+//   - the zone source: with no saved place the zone is the person's Google calendar's, from the token the caller hands
+//     over (as stored or open) or from its loader, asked only when no zone is cached; and every caller of the pause, and
+//     of a scheduled browser notification, names one of the two or does not compile (callersWithNoZoneSource, checked by tsc);
 //   - the audit: every file that sends a message to a person is either paused (it calls isPaused) or listed here with
 //     the reason it is not (a reply to the person's own action, or a message to the admin).
 //
@@ -29,6 +32,13 @@ import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import Module from 'node:module';
 import path from 'node:path';
+
+import { encrypt } from '../src/utils/encryption';
+import type { isPaused, nextPauseStart, PausePerson } from '../src/services/zmanim/pause';
+import type { sendWebPush } from '../src/services/web-push/send';
+
+// A fake key for a stored Google token (read when a token is sealed or opened, never at import)
+process.env.ENCRYPTION_KEY ||= '0'.repeat(64);
 
 const ROOT = path.resolve(__dirname, '..');
 const ZONES = ['UTC', 'Asia/Jerusalem', 'America/New_York'] as const;
@@ -103,6 +113,8 @@ type PauseUser = {
   elevationM?: number | null;
   zmanimCommunity?: string | null;
   pauseOnShabbat?: boolean | null;
+  googleRefreshToken?: string;
+  loadGoogleToken?: () => Promise<string>;
 };
 type Pause = {
   isPaused: (user: PauseUser, at?: Date, skipped?: string) => Promise<boolean>;
@@ -125,6 +137,9 @@ let dbCalls = 0;
 const requests: string[] = [];
 /** How many times the stored height map was read (stubbed: it answers 290 m). */
 let heightReads = 0;
+/** The tokens Google's calendar settings were asked with, and the zone they answer (null: none). */
+const googleReads: string[] = [];
+let googleZone: string | null = null;
 const captured: { kind: string; context: string; message: string }[] = [];
 const logs: string[] = [];
 
@@ -176,7 +191,7 @@ function installStubs(): void {
     captureWarning: (message: string, context: string) => { captured.push({ kind: 'warning', context, message }); },
     captureInfo: (message: string, context: string) => { captured.push({ kind: 'info', context, message }); },
   });
-  stub('src/services/calendar.ts', { getUserCalendarTimezone: async () => null });
+  stub('src/services/calendar.ts', { getUserCalendarTimezone: async (token: string) => { googleReads.push(token); return googleZone; } });
   stub('src/services/weather/geocoding.ts', {
     geocodeLocation: async () => { throw new Error('the cached geocode path was used'); },
   });
@@ -190,6 +205,8 @@ function resetWorld(): void {
   dbCalls = 0;
   requests.length = 0;
   heightReads = 0;
+  googleReads.length = 0;
+  googleZone = null;
   captured.length = 0;
   logs.length = 0;
   nominatim = () => json([{ lat: '32.46182', lon: '35.04555', boundingbox: HARISH_BOX }]);
@@ -315,6 +332,30 @@ const NOT_PAUSED: Record<string, string> = {
   'instrumentation.ts': 'the deploy notice to the admin',
   'app/api/execute-command/route.ts': 'the answer to a command the person (or the operator) sent from the Mini App',
 };
+
+// ---- The guard on the zone source: types, checked by tsc (the gate and CI), never run ----
+
+/**
+ * What a caller that forgot the person's Google token looks like (cleanup batch spec §12). Each must not compile: when
+ * the type stops asking for a source, its @ts-expect-error is unused and tsc fails here.
+ */
+export function callersWithNoZoneSource(asked: typeof isPaused, next: typeof nextPauseStart, push: typeof sendWebPush, row: PausePerson): void {
+  const words = { title: 't', body: 'b', url: 'u', tag: 'g', lang: 'en' as const };
+  // @ts-expect-error a row read without the token, and no loader
+  void asked({ id: 1, location: '', pauseOnShabbat: true }, new Date(), 'a new send');
+  // @ts-expect-error the token left out on purpose
+  void asked({ id: 1, pauseOnShabbat: true, googleRefreshToken: undefined });
+  // @ts-expect-error a person whose source may be missing
+  void asked(row);
+  // @ts-expect-error the same for the next window
+  void next({ id: 1, pauseOnShabbat: true }, new Date(), 1000);
+  // @ts-expect-error a scheduled notification's lifetime ends before the next window
+  void push({ id: 1 }, { kind: 'plan-ended', ...words });
+  // These do: a source given, and a kind the pause is never asked about
+  void asked({ id: 1, googleRefreshToken: '' });
+  void asked({ ...row, loadGoogleToken: async () => '' });
+  void push({ id: 1 }, { kind: 'partner-done', ...words });
+}
 
 // ---- The checks, in one process zone ----
 
@@ -603,6 +644,29 @@ async function runChecks(): Promise<void> {
     const stranger = person(14, 'Asia/Kolkata', null);
     assert(await pause.isPaused(stranger, at('2026-10-17T09:00:00.000Z')) === false, 'not paused: no place to count Shabbat from');
     assert(logs.some(l => l.includes('user 14 ') && l.includes('Asia/Kolkata')), `said so: ${show(logs)}`);
+  });
+
+  await check('the zone source: with no saved place and no zone cached, the zone is the Google calendar\'s, from the token as stored, the token open, or the loader: Saturday 20:00 UTC is Shabbat in New York only and Friday 16:00 UTC in Israel only, and nextPauseStart is New York\'s sunset; with a zone cached neither Google nor the loader is asked', async () => {
+    const abroad = (id: number, source: Partial<PauseUser>): PauseUser => ({ id, location: '', latitude: null, longitude: null, elevationM: null, zmanimCommunity: 'sephardi', pauseOnShabbat: true, ...source });
+    let loads = 0;
+    const load = async () => { loads++; return 'open-token'; };
+    const sources: Array<[string, Partial<PauseUser>]> = [['as stored', { googleRefreshToken: encrypt('open-token') }], ['open', { googleRefreshToken: 'open-token' }], ['the loader', { loadGoogleToken: load }]];
+    for (const [name, source] of sources) {
+      resetWorld();
+      googleZone = 'America/New_York';
+      const user = abroad(80, source);
+      assert(await pause.isPaused(user, at('2026-10-17T20:00:00.000Z')) === true, `${name}: Shabbat in New York (Israel's is over)`);
+      assert(await pause.isPaused(user, at('2026-10-16T16:00:00.000Z')) === false, `${name}: Friday noon in New York (Shabbat in Israel)`);
+      const start = await pause.nextPauseStart(user, at('2026-10-16T16:00:00.000Z'), 24 * 60 * 60_000);
+      assert(start !== null && start.getUTCHours() === 22, `${name}: the next window starts ${start?.toISOString() ?? 'never'}`);
+      assertSame(googleReads, ['open-token'], `${name}: Google asked once, with the open token`);
+      assert(redisStore.get('tz:user:80') === 'America/New_York', `${name}: the zone kept`);
+    }
+    assert(loads === 1, `the loader ran ${loads} times`);
+    resetWorld();
+    redisStore.set('tz:user:81', 'America/New_York');
+    assert(await pause.isPaused(abroad(81, { loadGoogleToken: load }), at('2026-10-17T20:00:00.000Z')) === true, 'by the zone cached');
+    assert(loads === 1 && googleReads.length === 0, `a zone cached: the loader ran ${loads - 1} times, Google ${googleReads.length}`);
   });
 
   // ============ The cache ============

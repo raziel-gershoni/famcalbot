@@ -17,7 +17,7 @@ import type { CalendarEvent, UserConfig } from '../../types';
 import { addDaysToDate, localDate, nextDate, startOfLocalDay } from '../../utils/day-events';
 import { wallTimeToInstant } from '../../utils/wall-time';
 import { isAllDayEvent, isReminderEvent } from '../../utils/event-formatter';
-import { resolveUserTimezoneById } from '../../lib/timezone';
+import { loadStoredGoogleToken, resolveUserTimezoneById } from '../../lib/timezone';
 import { sameZmanSpec, type ZmanOpinion, type ZmanSpecValue } from '../../lib/calendar-view/zman-spec';
 import { communityOfUser, readZmanFromModel, zmanKeyOpinion, zmanNameOfKey, type ModelZman, type ZmanRefusal } from '../zmanim/spec';
 import { zmanimSet, type ZmanKey } from '../zmanim/sets';
@@ -324,7 +324,7 @@ function offeredFor(modelZman: ModelZman | undefined, community: ReturnType<type
 
 /** A one-off's time inside its recipient's paused Shabbat or Yom Tov: read through the pause's own function, never logged as a skip. */
 async function pausedAt(timing: ZmanTiming, at: Date | null, recurrence: ParsedEvent['recurrence']): Promise<boolean> {
-  return !recurrence && at !== null && (await isPaused(timing.person, at));
+  return !recurrence && at !== null && (await isPaused({ ...timing.person, loadGoogleToken: () => loadStoredGoogleToken(timing.person.id) }, at));
 }
 
 /**

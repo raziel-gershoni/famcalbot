@@ -62,12 +62,13 @@ export const PUSH_URGENCY: Record<PushKind, 'high' | 'normal' | 'low'> = {
 };
 
 /** The scheduled kinds: their callers ask the pause, and their lifetime ends before the next window. */
-export const PAUSED_KINDS: readonly PushKind[] = ['reminder', 'alert', 'briefing', 'reconnect', 'plan-ended'];
+export const PAUSED_KINDS = ['reminder', 'alert', 'briefing', 'reconnect', 'plan-ended'] as const satisfies readonly PushKind[];
+type PausedKind = (typeof PAUSED_KINDS)[number];
 
 /** No push waits longer than a day (spec §3.6, the Policy's "within a day"). */
 export const MAX_PUSH_TTL_S = 86_400;
 
-/** The pause's fields of the person (their place and switch); id required. */
+/** The pause's fields of the person (their place, switch and zone source), which a scheduled kind's lifetime is cut by. */
 export type PushUser = PauseUser;
 
 export interface PushSendInput extends PushMessage {
@@ -111,7 +112,7 @@ export function __resetPushForTests(): void {
 export async function pushTtlSeconds(user: PushUser, kind: PushKind, now: Date, until?: Date): Promise<number> {
   let ttl = Math.min(PUSH_LIFETIME_S[kind], MAX_PUSH_TTL_S);
   if (until) ttl = Math.min(ttl, Math.floor((until.getTime() - now.getTime()) / 1000));
-  if (ttl > 0 && PAUSED_KINDS.includes(kind)) {
+  if (ttl > 0 && (PAUSED_KINDS as readonly PushKind[]).includes(kind)) {
     const start = await nextPauseStart(user, now, ttl * 1000);
     if (start) ttl = Math.min(ttl, Math.floor((start.getTime() - now.getTime()) / 1000));
   }
@@ -132,7 +133,7 @@ function vapidAuthorization(endpoint: string, keys: { publicKey: string; private
 type Outcome = 'sent' | 'gone' | 'retriable' | 'refused';
 
 async function sendToDevice(
-  user: PushUser,
+  user: { id: number },
   kind: PushKind,
   device: StoredDevice,
   payload: string,
@@ -209,8 +210,13 @@ async function sendToDevice(
   }
 }
 
-/** Sends one notification to every device of the account (see the header). Never throws. */
-export async function sendWebPush(user: PushUser, input: PushSendInput, now: Date = new Date()): Promise<PushSendResult> {
+/**
+ * Sends one notification to every device of the account (see the header). Never throws. A scheduled kind takes the
+ * person as the pause does; the id alone is enough only for a kind the pause never asks about (PAUSED_KINDS).
+ */
+export async function sendWebPush(user: PushUser, input: PushSendInput, now?: Date): Promise<PushSendResult>;
+export async function sendWebPush(user: { id: number }, input: PushSendInput & { kind: Exclude<PushKind, PausedKind> }, now?: Date): Promise<PushSendResult>;
+export async function sendWebPush(user: PushUser | { id: number }, input: PushSendInput, now: Date = new Date()): Promise<PushSendResult> {
   const { kind } = input;
   const keys = vapidKeys();
   if (!keys) {
@@ -224,7 +230,7 @@ export async function sendWebPush(user: PushUser, input: PushSendInput, now: Dat
       console.log(`[push] user ${user.id}: ${kind} sent to 0 of 0 devices`);
       return { sent: 0, total: 0, retriable: false };
     }
-    const ttl = await pushTtlSeconds(user, kind, now, input.until);
+    const ttl = await pushTtlSeconds(user as PushUser, kind, now, input.until);
     const payload = buildPushPayload(input);
     const options = { ttl, topic: topicFor(input.tag), urgency: PUSH_URGENCY[kind] };
     const outcomes = await Promise.all(devices.map((device) => sendToDevice(user, kind, device, payload, options, keys, now)));

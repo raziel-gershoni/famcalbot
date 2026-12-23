@@ -646,7 +646,7 @@ async function main() {
     // Their times at their own places, and what isPaused says of each: the expectation comes from the pause itself
     const danaSunset = await clockTime(dana, IL, '2026-10-30', { zman: 'SHKIA', offsetMin: 0 });
     const razielSunset = await clockTime(raziel, NY, '2026-10-30', { zman: 'SHKIA', offsetMin: 0 });
-    assert(await isPaused(dana, danaSunset!) && await isPaused(raziel, razielSunset!), 'both sunsets are inside their windows');
+    assert(await isPaused(dana, danaSunset!) && await isPaused({ ...raziel, googleRefreshToken: '' }, razielSunset!), 'both sunsets are inside their windows');
     const bothOn = await resolveOne(zmanReminder(sunset, friday), now);
     assert(bothOn.event?.forBoth === true && bothOn.event.reminderPaused === true, `both paused: ${show(bothOn.event)}`);
     // Dana\'s pause on, Raziel\'s off: one of them is paused

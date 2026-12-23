@@ -20,6 +20,11 @@
 // user id (`[trial-expired notice] skipped user <id>: no Telegram and no device with notifications on`); the trial ends
 // all the same. An early adopter is told nothing. The renewal and expiry passes keep their guards and their own skip lines.
 //
+// The pause is asked in the person's own zone (cleanup batch spec §12): with Google connected, no saved place and no
+// zone in Redis, the zone is their Google calendar's, read with the token of the row the pass already loaded, so each of
+// these sends is held by New York's Shabbat and not Israel's, both ways round. Google is not asked for a person whose
+// switch is off or who has a saved place.
+//
 // Real code over fakes at the boundaries: Prisma (in memory, honouring `select`, so a column the code forgets to
 // select is missing), Redis, Telegram and WhatsApp (record every send), the early-adoption switch, error capture
 // and analytics. The clock is set by hand. No network, no DB.
@@ -33,11 +38,14 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 import { REDIS_KEYS } from '../src/config/redis-keys';
+import { encrypt } from '../src/utils/encryption';
 
 const ROOT = path.resolve(__dirname, '..');
 // Browser notifications are set up (reach.ts asks pushConfigured): fake keys, never real ones; sendWebPush is a recorder
 process.env.VAPID_PUBLIC_KEY = 'smoke-vapid-public';
 process.env.VAPID_PRIVATE_KEY = 'smoke-vapid-private';
+// A fake key for the stored Google token (read when a token is sealed or opened, never at import)
+process.env.ENCRYPTION_KEY ||= '0'.repeat(64);
 const PUSH_WORDS = Object.fromEntries(['en', 'he'].map(l => [l, JSON.parse(fs.readFileSync(path.join(ROOT, `messages/${l}.json`), 'utf8')).bot.push])) as Record<'en' | 'he', Record<string, string>>;
 
 type Result = { name: string; ok: boolean; reason?: string };
@@ -131,7 +139,7 @@ const fakePrisma = {
   },
   userFeatureOverride: { findUnique: async ({ where }: { where: { userId: number } }) => (earlyAdopters.has(where.userId) ? { userId: where.userId, earlyAdopter: true } : null) },
   user: {
-    findUnique: async ({ where, select }: { where: { id: number }; select: Record<string, boolean> }) => (users[where.id] ? pick(users[where.id], select) : null),
+    findUnique: async ({ where, select }: { where: { id: number }; select: Record<string, boolean> }) => { userReads++; return users[where.id] ? pick(users[where.id], select) : null; },
   },
 };
 
@@ -147,6 +155,13 @@ let activity: string[] = [];
 let logs: string[] = [];
 let skips: string[] = [];
 let countries: string[] = [];
+/** The tokens Google's calendar settings were asked with, and the zone they answer (null: no answer). */
+let googleReads: string[] = [];
+let googleZone: string | null = null;
+/** The zone the place search gives a saved place; null: the search must not run. */
+let placeZone: string | null = null;
+/** Reads of one person's row: a pass that loaded it already makes none for the pause. */
+let userReads = 0;
 
 // A stub is served to require() from Module._cache and to import() by a load hook that writes it out as an ES module.
 const stubs: Record<string, Row> = {};
@@ -191,9 +206,9 @@ function installStubs(): void {
     trackActivityAsync: () => {},
   });
   stub('src/services/reminder-cache.ts', { getEarlyAdoptionMode: async () => false });
-  stub('src/services/calendar.ts', { getUserCalendarTimezone: async () => null });
+  stub('src/services/calendar.ts', { getUserCalendarTimezone: async (token: string) => { googleReads.push(token); return googleZone; } });
   stub('src/services/weather/geocoding.ts', {
-    geocodeLocation: async () => { throw new Error('the geocode path was used'); },
+    geocodeLocation: async () => { if (!placeZone) throw new Error('the geocode path was used'); return { ...JERUSALEM, timezone: placeZone }; },
   });
   globalThis.fetch = (async () => { throw new Error('the smoke reached the network'); }) as typeof fetch;
 }
@@ -209,6 +224,10 @@ function reset(): void {
   logs = [];
   skips = [];
   countries = [];
+  googleReads = [];
+  googleZone = null;
+  placeZone = null;
+  userReads = 0;
   subscriptionWrites.length = 0;
   for (const key of Object.keys(users)) delete users[Number(key)];
   users[1] = { id: 1, telegramId: BigInt(1001), whatsappPhone: null, whatsappBsuid: null, messagingPlatform: 'telegram', language: 'en', name: 'Dana', location: 'somewhere', pauseOnShabbat: true, zmanimCommunity: 'sephardi', ...JERUSALEM };
@@ -388,6 +407,57 @@ async function main(): Promise<void> {
     await service.getSubscriptionWithUsage(8);
     assert(subscriptions[0].status === 'EXPIRED' && pushes.length === 0 && skips.length === 0, `trial ${show(subscriptions[0])}, pushes ${show(pushes)}, skips ${skips.join('|')}`);
   });
+
+  // ---- The person's own zone (cleanup batch spec §12) ----
+
+  const TOKEN = 'smoke-google-token';
+  /** Person 1 with Google connected, the switch on, no saved place and no zone in Redis; their Google calendar is in New York. */
+  const abroad = (extra: Row = {}) => {
+    reset();
+    Object.assign(users[1], { location: '', latitude: null, longitude: null, elevationM: null, googleRefreshToken: encrypt(TOKEN), ...extra });
+    redisStore.delete('tz:user:1');
+    googleZone = 'America/New_York';
+  };
+  // Saturday 16:00 in New York: Shabbat there, over in Israel since 15:39 UTC. Friday 12:00 in New York: Shabbat in Israel since 15:10 UTC only.
+  const SHABBAT_THERE_ONLY = '2026-10-17T20:00:00Z';
+  const SHABBAT_ISRAEL_ONLY = '2026-10-16T16:00:00Z';
+  const noChatWithDevice = { telegramId: null, _count: { pushDevices: 1 } };
+  /** Each notice: the person's extra fields, its run at an instant, what went out, and the reads of the person's row its own pass makes. */
+  const notices: { name: string; kinds: string[]; extra?: Row; rowReads: number; run: (iso: string) => Promise<unknown>; out: () => number }[] = [
+    { name: 'the renewal reminders', kinds: ['3day subscription reminder', 'lastday subscription reminder'], rowReads: 0, out: () => to(1).length,
+      run: (iso) => { subscriptions = [paid(1, at(iso) + DAY / 2)]; return run(iso); } },
+    { name: 'the expiry notice', kinds: ['subscription expiry notice'], rowReads: 0, out: () => to(1).length,
+      run: (iso) => { subscriptions = [paid(1, at(iso) - DAY / 12)]; return run(iso); } },
+    { name: 'the trial-ended notice in Telegram', kinds: ['trial-expired notice'], rowReads: 1, out: () => trialNotices.length,
+      run: (iso) => { clock = at(iso); subscriptions = [trialOver(1)]; return service.getSubscriptionWithUsage(1); } },
+    { name: 'the trial-ended notice in a browser', kinds: ['trial-expired notice'], extra: noChatWithDevice, rowReads: 1, out: () => pushes.length,
+      run: (iso) => { clock = at(iso); subscriptions = [trialOver(1)]; return service.getSubscriptionWithUsage(1); } },
+  ];
+
+  for (const notice of notices) {
+    await check(`own zone: ${notice.name} of a person with Google connected, no saved place and a cold zone cache is held by New York's Shabbat, not Israel's, both ways round; the zone comes from the token of the row the pass loaded`, async () => {
+      abroad(notice.extra);
+      await notice.run(SHABBAT_THERE_ONLY);
+      assert(notice.out() === 0, `sent in New York's Shabbat (Israel's was over): ${show([sent, trialNotices, pushes])}`);
+      assert(logs.join('|') === notice.kinds.map(kind => `[pause] skipped ${kind} for 1`).join('|'), `logged: ${logs.join('|') || '(nothing)'}`);
+      assert(show(googleReads) === show([TOKEN]), `Google was asked with ${show(googleReads.map(t => (t === TOKEN ? 'the token' : 'something else')))}`);
+      assert(redisStore.get('tz:user:1') === 'America/New_York', `the zone kept: ${show(redisStore.get('tz:user:1'))}`);
+      assert(userReads === notice.rowReads, `${userReads} reads of the person's row, not ${notice.rowReads}`);
+      abroad(notice.extra);
+      await notice.run(SHABBAT_ISRAEL_ONLY);
+      assert(notice.out() === notice.kinds.length && logs.length === 0, `held by Israel's Shabbat (Friday noon in New York): ${notice.out()} sent, ${logs.join('|')}`);
+    });
+
+    await check(`own zone: ${notice.name} asks Google nothing for a person whose switch is off, or who has a saved place (the place gives the zone)`, async () => {
+      abroad({ ...notice.extra, pauseOnShabbat: false });
+      await notice.run(SHABBAT_THERE_ONLY);
+      assert(notice.out() === notice.kinds.length && googleReads.length === 0, `switch off: ${notice.out()} sent, Google asked ${googleReads.length} times`);
+      abroad({ ...notice.extra, location: 'somewhere', ...JERUSALEM });
+      placeZone = 'Asia/Jerusalem';
+      await notice.run(SHABBAT_ISRAEL_ONLY);
+      assert(notice.out() === 0 && googleReads.length === 0, `saved place: ${notice.out()} sent, Google asked ${googleReads.length} times`);
+    });
+  }
 
   console.log = realLog;
   let failed = 0;
