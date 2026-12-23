@@ -100,8 +100,8 @@ export const REDIS_KEYS = {
   // Meta refused the person's country (130497, src/services/messaging/whatsapp-country-block.ts), 7 days
   waCountryBlocked: (userId: number) => `wa:country-blocked:${userId}`,
   // Summaries WhatsApp took and never delivered (src/services/messaging/whatsapp-undelivered.ts), each a message id's
-  // SHA-256 only (the id holds the phone number): whose message it is, 30 days; the person's undelivered ones by the time
-  // sent (a sorted set, 30 days from the last); and the week's one retry, taken by one summary, an hour
+  // SHA-256 only (the id holds the phone number): whose message it is, 30 days; the person's undelivered ones with the time
+  // sent (a hash, each field gone 30 days after its own send); and the week's one retry, taken by one summary, an hour
   waSent: (idHash: string) => `wa:sent:${idHash}`,
   waUndelivered: (userId: number) => `wa:undelivered:${userId}`,
   waUndeliveredRetry: (userId: number) => `wa:undelivered-retry:${userId}`,

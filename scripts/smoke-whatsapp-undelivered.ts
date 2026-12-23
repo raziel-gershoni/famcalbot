@@ -3,7 +3,9 @@
 //   - paused after 3 full days with nothing delivered and at least 3 summaries sent, never before, and one a week goes out;
 //   - a delivered or read message (also a late one, a repeated one, one that is no summary, one whose status came before
 //     the send was written down) and the person's own message end it; a refused send is not counted;
-//   - one retry a week for both kinds of summary together, also when both ask at the same moment;
+//   - one retry a week for both kinds of summary together, also when both ask at the same moment, and week after week
+//     through every Shabbat and Yom Tov pause of a year (the real windows of three cities);
+//   - nothing is held past 30 days, whatever is sent or asked meanwhile (the Privacy Policy's limit);
 //   - Redis failing at any step lets the summary go, never throws, and is logged and captured;
 //   - no key, value or line holds a message id or a phone number.
 // The sends themselves (who is left out, the Telegram copy, the pause for Shabbat) are in smoke-bug-batch-commands.ts.
@@ -13,7 +15,7 @@
 
 import Module from 'node:module';
 import path from 'node:path';
-import { fakeMulti, fakeZsetCommands, type FakeZsets } from './lib/fake-zset';
+import { fakeHashCommands, fakeMulti, type FakeHashes } from './lib/fake-hash';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -44,8 +46,7 @@ const D0 = Date.UTC(2026, 11, 27, 6, 0, 0);
 let clock = D0;
 
 const values = new Map<string, { value: string; until: number }>();
-const sets: FakeZsets = new Map();
-const setTtls = new Map<string, number>();
+const hashes: FakeHashes = new Map();
 /** The commands that fail, by name; '*' is all of them. */
 let failing = new Set<string>();
 /** How many more requests Redis answers before it is gone. */
@@ -59,8 +60,7 @@ const impl: Record<string, (...args: never[]) => Promise<unknown>> = {
     values.set(key, { value: String(value), until: clock + o.ex * 1000 });
     return 'OK';
   },
-  expire: async (key: string, seconds: number) => { setTtls.set(key, seconds); return 1; },
-  ...(fakeZsetCommands(sets) as unknown as Record<string, (...args: never[]) => Promise<unknown>>),
+  ...(fakeHashCommands(hashes, () => clock) as unknown as Record<string, (...args: never[]) => Promise<unknown>>),
 };
 /** One request, of one command or a whole transaction: it fails before any of it is applied. */
 async function request(queued: [string, ...unknown[]][]): Promise<unknown[]> {
@@ -80,7 +80,7 @@ const fakeRedis = new Proxy(impl, {
 let captured: { context: unknown; tags: unknown }[] = [];
 
 function reset() {
-  values.clear(); sets.clear(); setTtls.clear();
+  values.clear(); hashes.clear();
   logs = []; captured = []; failing = new Set(); requestsLeft = Infinity; clock = D0;
 }
 
@@ -101,6 +101,14 @@ const PHONE_B64 = 'HBgMOTcyNTAwMDAwMDA3';
 const wamid = (n: number | string) => `wamid.${PHONE_B64}FQIAERgS${n}`;
 const seconds = (ms: number) => String(Math.floor(ms / 1000));
 
+// @hebcal/core is ESM-only and tsx loads src/ as CommonJS: point it at its ESM build before the module under test loads.
+const internals = Module as unknown as { _resolveFilename: (request: string, ...rest: unknown[]) => string };
+const resolveFilename = internals._resolveFilename;
+internals._resolveFilename = function (request: string, ...rest: unknown[]) {
+  if (request === '@hebcal/core') return path.resolve(__dirname, '../node_modules/@hebcal/core/dist/esm/index.js');
+  return resolveFilename.call(this, request, ...rest);
+};
+
 async function main() {
   const Mod = Module as unknown as { new (id: string): { filename: string; loaded: boolean; exports: unknown }; _cache: Record<string, unknown> };
   const stub = (file: string, exports: Record<string, unknown>) => {
@@ -118,7 +126,8 @@ async function main() {
   const send = (n: number | string, at: number, who = NOA) => { clock = at; return u.noteWhatsAppSummarySent(who, wamid(n), at); };
   const ask = (at: number, kind = 'daily summary', who = NOA) => { clock = at; return u.whatsAppSummariesPaused(who, kind, at); };
   const arrived = (n: number | string, at: number, now = at) => { clock = now; return u.noteWhatsAppArrived(wamid(n), seconds(at), now); };
-  const pending = (who = NOA) => sets.get(REDIS_KEYS.waUndelivered(who))?.size ?? 0;
+  const rowsOf = (who = NOA) => [...hashes.get(REDIS_KEYS.waUndelivered(who))?.values() ?? []].filter(row => row.until > clock);
+  const pending = (who = NOA) => rowsOf(who).length;
   /** A summary asked for at `at`: sent and written down unless it is paused. */
   let next = 1000;
   const summary = async (at: number, kind = 'daily summary') => {
@@ -291,16 +300,22 @@ async function main() {
     assertSame(sent, 10, 'weeks with a summary');
   });
 
-  await check('what is older than 30 days is out of the count, and the count lives 30 days from the last summary', async () => {
-    for (const d of [0, 1, 2]) await send(d, D0 + d * DAY);
-    assert(!(await ask(D0 + 31.5 * DAY)), 'counted after 30 days');
-    assertSame(pending(), 1, 'kept past 30 days by a summary asked for');
-    await send(9, D0 + 33 * DAY);
-    assertSame(pending(), 1, 'kept past 30 days by a summary sent');
-    assertSame(setTtls.get(REDIS_KEYS.waUndelivered(NOA)), 30 * DAY / 1000, "the count's life");
+  await check('an entry is gone 30 days after its own send, never later: the sends, the questions and the refusals after it change nothing', async () => {
+    const LIFE = 30 * DAY;
+    for (const d of [0, 1, 2, 9, 16, 23]) await send(d, D0 + d * DAY);
+    await ask(D0 + 29 * DAY);
+    await u.noteWhatsAppRefused(wamid(9));
+    clock = D0 + LIFE - 1000;
+    assertSame(pending(), 5, 'a second before the first is 30 days old');
+    // Nobody asks or sends any more
+    for (const [i, d] of [0, 1, 2, 16, 23].entries()) {
+      clock = D0 + d * DAY + LIFE;
+      assertSame(pending(), 4 - i, `30 days after day ${d}`);
+      assertSame(values.get([...values.keys()][[0, 1, 2, 4, 5][i]])!.until, clock, `whose message day ${d}'s is`);
+    }
   });
 
-  await check('a count never exists without its life, whichever request to Redis is the last one it answers', async () => {
+  await check('an entry never exists without its life, whichever request to Redis is the last one it answers', async () => {
     let lives = 0;
     for (let answered = 0; answered < 6; answered++) {
       reset();
@@ -308,9 +323,66 @@ async function main() {
       await send(1, D0);
       if (pending() === 0) continue;
       lives++;
-      assertSame(setTtls.get(REDIS_KEYS.waUndelivered(NOA)), 30 * DAY / 1000, `the count's life when Redis answered ${answered} requests`);
+      assertSame(rowsOf().map(row => row.until), [D0 + 30 * DAY], `the entry's end when Redis answered ${answered} requests`);
     }
     assert(lives > 0, 'nothing was ever counted');
+  });
+
+  await check("a status that comes before its send is written down doesn't stretch the id's life: from its mark on, 30 days at most", async () => {
+    for (const early of ['delivered', 'failed'] as const) {
+      reset();
+      if (early === 'delivered') await arrived('quick', D0);
+      else await u.noteWhatsAppRefused(wamid('quick'));
+      const [mark] = [...values.values()];
+      assertSame(mark.until, D0 + 10 * MIN, `${early}: the mark`);
+      await send('quick', D0 + 10 * MIN - 1000);
+      const [owner] = [...values.values()];
+      assert(owner.value === String(NOA) && owner.until <= D0 + 30 * DAY && owner.until > D0 + 28 * DAY, `${early}: ${show(owner)}`);
+    }
+  });
+
+  await check('a person nothing reaches gets exactly one retry a week, 20 weeks long from every fifth day of a year: a morning and an evening summary, one of them, or both at one hour, with the Shabbat and Yom Tov pause of Jerusalem, New York and London or with none', async () => {
+    const { shabbatYomTovWindows } = await import('../src/services/zmanim/compute');
+    const { wallTimeToInstant } = await import('../src/utils/wall-time');
+    const WEEK = 7 * DAY - 2 * HOUR;
+    const cities = [[31.78, 35.22, 'Asia/Jerusalem'], [40.7, -74, 'America/New_York'], [51.5, -0.12, 'Europe/London']] as const;
+    let retries = 0;
+    let late = 0;
+    for (const [latitude, longitude, timeZone] of cities) {
+      const windows = shabbatYomTovWindows({ from: new Date(D0), to: new Date(D0 + 510 * DAY) }, { latitude, longitude, elevationM: 0, timeZone }, 'sephardi', { quiet: true });
+      for (const [hours, rests] of [[[8, 19], true], [[8], true], [[19], true], [[21], true], [[19, 19], true], [[8, 19], false]] as const) {
+        /** The runs that ask, each with how many summaries it asks for. */
+        const runs: [number, number][] = [];
+        for (let d = 0; d < 505; d++) {
+          const day = new Date(D0 + d * DAY).toISOString().slice(0, 10);
+          for (const hour of new Set(hours)) {
+            const at = wallTimeToInstant(`${day}T${String(hour).padStart(2, '0')}:00:00`, timeZone).getTime() + (d % 7) * 1000;
+            if (!rests || !windows.some(([from, to]) => from.getTime() <= at && at < to.getTime())) runs.push([at, hours.filter(h => h === hour).length]);
+          }
+        }
+        for (let start = 0; start < 365; start += 5) {
+          reset();
+          const from = runs.findIndex(([at]) => at >= D0 + start * DAY);
+          let last = 0;
+          for (const [at, asked] of runs.slice(from)) {
+            if (at > runs[from][0] + 140 * DAY) break;
+            clock = at;
+            const went = (await Promise.all(Array.from({ length: asked }, (_, i) => ask(at, `summary ${i}`)))).filter(paused => !paused).length;
+            const where = `${timeZone}, hours ${show(hours)}, rests ${rests}, from ${new Date(runs[from][0]).toISOString()}, at ${new Date(at).toISOString()}`;
+            // The first summaries, up to the first one left out, are pinned above
+            if (last) {
+              assertSame(went, at - last >= WEEK ? 1 : 0, `${where}, ${((at - last) / DAY).toFixed(1)} days after the last: summaries that went out`);
+              if (went) retries++;
+              if (at - last > 8 * DAY) late++;
+            }
+            for (let i = 0; i < went; i++) await send(next++, at);
+            if (last || went < asked) last = Math.max(...rowsOf().map(row => Number(row.value)));
+            assert(rowsOf().every(row => row.until === Number(row.value) + 30 * DAY), `${where}: an entry lives past its 30 days`);
+          }
+        }
+      }
+    }
+    assert(retries > 20_000 && late > 100, `${retries} retries, ${late} of them put off by more than a day`);
   });
 
   await check('a paused summary logs its one line, the retry its own, and anyone else none', async () => {
@@ -326,16 +398,18 @@ async function main() {
 
   await check('Redis failing at each step: the summary goes, nothing throws, and each failure is logged and captured once', async () => {
     const steps: [string, () => Promise<unknown>][] = [
-      ['zrange', () => ask(D0 + 3 * DAY)],
+      ['hgetall', () => ask(D0 + 3 * DAY)],
       ['set', () => ask(D0 + 9 * DAY)],
-      ['zadd', () => send('n1', D0 + 3 * DAY)],
+      ['hset', () => send('n0', D0 + 3 * DAY)],
+      ['hexpire', () => send('n1', D0 + 3 * DAY)],
       ['set', () => send('n2', D0 + 3 * DAY)],
       ['set', () => u.noteWhatsAppSent(NOA, wamid('n3'))],
       ['set', () => arrived(1, D0 + 3 * DAY)],
       ['get', () => arrived(1, D0 + 3 * DAY)],
-      ['zremrangebyscore', () => arrived(1, D0 + 3 * DAY)],
-      ['zrem', () => u.noteWhatsAppRefused(wamid(1))],
-      ['zremrangebyscore', () => u.noteWhatsAppHeardFrom(NOA, D0 + 3 * DAY)],
+      ['hgetall', () => arrived(1, D0 + 3 * DAY)],
+      ['hdel', () => arrived(1, D0 + 3 * DAY)],
+      ['hdel', () => u.noteWhatsAppRefused(wamid(1))],
+      ['hgetall', () => u.noteWhatsAppHeardFrom(NOA, D0 + 3 * DAY)],
     ];
     for (const [command, run] of steps) {
       reset();
@@ -366,7 +440,7 @@ async function main() {
     failing = new Set(['*']);
     await arrived(1, D0 + 3 * DAY);
     await send(5, D0 + 3 * DAY);
-    const all = show([[...values], [...sets].map(([k, s]) => [k, [...s]]), logs, captured]);
+    const all = show([[...values], [...hashes].map(([k, h]) => [k, [...h]]), logs, captured]);
     assert(!/wamid|HBgM|OTcy|97250/.test(all), `leaks: ${all}`);
     const hashed = [...values.keys()].filter(k => k.startsWith('wa:sent:'));
     assert(hashed.length === 6 && hashed.every(k => /^wa:sent:[0-9a-f]{64}$/.test(k)), show(hashed));

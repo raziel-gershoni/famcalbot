@@ -55,7 +55,7 @@ const fakeRedis = {
     return 'OK';
   },
   // A message heard also clears the undelivered summaries (smoke-whatsapp-undelivered.ts checks that)
-  zremrangebyscore: async () => 0,
+  hgetall: async () => null,
 };
 let captured: Array<{ context: unknown; tags: unknown }> = [];
 

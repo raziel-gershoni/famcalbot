@@ -20,11 +20,14 @@ import { errorKindForLog } from '../../lib/log-safe';
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 /**
- * As long as WhatsApp keeps an undelivered message. Whose message an id is ends 30 days after its send. An undelivered
- * summary's row is dropped at the person's next summary after its 30 days, or with the whole count, 30 days after the last
- * summary, so with no later summary it can stay almost 60. The count can't end sooner: the week's retries need 3 rows kept.
+ * As long as WhatsApp keeps an undelivered message, and the most the Privacy Policy lets a cache copy last: whose message
+ * an id is, and each undelivered summary, end 30 days after their own send, whatever is sent later. A summary is a field
+ * of the person's hash with its own expiry, since a whole key's would have to outlive its newest one. A shorter life
+ * breaks the pause: a Shabbat or Yom Tov can put a retry off for days, and the last 3 sends must still be there.
  */
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
+/** For an id whose status came first: with the mark's minutes before it, still under 30 days. Only its "read" can follow. */
+const SETTLED_KEEP_SECONDS = 29 * 24 * 60 * 60;
 
 /** With nothing delivered for this long, and this many summaries sent in that time, the summaries pause. */
 export const PAUSE_AFTER_MS = 3 * DAY_MS;
@@ -55,14 +58,13 @@ export function metaInstant(timestamp: unknown, now: number): number {
 /** The person's phone was reached at `at`: every summary sent up to then came with it. */
 async function reached(userId: number, at: number, hash?: string): Promise<void> {
   const key = REDIS_KEYS.waUndelivered(userId);
+  const sent = await redis.hgetall<Record<string, number | string>>(key);
   // The arrived one by its id: Meta's clock is in whole seconds, so its time can read a moment before the send's
-  const own = hash ? Number(await redis.zrem(key, hash)) : 0;
-  const cleared = own + Number(await redis.zremrangebyscore(key, 0, at));
+  const came = Object.entries(sent ?? {}).filter(([id, sentAt]) => id === hash || Number(sentAt) <= at).map(([id]) => id);
+  if (came.length === 0) return;
+  const cleared = Number(await redis.hdel(key, ...came));
   if (cleared >= MIN_SENDS) console.log(`[wa-undelivered] user ${userId}: a message arrived; ${cleared} undelivered summaries no longer counted`);
 }
-
-/** What was sent up to then is out of the count: WhatsApp has dropped it too. */
-const oldest = (now: number): number => now - KEEP_SECONDS * 1000;
 
 /** Writes down whose message the id is, and settles a status that came first. */
 async function rememberSend(userId: number, hash: string, now: number): Promise<void> {
@@ -70,9 +72,9 @@ async function rememberSend(userId: number, hash: string, now: number): Promise<
   if ((await redis.set(key, String(userId), { nx: true, ex: KEEP_SECONDS })) === 'OK') return;
   const early = await redis.get<string | number>(key);
   // The person stands in for the mark, so a later "read" finds them
-  await redis.set(key, String(userId), { ex: KEEP_SECONDS });
+  await redis.set(key, String(userId), { ex: SETTLED_KEEP_SECONDS });
   if (early === ARRIVED) await reached(userId, now, hash);
-  else if (early === REFUSED) await redis.zrem(REDIS_KEYS.waUndelivered(userId), hash);
+  else if (early === REFUSED) await redis.hdel(REDIS_KEYS.waUndelivered(userId), hash);
 }
 
 /** A scheduled summary WhatsApp took, by the id it answered with. */
@@ -85,8 +87,8 @@ export async function noteWhatsAppSummarySent(userId: number, messageId: string 
     const hash = idHash(messageId);
     const key = REDIS_KEYS.waUndelivered(userId);
     // Counted before the id is written down: a status in between finds no person and leaves its mark for rememberSend
-    // One transaction, so the count never exists without its life
-    await redis.multi().zadd(key, { score: now, member: hash }).zremrangebyscore(key, 0, oldest(now)).expire(key, KEEP_SECONDS).exec();
+    // One transaction, so an entry never exists without its life
+    await redis.multi().hset(key, { [hash]: now }).hexpire(key, hash, KEEP_SECONDS).exec();
     await rememberSend(userId, hash, now);
   } catch (error) {
     failed('write down a summary', 'record', error, userId);
@@ -129,7 +131,7 @@ export async function noteWhatsAppRefused(messageId: string): Promise<void> {
     const owner = Number(await redis.get<string | number>(key));
     if (!Number.isInteger(owner) || owner <= 0) return;
     userId = owner;
-    await redis.zrem(REDIS_KEYS.waUndelivered(userId), hash);
+    await redis.hdel(REDIS_KEYS.waUndelivered(userId), hash);
   } catch (error) {
     failed('record a refusal', 'refused', error, userId);
   }
@@ -150,11 +152,8 @@ export async function noteWhatsAppHeardFrom(userId: number, at: number): Promise
  */
 export async function whatsAppSummariesPaused(userId: number, kind: string, now: number = Date.now()): Promise<boolean> {
   try {
-    const key = REDIS_KEYS.waUndelivered(userId);
-    await redis.zremrangebyscore(key, 0, oldest(now));
-    // [id's hash, time sent, …], the oldest first
-    const rows = await redis.zrange<(string | number)[]>(key, 0, -1, { withScores: true });
-    const sentAt = (rows ?? []).filter((_, i) => i % 2 === 1).map(Number);
+    const rows = await redis.hgetall<Record<string, number | string>>(REDIS_KEYS.waUndelivered(userId));
+    const sentAt = Object.values(rows ?? {}).map(Number).sort((a, b) => a - b);
     if (sentAt.length < MIN_SENDS || now - sentAt[0] < PAUSE_AFTER_MS) return false;
     if (now - sentAt[sentAt.length - 1] >= RETRY_AFTER_MS && (await redis.set(REDIS_KEYS.waUndeliveredRetry(userId), '1', { nx: true, ex: RETRY_CLAIM_SECONDS })) === 'OK') {
       console.log(`[wa-undelivered] user ${userId}: ${kind} goes out as the week's retry`);

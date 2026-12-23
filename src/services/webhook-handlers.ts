@@ -738,21 +738,27 @@ const WORDLESS_OPENS_WINDOW = new Set(['image', 'video', 'sticker', 'document', 
 
 /**
  * A message with nothing to answer: it only shows that WhatsApp reaches the person, who is looked up, never created. One
- * that may open no window records none, because a send in a window that isn't open is lost; it still ends the pause.
+ * that may open no window records none, because a send in a window that isn't open is lost; it still ends the pause. Never
+ * throws: the message is already marked as handled, so Meta's retry of a failed answer would be skipped as a duplicate.
  */
 async function noteWordlessMessage(message: { type?: string; timestamp?: unknown }, fromId: string, bsuid: string | undefined): Promise<void> {
   // WhatsApp's own notice (the person's number changed), not their message
   if (message.type === 'system') return;
-  const { getUserByWhatsAppId, getUserByWhatsAppBsuid } = await import('./user-service');
-  const sender = await getUserByWhatsAppId(fromId) ?? (bsuid ? await getUserByWhatsAppBsuid(bsuid) : null);
-  if (!sender) return;
-  if (message.type && WORDLESS_OPENS_WINDOW.has(message.type)) {
-    await heardOnWhatsApp(sender, message.timestamp);
-    return;
+  try {
+    const { getUserByWhatsAppId, getUserByWhatsAppBsuid } = await import('./user-service');
+    const sender = await getUserByWhatsAppId(fromId) ?? (bsuid ? await getUserByWhatsAppBsuid(bsuid) : null);
+    if (!sender) return;
+    if (message.type && WORDLESS_OPENS_WINDOW.has(message.type)) {
+      await heardOnWhatsApp(sender, message.timestamp);
+      return;
+    }
+    const { metaInstant, noteWhatsAppHeardFrom } = await import('./messaging/whatsapp-undelivered');
+    await noteWhatsAppHeardFrom(sender.id, metaInstant(message.timestamp, Date.now()));
+    await liftUnreachable(sender);
+  } catch (error) {
+    console.error(`[WhatsApp] Could not note a message with no words (${errorKindForLog(error)})`);
+    captureError(error, 'whatsapp-wordless-message', undefined, 'warning');
   }
-  const { metaInstant, noteWhatsAppHeardFrom } = await import('./messaging/whatsapp-undelivered');
-  await noteWhatsAppHeardFrom(sender.id, metaInstant(message.timestamp, Date.now()));
-  await liftUnreachable(sender);
 }
 
 /**

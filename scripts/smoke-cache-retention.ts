@@ -2,8 +2,8 @@
 // copies kept up to 30 days, and cache copies stay "up to 30 days" (after a deletion too); only the
 // settings copy of the reminder run lives as long as the account, and the Policy names it.
 //
-//  - C1 every expiry the code gives a Redis key (`{ ex: … }` on a set, `expire(key, …)`) is 30 days or less: a number,
-//    a product of numbers, or a constant (of any file in src/) that is one, or one of the computed expiries in COMPUTED,
+//  - C1 every expiry the code gives a Redis key or a hash's field (`{ ex: … }` on a set, `expire(key, …)`,
+//    `hexpire(key, field, …)`) is 30 days or less: a number, a product of numbers, or a constant (of any file in src/) that is one, or one of the computed expiries in COMPUTED,
 //    read by running it. A TTL the check can't read fails it, so a new one is added in a form it can.
 //  - C2 the two that were longer are capped and still guard what they guard: the subscription reminders' marks
 //    outlive the windows that read them (the 3-day reminder looks 4 days ahead), and a Google setup track's attempt marks
@@ -101,6 +101,7 @@ async function main() {
       const lineOf = (index: number) => text.slice(0, index).split('\n').length;
       for (const m of text.matchAll(/\bex:\s*([^,}\n]+?)\s*(?:[,}])/g)) found.push({ at: `${file}:${lineOf(m.index ?? 0)}`, expr: m[1], seconds: resolve(m[1]) });
       for (const m of text.matchAll(/\.expire\(\s*[^,]+,\s*([^,)]+?)\s*[,)]/g)) found.push({ at: `${file}:${lineOf(m.index ?? 0)}`, expr: m[1], seconds: resolve(m[1]) });
+      for (const m of text.matchAll(/\.hexpire\(\s*[^,]+,\s*[^,]+,\s*([^,)]+?)\s*[,)]/g)) found.push({ at: `${file}:${lineOf(m.index ?? 0)}`, expr: m[1], seconds: resolve(m[1]) });
     }
     // The setup reminders' sender takes its expiry as a parameter: each caller passes a constant, read like the others
     const handlers = sources.find((s) => s.file === 'src/cron/handlers.ts')?.text ?? '';

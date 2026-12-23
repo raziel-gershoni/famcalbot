@@ -34,7 +34,7 @@ import type { MessageOptions } from '../src/services/messaging/types';
 import type { ParsedEvent } from '../src/services/event-parser';
 import type { ZmanSpecValue } from '../src/lib/calendar-view/zman-spec';
 import type { PolicyWords } from '../src/lib/plan-disclosure';
-import { fakeMulti, fakeZsetCommands, type FakeZsets } from './lib/fake-zset';
+import { fakeHashCommands, fakeMulti, type FakeHashes } from './lib/fake-hash';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -183,9 +183,9 @@ const fakePrisma: Row = new Proxy({} as Row, {
 // ---- Fake Redis ----
 
 const redisStore = new Map<string, unknown>();
-const redisSets: FakeZsets = new Map();
+const redisHashes: FakeHashes = new Map();
 const redisImpl: Row = {
-  ...fakeZsetCommands(redisSets),
+  ...fakeHashCommands(redisHashes),
   get: async (k: string) => {
     if (windowReadFails && k.startsWith('wa:window:')) throw new Error('redis down (smoke)');
     return redisStore.has(k) ? JSON.parse(JSON.stringify(redisStore.get(k))) : null;
@@ -305,7 +305,7 @@ function reset() {
   personZone = 'Asia/Jerusalem';
   for (const k of Object.keys(DB)) delete DB[k];
   redisStore.clear();
-  redisSets.clear();
+  redisHashes.clear();
   failing.clear();
   for (const list of [sent, logs, captured, tracked, usage, generated, marks, unreachable, cleared, voiceSent, voiceChats, weatherCalls, created]) list.length = 0;
   noCalendars = false;
@@ -1098,6 +1098,20 @@ async function windowRecording() {
     assertSame([DB.user.length - before, [...redisStore.keys()].filter(k => k.startsWith('wa:window:')), sent.length, out], [0, [], 0, [{ status: 200, body: { ok: true } }]], 'accounts, windows, sends, the answer');
   });
 
+  await check("a message with no words whose sender can't be read (the database is down) is answered 200, since Meta's retry would be skipped as a duplicate: logged by its kind and captured, with no number", async () => {
+    for (const type of ['image', 'reaction']) {
+      logs.length = 0;
+      captured.length = 0;
+      for (const method of ['findFirst', 'findUnique']) failing.add(`user.${method}`);
+      const out = await whatsappMessage(WA_HE, { type, [type]: { id: 'x' }, timestamp: String(sentSeconds()) });
+      failing.clear();
+      assertSame([out, sent.length, redisStore.get('wa:window:5')], [[{ status: 200, body: { ok: true } }], 0, undefined], `${type}: the answer, sends, the window`);
+      assertSame(logs.filter(l => l.includes('no words')), ['[WhatsApp] Could not note a message with no words (Error)'], `${type}: the line`);
+      assertSame(captured, [captured.find(c => c.startsWith('whatsapp-wordless-message: user.find'))], `${type}: captured`);
+      assert(!logs.some(l => l.includes(WA_HE.slice(1))), `${type}: the number is in the logs: ${show(logs)}`);
+    }
+  });
+
   await check("window: a reaction and a message WhatsApp can't pass on open no window (Meta doesn't say they do), nor does WhatsApp's own notice", async () => {
     for (const type of ['reaction', 'unsupported', 'system', 'a_new_type']) await whatsappMessage(WA_HE, { type, [type]: {}, timestamp: String(sentSeconds()) });
     assertSame(redisStore.get('wa:window:5'), undefined, 'the window');
@@ -1421,9 +1435,9 @@ async function countryBlock() {
 
 /** The person's undelivered summaries, sent these many days ago. */
 function undeliveredSince(userId: number, daysAgo: number[]): void {
-  redisSets.set(`wa:undelivered:${userId}`, new Map(daysAgo.map(d => [`old-${userId}-${d}`, Date.now() - d * DAY_MS])));
+  redisHashes.set(`wa:undelivered:${userId}`, new Map(daysAgo.map(d => [`old-${userId}-${d}`, { value: String(Date.now() - d * DAY_MS), until: Date.now() + (30 - d) * DAY_MS }])));
 }
-const undeliveredCount = (userId: number) => redisSets.get(`wa:undelivered:${userId}`)?.size ?? 0;
+const undeliveredCount = (userId: number) => redisHashes.get(`wa:undelivered:${userId}`)?.size ?? 0;
 const pausedLines = () => logs.filter(l => l.startsWith('[wa-undelivered] skipped'));
 const PAUSED = [3.5, 2.5, 1.5];
 
@@ -1592,7 +1606,7 @@ async function undelivered() {
       redisStore.clear();
       const ids: number[] = [];
       for (const id of [4, 5, 6]) {
-        redisSets.delete(`wa:undelivered:${id}`);
+        redisHashes.delete(`wa:undelivered:${id}`);
         scheduled = [id];
         await runBatch(false);
         ids.push(waIds);
@@ -1641,7 +1655,7 @@ async function undelivered() {
     scheduled = [5];
     await runBatch(false);
     await waStatus('delivered', { to: WA_HE });
-    const all = show([[...redisStore], [...redisSets].map(([k, s]) => [k, [...s]]), logs, captured]);
+    const all = show([[...redisStore], [...redisHashes].map(([k, s]) => [k, [...s]]), logs, captured]);
     assert(!all.includes('HBgM') && [...redisStore.keys()].some(k => /^wa:sent:[0-9a-f]{64}$/.test(k)), 'an id is stored or logged, or its hash is not');
   });
 }
