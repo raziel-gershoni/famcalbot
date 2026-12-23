@@ -13,7 +13,7 @@
 
 import Module from 'node:module';
 import path from 'node:path';
-import { fakeZsetCommands, type FakeZsets } from './lib/fake-zset';
+import { fakeMulti, fakeZsetCommands, type FakeZsets } from './lib/fake-zset';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -46,9 +46,10 @@ let clock = D0;
 const values = new Map<string, { value: string; until: number }>();
 const sets: FakeZsets = new Map();
 const setTtls = new Map<string, number>();
-const commands: string[] = [];
 /** The commands that fail, by name; '*' is all of them. */
 let failing = new Set<string>();
+/** How many more requests Redis answers before it is gone. */
+let requestsLeft = Infinity;
 const live = (key: string) => { const row = values.get(key); return row && row.until > clock ? row : undefined; };
 const impl: Record<string, (...args: never[]) => Promise<unknown>> = {
   get: async (key: string) => { const v = live(key)?.value; return v === undefined ? null : /^\d+$/.test(v) ? Number(v) : v; },
@@ -61,19 +62,26 @@ const impl: Record<string, (...args: never[]) => Promise<unknown>> = {
   expire: async (key: string, seconds: number) => { setTtls.set(key, seconds); return 1; },
   ...(fakeZsetCommands(sets) as unknown as Record<string, (...args: never[]) => Promise<unknown>>),
 };
+/** One request, of one command or a whole transaction: it fails before any of it is applied. */
+async function request(queued: [string, ...unknown[]][]): Promise<unknown[]> {
+  if (requestsLeft-- <= 0 || queued.some(([command]) => failing.has(command) || failing.has('*'))) throw new Error('redis down');
+  const answers: unknown[] = [];
+  for (const [command, ...args] of queued) {
+    if (!impl[command]) throw new Error(`fake Redis has no ${command}`);
+    answers.push(await (impl[command] as (...a: unknown[]) => Promise<unknown>)(...args));
+  }
+  return answers;
+}
 const fakeRedis = new Proxy(impl, {
-  get: (t, p) => typeof p !== 'string' || p === 'then' ? undefined : async (...args: unknown[]) => {
-    commands.push(p);
-    if (failing.has(p) || failing.has('*')) throw new Error('redis down');
-    if (!t[p]) throw new Error(`fake Redis has no ${p}`);
-    return (t[p] as (...a: unknown[]) => Promise<unknown>)(...args);
-  },
+  get: (_, p) => typeof p !== 'string' || p === 'then' ? undefined
+    : p === 'multi' ? fakeMulti(request)
+    : async (...args: unknown[]) => (await request([[p, ...args]]))[0],
 });
 let captured: { context: unknown; tags: unknown }[] = [];
 
 function reset() {
   values.clear(); sets.clear(); setTtls.clear();
-  commands.length = 0; logs = []; captured = []; failing = new Set(); clock = D0;
+  logs = []; captured = []; failing = new Set(); requestsLeft = Infinity; clock = D0;
 }
 
 async function check(name: string, fn: () => void | Promise<void>) {
@@ -290,6 +298,19 @@ async function main() {
     await send(9, D0 + 33 * DAY);
     assertSame(pending(), 1, 'kept past 30 days by a summary sent');
     assertSame(setTtls.get(REDIS_KEYS.waUndelivered(NOA)), 30 * DAY / 1000, "the count's life");
+  });
+
+  await check('a count never exists without its life, whichever request to Redis is the last one it answers', async () => {
+    let lives = 0;
+    for (let answered = 0; answered < 6; answered++) {
+      reset();
+      requestsLeft = answered;
+      await send(1, D0);
+      if (pending() === 0) continue;
+      lives++;
+      assertSame(setTtls.get(REDIS_KEYS.waUndelivered(NOA)), 30 * DAY / 1000, `the count's life when Redis answered ${answered} requests`);
+    }
+    assert(lives > 0, 'nothing was ever counted');
   });
 
   await check('a paused summary logs its one line, the retry its own, and anyone else none', async () => {

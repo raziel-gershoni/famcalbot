@@ -34,7 +34,7 @@ import type { MessageOptions } from '../src/services/messaging/types';
 import type { ParsedEvent } from '../src/services/event-parser';
 import type { ZmanSpecValue } from '../src/lib/calendar-view/zman-spec';
 import type { PolicyWords } from '../src/lib/plan-disclosure';
-import { fakeZsetCommands, type FakeZsets } from './lib/fake-zset';
+import { fakeMulti, fakeZsetCommands, type FakeZsets } from './lib/fake-zset';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -201,6 +201,11 @@ const redisImpl: Row = {
   incr: async (k: string) => { const n = Number(redisStore.get(k) ?? 0) + 1; redisStore.set(k, n); return n; },
   mget: async (...ks: unknown[]) => ks.flat().map(k => redisStore.get(String(k)) ?? null),
   expire: async () => 1,
+  multi: fakeMulti(async queued => {
+    const answers: unknown[] = [];
+    for (const [command, ...args] of queued) answers.push(await redisImpl[command](...args));
+    return answers;
+  }),
   scan: async () => [0, []],
 };
 const fakeRedis = new Proxy(redisImpl, { get: (t, p) => (typeof p !== 'string' || p === 'then' ? undefined : t[p] ?? (async () => null)) });
@@ -216,6 +221,8 @@ const usage: string[] = [];
 const generated: string[] = [];
 const marks: { userId: number; type: string }[] = [];
 const unreachable: number[] = [];
+/** Whose unreachable flag a message of theirs lifted. */
+const cleared: number[] = [];
 const voiceSent: string[] = [];
 /** The chat each voice note went to. */
 const voiceChats: string[] = [];
@@ -294,12 +301,13 @@ const WA_NEW = '+972500000099';
 const WA_NO_TELEGRAM = '+972500000007';
 
 function reset() {
+  process.env.WHATSAPP_PHONE_NUMBER_ID = '';
   personZone = 'Asia/Jerusalem';
   for (const k of Object.keys(DB)) delete DB[k];
   redisStore.clear();
   redisSets.clear();
   failing.clear();
-  for (const list of [sent, logs, captured, tracked, usage, generated, marks, unreachable, voiceSent, voiceChats, weatherCalls, created]) list.length = 0;
+  for (const list of [sent, logs, captured, tracked, usage, generated, marks, unreachable, cleared, voiceSent, voiceChats, weatherCalls, created]) list.length = 0;
   noCalendars = false;
   readFails = '';
   windowReadFails = false;
@@ -372,7 +380,7 @@ Object.assign(stubs, {
   [`${SRC}/services/magic-link.ts`]: { generateMagicLink: async () => 'https://famcal.test/magic' },
   [`${SRC}/services/native-calendar/onboarding.ts`]: { ensurePrimaryNativeCalendar: async () => undefined, hasGoogleChoices: () => false },
   [`${SRC}/lib/user-reachability.ts`]: {
-    clearUserUnreachable: async () => undefined,
+    clearUserUnreachable: async (userId: number) => { cleared.push(userId); },
     markUnreachableAfterSendFailure: async (user: { id: number }) => { unreachable.push(user.id); },
     markUnreachableAfterWhatsAppFailure: async () => false,
   },
@@ -519,7 +527,7 @@ async function telegramText(fromId: number, text: string): Promise<Responded[]> 
   return out;
 }
 
-async function whatsappMessage(from: string, message: Row, profileName = 'Newcomer'): Promise<Responded[]> {
+async function whatsappMessage(from: string, message: Row, profileName = 'Newcomer', contact: Row = {}): Promise<Responded[]> {
   const { handleWhatsAppWebhook } = await import('../src/services/webhook-handlers');
   const out: Responded[] = [];
   const wa = from.replace('+', '');
@@ -527,7 +535,7 @@ async function whatsappMessage(from: string, message: Row, profileName = 'Newcom
     {
       body: {
         object: 'whatsapp_business_account',
-        entry: [{ changes: [{ value: { metadata: { phone_number_id: 'PN' }, contacts: [{ wa_id: wa, profile: { name: profileName } }], messages: [{ from: wa, id: `wamid.in${++seq}`, ...message }] } }] }],
+        entry: [{ changes: [{ value: { metadata: { phone_number_id: 'PN' }, contacts: [{ wa_id: wa, profile: { name: profileName }, ...contact }], messages: [{ from: wa, id: `wamid.in${++seq}`, ...message }] } }] }],
       },
     },
     res(out)
@@ -1074,6 +1082,37 @@ async function windowRecording() {
     assertSame(redisStore.get('wa:window:6'), String(ts * 1000 + DAY_MS), 'the window');
   });
 
+  await check('window: a photo, sticker, video, document, location or contact stores it too, for a person known by their number or by their WhatsApp user id only; nobody is answered', async () => {
+    DB.user.find(u => u.id === 4)!.whatsappBsuid = 'IL.44';
+    for (const type of ['image', 'sticker', 'video', 'document', 'location', 'contacts']) for (const [from, id, contact] of [[WA_HE, 5, {}], ['+972500000098', 4, { user_id: 'IL.44' }]] as const) {
+      redisStore.clear();
+      const ts = sentSeconds();
+      const out = await whatsappMessage(from, { type, [type]: { id: 'x' }, timestamp: String(ts) }, undefined, contact);
+      assertSame([redisStore.get(`wa:window:${id}`), out, sent.length], [String(ts * 1000 + DAY_MS), [{ status: 200, body: { ok: true } }], 0], `${type}: the window, the answer, sends`);
+    }
+  });
+
+  await check('window: a message with no words from a number we do not know makes no account and stores nothing', async () => {
+    const before = DB.user.length;
+    const out = await whatsappMessage(WA_NEW, { type: 'image', image: { id: 'x' }, timestamp: String(sentSeconds()) });
+    assertSame([DB.user.length - before, [...redisStore.keys()].filter(k => k.startsWith('wa:window:')), sent.length, out], [0, [], 0, [{ status: 200, body: { ok: true } }]], 'accounts, windows, sends, the answer');
+  });
+
+  await check("window: a reaction and a message WhatsApp can't pass on open no window (Meta doesn't say they do), nor does WhatsApp's own notice", async () => {
+    for (const type of ['reaction', 'unsupported', 'system', 'a_new_type']) await whatsappMessage(WA_HE, { type, [type]: {}, timestamp: String(sentSeconds()) });
+    assertSame(redisStore.get('wa:window:5'), undefined, 'the window');
+  });
+
+  await check('a photo from a person flagged unreachable lifts the flag, as a typed message and a voice note do', async () => {
+    voiceIntents = [{ intent: 'unknown', confidence: 'low', error: 'not_an_event' }];
+    for (const message of [{ type: 'image', image: { id: 'x' } }, { type: 'reaction', reaction: { emoji: '👍' } }, { type: 'text', text: { body: 'hello' } }, { type: 'audio', audio: { id: `media-${++seq}` } }] as Row[]) {
+      cleared.length = 0;
+      DB.user.find(u => u.id === 5)!.unreachableSince = new Date();
+      await whatsappMessage(WA_HE, message);
+      assertSame(cleared, [5], message.type);
+    }
+  });
+
   await check('window: a Google-connect claim message stores it for the sender', async () => {
     const ts = sentSeconds();
     await whatsappMessage(WA_HE, { type: 'text', text: { body: `Connect gc_${'a'.repeat(32)}` }, timestamp: String(ts) });
@@ -1518,19 +1557,60 @@ async function undelivered() {
     }
   });
 
-  await check('undelivered: a typed message, a tap, a voice note and a Google-connect message each end the pause', async () => {
+  await check('undelivered: a typed message, a tap, a voice note, a Google-connect message, a photo and a reaction each end the pause; WhatsApp\'s own notice does not', async () => {
     voiceIntents = [{ intent: 'unknown', confidence: 'low', error: 'not_an_event' }];
     const messages: Row[] = [
       { type: 'text', text: { body: 'hello' } },
       { type: 'button', button: { payload: 'settings', text: 'View' } },
       { type: 'audio', audio: { id: `media-${++seq}` } },
       { type: 'text', text: { body: `Connect gc_${'a'.repeat(32)}` } },
+      { type: 'image', image: { id: 'x' } },
+      { type: 'reaction', reaction: { message_id: 'x', emoji: '👍' } },
+      { type: 'unsupported', errors: [{ code: 131051, title: 'x' }] },
     ];
     for (const message of messages) {
       undeliveredSince(5, PAUSED);
       await whatsappMessage(WA_HE, { ...message, timestamp: String(sentSeconds()) });
       assertSame(undeliveredCount(5), 0, show(message));
     }
+    undeliveredSince(5, PAUSED);
+    await whatsappMessage(WA_HE, { type: 'system', system: { type: 'user_changed_number', body: 'x' }, timestamp: String(sentSeconds()) });
+    assertSame(undeliveredCount(5), 3, "WhatsApp's own notice");
+    // An old reaction handled late: what was sent since still counts
+    await whatsappMessage(WA_HE, { type: 'reaction', reaction: { message_id: 'x' }, timestamp: String(Math.floor((Date.now() - 2 * DAY_MS) / 1000)) });
+    assertSame(undeliveredCount(5), 1, 'a reaction of 2 days ago');
+  });
+
+  await check("undelivered: a status in a later entry or change of the payload ends the pause too, each for our own number only, and a message behind a status is still read", async () => {
+    const { handleWhatsAppWebhook } = await import('../src/services/webhook-handlers');
+    process.env.WHATSAPP_PHONE_NUMBER_ID = 'PN'; // reset() empties it again
+    const now = String(sentSeconds());
+    const value = (phone: string, rest: Row) => ({ value: { metadata: { phone_number_id: phone }, ...rest } });
+    const delivered = (n: number) => ({ statuses: [{ id: waIdOf(n), status: 'delivered', recipient_id: '1', timestamp: now }] });
+    /** One undelivered summary each for users 4, 5 and 6, then a payload about their ids; what each has left. */
+    const left = async (entry: (ids: number[]) => Row[]) => {
+      redisStore.clear();
+      const ids: number[] = [];
+      for (const id of [4, 5, 6]) {
+        redisSets.delete(`wa:undelivered:${id}`);
+        scheduled = [id];
+        await runBatch(false);
+        ids.push(waIds);
+      }
+      const out: Responded[] = [];
+      await handleWhatsAppWebhook({ body: { object: 'whatsapp_business_account', entry: entry(ids) } }, res(out));
+      assertSame(out, [{ status: 200, body: { ok: true } }], 'the answer');
+      return [4, 5, 6].map(undeliveredCount);
+    };
+    assertSame(await left(ids => [{ changes: [value('PN', delivered(ids[0])), value('PN', delivered(ids[1]))] }, { changes: [value('PN', delivered(ids[2]))] }]), [0, 0, 0], 'two entries, three changes');
+    assertSame(await left(ids => [{ changes: [value('OTHER', delivered(ids[0]))] }, { changes: [value('PN', delivered(ids[1])), { value: delivered(ids[2]) }] }]), [1, 0, 1], "another number's entry first, and one that names no number");
+    assertSame(await left(ids => [{}, { changes: [{}] }, { changes: [value('PN', delivered(ids[0]))] }]), [0, 1, 1], 'entries with nothing in them');
+    await left(ids => [
+      { changes: [value('PN', delivered(ids[0]))] },
+      { changes: [value('OTHER', { messages: [{ from: WA_RU.slice(1), id: 'wamid.other', type: 'text', text: { body: 'hello' }, timestamp: now }] })] },
+      { changes: [value('PN', { messages: [{ from: WA_HE.slice(1), id: 'wamid.behind', type: 'text', text: { body: 'hello' }, timestamp: now }] })] },
+    ]);
+    assertSame([redisStore.has('wa:window:5'), redisStore.has('wa:window:4')], [true, false], 'the windows: our message, the other number\'s');
   });
 
   await check('undelivered: a settings notice (window open or not) and the Google reconnect notice are not counted, still go out while the summaries are paused, and end the pause when they arrive', async () => {

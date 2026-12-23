@@ -6,6 +6,8 @@
 /** Minimal request/response types for webhook handlers */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 interface WebhookRequest { body: any }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+interface WhatsAppEntry { changes?: { value?: any }[] }
 interface WebhookResponse { status(code: number): { json(data: unknown): void } }
 import { NO_SPEECH } from './voice/speech-presence';
 import {
@@ -717,6 +719,42 @@ async function routeTypedReminderText(chatId: number, telegramUserId: number, te
   }
 }
 
+/** A person's own message on WhatsApp: it opens the 24-hour window, ends a pause of undelivered summaries and lifts an unreachable flag. */
+async function heardOnWhatsApp(user: UserConfig, timestamp: unknown): Promise<void> {
+  const { noteWhatsAppWindow } = await import('./messaging/whatsapp-window');
+  await noteWhatsAppWindow(user.id, timestamp);
+  await liftUnreachable(user);
+}
+
+/** Hearing from them proves WhatsApp reaches them again (the Telegram webhook does the same). clearUserUnreachable logs its own failures. */
+async function liftUnreachable(user: UserConfig): Promise<void> {
+  if (!user.unreachableSince) return;
+  const { clearUserUnreachable } = await import('../lib/user-reachability');
+  await clearUserUnreachable(user.id);
+}
+
+/** The messages with no words that open the 24-hour window. Meta doesn't say a reaction or an "unsupported" one (an edit too) does. */
+const WORDLESS_OPENS_WINDOW = new Set(['image', 'video', 'sticker', 'document', 'location', 'contacts']);
+
+/**
+ * A message with nothing to answer: it only shows that WhatsApp reaches the person, who is looked up, never created. One
+ * that may open no window records none, because a send in a window that isn't open is lost; it still ends the pause.
+ */
+async function noteWordlessMessage(message: { type?: string; timestamp?: unknown }, fromId: string, bsuid: string | undefined): Promise<void> {
+  // WhatsApp's own notice (the person's number changed), not their message
+  if (message.type === 'system') return;
+  const { getUserByWhatsAppId, getUserByWhatsAppBsuid } = await import('./user-service');
+  const sender = await getUserByWhatsAppId(fromId) ?? (bsuid ? await getUserByWhatsAppBsuid(bsuid) : null);
+  if (!sender) return;
+  if (message.type && WORDLESS_OPENS_WINDOW.has(message.type)) {
+    await heardOnWhatsApp(sender, message.timestamp);
+    return;
+  }
+  const { metaInstant, noteWhatsAppHeardFrom } = await import('./messaging/whatsapp-undelivered');
+  await noteWhatsAppHeardFrom(sender.id, metaInstant(message.timestamp, Date.now()));
+  await liftUnreachable(sender);
+}
+
 /**
  * Handle WhatsApp webhook updates
  * Supports auto-registration, account linking, and command routing
@@ -727,30 +765,22 @@ export async function handleWhatsAppWebhook(
 ): Promise<void> {
   const body = req.body;
 
-  // Parse WhatsApp webhook structure
-  const entry = body.entry?.[0];
-  const changes = entry?.changes?.[0];
-  const value = changes?.value;
-
-  // Ignore messages for other phone numbers (same Meta app, different bots). With our
-  // number's id set, an entry that names no phone_number_id isn't ours either.
-  const incomingPhoneId = value?.metadata?.phone_number_id;
-  if (process.env.WHATSAPP_PHONE_NUMBER_ID && incomingPhoneId !== process.env.WHATSAPP_PHONE_NUMBER_ID) {
-    res.status(200).json({ ok: true });
-    return;
-  }
-
-  const messages = value?.messages;
+  // Meta can put several entries, and several changes in each, in one payload. Ignore those for other phone numbers
+  // (same Meta app, different bots). With our number's id set, one that names no phone_number_id isn't ours either.
+  const ourPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const entries: WhatsAppEntry[] = body.entry ?? [];
+  const values = entries.flatMap(entry => entry?.changes ?? []).map(change => change?.value)
+    .filter(value => value && (!ourPhoneId || value.metadata?.phone_number_id === ourPhoneId));
 
   // Log delivery status callbacks (sent, delivered, read, failed)
-  const statuses = value?.statuses as Array<{
+  const statuses = values.flatMap(value => value.statuses ?? []) as Array<{
     id: string;
     status: string;
     recipient_id: string;
     timestamp: string;
     errors?: Array<{ code: number; title: string; message?: string }>;
-  }> | undefined;
-  if (statuses && statuses.length > 0) {
+  }>;
+  if (statuses.length > 0) {
     // What arrived, and what Meta refused, for the summaries that pause when none arrives (Redis only, never throws)
     const { noteWhatsAppArrived, noteWhatsAppRefused } = await import('./messaging/whatsapp-undelivered');
     for (const status of statuses) {
@@ -815,12 +845,13 @@ export async function handleWhatsAppWebhook(
     }
   }
 
-  if (!messages || messages.length === 0) {
+  const value = values.find(v => v.messages?.length > 0);
+  if (!value) {
     res.status(200).json({ ok: true });
     return;
   }
 
-  const message = messages[0];
+  const message = value.messages[0];
   const rawPhone = message.from;
 
   if (!rawPhone) {
@@ -868,12 +899,7 @@ export async function handleWhatsAppWebhook(
         const { getUserByWhatsAppId } = await import('./user-service');
         const user = await getUserByWhatsAppId(fromId);
         if (user) {
-          const { noteWhatsAppWindow } = await import('./messaging/whatsapp-window');
-          await noteWhatsAppWindow(user.id, message.timestamp);
-          if (user.unreachableSince) {
-            const { clearUserUnreachable } = await import('../lib/user-reachability');
-            await clearUserUnreachable(user.id);
-          }
+          await heardOnWhatsApp(user, message.timestamp);
           await handleWhatsAppVoice(fromId, user, mediaId);
         }
       } finally {
@@ -889,6 +915,7 @@ export async function handleWhatsAppWebhook(
   const text = message.text?.body || message.button?.payload || message.interactive?.button_reply?.id || message.interactive?.list_reply?.id;
 
   if (!text) {
+    await noteWordlessMessage(message, fromId, externalUserId);
     res.status(200).json({ ok: true });
     return;
   }
@@ -958,17 +985,7 @@ export async function handleWhatsAppWebhook(
   }
 
   // Their message opens WhatsApp's 24-hour window: scheduled sends go directly while it is open (whatsapp-window.ts)
-  if (user) {
-    const { noteWhatsAppWindow } = await import('./messaging/whatsapp-window');
-    await noteWhatsAppWindow(user.id, message.timestamp);
-  }
-
-  // Hearing from them proves WhatsApp reaches them again, so lift any unreachable flag
-  // (the Telegram webhook does the same). clearUserUnreachable logs its own failures.
-  if (user?.unreachableSince) {
-    const { clearUserUnreachable } = await import('../lib/user-reachability');
-    await clearUserUnreachable(user.id);
-  }
+  if (user) await heardOnWhatsApp(user, message.timestamp);
 
   // Backfill BSUID for existing phone-based users.
   // Wrapped in try/catch because BSUID has a UNIQUE constraint — if Meta ever

@@ -49,10 +49,10 @@ A request whose connection was never opened (DNS, or a failure in `connect`) nev
 Item 8 found 8 of 14 people whose summaries WhatsApp accepts and never delivers. Meta keeps such messages for up to 30 days, so a person who comes back would get dozens at once, which invites a block.
 - A person's scheduled WhatsApp summaries (daily, tomorrow, weather-only) pause when nothing was delivered to them for 3 days and at least 3 summaries were sent in that time. The count keeps one missed message from pausing somebody who gets a summary once a week.
 - While paused, one summary a week goes out as the retry.
-- They resume with the next summary as soon as any message to them is delivered or read, or they write to us on WhatsApp.
+- They resume with the next summary as soon as any message to them is delivered or read, or they write to us on WhatsApp: text, a tap, a voice note, a photo or any other message, a reaction included.
 - A send Meta refused is not counted: refusals have their own handling (§4). Other WhatsApp sends, Telegram copies and replies to the person's own messages are untouched.
 - A paused summary is left out before any model call, logs one line, and is never marked as sent.
-- It lives in Redis only, for at most 30 days, with no phone number and no raw message id in a key or a value. It adds no database query to the status webhook. With Redis down the summary goes out.
+- It lives in Redis only: whose message an id is, for 30 days. An undelivered summary's entry is dropped at the person's next summary after 30 days, or with the set 30 days after the last one, so it can stay almost 60. It is kept with no phone number and no raw message id in a key or a value. It adds no database query to the status webhook. With Redis down the summary goes out.
 
 ### 11. Privacy Policy
 The sign-in notice goes "in your chat, or by email" (he: "בצ׳אט או במייל", ru: "в вашем чате или по электронной почте"), in all three languages with a new `LEGAL_UPDATED`. Nothing else in the text changes.

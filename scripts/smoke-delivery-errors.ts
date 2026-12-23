@@ -126,7 +126,8 @@ async function main() {
   await check('the WhatsApp webhook clears the flag when the user writes (text path and voice path), and the summary path flags', () => {
     const webhook = fs.readFileSync(path.join(SRC, 'services/webhook-handlers.ts'), 'utf8');
     const wa = webhook.slice(webhook.indexOf('export async function handleWhatsAppWebhook'));
-    assert((wa.match(/clearUserUnreachable\(user\.id\)/g) ?? []).length >= 2, 'handleWhatsAppWebhook does not clear on both the text and the voice path');
+    // Both through heardOnWhatsApp; smoke-bug-batch-commands.ts drives each path, and a photo's
+    assert((wa.match(/await heardOnWhatsApp\(user, message\.timestamp\)/g) ?? []).length >= 2, 'handleWhatsAppWebhook does not clear on both the text and the voice path');
     assert(wa.includes('markUnreachableAfterWhatsAppFailure'), 'the failed-status callback does not flag');
     const summary = fs.readFileSync(path.join(SRC, 'services/telegram/summary.ts'), 'utf8');
     assert(summary.includes('markUnreachableAfterSendFailure(user, e)'), 'the WhatsApp summary delivery does not flag');

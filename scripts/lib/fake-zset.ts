@@ -1,4 +1,4 @@
-/** Redis's sorted sets in memory, for the smokes: the five commands src/services/messaging/whatsapp-undelivered.ts uses. */
+/** Redis's sorted sets in memory, for the smokes: the commands src/services/messaging/whatsapp-undelivered.ts uses. */
 export type FakeZsets = Map<string, Map<string, number>>;
 
 export function fakeZsetCommands(sets: FakeZsets) {
@@ -23,5 +23,18 @@ export function fakeZsetCommands(sets: FakeZsets) {
       if (from !== 0 || to !== -1 || !options?.withScores) throw new Error('fake zrange: the whole set with its scores only');
       return [...(sets.get(key) ?? [])].sort((a, b) => a[1] - b[1]).flat();
     },
+  };
+}
+
+/** `redis.multi()`: the commands are queued, and `exec` hands them all to `request`, one request as at Upstash. */
+export function fakeMulti(request: (queued: [command: string, ...args: unknown[]][]) => Promise<unknown[]>) {
+  return () => {
+    const queued: [string, ...unknown[]][] = [];
+    const transaction: unknown = new Proxy({}, {
+      get: (_, p) => typeof p !== 'string' || p === 'then' ? undefined
+        : p === 'exec' ? () => request(queued)
+        : (...args: unknown[]) => { queued.push([p, ...args]); return transaction; },
+    });
+    return transaction;
   };
 }

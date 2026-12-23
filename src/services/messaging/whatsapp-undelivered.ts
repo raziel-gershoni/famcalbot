@@ -19,7 +19,11 @@ import { errorKindForLog } from '../../lib/log-safe';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-/** As long as WhatsApp keeps an undelivered message, and no longer than the Privacy Policy's 30 days for a cache copy. */
+/**
+ * As long as WhatsApp keeps an undelivered message. Whose message an id is ends 30 days after its send. An undelivered
+ * summary's row is dropped at the person's next summary after its 30 days, or with the whole count, 30 days after the last
+ * summary, so with no later summary it can stay almost 60. The count can't end sooner: the week's retries need 3 rows kept.
+ */
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
 /** With nothing delivered for this long, and this many summaries sent in that time, the summaries pause. */
@@ -57,10 +61,8 @@ async function reached(userId: number, at: number, hash?: string): Promise<void>
   if (cleared >= MIN_SENDS) console.log(`[wa-undelivered] user ${userId}: a message arrived; ${cleared} undelivered summaries no longer counted`);
 }
 
-/** Takes out what was sent over 30 days ago: WhatsApp has dropped it too. */
-async function dropOld(key: string, now: number): Promise<void> {
-  await redis.zremrangebyscore(key, 0, now - KEEP_SECONDS * 1000);
-}
+/** What was sent up to then is out of the count: WhatsApp has dropped it too. */
+const oldest = (now: number): number => now - KEEP_SECONDS * 1000;
 
 /** Writes down whose message the id is, and settles a status that came first. */
 async function rememberSend(userId: number, hash: string, now: number): Promise<void> {
@@ -83,9 +85,8 @@ export async function noteWhatsAppSummarySent(userId: number, messageId: string 
     const hash = idHash(messageId);
     const key = REDIS_KEYS.waUndelivered(userId);
     // Counted before the id is written down: a status in between finds no person and leaves its mark for rememberSend
-    await redis.zadd(key, { score: now, member: hash });
-    await dropOld(key, now);
-    await redis.expire(key, KEEP_SECONDS);
+    // One transaction, so the count never exists without its life
+    await redis.multi().zadd(key, { score: now, member: hash }).zremrangebyscore(key, 0, oldest(now)).expire(key, KEEP_SECONDS).exec();
     await rememberSend(userId, hash, now);
   } catch (error) {
     failed('write down a summary', 'record', error, userId);
@@ -134,7 +135,7 @@ export async function noteWhatsAppRefused(messageId: string): Promise<void> {
   }
 }
 
-/** The person wrote or tapped at `at` (noteWhatsAppWindow calls it for every message the webhook reads). */
+/** The person wrote, tapped or reacted at `at` (noteWhatsAppWindow calls it; the webhook itself for what opens no window). */
 export async function noteWhatsAppHeardFrom(userId: number, at: number): Promise<void> {
   try {
     await reached(userId, at);
@@ -150,7 +151,7 @@ export async function noteWhatsAppHeardFrom(userId: number, at: number): Promise
 export async function whatsAppSummariesPaused(userId: number, kind: string, now: number = Date.now()): Promise<boolean> {
   try {
     const key = REDIS_KEYS.waUndelivered(userId);
-    await dropOld(key, now);
+    await redis.zremrangebyscore(key, 0, oldest(now));
     // [id's hash, time sent, …], the oldest first
     const rows = await redis.zrange<(string | number)[]>(key, 0, -1, { withScores: true });
     const sentAt = (rows ?? []).filter((_, i) => i % 2 === 1).map(Number);
