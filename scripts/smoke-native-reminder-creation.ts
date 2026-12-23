@@ -667,6 +667,15 @@ async function extractionChecks() {
     assert(!intentResult.event && intentResult.error === 'Missing date/time fields', `got ${describe(intentResult)}`);
   });
 
+  await check('a voice note read later than it was said: the prompt\'s day and time, and a reminder with no day, are those of when it was said', async () => {
+    modelPrompts.length = 0;
+    modelReply = { ...spokenReminder, event: { ...spokenReminder.event, startDate: undefined, startTime: '23:30' } };
+    const said = new Date('2026-10-14T20:00:00Z'); // 23:00 on Wednesday in Israel
+    const { intentResult } = await processVoiceWithGemini(Buffer.from('OggS'), 'he', NATIVE_CALENDARS, IL, undefined, undefined, PAIR, undefined, said);
+    assert(modelPrompts[0].includes('Wednesday, October 14, 2026') && modelPrompts[0].includes('23:00'), 'the prompt is not dated by when the note was said');
+    assert(describe(intentResult) === 'reminder/self 2026-10-14 23:30..2026-10-14 23:30', describe(intentResult));
+  });
+
   // (e) Forwarded messages: several events reach the bulk card.
 
   const FORWARDED = 'Dinner Friday at 7, and the dentist on Saturday at 10';

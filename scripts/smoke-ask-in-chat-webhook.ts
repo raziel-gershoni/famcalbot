@@ -13,7 +13,8 @@
 //     payment is never claimed;
 //   - a WhatsApp message goes through the same claim (src/services/webhook-claim.ts), with a done mark of 7 days, as long
 //     as Meta asks again; its statuses are read on every delivery and act once; and a message that still fails a day after
-//     it was sent is given up, answered 200.
+//     it was sent is given up, answered 200; one that says no time is not. A new person whose first run was killed is
+//     welcomed by the next delivery, and a command that fails after the account was read is reported and answered.
 // Faked: the guest handler, the bot, the user lookup, Prisma, Redis and the interval timers (one clock the checks move),
 // the moderation lists, analytics and error capture. The webhook handler, its locks (src/utils/redis-lock.ts) and the
 // route are the real ones. No network, no database.
@@ -146,6 +147,7 @@ const fakeRedis = {
 };
 let captured: string[] = [];
 let capturedMessages: string[] = [];
+let capturedExtra: Array<Record<string, unknown> | undefined> = [];
 /** What /summary and a voice note do while a check sets it (a slow run, a failure). */
 let summaryRun: (() => Promise<void>) | null = null;
 let voiceRun: (() => Promise<void>) | null = null;
@@ -154,6 +156,9 @@ let voiceRun: (() => Promise<void>) | null = null;
 const WA_USER = 'XX.known';
 const WA_SUSPENDED = 'XX.suspended';
 const WA_BROKEN = 'XX.broken';
+const WA_NEW = 'XX.new';
+/** The number (made up, no digits) the contact card of a blocked person's message names. */
+const WA_BLOCKED_PHONE = 'blocked';
 const WA_USERS: Record<string, UserConfig> = {
   [WA_USER]: makeUser(21, 0, { telegramId: null, whatsappBsuid: WA_USER, voiceInputEnabled: false }),
   [WA_BROKEN]: makeUser(23, 0, { telegramId: null, whatsappBsuid: WA_BROKEN }),
@@ -161,12 +166,18 @@ const WA_USERS: Record<string, UserConfig> = {
 };
 let waLookupFails = (_id: string): boolean => false;
 let waSendRun: (() => Promise<void>) | null = null;
+/** The words of every WhatsApp send that was asked for. */
+let waTexts: string[] = [];
+/** Whether the message was already written down as a new person's when their account was made. */
+let newPersonNoted = false;
 let flagged: number[] = [];
 
 function reset() {
   hashes.clear();
   waLookupFails = () => false;
   waSendRun = null;
+  waTexts = [];
+  delete WA_USERS[WA_NEW];
   flagged = [];
   redisStore.clear();
   redisFails = () => false;
@@ -174,6 +185,7 @@ function reset() {
   redisSets = [];
   captured = [];
   capturedMessages = [];
+  capturedExtra = [];
   timers = [];
   summaryRun = null;
   voiceRun = null;
@@ -237,7 +249,11 @@ async function main() {
       return WA_USERS[id] ?? null;
     },
     getUserByWhatsAppBsuid: async () => null,
-    getOrCreateUserByWhatsApp: record('getOrCreateUserByWhatsApp'),
+    getOrCreateUserByWhatsApp: async (id: string) => {
+      handlerCalls.push('getOrCreateUserByWhatsApp');
+      newPersonNoted = [...redisStore.keys()].some(k => k.startsWith('wa:new:'));
+      return (WA_USERS[id] = makeUser(24, 0, { telegramId: null, whatsappBsuid: id, name: 'New' }));
+    },
     createAccount: record('createAccount'),
   });
   stub('lib/user-reachability.ts', {
@@ -248,7 +264,7 @@ async function main() {
     findGoogleConnectId: (text: string) => (text.includes('gc_') ? 'pending' : null),
     handleGoogleConnectWhatsApp: record('handleGoogleConnectWhatsApp'),
   });
-  stub('lib/error-capture.ts', { captureError: (error: unknown, context: string) => { captured.push(context); capturedMessages.push((error as Error).message); }, captureWarning: () => {}, captureInfo: () => {} });
+  stub('lib/error-capture.ts', { captureError: (error: unknown, context: string, extra?: Record<string, unknown>) => { captured.push(context); capturedExtra.push(extra); capturedMessages.push((error as Error).message); }, captureWarning: () => {}, captureInfo: () => {} });
   stub('services/analytics-service.ts', {
     trackActivityAsync: () => {},
     setUserContext: () => {},
@@ -263,7 +279,7 @@ async function main() {
   stub('services/voice/speech-presence.ts', { NO_SPEECH: 'no_speech' });
   stub('services/payment-handler.ts', { handlePreCheckoutQuery: record('handlePreCheckoutQuery'), handleSuccessfulPayment: record('handleSuccessfulPayment') });
   stub('lib/user-moderation.ts', {
-    isIdentifierBlocked: async (args: { telegramId?: number }) => args.telegramId === BLOCKED,
+    isIdentifierBlocked: async (args: { telegramId?: number; whatsappPhone?: string }) => args.telegramId === BLOCKED || args.whatsappPhone === `+${WA_BLOCKED_PHONE}`,
     isUserSuspended: (user: { suspendedAt?: Date | null }) => Boolean(user.suspendedAt),
   });
 
@@ -520,7 +536,7 @@ async function main() {
   // ---- WhatsApp (handleWhatsAppWebhook), through the real route: the same claim ----
 
   const { WhatsAppAdapter } = await import('../src/services/messaging/whatsapp-adapter');
-  WhatsAppAdapter.prototype.sendMessage = async () => { handlerCalls.push('whatsapp.sendMessage'); await waSendRun?.(); return 'wamid.sent'; };
+  WhatsAppAdapter.prototype.sendMessage = async (_to, text) => { handlerCalls.push('whatsapp.sendMessage'); waTexts.push(text); await waSendRun?.(); return 'wamid.sent'; };
   const DAY_S = 24 * 60 * 60;
   type Row = Record<string, unknown>;
   const secondsAgo = (seconds: number) => String(Math.floor(Date.now() / 1000) - seconds);
@@ -649,7 +665,7 @@ async function main() {
     assert(await waPost(waMessage('late', { type: 'text', text: { body: 'menu' }, timestamp: secondsAgo(3 * DAY_S) })) === 200 && handled() === 2, `an old message that can be handled is: ${show(handlerCalls)}`);
   });
 
-  await check('WhatsApp: what is answered 200 on purpose still is, and is asked for once: no words, another number, a suspended person, no message', async () => {
+  await check('WhatsApp: what is answered 200 on purpose still is, and is asked for once: no words, another number, a suspended person, a blocked phone, no message', async () => {
     reset();
     waLookupFails = () => true; // a message with no words has nothing to redo
     assert(await waPost(waMessage('sticker', { type: 'sticker', sticker: {} })) === 200 && show(captured) === show(['whatsapp-wordless-message']), show(captured));
@@ -657,8 +673,90 @@ async function main() {
     assert(await waPost({ ...waMessage('suspended'), from: WA_SUSPENDED }) === 200, 'suspended');
     assert((await waAnswer(waBody({ messages: [waMessage('elsewhere')] }, 'OTHER'))).status === 200 && !alive(waClaim('elsewhere')), 'another number');
     assert((await waAnswer(waBody({ statuses: [{ id: 'wamid.s', status: 'sent', recipient_id: WA_USER, timestamp: secondsAgo(1) }] }))).status === 200, 'a status alone');
+    const contacts = [{ wa_id: WA_BLOCKED_PHONE }];
+    for (let i = 0; i < 2; i++) assert(await waPost(waMessage('blocked'), { contacts }) === 200, 'a blocked phone');
+    assert(logs.filter(l => l.includes('from a blocked phone')).length === 1 && waLines('blocked').length === 1, `the blocked phone: ${show(logs)}`);
     assert(handled() === 0, show(handlerCalls));
     assert(await waPost(waMessage('sticker', { type: 'sticker', sticker: {} })) === 200 && waLines('sticker').length === 1, show(logs));
+  });
+
+  await check('WhatsApp: a message with no id is handled, each time it comes: there is nothing to claim it by', async () => {
+    reset();
+    const nameless = { ...waMessage('x'), id: undefined };
+    assert(await waPost(nameless) === 200 && show(handlerCalls) === show(['whatsapp.sendMessage']), show(handlerCalls));
+    assert(await waPost(nameless) === 200 && handled() === 2 && ![...redisStore.keys()].some(k => k.startsWith('wa:dedup:')), `again: ${show([handlerCalls, ...redisStore.keys()])}`);
+  });
+
+  await check('WhatsApp: a failing message that says no time is a 500, so it is asked for again: its age is unknown, not a day', async () => {
+    reset();
+    waLookupFails = () => true;
+    for (const timestamp of [undefined, 'soon']) {
+      assert(await waPost({ ...waMessage('timeless'), timestamp }) === 500, `timestamp ${show(timestamp)}`);
+      assert(!captured.includes('whatsapp-message-given-up') && !alive(waClaim('timeless')), show(captured));
+    }
+  });
+
+  const SORRY = 'Something went wrong. Please try again.';
+  await check('WhatsApp: a command that fails after the account was read, at once or after the answer to Meta: 200, no second run, one report with the user id, and the person is told', async () => {
+    const failsOnce = () => { waSendRun = async () => { waSendRun = null; throw new Error('smoke: the send failed'); }; };
+    const cases: Array<[string, Row, () => void]> = [
+      ['the menu', { type: 'interactive', interactive: { button_reply: { id: 'other' } } }, failsOnce],
+      ['a summary', { type: 'text', text: { body: 'summary' } }, () => { summaryRun = async () => { throw new Error('smoke: the summary failed'); }; }],
+    ];
+    for (const [what, content, fail] of cases) {
+      reset();
+      fail();
+      assert(await waPost(waMessage('failing', content)) === 200, `${what}: not 200`);
+      for (let i = 0; i < 200 && waTexts.at(-1) !== SORRY; i++) await new Promise(r => setTimeout(r, 1));
+      assert(waTexts.filter(w => w === SORRY).length === 1 && waTexts.at(-1) === SORRY, `${what}: the person was sent ${show(waTexts)}`);
+      assert(show(captured) === show(['whatsapp-command']) && show(capturedExtra) === show([{ user_id: 21, command: capturedExtra[0]?.command }]), `${what}: reports ${show([captured, capturedExtra])}`);
+      const before = handled();
+      assert(await waPost(waMessage('failing', content)) === 200 && handled() === before, `${what}: handled again`);
+    }
+  });
+
+  await check('WhatsApp: when the person cannot be told of the failure either, that is reported too, and Meta still gets 200', async () => {
+    reset();
+    waSendRun = async () => { throw new Error('smoke: the send failed'); };
+    assert(await waPost(waMessage('mute', { type: 'text', text: { body: 'menu' } })) === 200, 'not 200');
+    assert(show(captured) === show(['whatsapp-command', 'wa-command-error-send']) && show(waTexts.slice(1)) === show([SORRY]), show([captured, waTexts]));
+  });
+
+  await check('WhatsApp: the process is killed after a new person\'s account was made: the next delivery still welcomes them and starts the onboarding, and only that message does', async () => {
+    const first = waMessage('hello', { from: WA_NEW, type: 'text', text: { body: 'hello' } });
+    const welcomes = () => waTexts.filter(w => w.includes('/privacy')).length;
+    const languages = () => waTexts.filter(w => w.includes('Choose your language')).length;
+    // Killed while the welcome is sent, and while the onboarding's question is
+    for (const sendsBefore of [0, 1]) {
+      reset();
+      let sends = 0;
+      waSendRun = () => (sends++ === sendsBefore ? never() : Promise.resolve());
+      void waPost(first);
+      for (let i = 0; i < 500 && waTexts.length <= sendsBefore; i++) await new Promise(r => setTimeout(r, 1));
+      assert(waTexts.length === sendsBefore + 1 && WA_USERS[WA_NEW], `the check is empty: ${show(waTexts)}`);
+      assert(newPersonNoted, 'the account was made before the message was written down as a new person\'s: a kill in between loses the welcome');
+      await advance(1);
+      kill();
+      await advance(31);
+      waSendRun = null;
+      waTexts = [];
+      assert(await waPost(first) === 200 && welcomes() === 1 && languages() === 1, `killed at send ${sendsBefore + 1}, then: ${show(waTexts)}`);
+      assert(handlerCalls.filter(c => c === 'getOrCreateUserByWhatsApp').length === 1, show(handlerCalls));
+      waTexts = [];
+      assert(await waPost(waMessage('next', { from: WA_NEW, type: 'text', text: { body: 'menu' } })) === 200 && welcomes() === 0, `their next message: ${show(waTexts)}`);
+      assert(![...redisStore.keys()].some(k => k.startsWith('wa:new:')), `left behind: ${show([...redisStore.keys()])}`);
+    }
+  });
+
+  await check('WhatsApp: a new person is welcomed with Redis failing at the mark, and one line says it could not be kept', async () => {
+    reset();
+    redisFails = (_command, key) => key.startsWith('wa:new:');
+    assert(await waPost(waMessage('hello2', { from: WA_NEW, type: 'text', text: { body: 'hello' } })) === 200, 'not 200');
+    assert(waTexts.some(w => w.includes('/privacy')) && waTexts.some(w => w.includes('Choose your language')), show(waTexts));
+    assert(show(captured) === show(['wa-new-person', 'wa-new-person']), show(captured));
+    waTexts = [];
+    captured = [];
+    assert(await waPost(waMessage('known')) === 200 && waTexts.length === 1 && show(captured) === show(['wa-new-person']), `someone known: ${show([waTexts, captured])}`);
   });
 
   await check('WhatsApp: with Redis down a message is handled and answered, and a line says it could not be claimed', async () => {

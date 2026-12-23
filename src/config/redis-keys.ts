@@ -89,6 +89,8 @@ export const REDIS_KEYS = {
 
   // WhatsApp onboarding state machine
   waOnboard: (phone: string) => `wa:onboard:${phone}`,
+  // The message that made a person's account, by its id's SHA-256, until their onboarding began (whatsapp-onboarding.ts)
+  waNewPerson: (idHash: string) => `wa:new:${idHash}`,
 
   // A Telegram update's claim (src/services/webhook-claim.ts): 30 s and renewed while it is handled, then a done mark of 5 minutes
   telegramUpdate: (updateId: number) => `tg:update:${updateId}`,

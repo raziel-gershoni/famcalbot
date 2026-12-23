@@ -182,7 +182,10 @@ const fakeNative = providerFor('native');
 const fakeGoogle = providerFor('google');
 
 let extracted: VoiceIntentResult[] = [];
-async function fakeVoiceExtraction() {
+/** The moment each voice note was read as of (processVoiceWithGemini's `now`, its last argument). */
+let readAsOf: unknown[] = [];
+async function fakeVoiceExtraction(...args: unknown[]) {
+  readAsOf.push(args[8]);
   return {
     intentResult: extracted[0], intentResults: extracted, transcription: 'something',
     metrics: { model: 'fake', inputTokens: 0, outputTokens: 0, durationMs: 0 },
@@ -354,8 +357,8 @@ async function main() {
     { body: { entry: [{ changes: [{ value: { messages: [{ from: '972500000008', id: `wamid.tap.${id}`, type: 'interactive', interactive: { type: 'button_reply', button_reply: { id, title: 'OK' } } }] } }] }] } },
     { status: () => ({ json: () => {} }) }
   );
-  const whatsappVoice = () => handleWhatsAppWebhook(
-    { body: { entry: [{ changes: [{ value: { messages: [{ from: '972500000008', id: 'wamid.in', type: 'audio', audio: { id: 'media-1' } }] } }] }] } },
+  const whatsappVoice = (extra: Record<string, unknown> = {}) => handleWhatsAppWebhook(
+    { body: { entry: [{ changes: [{ value: { messages: [{ from: '972500000008', id: 'wamid.in', type: 'audio', audio: { id: 'media-1' }, ...extra }] } }] }] } },
     { status: () => ({ json: () => {} }) }
   );
 
@@ -429,6 +432,20 @@ async function main() {
       'google create hila@gmail.com',
       'native create native:main-4',
     ], 'writes');
+  });
+
+  await check('WhatsApp: a voice note Meta delivers again hours later is read as of when it was sent, so its "tomorrow" is the sender\'s; one with no time, as of now', async () => {
+    flags.autoCreate = true;
+    currentUser = HILA;
+    extracted = [createIntent(plainEvent({ calendarId: 'native:main-4' }), 'high')];
+    readAsOf = [];
+    const sent = Math.floor(Date.now() / 1000) - 2 * 3600;
+    await whatsappVoice({ id: 'wamid.late', timestamp: String(sent) });
+    const before = Date.now();
+    await whatsappVoice({ id: 'wamid.timeless' });
+    const [late, timeless] = readAsOf as Date[];
+    assert(readAsOf.length === 2 && late instanceof Date && late.getTime() === sent * 1000, `read as of ${String(late)}, sent ${sent}`);
+    assert(timeless instanceof Date && timeless.getTime() >= before && timeless.getTime() <= Date.now(), `with no time: ${String(timeless)}`);
   });
 
   // ================= Edit and delete route by the event's calendar id =================

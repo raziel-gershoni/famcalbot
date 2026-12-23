@@ -903,7 +903,8 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
         const user = await getUserByWhatsAppId(fromId);
         if (user) {
           await heardOnWhatsApp(user, message.timestamp);
-          await handleWhatsAppVoice(fromId, user, mediaId);
+          const { metaInstant } = await import('./messaging/whatsapp-undelivered');
+          await handleWhatsAppVoice(fromId, user, mediaId, new Date(metaInstant(message.timestamp, Date.now())));
         }
       } finally {
         stopRenewing();
@@ -965,13 +966,18 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
 
   // Auto-register: get existing user or create new one (BSUID-aware)
   const { getUserByWhatsAppId, updateWhatsAppBsuid } = await import('./user-service');
+  const { noteNewPerson, isNewPersonsMessage } = await import('./whatsapp-onboarding');
   let isNewUser = false;
   let user = await getUserByWhatsAppId(from);
   if (!user && externalUserId) {
     const { getUserByWhatsAppBsuid } = await import('./user-service');
     user = await getUserByWhatsAppBsuid(externalUserId);
   }
-  if (!user) {
+  if (user) {
+    // An account this same message made, in a run that was killed before the welcome was over
+    isNewUser = await isNewPersonsMessage(waMessageId);
+  } else {
+    await noteNewPerson(waMessageId);
     const normalizedPhone = contactPhone ? (contactPhone.startsWith('+') ? contactPhone : `+${contactPhone}`) : (isBsuid ? undefined : fromId);
     // A first message in Hebrew or Russian starts the person in that language, so the welcome is not English
     // (the language buttons still follow it). A tap on a button or list row has no words to read.
@@ -1023,8 +1029,9 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
       const welcomeMsg = `${(wa.welcome || 'Welcome to ZeHayom, {name}! 👋').replace('{name}', user.name)}\n\n${policyLinks(t.policy, locale, 'text')}`;
       await waService.sendMessage(from, welcomeMsg);
 
-      const { startOnboarding } = await import('./whatsapp-onboarding');
+      const { startOnboarding, newPersonWelcomed } = await import('./whatsapp-onboarding');
       await startOnboarding(from, user);
+      await newPersonWelcomed(waMessageId);
 
       // Prompt to link Telegram account
       const botUsername = process.env.TELEGRAM_BOT_USERNAME;
@@ -1142,7 +1149,7 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
 
       fn()
         .then(() => { if (tgId && notifyTelegram) notifyTelegramAboutWhatsApp(tgId, cmdName).catch(e => captureError(e, 'wa-tg-notify', {}, 'warning')); })
-        .catch(err => console.error(`[WhatsApp] ${cmdName} command error:`, err))
+        .catch(err => whatsAppCommandFailed(from, user, cmdName, err))
         .finally(() => { if (clearWaTyping) clearWaTyping(); });
     };
 
@@ -1227,10 +1234,25 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
       await sendMenu();
     }
   } catch (error) {
-    console.error('[WhatsApp] Error handling command:', error);
+    await whatsAppCommandFailed(from, user, 'message', error);
   }
 
   res.status(200).json({ ok: true });
+}
+
+/**
+ * What a WhatsApp message asked for failed once its account was read: it is reported, and the person gets one line. Never
+ * throws, so Meta is answered 200: part of the reply may have gone out, and another delivery would send it again.
+ */
+async function whatsAppCommandFailed(to: string, user: UserConfig, command: string, error: unknown): Promise<void> {
+  captureError(error, 'whatsapp-command', { user_id: user.id, command });
+  try {
+    const { getBotMessages } = await import('../lib/bot-messages');
+    const t = await getBotMessages(user.language || 'en');
+    await getWhatsAppService().sendMessage(to, t.whatsapp.genericError);
+  } catch (sendError) {
+    captureError(sendError, 'wa-command-error-send', { user_id: user.id }, 'warning');
+  }
 }
 
 /** WhatsApp's limits on a list row: its title and its description, in characters. */
@@ -1244,9 +1266,11 @@ function clipForWhatsApp(text: string, max: number): string {
 }
 
 /**
- * Handle WhatsApp voice message for event creation
+ * Handle WhatsApp voice message for event creation. Meta can deliver a note hours after it was sent (a failure, a deploy),
+ * so its "tomorrow" is counted from `sentAt`; whether a reminder's time has passed is still asked of the clock, so one
+ * that came too late gets its card.
  */
-async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: string): Promise<void> {
+async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: string, sentAt: Date): Promise<void> {
   const waService = getWhatsAppService();
   const { getBotMessages } = await import('../lib/bot-messages');
   const t = await getBotMessages(user.language || 'en');
@@ -1310,7 +1334,9 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
       timezone,
       recentBlock,
       undefined,
-      support.supported ? await reminderPromptContext(user) : undefined
+      support.supported ? await reminderPromptContext(user) : undefined,
+      undefined,
+      sentAt
     );
     const { transcription, question } = extraction;
     let { intentResult, intentResults } = extraction;

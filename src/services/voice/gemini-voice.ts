@@ -61,13 +61,14 @@ export function buildEventExtractionPrompt(
   recentEventsBlock?: string,
   reminders?: ReminderPromptContext,
   /** The person's next days (calendar-list.ts): an edit or a delete then names its item. Voice notes and typed text only. */
-  itemList?: CalendarList | null
+  itemList?: CalendarList | null,
+  /** When it was said, which "today" and "tomorrow" count from. */
+  now: Date = new Date()
 ): string {
   const calendarList = calendars.map(c =>
     `- "${c.name || c.calendarId}" (ID: ${c.calendarId}, labels: ${c.labels.join(', ')})`
   ).join('\n');
 
-  const now = new Date();
   const currentDateStr = now.toLocaleDateString('en-US', {
     weekday: 'long',
     year: 'numeric',
@@ -972,7 +973,9 @@ export async function processVoiceWithGemini(
   // Given only for users who have reminders: the prompt learns them and the parser reads them.
   reminders?: ReminderPromptContext,
   // The person's next days (calendar-list.ts), when they could be read.
-  itemList?: CalendarList | null
+  itemList?: CalendarList | null,
+  // When the note was said, for one that can be read hours later (WhatsApp's): "tomorrow" is counted from it.
+  now: Date = new Date()
 ): Promise<{ intentResult: VoiceIntentResult; intentResults?: VoiceIntentResult[]; transcription: string; question: string | null; metrics: VoiceProcessingMetrics }> {
   const startTime = Date.now();
   let attempt = 0;
@@ -1016,7 +1019,7 @@ export async function processVoiceWithGemini(
       const retryNote = priorAudioBuffer
         ? '\n\nNOTE: The next attached audio is a PRIOR attempt that failed to parse. The audio AFTER it is the user clarifying or correcting. Treat the second audio as the authoritative input and use the first only if it adds context.'
         : '';
-      const promptText = buildEventExtractionPrompt(language, calendars, timezone, 'voice', recentEventsBlock, reminders, itemList) + retryNote;
+      const promptText = buildEventExtractionPrompt(language, calendars, timezone, 'voice', recentEventsBlock, reminders, itemList, now) + retryNote;
 
       const audioParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
       if (priorAudioBuffer) {
@@ -1074,7 +1077,7 @@ export async function processVoiceWithGemini(
       }
 
       // A note that only asks has no intents list (QUESTION_ONLY); the addressed check below sees its one result
-      const { intentResult, intentResults, question } = readVoiceAnswer(parsed, calendars, timezone, !!reminders);
+      const { intentResult, intentResults, question } = readVoiceAnswer(parsed, calendars, timezone, !!reminders, now);
 
       // The extraction prompt fabricates commands for non-speech, so its answer only
       // counts if the context-free check agrees there was speech at all.

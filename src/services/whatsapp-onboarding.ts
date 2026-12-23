@@ -9,6 +9,7 @@ import { REDIS_KEYS } from '../config/redis-keys';
 import { updateUserById } from './user-service';
 import { generateMagicLink } from './magic-link';
 import { getWhatsAppService } from './messaging';
+import { whatsAppIdHash } from './messaging/whatsapp-undelivered';
 import { UserConfig } from '../types';
 import { captureError } from '../lib/error-capture';
 import { errorKindForLog } from '../lib/log-safe';
@@ -16,12 +17,53 @@ import { sendAddressQuestionWhatsApp } from './address-choice';
 
 
 const ONBOARD_TTL = 3600; // 1 hour
+/** As long as Meta delivers again a message it got no 200 for. */
+const NEW_PERSON_SECONDS = 7 * 24 * 60 * 60;
 
 type OnboardStep = 'language' | 'done';
 
 interface OnboardState {
   step: OnboardStep;
   userId: number;
+}
+
+function newPersonFailed(what: string, error: unknown): void {
+  console.error(`[WhatsApp] Could not ${what} (${errorKindForLog(error)})`);
+  captureError(error, 'wa-new-person', {}, 'warning');
+}
+
+/**
+ * A message is about to make its sender's account. Written down before the account is, because a process killed between
+ * the account and the end of the welcome leaves a delivery that finds someone it takes for an old user. Never throws.
+ */
+export async function noteNewPerson(messageId: string | undefined): Promise<void> {
+  if (!messageId) return;
+  try {
+    await redis.set(REDIS_KEYS.waNewPerson(whatsAppIdHash(messageId)), '1', { ex: NEW_PERSON_SECONDS });
+  } catch (error) {
+    newPersonFailed('write down that a person is new; a run killed now leaves them with no welcome', error);
+  }
+}
+
+/** Whether this message made its sender's account and their onboarding never began. When Redis cannot say, no. */
+export async function isNewPersonsMessage(messageId: string | undefined): Promise<boolean> {
+  if (!messageId) return false;
+  try {
+    return (await redis.get(REDIS_KEYS.waNewPerson(whatsAppIdHash(messageId)))) !== null;
+  } catch (error) {
+    newPersonFailed('read whether a person is new; read as not', error);
+    return false;
+  }
+}
+
+/** The new person was welcomed and asked for their language. Never throws. */
+export async function newPersonWelcomed(messageId: string | undefined): Promise<void> {
+  if (!messageId) return;
+  try {
+    await redis.del(REDIS_KEYS.waNewPerson(whatsAppIdHash(messageId)));
+  } catch (error) {
+    newPersonFailed('write down that a new person was welcomed', error);
+  }
 }
 
 /**
