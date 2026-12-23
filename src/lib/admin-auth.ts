@@ -5,6 +5,8 @@
 
 import { verifyUserAccess, extractUserId } from './telegram-auth';
 import { getUserByTelegramId } from '../services/user-service';
+import { callerForLog } from './log-safe';
+import { MessagingPlatform } from '../services/messaging/types';
 
 interface AdminAuthResult {
   authorized: boolean;
@@ -21,21 +23,21 @@ export async function verifyAdminAccess(initData: string | undefined): Promise<A
     return { authorized: false, error: 'Missing initData' };
   }
 
-  const userId = extractUserId(initData);
-  if (userId === null) {
+  const telegramId = extractUserId(initData);
+  if (telegramId === null) {
     return { authorized: false, error: 'Invalid initData' };
   }
 
   // Verify Telegram authentication
-  if (!verifyUserAccess(initData, userId)) {
-    console.warn(`[admin-auth] Unauthorized access attempt for user ${userId}`);
+  if (!verifyUserAccess(initData, telegramId)) {
+    console.warn(`[admin-auth] Unauthorized access attempt for user ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}`);
     return { authorized: false, error: 'Unauthorized' };
   }
 
   // Check if user is admin
-  const user = await getUserByTelegramId(userId);
+  const user = await getUserByTelegramId(telegramId);
   if (!user?.isAdmin) {
-    console.warn(`[admin-auth] Non-admin user ${userId} attempted admin access`);
+    console.warn(`[admin-auth] Non-admin user ${user?.id ?? callerForLog(telegramId, MessagingPlatform.TELEGRAM)} attempted admin access`);
     return { authorized: false, error: 'Admin access required' };
   }
 

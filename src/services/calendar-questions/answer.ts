@@ -25,6 +25,7 @@ import { ModelReplyError, writeReply, type ModelReply, type WriteReplyResult } f
 import { answerText, personWord, wordsFor, type AnswerWords } from './text';
 import { QUESTION_ONLY, type AskedQuestion } from './types';
 import type { VoiceIntentResult } from '../event-parser';
+import { callerForLog } from '../../lib/log-safe';
 
 export type QuestionOutcome = 'answered' | 'notQuestion' | 'notAllowed';
 
@@ -274,9 +275,10 @@ export async function routeTypedTelegramText(
   if (text.startsWith('/')) return;
   const today = () => deps.reminderStep(chatId, telegramUserId, text, messageId);
   if (chatType !== 'private') return today();
+  let user: UserConfig | null = null;
   try {
-    const userOf = deps.userOf ?? (async (id: number) => (await import('../user-service')).getUserByTelegramId(id));
-    const user = await userOf(telegramUserId);
+    const userOf = deps.userOf ?? (async (telegramId: number) => (await import('../user-service')).getUserByTelegramId(telegramId));
+    user = await userOf(telegramUserId);
     if (!user) return today();
     // Telegram redelivers an update it got no answer to, and a question can take most of a minute (the typed reminder
     // route's lock, typed-route.ts, is the same): one delivery of a message is handled, the reminder step included.
@@ -300,7 +302,7 @@ export async function routeTypedTelegramText(
       stopClaim();
     }
   } catch (error) {
-    console.error(`[ask-calendar] typed route failed for Telegram user ${telegramUserId}`);
+    console.error(`[ask-calendar] typed route failed for user ${user?.id ?? callerForLog(telegramUserId, MessagingPlatform.TELEGRAM)}`);
     (deps.answerDeps?.report ?? defaults.report)(error, { stage: 'route' });
   }
 }

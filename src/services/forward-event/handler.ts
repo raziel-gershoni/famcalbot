@@ -5,7 +5,7 @@
 
 import { getBot, getMessagingService } from '../telegram';
 import { getUserByTelegramId } from '../user-service';
-import { MessageFormat } from '../messaging/types';
+import { MessagingPlatform, MessageFormat } from '../messaging/types';
 import { readForwardedText } from './read-text';
 import { resolveUserTimezone } from '../../lib/timezone';
 import { buildUrl } from '../../config/urls';
@@ -16,6 +16,7 @@ import { sendAnchorQuestions, showEventConfirmation } from '../voice/confirmatio
 import { handleEditIntent, handleDeleteIntent } from '../voice';
 import { captureError } from '../../lib/error-capture';
 import { startTypingInterval } from '../telegram/command-pipeline';
+import { callerForLog } from '../../lib/log-safe';
 
 const MAX_TEXT_LENGTH = 2000;
 
@@ -24,35 +25,33 @@ const MAX_TEXT_LENGTH = 2000;
  */
 export async function handleForwardedMessage(
   chatId: number,
-  userId: number,
+  telegramId: number,
   messageText: string
 ): Promise<void> {
-  console.log(`[Forward] Starting forward handler for user ${userId}`);
   const messagingService = getMessagingService();
   let user: Awaited<ReturnType<typeof getUserByTelegramId>> | null = null;
   let stopTyping: (() => void) | null = null;
 
-  setUserContext(userId);
-
   addBreadcrumb('forward_processing_started', {
-    user_id: userId,
     text_length: messageText.length,
   }, 'forward');
 
   try {
-    user = await getUserByTelegramId(userId);
+    user = await getUserByTelegramId(telegramId);
 
     if (!user) {
-      console.log(`[Forward] User ${userId} not found in database`);
+      console.log(`[Forward] User ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)} not found in database`);
       const t = await getBotMessages('en');
       await messagingService.sendMessage(chatId, t.voice.notRegistered, { format: MessageFormat.PLAIN });
       return;
     }
 
+    setUserContext(user.id);
+    console.log(`[Forward] Starting forward handler for user ${user.id}`);
     const t = await getBotMessages(user.language || 'en');
 
     if (!user.voiceInputEnabled) {
-      console.log(`[Forward] Voice input disabled for user ${userId}`);
+      console.log(`[Forward] Voice input disabled for user ${user.id}`);
       const bot = getBot();
       const settingsUrl = buildUrl(`/${user.language || 'en'}/settings?user_id=${user.telegramId ?? user.id}`);
       await bot.sendMessage({
@@ -70,7 +69,7 @@ export async function handleForwardedMessage(
 
     const voiceEventAccess = await checkFeatureAccess(user.id, 'voice_events');
     if (!voiceEventAccess.allowed) {
-      console.log(`[Forward] Voice events not available for user ${userId}`);
+      console.log(`[Forward] Voice events not available for user ${user.id}`);
       const bot = getBot();
       const upgradeUrl = buildUrl(`/${user.language || 'en'}/subscription?user_id=${user.telegramId ?? user.id}`);
       const upgradeMessage = t.subscription.voiceEventsRequired;
@@ -97,7 +96,7 @@ export async function handleForwardedMessage(
     // into "no calendar", since their googleRefreshToken is '' by definition.
     const { hasUsableCalendar, getCalendarAssignmentsForUser } = await import('../calendar-provider');
     if (!(await hasUsableCalendar(user))) {
-      console.log(`[Forward] User ${userId} has no usable calendar (google token: ${user.googleRefreshToken ? 'yes' : 'no'})`);
+      console.log(`[Forward] User ${user.id} has no usable calendar (google token: ${user.googleRefreshToken ? 'yes' : 'no'})`);
       await messagingService.sendMessage(chatId, t.voice.noCalendar, { format: MessageFormat.PLAIN });
       return;
     }
@@ -108,7 +107,7 @@ export async function handleForwardedMessage(
       return;
     }
 
-    console.log(`[Forward] Starting typing indicator for chat ${chatId}`);
+    console.log(`[Forward] Starting typing indicator for user ${user.id}`);
     stopTyping = startTypingInterval(chatId, messagingService);
 
     const timezone = await resolveUserTimezone(user);

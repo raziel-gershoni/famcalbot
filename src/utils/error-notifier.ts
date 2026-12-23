@@ -108,7 +108,19 @@ export async function notifyAdminWarning(
     Sentry.captureMessage(message);
   });
 
-  // Then notify via Telegram
+  await warnAdminsInChat(context, message, subjectLine, chatOnly);
+}
+
+/**
+ * Tell the admins of a routine event, in their Telegram chat only: nothing goes to Sentry, which is for what went wrong.
+ * The caller logs its own line. The text is a warning's.
+ */
+export async function notifyAdminNotice(context: string, message: string, chatOnly?: string): Promise<void> {
+  await warnAdminsInChat(context, message, null, chatOnly);
+}
+
+/** The one text a warning and a notice have in the admins' chat. Never throws: a failed send is logged and captured. */
+async function warnAdminsInChat(context: string, message: string, subjectLine: string | null, chatOnly?: string): Promise<void> {
   try {
     const bot = getBot();
     const text = chatOnly ? `${message}\n\n${chatOnly}` : message;
@@ -145,7 +157,7 @@ export async function notifyAdminFeedback(
 
     // The sender's words are text, not markup: a "<" in them must not make Telegram refuse the whole note
     const factLines = Object.entries(facts ?? {}).map(([label, value]) => `${label}: ${escapeHtml(value)}\n`).join('');
-    const message = `${source === 'paysupport' ? '💳 <b>Payment question</b>' : '📨 <b>New Feedback</b>'}
+    const note = `${source === 'paysupport' ? '💳 <b>Payment question</b>' : '📨 <b>New Feedback</b>'}
 From: ${escapeHtml(sender.name)}
 FamCal id: ${sender.id}
 ${sender.telegramId != null ? `Telegram id: ${sender.telegramId}\n` : ''}Source: ${source}
@@ -153,7 +165,7 @@ ${factLines}───────────
 ${escapeHtml(feedbackText)}`;
 
     await Promise.all(adminIds.map(id =>
-      bot.sendMessage({ chat_id: id, text: message, parse_mode: 'HTML' })
+      bot.sendMessage({ chat_id: id, text: note, parse_mode: 'HTML' })
     ));
   } catch (error) {
     console.error('Failed to send feedback notification to admin:', error);

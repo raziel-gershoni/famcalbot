@@ -67,7 +67,7 @@ export async function refreshPing(chatId: bigint | number, messageId: number, te
     await getBot().editMessageText({ text, chat_id: chatId.toString(), message_id: messageId, parse_mode: 'HTML', reply_markup: keyboard });
   } catch (error) {
     if (telegramRefusalSays(error, 'message is not modified')) {
-      console.debug(`[NativeReminders] Ping ${messageId} in chat ${chatId} already reads that; nothing to refresh`);
+      console.debug(`[NativeReminders] Ping ${messageId} already reads that; nothing to refresh`);
       return;
     }
     if (telegramRefusalSays(error, 'message to edit not found')) return;

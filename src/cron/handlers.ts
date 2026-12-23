@@ -296,9 +296,9 @@ export async function handleReminders(windowMinutes: number = 5): Promise<CronRe
       if (result.nextFamcalAt && (nextFamcalAt === null || result.nextFamcalAt.getTime() < nextFamcalAt)) nextFamcalAt = result.nextFamcalAt.getTime();
       usersProcessed++;
     } catch (error) {
-      const errorMsg = `User ${cachedUser.telegramId || `#${cachedUser.id}`}: ${error instanceof Error ? error.message : 'Unknown error'}`;
+      const errorMsg = `User ${cachedUser.id}: ${error instanceof Error ? error.message : 'Unknown error'}`;
       console.error(`[Event Reminders] Error processing user:`, errorMsg);
-      captureError(error, 'cron-reminders-process-user', { telegramId: cachedUser.telegramId, user_id: cachedUser.id });
+      captureError(error, 'cron-reminders-process-user', { user_id: cachedUser.id });
       errors.push(errorMsg);
       famcalFailed.push(cachedUser.id);
     }
@@ -650,27 +650,23 @@ export async function handleSetupReminders(): Promise<CronResult> {
   const successCount = results.filter(r => r.success).length;
   const failCount = results.filter(r => !r.success).length;
 
-  console.log(`[Setup Reminders] Sent ${successCount} reminders (${failCount} failed)`);
+  const sent = (type: ReminderResult['type']) => results.filter(r => r.type === type && r.success);
+  const TYPES = ['calendars', 'reconnect', 'location'] as const;
+  const sentLine = `Sent ${successCount} setup reminder(s) to incomplete users: ${TYPES.map(type => `${type} ${sent(type).length}`).join(', ')}`;
+  console.log(`[Setup Reminders] ${sentLine} (${failCount} failed)`);
   if (leftOutWhatsAppOnly.size > 0) {
     console.log(`[Setup Reminders] left out ${leftOutWhatsAppOnly.size} WhatsApp-only account(s): no setup nudges on WhatsApp`);
   }
 
   if (successCount > 0) {
     try {
-      const { notifyAdminWarning } = await import('../utils/error-notifier');
+      const { notifyAdminNotice } = await import('../utils/error-notifier');
       const { escapeHtml } = await import('../utils/html');
-      // Sentry gets the counts; who they went to, by id and name, is for the admins' chat only (chatOnly)
-      const sent = (type: ReminderResult['type']) => results.filter(r => r.type === type && r.success);
-      const TYPES = ['calendars', 'reconnect', 'location'] as const;
+      // Routine, so the admins' chat only and nothing in Sentry; who they went to, by id and name, is said nowhere else
       const details = TYPES.filter(type => sent(type).length > 0)
         .map(type => `${type.charAt(0).toUpperCase() + type.slice(1)} (${sent(type).length}):\n${sent(type).map(r => `• user ${r.userId} ${escapeHtml(r.name)} (attempt ${r.attempt + 1})`).join('\n')}`)
         .join('\n\n');
-      await notifyAdminWarning(
-        'Setup Reminders Sent',
-        `Sent ${successCount} setup reminder(s) to incomplete users: ${TYPES.map(type => `${type} ${sent(type).length}`).join(', ')}.`,
-        undefined,
-        details
-      );
+      await notifyAdminNotice('Setup Reminders Sent', `${sentLine}.`, details);
     } catch (notifyError) {
       console.error('[Setup Reminders] Failed to notify admin:', notifyError);
       captureError(notifyError, 'cron-setup-reminders-notify', undefined, 'warning');

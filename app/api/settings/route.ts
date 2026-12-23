@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
 
     // Update menu button when language changes (Telegram users only; the chat is the telegramId)
     if (language && auth.user.telegramId) {
-      await setUserMenuButton(Number(auth.user.telegramId), language);
+      await setUserMenuButton(Number(auth.user.telegramId), language, auth.user.id);
     }
 
     return NextResponse.json({ success: true });

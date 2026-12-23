@@ -24,6 +24,7 @@ import { communityOfUser } from '../zmanim/spec';
 import { redis } from '../../utils/redis';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { startTypingInterval } from '../telegram/command-pipeline';
+import { keyForLog } from '../../lib/log-safe';
 
 type CorrectionInput = { text: string } | { audioBuffer: Buffer; language: string };
 
@@ -104,7 +105,7 @@ RESPOND IN JSON FORMAT ONLY:
  */
 export async function handleEventCorrection(
   chatId: number,
-  userId: number,
+  telegramId: number,
   pendingId: string,
   confirmationMessageId: number,
   correctionInput: CorrectionInput
@@ -116,7 +117,7 @@ export async function handleEventCorrection(
     const pending = await getPendingEvent(pendingId);
 
     if (!pending) {
-      const t = await getBotMessagesForTelegramUser(userId);
+      const t = await getBotMessagesForTelegramUser(telegramId);
       await messagingService.sendMessage(chatId,
         t.voice.expiredMessage,
         { format: MessageFormat.HTML }
@@ -130,7 +131,7 @@ export async function handleEventCorrection(
     // near-silence, so a quiet clip never reaches it. The pending confirmation stays, so the
     // user can reply again; the answer is the one a silent new voice note gets.
     if ('audioBuffer' in correctionInput && isSilent(correctionInput.audioBuffer)) {
-      console.log(`[Correction] No speech detected (near-silent audio) for user ${userId}, pending ${pendingId}; correction not applied`);
+      console.log(`[Correction] No speech detected (near-silent audio) for user ${user.id}, pending ${keyForLog(pendingId)}; correction not applied`);
       const t = await getBotMessages(user.language || correctionInput.language || 'en');
       await messagingService.sendMessage(chatId,
         t.voice?.noSpeech || "🎤 I didn't hear anything in that voice message. Please try again.",
@@ -140,7 +141,7 @@ export async function handleEventCorrection(
     }
 
     addBreadcrumb('event_correction_started', {
-      user_id: userId,
+      user_id: user.id,
       input_type: 'text' in correctionInput ? 'text' : 'voice',
     }, 'voice');
 
@@ -297,14 +298,14 @@ export async function handleEventCorrection(
       language: user.language,
     });
 
-    console.log(`[Correction] Applied correction for user ${userId}, pending ${pendingId}`);
+    console.log(`[Correction] Applied correction for user ${user.id}, pending ${keyForLog(pendingId)}`);
 
   } catch (error) {
     if (stopTyping) stopTyping();
     console.error('[Correction] Error applying correction:', error);
     captureError(error, 'event-correction');
 
-    const t = await getBotMessagesForTelegramUser(userId);
+    const t = await getBotMessagesForTelegramUser(telegramId);
     await messagingService.sendMessage(chatId,
       t.voice?.correctionFailed || '❌ Could not apply correction. Please try again.',
       { format: MessageFormat.HTML }

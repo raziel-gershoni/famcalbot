@@ -233,6 +233,8 @@ type Sent = { via: string; chatId: unknown; text?: string; options?: Row };
 const sent: Sent[] = [];
 /** What the bot object (getBot) was asked to send or edit: kid-name answers. */
 const botSent: { method: string; params: Row }[] = [];
+/** What the admins were told: `to` is where the call sends it. */
+const adminNotes: { to: string; title: string; message: string; chatOnly?: string }[] = [];
 const captured: string[] = [];
 const recorder = (prefix: string): Row =>
   new Proxy({} as Row, {
@@ -305,7 +307,8 @@ function installStubs() {
     captureInfo: () => {},
   });
   stub('src/utils/error-notifier.ts', {
-    notifyAdminWarning: async () => {}, notifyAdminError: async () => {}, getAdminUserIds: async () => [], notifyAdminFeedback: async () => {},
+    notifyAdminWarning: async (title: string) => { adminNotes.push({ to: 'sentry and chat', title, message: '' }); }, notifyAdminError: async () => {}, getAdminUserIds: async () => [], notifyAdminFeedback: async () => {},
+    notifyAdminNotice: async (title: string, message: string, chatOnly?: string) => { adminNotes.push({ to: 'chat', title, message, chatOnly }); },
   });
   stub('src/lib/rate-limit.ts', {
     settingsRateLimiter: {}, commandRateLimiter: {}, generalRateLimiter: {}, tokenPollRateLimiter: {},
@@ -854,6 +857,27 @@ async function main() {
       assert(!lines.some(l => l.includes('+15550000066') || l.includes('BSUID-8')), 'a WhatsApp address in a log line');
       assert(sent.filter(s => String(s.chatId) === '5550005').length === 1, `Omri on Telegram: ${show(sent)}`);
     }
+  });
+
+  await check('G1s the setup reminders sent are a log line with the counts by kind, and a note in the admins\' chat; not an admin warning, which goes to Sentry too', async () => {
+    seed();
+    for (const id of [1, 2, 3, 4, 6]) userRow(id).location = 'Tel Aviv';
+    userRow(6).googleNudgeStartedAt = days(-4);
+    userRow(5).googleNudgeStartedAt = days(-2);
+    adminNotes.length = 0;
+    const lines: string[] = [];
+    const realLog = console.log;
+    console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+    try {
+      const { handleSetupReminders } = await load('src/cron/handlers.ts');
+      await handleSetupReminders();
+    } finally {
+      console.log = realLog;
+    }
+    assert(adminNotes.length === 1 && adminNotes[0].to === 'chat' && adminNotes[0].title === 'Setup Reminders Sent', `admin notes: ${show(adminNotes)}`);
+    assert(/^Sent \d+ setup reminder\(s\) to incomplete users: calendars 1, reconnect 1, location \d+\.$/.test(adminNotes[0].message) && /user 6 .*attempt/.test(adminNotes[0].chatOnly ?? ''), `the note: ${show(adminNotes[0])}`);
+    const line = lines.filter(l => l.startsWith('[Setup Reminders] Sent '));
+    assert(line.length === 1 && /^\[Setup Reminders\] Sent \d+ setup reminder\(s\) to incomplete users: calendars 1, reconnect 1, location \d+ \(0 failed\)$/.test(line[0]), `the log line: ${show(line)}`);
   });
 
   await check('G1x the setup pass reads no WhatsApp address: nothing in it sends on WhatsApp now, so no query asks for a number or a BSUID (the left-out count needs only the missing Telegram id)', async () => {

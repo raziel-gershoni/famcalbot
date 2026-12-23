@@ -1,4 +1,23 @@
 import { createHash } from 'node:crypto';
+import { MessagingPlatform } from '../services/messaging/types';
+
+/**
+ * Who a line is about, before their account is read (or when they have none): their Telegram id, or only "whatsapp" (a
+ * WhatsApp chat's id is the person's phone number or BSUID). Once the account is read, a line names its `user.id`.
+ * scripts/smoke-no-personal-logs.ts fails on a Telegram or chat id logged without it.
+ */
+export function callerForLog(caller: number | string, platform: MessagingPlatform): number | string {
+  return platform === MessagingPlatform.TELEGRAM ? caller : 'whatsapp';
+}
+
+/**
+ * A key of ours as a console line or a Sentry field may show it: a pending card's id or a lock's name can hold a chat id
+ * (`<chat>:<time>`, `ask:<chat>:<message>`) or a WhatsApp number (`wa:+972…:<time>`). `#` and the first 8 hex characters
+ * of its SHA-256, the same for the same key, so its lines still match each other. The key itself is never changed.
+ */
+export function keyForLog(key: string): string {
+  return `#${createHash('sha256').update(key).digest('hex').slice(0, 8)}`;
+}
 
 /**
  * An error's kind for a log line: its class name, and its status or code when it is an HTTP status (three digits) or a
@@ -37,6 +56,5 @@ export function calendarIdForLog(id: string | null | undefined): string {
  * (src/lib/sentry-scrub.ts) remove any wamid that still gets through.
  */
 export function waMessageForLog(id: string | number | null | undefined): string {
-  if (!id) return '#none';
-  return `#${createHash('sha256').update(String(id)).digest('hex').slice(0, 8)}`;
+  return id ? keyForLog(String(id)) : '#none';
 }

@@ -448,7 +448,7 @@ async function main() {
       await registerWith({ NODE_ENV: 'production', RAILWAY_GIT_COMMIT_SHA: 'abcdef1234567' });
       await settle(() => captured.some(c => c.ctx === 'deploy-notify-send'));
       const send = captured.filter(c => c.ctx === 'deploy-notify-send');
-      assert(send.length === 1 && send[0].extra?.admin_id === 1001, `send failure: ${show(captured)}`);
+      assert(send.length === 1 && send[0].extra?.admin_telegram_id === 1001, `send failure: ${show(captured)}`);
       adminIds = async () => { throw new Error('db down (smoke)'); };
       await registerWith({ NODE_ENV: 'production', RAILWAY_GIT_COMMIT_SHA: 'abcdef1234567' });
       await settle(() => captured.some(c => c.ctx === 'deploy-notify'));

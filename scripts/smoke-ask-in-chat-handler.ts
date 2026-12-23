@@ -279,7 +279,7 @@ async function main() {
     await handleGuestMessage(guest(CALLER), RAZ, deps);
     await handleGuestMessage(guest(CALLER), RAZ, deps);
     assert(w.answers.length === 1 && w.prompts.length === 1, show({ a: w.answers.length, p: w.prompts.length }));
-    assert(logs.includes(`[ask] telegram ${CALLER}: repeat delivery dropped`), show(logs));
+    assert(logs.includes(`[ask] user ${RAZ.id}: repeat delivery dropped`), show(logs));
     const [key] = [...w.claims];
     assert(/^ask:[0-9a-f]{64}$/.test(key) && !key.includes('gq-secret-1'), key);
   });
@@ -350,7 +350,7 @@ async function main() {
     const ours = { message_id: 71, from: { id: BOT_ID, is_bot: true }, text: 'Friday 13.11: free all day', guest_bot_caller_user: { id: CALLER } };
     const w = await run(guest(SISTER, { text: 'thanks SECRET-MENTION-TEXT', entities: undefined, reply_to_message: ours }), DANA);
     assert(w.answers.length === 0 && w.prompts.length === 0, show(w));
-    assert(logs.includes(`[ask] telegram ${SISTER}: bare reply to another caller's answer, not answered`), show(logs));
+    assert(logs.includes(`[ask] user ${DANA.id}: bare reply to another caller's answer, not answered`), show(logs));
     const own = await run(guest(CALLER, { text: 'no, Saturday', entities: undefined, reply_to_message: ours }), RAZ);
     assert(own.answers.length === 1 && own.prompts.length === 1, 'the caller\'s own correction is answered');
   });

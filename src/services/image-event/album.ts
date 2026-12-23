@@ -129,7 +129,8 @@ export async function handleAlbumPart(message: AlbumMessage): Promise<void> {
   const seenKey = `${key}:seen`;
   const partsKey = `${key}:parts`;
   const lockKey = `${key}:lock`;
-  const label = `${key} message ${message.message_id}`;
+  // The log names the album by Telegram's group id: the key holds the chat's id
+  const label = `${groupId} message ${message.message_id}`;
 
   try {
     const isNew = await redis.sadd(seenKey, found.uniqueId);
@@ -144,7 +145,7 @@ export async function handleAlbumPart(message: AlbumMessage): Promise<void> {
   } catch (error) {
     // The part is not handled as a single photo; the album is read without it.
     console.error(`[Album] ${label}: could not store the part:`, error);
-    captureError(error, 'album-collect', { key });
+    captureError(error, 'album-collect', { album: groupId });
     return;
   }
 
@@ -156,16 +157,16 @@ export async function handleAlbumPart(message: AlbumMessage): Promise<void> {
     }
   } catch (error) {
     console.error(`[Album] ${label}: could not take the album lock:`, error);
-    captureError(error, 'album-collect', { key });
+    captureError(error, 'album-collect', { album: groupId });
     return;
   }
 
   console.log(`[Album] ${label}: leading the read in the background`);
   // Fire-and-forget: leadAlbum handles its own errors; the catch is for a failure in that
   // handling itself, so nothing ever surfaces as an unhandled rejection.
-  leadAlbum(chatId, from, { key, partsKey, lockKey }).catch(error => {
-    console.error(`[Album] ${key}: background read failed unexpectedly:`, error);
-    captureError(error, 'album-read', { key });
+  leadAlbum(chatId, from, { groupId, partsKey, lockKey }).catch(error => {
+    console.error(`[Album] ${groupId}: background read failed unexpectedly:`, error);
+    captureError(error, 'album-read', { album: groupId });
   });
 }
 
@@ -191,9 +192,9 @@ async function waitForQuiet(partsKey: string, label: string): Promise<void> {
 async function leadAlbum(
   chatId: number,
   from: TelegramUser,
-  keys: { key: string; partsKey: string; lockKey: string }
+  keys: { groupId: string; partsKey: string; lockKey: string }
 ): Promise<void> {
-  const { key, partsKey, lockKey } = keys;
+  const { groupId, partsKey, lockKey } = keys;
   let holdingLock = true;
   /** This round's read has been answered to the user (the card, "no events" or the unsupported note): a later failure must not add an error reply. */
   let answered = false;
@@ -203,14 +204,14 @@ async function leadAlbum(
     while (holdingLock) {
       // Typing runs through the quiet wait, the downloads and the read, in every round.
       stopTyping = startTypingInterval(chatId, getMessagingService());
-      await waitForQuiet(partsKey, key);
+      await waitForQuiet(partsKey, groupId);
 
       answered = false;
       // Take everything collected so far; parts landing from now on stay in the list.
       const raw = await redis.lrange(partsKey, 0, -1);
       await redis.ltrim(partsKey, raw.length, -1);
       const parts = raw.map(parsePart).sort((a, b) => a.messageId - b.messageId);
-      console.log(`[Album] ${key}: reading ${parts.length} part(s): ${parts.map(p => p.kind).join(',')}`);
+      console.log(`[Album] ${groupId}: reading ${parts.length} part(s): ${parts.map(p => p.kind).join(',')}`);
 
       const files: MediaFile[] = parts
         .filter(p => p.kind === 'image' || p.kind === 'pdf')
@@ -222,10 +223,10 @@ async function leadAlbum(
 
       if (files.length === 0 && unsupportedParts > 0) {
         // Like a lone unsupported document, but ONE reply for the whole album.
-        console.log(`[Album] ${key}: nothing to read (${skippedVideos} video, ${unsupportedParts} unsupported); replying once`);
+        console.log(`[Album] ${groupId}: nothing to read (${skippedVideos} video, ${unsupportedParts} unsupported); replying once`);
         await replyUnsupportedDocument(chatId, from.id);
       } else if (files.length === 0) {
-        console.log(`[Album] ${key}: nothing to read (${skippedVideos} video); ignoring like a lone video`);
+        console.log(`[Album] ${groupId}: nothing to read (${skippedVideos} video); ignoring like a lone video`);
       } else {
         const stopRenewing = keepLockAlive(lockKey, LOCK_TTL_SECONDS);
         try {
@@ -243,12 +244,12 @@ async function leadAlbum(
       holdingLock = false;
       const left = await redis.llen(partsKey);
       if (left === 0) break;
-      console.log(`[Album] ${key}: ${left} part(s) arrived during the read, taking the lock again`);
+      console.log(`[Album] ${groupId}: ${left} part(s) arrived during the read, taking the lock again`);
       holdingLock = (await redis.set(lockKey, Date.now(), { nx: true, ex: LOCK_TTL_SECONDS })) === 'OK';
     }
   } catch (error) {
-    console.error(`[Album] ${key}: error while reading the album:`, error);
-    captureError(error, 'album-read', { key });
+    console.error(`[Album] ${groupId}: error while reading the album:`, error);
+    captureError(error, 'album-read', { album: groupId });
     stopTyping();
     if (answered) {
       // The user already has their answer: no error reply, and the parts that landed during the read stay for the next part's leader.
@@ -256,8 +257,8 @@ async function leadAlbum(
         try {
           await redis.del(lockKey);
         } catch (delError) {
-          console.error(`[Album] ${key}: could not free the lock (it expires on its own):`, delError);
-          captureError(delError, 'album-read', { key }, 'warning');
+          console.error(`[Album] ${groupId}: could not free the lock (it expires on its own):`, delError);
+          captureError(delError, 'album-read', { album: groupId }, 'warning');
         }
       }
       return;
@@ -268,8 +269,8 @@ async function leadAlbum(
         await redis.del(partsKey);
         await redis.del(lockKey);
       } catch (delError) {
-        console.error(`[Album] ${key}: could not clear the album (it expires on its own):`, delError);
-        captureError(delError, 'album-read', { key }, 'warning');
+        console.error(`[Album] ${groupId}: could not clear the album (it expires on its own):`, delError);
+        captureError(delError, 'album-read', { album: groupId }, 'warning');
       }
     }
     await replyAlbumFailed(chatId, from.id);

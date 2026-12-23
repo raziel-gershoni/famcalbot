@@ -21,14 +21,15 @@ export { menuButtonLabel } from './menu-button';
  * render — there's no fallback rendering like iOS has when the call fails.
  * Errors used to be swallowed with console.error only; now they're routed
  * to Sentry via captureError so silent regressions become visible.
+ * `userId` is the account's id, for the log lines only.
  */
-export async function setUserMenuButton(userId: number, locale: string): Promise<void> {
+export async function setUserMenuButton(telegramId: number, locale: string, userId: number): Promise<void> {
   const botInstance = getBot();
 
   try {
     await botInstance.setChatMenuButton({
-      chat_id: userId,
-      menu_button: await menuButtonFor(userId, locale),
+      chat_id: telegramId,
+      menu_button: await menuButtonFor(telegramId, locale),
     });
     console.log(`✅ Menu button set for user ${userId} (${locale})`);
   } catch (error) {

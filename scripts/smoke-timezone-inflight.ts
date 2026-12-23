@@ -303,7 +303,7 @@ async function main() {
     }
   });
 
-  await check('the default-zone warning and info carry no location: the user_id and hasToken stay, the free text never reaches error capture or the console, even in a geocoding error that names the place', async () => {
+  await check('the default zone: a person whose sources failed is a warning with the user_id and hasToken; one with no place and no Google token is expected (a plain log line, nothing in Sentry); the free text of a place never reaches error capture or the console, even in a geocoding error that names the place', async () => {
     seed();
     captures.length = 0;
     consoleLines.length = 0;
@@ -315,10 +315,12 @@ async function main() {
     const none = resolveUserTimezone({ id: 32 });
     const zones = [await failing, await none];
     assert(zones.every((z) => z === 'UTC' || typeof z === 'string'), `zones ${show(zones)}`);
-    // The two defaults (the lookups' own failures are the next check's): one warning for the place that failed, one info for none configured.
+    // The two defaults (the lookups' own failures are the next check's): one warning for the place that failed, a log line alone for none configured.
     const defaults = captures.filter((c) => (c.extra as Row | undefined)?.step === undefined);
     const levels = defaults.map((c) => c.level).join();
-    assert(levels === 'warning,info' || levels === 'info,warning', `captures ${levels}`);
+    assert(levels === 'warning' && (defaults[0].extra as Row).user_id === 31, `captures ${levels} ${show(defaults)}`);
+    const lines = consoleLines.filter((l) => l.startsWith('[timezone] user 32:'));
+    assert(lines.length === 1 && lines[0].includes('no place and no Google token'), `the log line: ${show(consoleLines)}`);
     for (const c of defaults) {
       const ctx = c.extra as Row;
       assert(!('location' in ctx), `a location key in ${show(ctx)}`);

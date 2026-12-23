@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
           initialPlaceholder: placeholder,
         });
       } catch (err) {
-        captureError(err, 'execute-command-open-stream', { user_id, command }, 'warning');
+        captureError(err, 'execute-command-open-stream', { user_id: user.id, command }, 'warning');
         // Fall through — handlers default to buffered when streamHandle is undefined.
       }
     }
@@ -145,7 +145,7 @@ export async function POST(request: NextRequest) {
       } catch (err) {
         captureError(err, 'execute-command', {
           command,
-          user_id,
+          user_id: user.id,
           // Not the args: they are what the person typed (a place, a deep link's token)
           has_args: Boolean(args),
           api_route: '/api/execute-command'
@@ -168,7 +168,7 @@ export async function POST(request: NextRequest) {
           }
           trackActivityAsync(user.id, 'user_error_shown', { error_type: 'execute_command', command });
         } catch (notifyErr) {
-          captureError(notifyErr, 'execute-command-notify', { user_id });
+          captureError(notifyErr, 'execute-command-notify', { user_id: user.id });
         }
       }
     });

@@ -5,6 +5,7 @@
 
 import { redis } from './redis';
 import { captureError } from '../lib/error-capture';
+import { keyForLog } from '../lib/log-safe';
 
 const VOICE_LOCK_KEY_PREFIX = 'voice:lock:';
 // A voice note usually takes an extraction plus three matcher calls, about 50s at MEDIUM
@@ -15,7 +16,8 @@ const VOICE_LOCK_TTL_SECONDS = 120;
 
 /**
  * Try to acquire a lock for media message processing (voice, photo, …)
- * @param fileUniqueId - Unique file ID from Telegram (consistent across retries)
+ * @param fileUniqueId - Unique file ID from Telegram (consistent across retries), or a caller's own name for the job. That
+ *   name may hold a chat id (`ask:<chat>:<message>`), so the log shows its fingerprint (keyForLog), never the name.
  * @param ttlSeconds - Lock lifetime; default suits fast voice jobs. Slower jobs
  *   (e.g. image OCR + retry) should pass a longer TTL so the lock doesn't expire
  *   mid-processing and let a webhook retry double-process.
@@ -31,11 +33,11 @@ export async function acquireVoiceLock(
     const result = await redis.set(lockKey, Date.now(), { nx: true, ex: ttlSeconds });
 
     if (result === 'OK') {
-      console.log(`[Voice Lock] Acquired for file ${fileUniqueId}`);
+      console.log(`[Voice Lock] Acquired ${keyForLog(fileUniqueId)}`);
       return true;
     }
 
-    console.log(`[Voice Lock] Already processing file ${fileUniqueId} - duplicate detected`);
+    console.log(`[Voice Lock] Already held ${keyForLog(fileUniqueId)} - duplicate detected`);
     return false;
   } catch (error) {
     console.error('[Voice Lock] Error acquiring lock:', error);
@@ -76,7 +78,7 @@ export async function releaseVoiceLock(fileUniqueId: string): Promise<void> {
 
   try {
     await redis.del(lockKey);
-    console.log(`[Voice Lock] Released for file ${fileUniqueId}`);
+    console.log(`[Voice Lock] Released ${keyForLog(fileUniqueId)}`);
   } catch (error) {
     console.error('[Voice Lock] Error releasing lock:', error);
     captureError(error, 'redis-lock', {}, 'warning');

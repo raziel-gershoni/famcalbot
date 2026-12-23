@@ -48,7 +48,7 @@ import { trackActivityAsync } from '../analytics-service';
 import { checkFeatureAccess, incrementUsage } from '../subscription-service';
 import { SCHEDULED_READ, SCHEDULED_RETRY_READ } from '../calendar-read/digest';
 import { captureError, captureWarning } from '../../lib/error-capture';
-import { waMessageForLog } from '../../lib/log-safe';
+import { callerForLog, waMessageForLog } from '../../lib/log-safe';
 import { getMessagingService } from './bot';
 import { whatsAppDirect } from '../messaging/whatsapp-window';
 import { whatsAppCountryBlocked } from '../messaging/whatsapp-country-block';
@@ -312,7 +312,7 @@ export async function prepareSummaryForUser(
   );
 
   const totalMs = Date.now() - t0;
-  console.log(`[Summary Timing] user=${user.telegramId} type=${summaryDate ? 'tomorrow' : 'today'} total=${totalMs}ms timezone=${timezoneMs}ms calendar=${calendarMs}ms categorize=${categorizeMs}ms lookahead=${lookaheadMs}ms ai=${aiMs}ms`);
+  console.log(`[Summary Timing] user=${user.id} type=${summaryDate ? 'tomorrow' : 'today'} total=${totalMs}ms timezone=${timezoneMs}ms calendar=${calendarMs}ms categorize=${categorizeMs}ms lookahead=${lookaheadMs}ms ai=${aiMs}ms`);
 
   return { summary, dateHeader, otherEvents: categorized.otherEvents, ...(googleReconnect ? { googleReconnect } : {}) };
 }
@@ -339,7 +339,7 @@ export async function sendSummaryToUser(
   // Platform-agnostic user lookup
   const user = await getUserByIdentifier(chatId);
   if (!user) {
-    console.error(`User not found for ${typeof chatId === 'number' ? `Telegram chat ${chatId}` : 'a WhatsApp chat'}`);
+    console.error(`User not found for ${typeof chatId === 'number' ? `Telegram chat ${callerForLog(chatId, MessagingPlatform.TELEGRAM)}` : 'a WhatsApp chat'}`);
     return false;
   }
 
@@ -809,7 +809,7 @@ async function sendSummaryToAll(
             await markSummarySent(user.id, summaryDate ? 'tomorrow' : 'daily', tz);
           }
         } catch (error) {
-          console.error(`[Summary] Failed to send weather-only to user ${user.telegramId}:`, error);
+          console.error(`[Summary] Failed to send weather-only to user ${user.id}:`, error);
           captureError(error, 'summary-weather-only', { user_id: user.id }, 'warning');
         }
         return;

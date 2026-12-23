@@ -31,7 +31,7 @@ import { getUserById, getUserByTelegramId, updateUserById } from './user-service
 import { syncReminderCacheEntry } from './reminder-cache';
 import { clearGoogleTracks } from './setup-tracks';
 import { stampGoogleCache } from './calendar-read/google';
-import { getWhatsAppService, MessageFormat } from './messaging';
+import { MessagingPlatform, getWhatsAppService, MessageFormat } from './messaging';
 import type { UserConfig } from '../types';
 import { Prisma } from '@prisma/client';
 import { liveGoogleChoices } from '../lib/google-state';
@@ -42,6 +42,7 @@ import { enableSyncLink, restoreSyncLinks, type EnableResult, type SyncConsent }
 import { syncAllowed } from './google-sync/access';
 import { getBotMessages } from '../lib/bot-messages';
 import { trackActivityAsync } from './analytics-service';
+import { callerForLog } from '../lib/log-safe';
 
 /** How long a parked token waits for its owner's tap */
 const PENDING_TTL_SECONDS = 15 * 60;
@@ -376,13 +377,13 @@ function replyLocale(sender: UserConfig | null, hint = ''): Locale {
 
 /**
  * Claim, or null when the commit failed (already captured). It can fail half-way, after
- * the token is saved, so the "failed" reply doesn't say nothing was connected.
+ * the token is saved, so the "failed" reply doesn't say nothing was connected. `logId` names the sender in the report.
  */
-async function tryClaim(pendingId: string, sender: { telegramId?: number; userId?: number }): Promise<GoogleConnectClaim | null> {
+async function tryClaim(pendingId: string, sender: { telegramId?: number; userId?: number }, logId?: number | string): Promise<GoogleConnectClaim | null> {
   try {
     return await claimPendingGoogleToken(pendingId, sender);
   } catch (err) {
-    captureError(err, 'google-connect-claim', { telegram_id: sender.telegramId, user_id: sender.userId });
+    captureError(err, 'google-connect-claim', logId === undefined ? {} : { user_id: logId });
     return null;
   }
 }
@@ -392,7 +393,7 @@ async function tryClaim(pendingId: string, sender: { telegramId?: number; userId
  * could only say "expired": a failed send is captured, never thrown into a webhook 500
  * that makes Telegram or Meta retry.
  */
-async function replyAfterClaim(send: () => Promise<unknown>, context: { telegram_id?: number; user_id?: number }): Promise<void> {
+async function replyAfterClaim(send: () => Promise<unknown>, context: { user_id?: number | string }): Promise<void> {
   try {
     await send();
   } catch (err) {
@@ -413,7 +414,9 @@ export async function handleGoogleConnectTelegram(
   const sender = await getUserByTelegramId(telegramId);
   const { getMessagingService } = await import('./telegram/bot');
   const service = getMessagingService();
-  const claim = await tryClaim(pendingId, { telegramId });
+  // The sender in the reports: their account's id, or their Telegram id when they have none
+  const logId = sender?.id ?? callerForLog(telegramId, MessagingPlatform.TELEGRAM);
+  const claim = await tryClaim(pendingId, { telegramId }, logId);
 
   if (claim?.status === 'connected' && claim.sync) {
     // A 'sync' consent (S4): the copy's own line, never the connect's "now choose calendars".
@@ -425,7 +428,7 @@ export async function handleGoogleConnectTelegram(
     await replyAfterClaim(() => service.sendMessage(chatId, text, {
       format: MessageFormat.HTML,
       ...(sync.status === 'not_owner' ? {} : { replyMarkup: { inline_keyboard: [[{ text: t.button, web_app: { url: pageUrl } }]] } }),
-    }), { telegram_id: telegramId });
+    }), { user_id: logId });
     return;
   }
 
@@ -437,13 +440,13 @@ export async function handleGoogleConnectTelegram(
     await replyAfterClaim(() => service.sendMessage(chatId, copy.connected, {
       format: MessageFormat.HTML,
       replyMarkup: { inline_keyboard: [[{ text: copy.chooseCalendars, web_app: { url: calendarsUrl } }]] },
-    }), { telegram_id: telegramId });
+    }), { user_id: logId });
     return;
   }
 
   const copy = COPY[replyLocale(sender, languageCode)];
   const text = claim === null ? copy.failed : claim.status === 'not_owner' ? copy.notOwner : copy.expired;
-  await replyAfterClaim(() => service.sendMessage(chatId, text, { format: MessageFormat.HTML }), { telegram_id: telegramId });
+  await replyAfterClaim(() => service.sendMessage(chatId, text, { format: MessageFormat.HTML }), { user_id: logId });
 }
 
 /**
@@ -458,7 +461,7 @@ export async function handleGoogleConnectWhatsApp(
   messageText = '',
 ): Promise<void> {
   const service = getWhatsAppService();
-  const claim = await tryClaim(pendingId, sender ? { userId: sender.id } : {});
+  const claim = await tryClaim(pendingId, sender ? { userId: sender.id } : {}, sender?.id);
   // Every WhatsApp message points to Telegram, where FamCal does more
   const botUsername = process.env.TELEGRAM_BOT_USERNAME || DEFAULT_BOT_USERNAME;
   const withTip = (copy: ConnectCopy, text: string) =>

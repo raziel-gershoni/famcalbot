@@ -18,15 +18,9 @@ import { SOURCE_LINKS } from '../../site/data-sources';
 import { policyLinks, withPolicy } from '../../lib/plan-disclosure';
 import { trackActivityAsync, addBreadcrumb } from '../analytics-service';
 
-/**
- * A command's caller as a log line or Sentry may show it before the account is read: a Telegram id, or only "whatsapp"
- * (a WhatsApp chat's id is the person's phone number or BSUID). After the lookup, a line names the FamCal user id.
- */
-function callerForLog(userId: number | string, platform: MessagingPlatform): number | string {
-  return platform === MessagingPlatform.TELEGRAM ? userId : 'whatsapp';
-}
 import { incrementUsage } from '../subscription-service';
 import { captureError } from '../../lib/error-capture';
+import { callerForLog } from '../../lib/log-safe';
 import { prisma } from '../../utils/prisma';
 import { getMessagingService } from './bot';
 import { sendVoiceMessage, sendWeeklyVoiceMessage } from './voice';
@@ -153,7 +147,7 @@ export async function handleStartCommand(
   // Set per-user menu button with localized text (Telegram-only)
   if (user.telegramId) {
     const { setUserMenuButton } = await import('./bot');
-    await setUserMenuButton(user.telegramId, locale);
+    await setUserMenuButton(user.telegramId, locale, user.id);
   }
 
   // Every reply below ends with the Privacy Policy and the Terms (the notice that comes with the first request for data),
@@ -805,11 +799,11 @@ export async function handleFeedbackCommand(
  */
 export async function handleSupportCommand(
   chatId: number,
-  userId: number,
+  telegramId: number,
   command: 'terms' | 'support' | 'paysupport',
   args?: string
 ): Promise<void> {
-  const user = await getUserByTelegramId(userId);
+  const user = await getUserByTelegramId(telegramId);
   const locale = user?.language || 'en';
   const t = await getBotMessages(locale);
   const messagingService = getMessagingService();
@@ -820,10 +814,10 @@ export async function handleSupportCommand(
   } else if (command === 'support' || (command === 'paysupport' && !args)) {
     await reply(command === 'support' ? t.support.help : withPolicy(t.support.payPrompt, t.policy, locale));
   } else if (!user) {
-    console.error(`[paysupport] unknown user: Telegram id ${userId} wrote a payment question before /start`);
+    console.error(`[paysupport] unknown user: Telegram id ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)} wrote a payment question before /start`);
     await reply(t.support.help);
   } else {
-    await handleFeedbackCommand(chatId, userId, args, { source: 'paysupport' });
+    await handleFeedbackCommand(chatId, telegramId, args, { source: 'paysupport' });
   }
 }
 
@@ -833,7 +827,7 @@ export async function handleSupportCommand(
  */
 export async function handleConnectCommand(
   chatId: number,
-  userId: number,
+  telegramId: number,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
   fromDeepLink = false,
   /** /start connect's policy links (a first message): each reply ends with them, with no link preview. */
@@ -843,7 +837,7 @@ export async function handleConnectCommand(
     return; // /connect only works from Telegram
   }
 
-  const user = await getUserByTelegramId(userId);
+  const user = await getUserByTelegramId(telegramId);
   if (!user) return;
 
   const locale = user.language || 'en';
@@ -861,7 +855,7 @@ export async function handleConnectCommand(
   }
 
   const { generateLinkCode } = await import('../account-linking');
-  const code = await generateLinkCode(userId);
+  const code = await generateLinkCode(telegramId);
   const waNumber = process.env.WHATSAPP_PHONE_NUMBER;
 
   if (fromDeepLink && waNumber) {

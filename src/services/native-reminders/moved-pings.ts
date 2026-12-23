@@ -57,12 +57,13 @@ export async function stripMovedPings(
 ): Promise<void> {
   const title = escapeHtml(updates.title || original.summary);
   const strip = async (ping: ClearedPing, text: (reader: UserConfig, language: string) => Promise<string>) => {
+    let reader: UserConfig | null = null;
     try {
-      const reader = (await getUserByTelegramId(ping.chatId)) ?? editor;
+      reader = (await getUserByTelegramId(ping.chatId)) ?? editor;
       const language = reader.language || 'en';
       await stripPingButtons(ping.chatId, ping.messageId, await text(reader, language));
     } catch (error) {
-      captureError(error, 'native-reminder-moved-ping', { user_id: editor.id, chat_id: String(ping.chatId) }, 'warning');
+      captureError(error, 'native-reminder-moved-ping', { user_id: editor.id, reader_id: reader?.id }, 'warning');
     }
   };
   for (const ping of others?.changed ?? []) {

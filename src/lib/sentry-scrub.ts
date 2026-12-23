@@ -163,6 +163,13 @@ const HEIGHT_MAP_PATH = /(https?:\/\/copernicus-dem-90m\.s3\.amazonaws\.com(?::\
 const WIKIDATA_ENTITY = /([?&])entity=Q\d+/gi;
 /** Request headers that carry a credential, lower-cased. */
 const SECRET_HEADERS = new Set(['x-telegram-init-data', 'cookie', 'authorization', 'x-telegram-bot-api-secret-token']);
+/**
+ * The messaging webhook, on either host. Meta calls it with the User-Agent "facebookexternalua", which Sentry's inbound
+ * web-crawlers filter takes for Facebook's crawler and drops: until 2026-12-23 no report made while handling a WhatsApp
+ * webhook (every refused send among them) was ever kept. Such an event leaves without that header; every other request
+ * keeps its own, so an error a real crawler causes on a page is still filtered. smoke-sentry-envelopes.ts #4 pins it.
+ */
+const WEBHOOK_URL = /^https?:\/\/[^/?#]+\/api\/webhook(?:[/?#]|$)/i;
 /** The same headers as span attribute names: http.request.header.<name>, '-' as '_'. */
 const SECRET_HEADER_ATTRIBUTE = /^http\.request\.header\.(x_telegram_init_data|cookie|authorization|x_telegram_bot_api_secret_token)(\..*)?$/;
 
@@ -296,13 +303,14 @@ function scrubSpanData(data: Dict | undefined) {
   }
 }
 
-/** Server and edge `beforeSend`: no initData, session cookie or sign-in secret in the event's request. */
+/** Server and edge `beforeSend`: no initData, session cookie or sign-in secret in the event's request, and no User-Agent on the messaging webhook's (WEBHOOK_URL). */
 export function scrubServerEvent<E extends ScrubbableEvent>(event: E): E {
   const request = event.request;
   if (request) {
     if (request.headers) {
+      const isWebhook = typeof request.url === 'string' && WEBHOOK_URL.test(request.url);
       for (const name of Object.keys(request.headers)) {
-        if (SECRET_HEADERS.has(name.toLowerCase())) delete request.headers[name];
+        if (SECRET_HEADERS.has(name.toLowerCase()) || (isWebhook && name.toLowerCase() === 'user-agent')) delete request.headers[name];
       }
     }
     delete request.cookies;

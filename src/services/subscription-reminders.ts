@@ -40,14 +40,14 @@ function getReminderKey(telegramId: bigint | string, periodEnd: Date, type: Remi
 /**
  * Check if a reminder has already been sent for this billing period
  */
-async function hasReminderBeenSent(telegramId: bigint | string, periodEnd: Date, type: ReminderType): Promise<boolean> {
+async function hasReminderBeenSent(userId: number, telegramId: bigint | string, periodEnd: Date, type: ReminderType): Promise<boolean> {
   const key = getReminderKey(telegramId, periodEnd, type);
   try {
     const exists = await redis.exists(key);
     return exists === 1;
   } catch (error) {
     console.error('[Subscription Reminders] Error checking reminder status:', error);
-    captureError(error, 'subscription-reminder-check-status', { telegramId: String(telegramId) }, 'warning');
+    captureError(error, 'subscription-reminder-check-status', { user_id: userId }, 'warning');
     return false; // On error, allow sending (better to duplicate than miss)
   }
 }
@@ -55,13 +55,13 @@ async function hasReminderBeenSent(telegramId: bigint | string, periodEnd: Date,
 /**
  * Mark a reminder as sent for this billing period
  */
-async function markReminderSent(telegramId: bigint | string, periodEnd: Date, type: ReminderType): Promise<void> {
+async function markReminderSent(userId: number, telegramId: bigint | string, periodEnd: Date, type: ReminderType): Promise<void> {
   const key = getReminderKey(telegramId, periodEnd, type);
   try {
     await redis.set(key, '1', { ex: SUBSCRIPTION_REMINDER_TTL_SECONDS });
   } catch (error) {
     console.error('[Subscription Reminders] Error marking reminder as sent:', error);
-    captureError(error, 'subscription-reminder-mark-sent', { telegramId: String(telegramId) }, 'warning');
+    captureError(error, 'subscription-reminder-mark-sent', { user_id: userId }, 'warning');
   }
 }
 
@@ -145,7 +145,7 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
     }
 
     // Skip if already sent for this billing period (use userId for dedup)
-    if (await hasReminderBeenSent(telegramId || String(sub.userId), sub.currentPeriodEnd!, reminderType)) {
+    if (await hasReminderBeenSent(sub.userId, telegramId || String(sub.userId), sub.currentPeriodEnd!, reminderType)) {
       continue;
     }
 
@@ -237,7 +237,7 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
         await waService.sendMessage(waChatId, '', { whatsappTemplate: template });
       }
 
-      await markReminderSent(telegramId || String(sub.userId), sub.currentPeriodEnd!, reminderType);
+      await markReminderSent(sub.userId, telegramId || String(sub.userId), sub.currentPeriodEnd!, reminderType);
       await trackActivity(sub.userId, 'subscription_reminder_sent', {
         type: reminderType,
         plan: sub.plan,
@@ -248,7 +248,6 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
     } catch (error) {
       captureError(error, 'subscription-reminder-send', {
         user_id: sub.userId,
-        telegram_id: String(telegramId),
         type: reminderType,
       });
     }
@@ -312,7 +311,7 @@ async function expireSubscriptions(): Promise<void> {
     }
 
     // Skip if already sent for this billing period
-    if (await hasReminderBeenSent(telegramId, sub.currentPeriodEnd!, 'expired')) {
+    if (await hasReminderBeenSent(sub.userId, telegramId, sub.currentPeriodEnd!, 'expired')) {
       continue;
     }
 
@@ -362,16 +361,15 @@ async function expireSubscriptions(): Promise<void> {
         },
       });
 
-      await markReminderSent(telegramId, sub.currentPeriodEnd!, 'expired');
+      await markReminderSent(sub.userId, telegramId, sub.currentPeriodEnd!, 'expired');
       await trackActivity(sub.userId, 'subscription_expired', {
         plan: previousPlan,
       });
 
-      console.log(`[Subscription Reminders] Expired subscription for user ${chatId}, sent notification`);
+      console.log(`[Subscription Reminders] Expired subscription for user ${sub.userId}, sent notification`);
     } catch (error) {
       captureError(error, 'subscription-expiration-notify', {
         user_id: sub.userId,
-        telegram_id: String(telegramId),
       });
     }
   }

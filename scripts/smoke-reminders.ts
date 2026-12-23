@@ -1672,12 +1672,12 @@ async function main() {
     assert((await passAt(at('2026-10-13 12:10', IL))).length === 0, 'a pass that read without a failure did not close the gate');
   });
 
-  await check('alerts: a fetch that throws is logged and captured with the account\'s id: a Telegram account\'s line is as before (its Telegram id), a push account (no Telegram id) is named #<id>, never "null"', async () => {
+  await check('alerts: a fetch that throws is logged and captured with the account\'s id, a Telegram account\'s and a push account\'s (no Telegram id) alike, never a Telegram id or "null"', async () => {
     const lines: string[] = [];
     const error = console.error;
     console.error = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
     try {
-      for (const [row, who] of [[{ id: 50 }, '1050'], [{ id: 62, telegramId: null, _count: { pushDevices: 1 } }, '#62']] as const) {
+      for (const [row, who] of [[{ id: 50 }, '50'], [{ id: 62, telegramId: null, _count: { pushDevices: 1 } }, '62']] as const) {
         reset({ ...row, calendarSource: 'NATIVE', googleRefreshToken: '', calendarAssignments: null });
         await fakeRedis.set(REDIS_KEYS.userTimezone(row.id), IL);
         nativeCalendars = [{ id: `cal${row.id}`, name: 'Dana', labels: ['yours'], ownerUserId: row.id }];
@@ -1691,7 +1691,7 @@ async function main() {
         }
         const named = lines.filter(l => l.startsWith('[Reminders] Error fetching events for user'));
         assert(named.length === 1 && named[0] === `[Reminders] Error fetching events for user ${who}: Error: provider blew up (smoke)`, `the line for ${who}: ${JSON.stringify(named)}`);
-        assert(captured.includes('reminders-fetch-events') && capturedDetail.some(d => d.includes(`"user_id":${row.id}`)), `the capture for ${who}: ${capturedDetail.join(' | ')}`);
+        assert(captured.includes('reminders-fetch-events') && capturedDetail.some(d => d.includes(`"user_id":${row.id}`) && !d.includes('telegramId')), `the capture for ${who}: ${capturedDetail.join(' | ')}`);
       }
     } finally {
       console.error = error;

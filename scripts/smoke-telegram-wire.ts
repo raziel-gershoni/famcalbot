@@ -216,7 +216,7 @@ async function main() {
     // getBot() already built the one client above, with that check's recorder as its fetch: a new recorder stands in for
     // the global fetch only for clients built later, so the requests are read from the client's own (botSent).
     const before = botSent.length;
-    for (const locale of ['he', 'en', 'ru']) await setUserMenuButton(555, locale);
+    for (const locale of ['he', 'en', 'ru']) await setUserMenuButton(555, locale, 7);
     const labels = botSent.slice(before)
       .filter(r => r.method === 'setChatMenuButton')
       .map(r => (JSON.parse(r.fields.menu_button) as { text: string }).text);

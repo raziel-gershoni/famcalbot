@@ -10,6 +10,8 @@ import { clearSessionCookie, readSession, type WebSession } from './session-auth
 import { checkRateLimit, getRateLimitHeaders } from './rate-limit';
 import { getUserById, getUserByTelegramId } from '../services/user-service';
 import type { UserConfig } from '../types';
+import { callerForLog } from './log-safe';
+import { MessagingPlatform } from '../services/messaging/types';
 
 /** Which credential proved the user: Telegram initData, or the web session cookie (a WhatsApp link or a famcal.bot sign-in). */
 export type AuthVia = 'telegram' | 'session';
@@ -94,7 +96,7 @@ export async function verifyUserAuth(
   }
 
   if (!via) {
-    console.warn(`[${endpointName}] Unauthorized access attempt for user ${userId}`);
+    console.warn(`[${endpointName}] Unauthorized access attempt for user ${callerForLog(userId, MessagingPlatform.TELEGRAM)}`);
     return fail('Unauthorized', 401);
   }
 

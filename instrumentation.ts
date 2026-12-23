@@ -19,6 +19,8 @@ export async function register() {
     startScheduler();
 
     const { captureError } = await import('./src/lib/error-capture');
+    const { callerForLog } = await import('./src/lib/log-safe');
+    const { MessagingPlatform } = await import('./src/services/messaging/types');
 
     // The Google account a calendar is connected from signs in on the web only after its owner presses Turn on in Settings
     // (web sign-in spec §2.17): nothing keys a connection at boot and nothing asks Google about connections in bulk.
@@ -60,9 +62,9 @@ export async function register() {
         import('./src/services/telegram/bot').then(({ getBot }) =>
           getAdminUserIds().then(adminIds => {
             const bot = getBot();
-            for (const adminId of adminIds) {
-              bot.sendMessage({ chat_id: adminId, text: `🚀 FamCal <code>${commitSha}</code> deployed on Node ${process.version}${missingLine}`, parse_mode: 'HTML' })
-                .catch(err => captureError(err, 'deploy-notify-send', { admin_id: adminId }));
+            for (const adminTelegramId of adminIds) {
+              bot.sendMessage({ chat_id: adminTelegramId, text: `🚀 FamCal <code>${commitSha}</code> deployed on Node ${process.version}${missingLine}`, parse_mode: 'HTML' })
+                .catch(err => captureError(err, 'deploy-notify-send', { admin_telegram_id: callerForLog(adminTelegramId, MessagingPlatform.TELEGRAM) }));
             }
           })
         )

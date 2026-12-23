@@ -4,6 +4,8 @@
  */
 
 import { VALID_LOCALES, Locale } from '../utils/locale';
+import { callerForLog } from './log-safe';
+import { MessagingPlatform } from '../services/messaging/types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type MessageTree = Record<string, any>;
@@ -44,7 +46,7 @@ export async function getBotMessagesForTelegramUser(telegramId: number): Promise
     const user = await getUserByTelegramId(telegramId);
     return await getBotMessages(user?.language || 'en');
   } catch (error) {
-    console.error(`[bot-messages] Could not read the language of Telegram user ${telegramId}, answering in English:`, error);
+    console.error(`[bot-messages] Could not read the language of Telegram user ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}, answering in English:`, error);
     return getBotMessages('en');
   }
 }

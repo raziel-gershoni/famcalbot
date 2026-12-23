@@ -20,6 +20,7 @@ import {
 import { captureError } from '../../lib/error-capture';
 import { telegramErrorInfo, telegramRefusalSays } from '../../lib/telegram-errors';
 import { retryWithBackoff, type RetryVerdict } from '../../utils/fetch-retry';
+import { callerForLog } from '../../lib/log-safe';
 
 /**
  * The one result answerGuestQuery posts in a chat the bot is not in (Bot API 10.0 Guest Mode): an article whose text is
@@ -323,7 +324,7 @@ export class TelegramAdapter implements IMessagingService {
       });
       lastStageText = initialText;
     } catch (error) {
-      captureError(error, 'stream-message-placeholder-init', { chat_id: chatId }, 'warning');
+      captureError(error, 'stream-message-placeholder-init', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
     }
 
     // Streaming-phase state (only initialized when pushDelta first fires).
@@ -357,7 +358,7 @@ export class TelegramAdapter implements IMessagingService {
         await callSendMessageDraft(toSend);
         lastSentText = toSend;
       } catch (error) {
-        captureError(error, 'stream-message-draft-flush', { chat_id: chatId }, 'warning');
+        captureError(error, 'stream-message-draft-flush', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
       }
     };
 
@@ -382,7 +383,7 @@ export class TelegramAdapter implements IMessagingService {
         try {
           await this.deleteMessage(chatId, placeholderMessageId);
         } catch (error) {
-          captureError(error, 'stream-message-placeholder-delete', { chat_id: chatId }, 'warning');
+          captureError(error, 'stream-message-placeholder-delete', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
         }
         placeholderMessageId = null;
       }
@@ -391,7 +392,7 @@ export class TelegramAdapter implements IMessagingService {
         await callSendMessageDraft(latestText);
         lastSentText = latestText;
       } catch (error) {
-        captureError(error, 'stream-message-draft-init', { chat_id: chatId }, 'warning');
+        captureError(error, 'stream-message-draft-init', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
       }
 
       flushTimer = setInterval(() => {
@@ -411,7 +412,7 @@ export class TelegramAdapter implements IMessagingService {
               format: MessageFormat.HTML,
             });
           } catch (error) {
-            captureError(error, 'stream-message-safety-finalize', { chat_id: chatId }, 'warning');
+            captureError(error, 'stream-message-safety-finalize', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
           }
         })();
       }, DRAFT_SAFETY_GUARD_MS);
@@ -430,7 +431,7 @@ export class TelegramAdapter implements IMessagingService {
         this.updateMessage(chatId, messageId, stageText, {
           format: MessageFormat.HTML,
         }).catch(error => {
-          captureError(error, 'stream-message-stage-update', { chat_id: chatId }, 'warning');
+          captureError(error, 'stream-message-stage-update', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
         });
       },
       pushDelta: (accumulated: string) => {
@@ -452,7 +453,7 @@ export class TelegramAdapter implements IMessagingService {
               ...finalizeOptions,
             });
           } catch (error) {
-            captureError(error, 'stream-message-finalize-placeholder', { chat_id: chatId }, 'warning');
+            captureError(error, 'stream-message-finalize-placeholder', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
             // Recover with a fresh send so the user still gets the text.
             return this.sendMessage(chatId, finalText, { ...options, ...finalizeOptions });
           }
@@ -470,7 +471,7 @@ export class TelegramAdapter implements IMessagingService {
                 ...finalizeOptions,
               });
             } catch (error) {
-              captureError(error, 'stream-message-finalize-update', { chat_id: chatId }, 'warning');
+              captureError(error, 'stream-message-finalize-update', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
             }
             return safetySentMessageId;
           }
@@ -500,7 +501,7 @@ export class TelegramAdapter implements IMessagingService {
             });
             return;
           } catch (error) {
-            captureError(error, 'stream-message-cancel-edit', { chat_id: chatId }, 'warning');
+            captureError(error, 'stream-message-cancel-edit', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
             // fall through to fresh send
           }
         }
@@ -508,7 +509,7 @@ export class TelegramAdapter implements IMessagingService {
         try {
           await this.sendMessage(chatId, errorText, cancelOptions);
         } catch (error) {
-          captureError(error, 'stream-message-cancel', { chat_id: chatId }, 'warning');
+          captureError(error, 'stream-message-cancel', { chat_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
         }
       },
     };

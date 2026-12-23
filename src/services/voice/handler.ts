@@ -25,6 +25,7 @@ import { NO_SPEECH } from './speech-presence';
 import { captureError } from '../../lib/error-capture';
 import { startTypingInterval } from '../telegram/command-pipeline';
 import { answerVoiceQuestion, isQuestionOnly } from '../calendar-questions/answer';
+import { callerForLog } from '../../lib/log-safe';
 
 interface TelegramVoice {
   file_id: string;
@@ -141,10 +142,9 @@ export async function handleDeleteIntent(
  */
 export async function handleVoiceMessage(
   chatId: number,
-  userId: number,
+  telegramId: number,
   voice: TelegramVoice
 ): Promise<void> {
-  console.log(`[Voice] Starting voice handler for user ${userId}`);
   const messagingService = getMessagingService();
   let user: Awaited<ReturnType<typeof getUserByTelegramId>> | null = null;
   let stopTyping: (() => void) | null = null;
@@ -152,30 +152,27 @@ export async function handleVoiceMessage(
   // A question asked alongside actions, answered after them (calendar questions spec §6.4)
   let askAfter: { question: string; user: UserConfig } | null = null;
 
-  setUserContext(userId);
-
   addBreadcrumb('voice_processing_started', {
-    user_id: userId,
     duration: voice.duration,
     file_size: voice.file_size,
   }, 'voice');
 
   try {
-    console.log(`[Voice] Looking up user ${userId} in database`);
-    user = await getUserByTelegramId(userId);
+    user = await getUserByTelegramId(telegramId);
 
     if (!user) {
-      console.log(`[Voice] User ${userId} not found in database`);
+      console.log(`[Voice] User ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)} not found in database`);
       const t = await getBotMessages('en');
       await messagingService.sendMessage(chatId, t.voice.notRegistered, { format: MessageFormat.PLAIN });
       return;
     }
 
     const t = await getBotMessages(user.language || 'en');
-    console.log(`[Voice] User ${userId} found, hasToken: ${!!user.googleRefreshToken}, voiceInputEnabled: ${user.voiceInputEnabled}`);
+    setUserContext(user.id);
+    console.log(`[Voice] Starting voice handler for user ${user.id}, hasToken: ${!!user.googleRefreshToken}, voiceInputEnabled: ${user.voiceInputEnabled}`);
 
     if (!user.voiceInputEnabled) {
-      console.log(`[Voice] Voice input disabled for user ${userId}, sending settings prompt`);
+      console.log(`[Voice] Voice input disabled for user ${user.id}, sending settings prompt`);
       const bot = getBot();
       const settingsUrl = buildUrl(`/${user.language || 'en'}/settings?user_id=${user.telegramId ?? user.id}`);
       await bot.sendMessage({
@@ -193,7 +190,7 @@ export async function handleVoiceMessage(
 
     const voiceEventAccess = await checkFeatureAccess(user.id, 'voice_events');
     if (!voiceEventAccess.allowed) {
-      console.log(`[Voice] Voice events not available for user ${userId}, reason: ${voiceEventAccess.reason}`);
+      console.log(`[Voice] Voice events not available for user ${user.id}, reason: ${voiceEventAccess.reason}`);
       const bot = getBot();
       const upgradeUrl = buildUrl(`/${user.language || 'en'}/subscription?user_id=${user.telegramId ?? user.id}`);
       const upgradeMessage = t.subscription.voiceEventsRequired;
@@ -217,7 +214,7 @@ export async function handleVoiceMessage(
 
     const { hasUsableCalendar, getCalendarAssignmentsForUser } = await import('../calendar-provider');
     if (!(await hasUsableCalendar(user))) {
-      console.log(`[Voice] User ${userId} has no usable calendar (google token: ${user.googleRefreshToken ? 'yes' : 'no'})`);
+      console.log(`[Voice] User ${user.id} has no usable calendar (google token: ${user.googleRefreshToken ? 'yes' : 'no'})`);
       await messagingService.sendMessage(chatId, t.voice.noCalendar, { format: MessageFormat.PLAIN });
       return;
     }
@@ -228,7 +225,7 @@ export async function handleVoiceMessage(
       return;
     }
 
-    console.log(`[Voice] Starting typing indicator for chat ${chatId}`);
+    console.log(`[Voice] Starting typing indicator for user ${user.id}`);
     stopTyping = startTypingInterval(chatId, messagingService);
 
     const timezone = await resolveUserTimezone(user);
@@ -236,7 +233,7 @@ export async function handleVoiceMessage(
     const { readCalendarList } = await import('./calendar-list');
     const listRead = readCalendarList(user, userCalendars.map(c => c.calendarId), new Date(), timezone);
 
-    console.log(`[Voice] Downloading voice file for user ${userId}, file_id: ${voice.file_id}, duration: ${voice.duration}s`);
+    console.log(`[Voice] Downloading voice file for user ${user.id}, file_id: ${voice.file_id}, duration: ${voice.duration}s`);
     audioBuffer = await downloadVoiceFile(voice.file_id);
     console.log(`[Voice] Downloaded ${audioBuffer.length} bytes`);
 

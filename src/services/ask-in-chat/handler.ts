@@ -31,6 +31,8 @@ import { askedLines } from './people';
 import { askAnswerText, leadRtl, noDateText, tooManyDaysText, type AskTexts, type AskWords } from './text';
 import { answersThis, botIdFromToken, readGuestUpdate, type GuestAsk } from './update';
 import { readAskWindow, type CompletionFn } from './window';
+import { callerForLog } from '../../lib/log-safe';
+import { MessagingPlatform } from '../messaging/types';
 
 /** One answer per guest query: a resent update finds the claim taken. Longer than any answer takes. */
 const CLAIM_TTL_SECONDS = 3600;
@@ -143,9 +145,9 @@ export async function handleGuestMessage(message: unknown, user: UserConfig | nu
     return;
   }
   const telegramId = ask.caller.telegramId;
-  const who = user ? `user ${user.id}` : `telegram ${telegramId}`;
+  const who = user ? `user ${user.id}` : `telegram ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}`;
   if (!answersThis(ask)) {
-    console.log(`[ask] telegram ${telegramId}: bare reply to another caller's answer, not answered`);
+    console.log(`[ask] ${who}: bare reply to another caller's answer, not answered`);
     return;
   }
 
@@ -167,7 +169,7 @@ export async function handleGuestMessage(message: unknown, user: UserConfig | nu
   try {
     const claimKey = `ask:${createHash('sha256').update(queryId).digest('hex')}`;
     if (!(await deps.claimQuery(claimKey))) {
-      console.log(`[ask] telegram ${telegramId}: repeat delivery dropped`);
+      console.log(`[ask] ${who}: repeat delivery dropped`);
       return;
     }
     const locale = user ? normalizeLocale(user.language) : localeOfCode(ask.caller.languageCode);
@@ -179,7 +181,7 @@ export async function handleGuestMessage(message: unknown, user: UserConfig | nu
       return;
     }
     if (!user) {
-      console.log(`[ask] telegram ${telegramId}: no account, Start line`);
+      console.log(`[ask] ${who}: no account, Start line`);
       await send(words.t.noAccount, { text: words.t.openButton, url: `https://t.me/${botUsername}` });
       return;
     }

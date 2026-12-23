@@ -39,7 +39,7 @@ import { isIdentifierBlocked } from '../lib/user-moderation';
 import { sessionRecentlyProved } from '../lib/recent-sign-in';
 import type { UserConfig } from '../types';
 import { getUserById, getUserByTelegramId } from './user-service';
-import { MessageFormat, type MessageOptions } from './messaging/types';
+import { MessagingPlatform, MessageFormat, type MessageOptions } from './messaging/types';
 import { syncReminderCacheEntry } from './reminder-cache';
 import { deleteDevicesOf } from './web-push/devices';
 import { invalidateDueGate } from './native-reminders/due-gate';
@@ -48,6 +48,7 @@ import { signinHash } from './web-signin/email-address';
 import { identitiesOf, type IdentityKind } from './web-signin/identities';
 import { sendSignInNotice } from './web-signin/notice';
 import { captureSignInFailure, safeErrorSummary } from './web-signin/safe-error';
+import { callerForLog } from '../lib/log-safe';
 
 /** The link and the question both wait 10 minutes. */
 const TTL_SECONDS = 10 * 60;
@@ -106,7 +107,7 @@ async function reply(chatId: number | string, text: string, options: MessageOpti
     const { getMessagingService } = await import('./telegram/bot');
     await getMessagingService().sendMessage(chatId, text, { format: MessageFormat.HTML, ...options });
   } catch (error) {
-    console.error(`[tg-connect] a reply in chat ${chatId} was not sent: ${safeErrorSummary(error)}`);
+    console.error(`[tg-connect] a reply in chat ${callerForLog(chatId, MessagingPlatform.TELEGRAM)} was not sent: ${safeErrorSummary(error)}`);
     captureSignInFailure(error, 'tg-connect-reply');
   }
 }
@@ -188,7 +189,7 @@ export async function handleConnectStart(
     const sender = await getUserByTelegramId(telegramId);
     if (!hash || !link || !owner || hasChat(owner)) {
       const why = !hash ? 'not a link' : !link ? 'the link expired or was used' : !owner ? `account ${link.userId} is gone` : `user ${owner.id} has a chat now`;
-      console.warn(`[tg-connect] start from Telegram ${telegramId} refused: ${why}`);
+      console.warn(`[tg-connect] start from Telegram ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)} refused: ${why}`);
       await reply(chatId, COPY[localeOf([sender, owner], languageCode)].expired);
       return;
     }
@@ -219,7 +220,7 @@ export async function handleConnectStart(
         ]],
       },
     });
-    console.log(`[tg-connect] user ${owner.id}: Telegram ${telegramId} was asked to connect`);
+    console.log(`[tg-connect] user ${owner.id}: Telegram ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)} was asked to connect`);
   } catch (error) {
     captureSignInFailure(error, 'tg-connect-start', { user_id: ownerId });
     await reply(chatId, COPY[localeOf([], languageCode)].failed);
@@ -251,7 +252,7 @@ async function attachTelegram(userId: number, telegramId: number): Promise<'atta
  * and the welcome are never lost to it. The connect has happened, so no "nothing was connected" may follow it.
  */
 async function afterConnect(chatId: number | string, before: UserConfig, telegramId: number): Promise<void> {
-  console.log(`[tg-connect] user ${before.id}: Telegram ${telegramId} connected`);
+  console.log(`[tg-connect] user ${before.id}: Telegram connected`);
   await reply(chatId, COPY[normalizeLocale(before.language)].connected);
   const step = async (name: string, run: () => Promise<void> | void): Promise<void> => {
     try {
@@ -281,7 +282,7 @@ async function afterConnect(chatId: number | string, before: UserConfig, telegra
   const locale = normalizeLocale(current?.language ?? before.language);
   await step('menu-button', async () => {
     const { setUserMenuButton } = await import('./telegram/bot');
-    await setUserMenuButton(telegramId, locale);
+    await setUserMenuButton(telegramId, locale, before.id);
   });
   // Who belongs in the reminder cache is the hourly sync's rule
   const account = current;
@@ -308,14 +309,14 @@ export async function handleConnectPress(
     // Read first, as Cancel does: another Telegram's tap must not use up the question asked of this one
     const seen = key ? readPress(await redis.get(key)) : null;
     if (seen && seen.telegramId !== telegramId) {
-      console.warn(`[tg-connect] user ${seen.userId}: a Connect press came from another Telegram (${telegramId}); nothing was connected and the question stays`);
+      console.warn(`[tg-connect] user ${seen.userId}: a Connect press came from another Telegram (${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}); nothing was connected and the question stays`);
       await reply(chatId, COPY[localeOf([await getUserByTelegramId(telegramId)], languageCode)].notYours);
       return;
     }
     // Then taken once (GETDEL): of two presses at once, one finds it gone
     const press = key && seen ? readPress(await redis.getdel(key)) : null;
     if (!press || press.telegramId !== telegramId) {
-      console.warn(`[tg-connect] a Connect press from Telegram ${telegramId} found no question (expired or used)`);
+      console.warn(`[tg-connect] a Connect press from Telegram ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)} found no question (expired or used)`);
       await reply(chatId, COPY[localeOf([await getUserByTelegramId(telegramId)], languageCode)].expired);
       return;
     }
@@ -342,7 +343,7 @@ export async function handleConnectPress(
     const attached = await attachTelegram(owner.id, telegramId);
     if (attached === 'taken') {
       const holder = await getUserByTelegramId(telegramId);
-      console.warn(`[tg-connect] user ${owner.id}: Connect refused: Telegram ${telegramId} got its own account in between`);
+      console.warn(`[tg-connect] user ${owner.id}: Connect refused: this Telegram got its own account in between (${holder ? `user ${holder.id}` : 'gone again'})`);
       if (holder) await sendGuidance(chatId, holder, owner.id, (await identitiesOf(owner.id))[0]);
       else await reply(chatId, COPY[localeOf([owner], languageCode)].failed);
       return;
@@ -375,12 +376,12 @@ export async function handleConnectCancel(
       return;
     }
     if (press.telegramId !== telegramId) {
-      console.warn(`[tg-connect] user ${press.userId}: a Cancel press came from another Telegram (${telegramId})`);
+      console.warn(`[tg-connect] user ${press.userId}: a Cancel press came from another Telegram (${callerForLog(telegramId, MessagingPlatform.TELEGRAM)})`);
       await reply(chatId, COPY[locale].notYours);
       return;
     }
     await redis.del(key, REDIS_KEYS.telegramConnect(press.linkHash));
-    console.log(`[tg-connect] user ${press.userId}: Telegram ${telegramId} cancelled the connect`);
+    console.log(`[tg-connect] user ${press.userId}: the connect was cancelled in Telegram`);
     await reply(chatId, COPY[locale].cancelled);
   } catch (error) {
     captureSignInFailure(error, 'tg-connect-cancel');

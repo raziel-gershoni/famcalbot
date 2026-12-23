@@ -27,7 +27,7 @@ import { handleVoiceMessage, handleEventCallback, handleEditCallback, handleDele
 import { handlePreCheckoutQuery, handleSuccessfulPayment } from './payment-handler';
 import { setUserContext, addBreadcrumb } from './analytics-service';
 import { captureError } from '../lib/error-capture';
-import { waMessageForLog } from '../lib/log-safe';
+import { callerForLog, waMessageForLog } from '../lib/log-safe';
 import { isIdentifierBlocked, isUserSuspended } from '../lib/user-moderation';
 import type { ReminderFailure } from './native-reminders/resolve';
 import { writeFailureText, writeFailureReason } from './voice/write-failure';
@@ -43,24 +43,23 @@ export async function handleTelegramWebhook(
   // Note: Webhook secret verification is handled at the API route level (app/api/webhook/route.ts)
   const update = req.body;
 
-  // Extract user ID from various update types and set Sentry context
-  const userId = update.message?.from?.id
+  // The sender's Telegram id, from whichever update type this is
+  const telegramId = update.message?.from?.id
     || update.callback_query?.from?.id
     || update.pre_checkout_query?.from?.id
     || update.guest_message?.from?.id;
-  if (userId) {
-    setUserContext(userId);
-  }
 
   // Moderation gate: drop everything from blocked or suspended Telegram users (a guest message's caller too).
   let existingUser: UserConfig | null = null;
-  if (userId) {
-    if (await isIdentifierBlocked({ telegramId: userId })) {
-      console.log(`[Moderation] Dropped Telegram update from blocked id ${userId}`);
+  if (telegramId) {
+    if (await isIdentifierBlocked({ telegramId })) {
+      console.log(`[Moderation] Dropped Telegram update from blocked id ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}`);
       res.status(200).json({ ok: true });
       return;
     }
-    existingUser = await getUserByTelegramId(userId);
+    existingUser = await getUserByTelegramId(telegramId);
+    // Sentry's user is the account's id, as on every other surface; a sender with no account has none
+    if (existingUser) setUserContext(existingUser.id);
 
     // Hearing from them proves the chat accepts our messages again, so lift any
     // unreachable flag. Fire-and-forget: this runs on every inbound update and must
@@ -78,6 +77,9 @@ export async function handleTelegramWebhook(
     }
   }
 
+  // The sender in the log lines and breadcrumbs below: their account's id, or their Telegram id when they have none
+  const caller = existingUser?.id ?? (telegramId ? callerForLog(telegramId, MessagingPlatform.TELEGRAM) : undefined);
+
   // Add breadcrumb for webhook type
   const isForwarded = update.message?.text && (update.message.forward_origin || update.message.forward_from || update.message.forward_from_chat || update.message.forward_date);
   const webhookType = update.guest_message ? 'guest_message'
@@ -93,7 +95,7 @@ export async function handleTelegramWebhook(
   addBreadcrumb('webhook_received', {
     type: webhookType,
     update_id: update.update_id,
-    user_id: userId,
+    user_id: caller,
   }, 'webhook');
 
   // Ask FamCal in a chat (Guest Mode, Bot API 10.0): someone mentioned the bot in a chat it is not in. Routed before
@@ -115,8 +117,7 @@ export async function handleTelegramWebhook(
   // Handle successful payment (Telegram Stars)
   if (update.message?.successful_payment) {
     const chatId = update.message.chat.id;
-    const userId = update.message.from.id;
-    await handleSuccessfulPayment(chatId, userId, update.message.successful_payment);
+    await handleSuccessfulPayment(chatId, update.message.from.id, update.message.successful_payment);
     res.status(200).json({ ok: true });
     return;
   }
@@ -131,8 +132,9 @@ export async function handleTelegramWebhook(
 
     // Add breadcrumb for callback action
     addBreadcrumb('callback_received', {
-      callback_data: data,
-      user_id: callbackUserId,
+      // The button's kind only: the rest can be a pending card's id, which holds the chat's
+      button: data?.split(':')[0],
+      user_id: caller,
     }, 'user_action');
 
     if (chatId && data) {
@@ -279,11 +281,11 @@ export async function handleTelegramWebhook(
 
     if (pendingId) {
       addBreadcrumb('reply_correction_received', {
-        user_id: replyUserId,
+        user_id: caller,
         input_type: update.message.voice ? 'voice' : 'text',
       }, 'user_action');
 
-      console.log(`[Webhook] Reply correction from user ${replyUserId} to message ${repliedToMsgId}`);
+      console.log(`[Webhook] Reply correction from user ${caller} to message ${repliedToMsgId}`);
 
       try {
         let correctionInput: { text: string } | { audioBuffer: Buffer; language: string };
@@ -383,12 +385,12 @@ export async function handleTelegramWebhook(
 
     // Add breadcrumb for voice message
     addBreadcrumb('voice_message_received', {
-      user_id: voiceUserId,
+      user_id: caller,
       duration: voice.duration,
       file_size: voice.file_size,
     }, 'user_action');
 
-    console.log(`[Webhook] Voice message received from user ${voiceUserId}, file_unique_id: ${fileUniqueId}, duration: ${voice.duration}s`);
+    console.log(`[Webhook] Voice message received from user ${caller}, file_unique_id: ${fileUniqueId}, duration: ${voice.duration}s`);
 
     // Use Redis lock to prevent duplicate processing on webhook retries
     const { acquireVoiceLock, keepVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
@@ -425,10 +427,10 @@ export async function handleTelegramWebhook(
       const albumFrom = update.message.from;
       if (albumFrom) {
         addBreadcrumb('album_part_received', {
-          user_id: albumFrom.id,
+          user_id: caller,
           media_group_id: update.message.media_group_id,
         }, 'user_action');
-        console.log(`[Webhook] Album part received from user ${albumFrom.id}, media_group_id: ${update.message.media_group_id}`);
+        console.log(`[Webhook] Album part received from user ${caller}, media_group_id: ${update.message.media_group_id}`);
         try {
           await handleAlbumPart(update.message);
         } catch (error) {
@@ -457,11 +459,11 @@ export async function handleTelegramWebhook(
     const fileUniqueId = photo.file_unique_id;
 
     addBreadcrumb('photo_message_received', {
-      user_id: photoUserId,
+      user_id: caller,
       file_size: photo.file_size,
     }, 'user_action');
 
-    console.log(`[Webhook] Photo received from user ${photoUserId}, file_unique_id: ${fileUniqueId}`);
+    console.log(`[Webhook] Photo received from user ${caller}, file_unique_id: ${fileUniqueId}`);
 
     // Reuse the generic Redis lock to dedupe webhook retries. Image OCR can be
     // slower than voice, so use a longer TTL to avoid mid-processing expiry.
@@ -503,11 +505,11 @@ export async function handleTelegramWebhook(
     const fileUniqueId = document.file_unique_id;
 
     addBreadcrumb('document_message_received', {
-      user_id: from.id,
+      user_id: caller,
       mime_type: document.mime_type,
       file_size: document.file_size,
     }, 'user_action');
-    console.log(`[Webhook] Document received from user ${from.id}, file_unique_id: ${fileUniqueId}, mime: ${document.mime_type}`);
+    console.log(`[Webhook] Document received from user ${caller}, file_unique_id: ${fileUniqueId}, mime: ${document.mime_type}`);
 
     // Same webhook-retry dedupe and lock lifetime as a photo (a PDF read is as slow).
     const { acquireVoiceLock, keepVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
@@ -542,11 +544,11 @@ export async function handleTelegramWebhook(
     const fwdText = update.message.text;
 
     addBreadcrumb('forwarded_message_received', {
-      user_id: fwdUserId,
+      user_id: caller,
       text_length: fwdText.length,
     }, 'user_action');
 
-    console.log(`[Webhook] Forwarded message received from user ${fwdUserId}, length: ${fwdText.length}`);
+    console.log(`[Webhook] Forwarded message received from user ${caller}, length: ${fwdText.length}`);
 
     try {
       const { handleForwardedMessage } = await import('./forward-event');
@@ -571,7 +573,7 @@ export async function handleTelegramWebhook(
 
   // Add breadcrumb for text command
   addBreadcrumb('text_message_received', {
-    user_id: textUserId,
+    user_id: caller,
     command: text.startsWith('/') ? text.split(' ')[0] : undefined,
     is_command: text.startsWith('/'),
   }, 'user_action');
@@ -645,8 +647,8 @@ async function routeTypedReminderText(chatId: number, telegramUserId: number, te
     const { getReminderSupport } = await import('./native-reminders/support');
     if (!(await getReminderSupport(user)).supported) return;
 
-    addBreadcrumb('typed_reminder_received', { user_id: telegramUserId, text_length: text.length }, 'user_action');
-    console.log(`[Webhook] Typed reminder text from user ${telegramUserId}, length: ${text.length}`);
+    addBreadcrumb('typed_reminder_received', { user_id: user.id, text_length: text.length }, 'user_action');
+    console.log(`[Webhook] Typed reminder text from user ${user.id}, length: ${text.length}`);
     await handleTypedReminderText(user, chatId, text, messageId);
   } catch (error) {
     console.error('[Webhook] Error in typed reminder route:', error);

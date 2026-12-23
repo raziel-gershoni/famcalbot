@@ -690,7 +690,7 @@ async function afterMerge(wUserId: number, tUserId: number, languageChanged: boo
     await redis.del(REDIS_KEYS.userTimezone(tUserId));
     const t = await getUserById(tUserId);
     if (!t) return;
-    if (languageChanged && t.telegramId) await setUserMenuButton(t.telegramId, t.language);
+    if (languageChanged && t.telegramId) await setUserMenuButton(t.telegramId, t.language, t.id);
     // Who belongs in the cache is the hourly sync's rule.
     await syncReminderCacheEntry(t);
   } catch (err) {

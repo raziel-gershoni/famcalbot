@@ -7,8 +7,8 @@ import { getBot, getMessagingService } from './telegram';
 import { getUserByTelegramId } from './user-service';
 import { creditPayment, getSubscription } from './subscription-service';
 import { prisma } from '../utils/prisma';
-import { trackActivity, addBreadcrumb, setUserContext } from './analytics-service';
-import { MessageFormat } from './messaging/types';
+import { trackActivity, addBreadcrumb } from './analytics-service';
+import { MessagingPlatform, MessageFormat } from './messaging/types';
 import { getBotMessages, getSubscriptionMessages } from '../lib/bot-messages';
 import { PlanId, PLAN_CONFIGS } from '../config/plans';
 import { TIMEZONE } from '../config/constants';
@@ -16,6 +16,7 @@ import { buildUrl } from '../config/urls';
 import { captureError } from '../lib/error-capture';
 import { invoiceDescription, paymentConfirmation, paymentFallback } from '../lib/plan-disclosure';
 import { timezoneWithin, TZ_LOOKUP_MS, type TimezoneUser } from '../lib/timezone';
+import { callerForLog } from '../lib/log-safe';
 
 interface PreCheckoutQuery {
   id: string;
@@ -46,8 +47,7 @@ interface PaymentPayload {
 export async function handlePreCheckoutQuery(query: PreCheckoutQuery): Promise<void> {
   const bot = getBot();
 
-  // Set user context and add breadcrumb
-  setUserContext(query.from.id);
+  // Sentry's user is the account's, set by the webhook
   addBreadcrumb('pre_checkout_received', {
     query_id: query.id,
     currency: query.currency,
@@ -167,35 +167,32 @@ function readPayload(raw: string): PaymentPayload | null {
  */
 export async function handleSuccessfulPayment(
   chatId: number,
-  userId: number,
+  telegramId: number,
   payment: SuccessfulPayment
 ): Promise<void> {
   const messagingService = getMessagingService();
   const chargeId = payment.telegram_payment_charge_id;
 
-  // Set user context and add breadcrumb
-  setUserContext(userId);
   addBreadcrumb('payment_received', {
-    user_id: userId,
     currency: payment.currency,
     amount: payment.total_amount,
     charge_id: chargeId,
   }, 'payment');
 
-  // 1. Who paid and for what (userId is the payer's Telegram id; a lookup that throws goes to the route: 500, delivered again)
-  const user = await getUserByTelegramId(userId);
+  // 1. Who paid and for what (a lookup that throws goes to the route: 500, delivered again)
+  const user = await getUserByTelegramId(telegramId);
   const payload = readPayload(payment.invoice_payload);
   if (!user || !payload) {
-    const why = !user ? `no user has Telegram id ${userId}` : `its payload names no paid plan: ${payment.invoice_payload}`;
+    const why = !user ? `no user has Telegram id ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}` : `its payload names no paid plan: ${payment.invoice_payload}`;
     console.error(`[Payment] Charge ${chargeId} can't be credited: ${why}`);
-    captureError(new Error(`A paid charge can't be credited: ${why}`), 'payment-successful', { telegram_id: userId, charge_id: chargeId });
+    captureError(new Error(`A paid charge can't be credited: ${why}`), 'payment-successful', { user_id: user?.id ?? callerForLog(telegramId, MessagingPlatform.TELEGRAM), charge_id: chargeId });
     const errorT = await getSubscriptionMessages(user?.language || 'en');
     await messagingService.sendMessage(chatId, errorT.paymentError, { format: MessageFormat.HTML });
     return;
   }
   const language = user.language || 'en';
 
-  // 2. The credit, all or nothing (use internal DB user.id, not Telegram userId), the month on the person's clock
+  // 2. The credit, all or nothing (use internal DB user.id, not the Telegram id), the month on the person's clock
   const timeZone = await paymentZone(user);
   let credit: Awaited<ReturnType<typeof creditPayment>>;
   try {
@@ -217,7 +214,7 @@ export async function handleSuccessfulPayment(
     // Track payment (use internal DB user.id)
     await trackActivity(user.id, 'subscription_upgraded', { plan: payload.plan, to_plan: payload.plan });
     const [t, botMessages] = await Promise.all([getSubscriptionMessages(language), getBotMessages(language)]);
-    const dashboardUrl = buildUrl(`/${language}/subscription?user_id=${userId}`);
+    const dashboardUrl = buildUrl(`/${language}/subscription?user_id=${telegramId}`);
     const successMessage = paymentConfirmation({
       template: t.paymentSuccess,
       words: botMessages.policy,

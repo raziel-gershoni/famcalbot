@@ -61,7 +61,7 @@ export async function filterUsersForSummary(
         continue;
       }
       if (sendHour !== preferredHour) {
-        console.log(`[SummaryScheduling] user ${user.telegramId}: ${preferredHour}:00 does not exist on ${localDate} in ${timezone}, sending the ${summaryType} summary at ${sendHour}:00`);
+        console.log(`[SummaryScheduling] user ${user.id}: ${preferredHour}:00 does not exist on ${localDate} in ${timezone}, sending the ${summaryType} summary at ${sendHour}:00`);
       }
 
       // Check day-of-week preference
@@ -87,7 +87,7 @@ export async function filterUsersForSummary(
       eligible.push(user);
     } catch (error) {
       // If timezone resolution fails, skip this user for this run
-      console.error(`[SummaryScheduling] Failed to resolve timezone for user ${user.telegramId}:`, error);
+      console.error(`[SummaryScheduling] Failed to resolve timezone for user ${user.id}:`, error);
       skippedHour++;
     }
   }

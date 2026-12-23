@@ -29,6 +29,7 @@ import { targetOf } from '../recurrence-fields';
 import { liveGoogleChoices } from '../../lib/google-state';
 import { openUser, sealUser } from './pending-seal';
 import { eventCardWhen } from '../../lib/event-card-when';
+import { keyForLog } from '../../lib/log-safe';
 
 // Voice modules import escapeHtml from here; anything outside voice imports src/utils/html.
 export { escapeHtml } from '../../utils/html';
@@ -109,7 +110,7 @@ export async function takePendingEvent(pendingId: string): Promise<PendingEventD
   try {
     const removed = await redis.del(REDIS_KEYS.pendingEvent(pendingId));
     if (removed === 0) {
-      console.warn(`[Voice] pending event ${pendingId} was taken by another tap at the same moment; this one is treated as expired`);
+      console.warn(`[Voice] pending event ${keyForLog(pendingId)} was taken by another tap at the same moment; this one is treated as expired`);
       return undefined;
     }
   } catch (error) {
@@ -136,7 +137,7 @@ export async function chooseZmanOpinion(
     const timezone = await resolveUserTimezone(pending.user);
     const chosen = withZmanChoice(pending.event, index, timezone);
     if (!chosen) {
-      console.error(`[zman-voice] user ${pending.user.id}: opinion button ${index} of ${pendingId} has no choice (${pending.event.zmanChoices?.length ?? 0} choices)`);
+      console.error(`[zman-voice] user ${pending.user.id}: opinion button ${index} of ${keyForLog(pendingId)} has no choice (${pending.event.zmanChoices?.length ?? 0} choices)`);
       await setPendingEvent(pendingId, pending);
       return { ok: false, reason: 'no_such_choice', pending };
     }
@@ -144,7 +145,7 @@ export async function chooseZmanOpinion(
     return { ok: true, pending: { ...pending, event } };
   } catch (error) {
     // The tap claimed the card; a failure before the create puts it back, so the next tap can still choose.
-    console.error(`[zman-voice] user ${pending.user.id}: opinion button ${index} of ${pendingId} failed before the create, the card is kept:`, error);
+    console.error(`[zman-voice] user ${pending.user.id}: opinion button ${index} of ${keyForLog(pendingId)} failed before the create, the card is kept:`, error);
     captureError(error, 'zman-voice', { user_id: pending.user.id }, 'warning');
     await setPendingEvent(pendingId, pending);
     return { ok: false, reason: 'failed', pending };

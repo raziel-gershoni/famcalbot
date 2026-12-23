@@ -31,6 +31,8 @@ import {
   type PreviousKeyStatus,
 } from '../utils/encryption';
 import { LEGACY_REMINDER_CACHE_KEY, REMINDER_CACHE_KEY } from './reminder-cache';
+import { callerForLog } from '../lib/log-safe';
+import { MessagingPlatform } from './messaging/types';
 
 /** The old container may still serve during a deploy's first minutes: nothing runs before this. */
 const GATE_UPTIME_S = 600;
@@ -311,12 +313,12 @@ async function announceSafe(fpCurrent: string, fpPrevious: string): Promise<void
     const text =
       `<b>Key rotation finished</b>\n\nEvery stored Google token is under ENCRYPTION_KEY (fp <code>${fpCurrent}</code>). ` +
       `Nothing needs ENCRYPTION_KEY_PREVIOUS (fp <code>${fpPrevious}</code>) any more: remove it at the next deploy.`;
-    for (const adminId of await getAdminUserIds()) {
+    for (const adminTelegramId of await getAdminUserIds()) {
       try {
-        await bot.sendMessage({ chat_id: adminId, text, parse_mode: 'HTML' });
+        await bot.sendMessage({ chat_id: adminTelegramId, text, parse_mode: 'HTML' });
       } catch (error) {
-        console.error(`[key-sweep] SAFE message to admin ${adminId} failed:`, error);
-        captureError(error, 'key-sweep-safe-notify', { admin_id: adminId }, 'warning');
+        console.error(`[key-sweep] SAFE message to admin ${callerForLog(adminTelegramId, MessagingPlatform.TELEGRAM)} failed:`, error);
+        captureError(error, 'key-sweep-safe-notify', { admin_telegram_id: callerForLog(adminTelegramId, MessagingPlatform.TELEGRAM) }, 'warning');
       }
     }
   } catch (error) {

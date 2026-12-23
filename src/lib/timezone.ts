@@ -8,7 +8,7 @@ import { TIMEZONE } from '../config/constants';
 import { REDIS_KEYS } from '../config/redis-keys';
 import { getUserCalendarTimezone } from '../services/calendar';
 import { geocodeLocation } from '../services/weather/geocoding';
-import { captureError, captureInfo, captureWarning } from './error-capture';
+import { captureError, captureWarning } from './error-capture';
 import { searchPlace } from './place-search';
 import { zoneForCoords } from './zone-for-coords';
 
@@ -266,19 +266,19 @@ async function lookUpUserTimezone(user: TimezoneUser): Promise<string> {
 
   // 4. No timezone resolved — fall back to the default (cached once per 24h).
   // Distinguish "a configured source failed" (worth a warning — e.g. a revoked
-  // Google token or a geocoding outage) from "no source configured at all"
-  // (expected for location-less WhatsApp users — log at info, not as an error).
+  // Google token or a geocoding outage) from "no source configured at all": a person who
+  // saved no place and connected no Google. That one is expected, and asked again by the
+  // hourly summary pass each day the cache runs out, so it is a log line and never Sentry's.
   const attemptedSource = !!user.location || !!token;
-  const ctx = {
-    user_id: user.id,
-    service: 'timezone',
-    hasToken: !!token,
-    hasLocation: !!user.location,
-  };
   if (attemptedSource) {
-    captureWarning('Timezone sources failed; using default', 'timezone-resolution', ctx);
+    captureWarning('Timezone sources failed; using default', 'timezone-resolution', {
+      user_id: user.id,
+      service: 'timezone',
+      hasToken: !!token,
+      hasLocation: !!user.location,
+    });
   } else {
-    captureInfo('No timezone source configured; using default', 'timezone-resolution', ctx);
+    console.info(`[timezone] user ${user.id}: no place and no Google token; the default zone`);
   }
 
   await redis.set(cacheKey, TIMEZONE, { ex: TIMEZONE_CACHE_TTL });

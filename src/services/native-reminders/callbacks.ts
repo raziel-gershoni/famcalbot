@@ -43,7 +43,9 @@ export async function handleNativeReminderCallback(
   try {
     toast = await handleTap(query, now);
   } catch (error) {
-    captureError(error, 'native-reminder-callback', { user_id: query.from.id, callback_data: query.data });
+    // Who pressed is Sentry's user (the webhook sets it from the account)
+    const pressed = parseNativeReminderCallback(query.data ?? '');
+    captureError(error, 'native-reminder-callback', { op: pressed?.op, state_id: pressed?.stateId });
   } finally {
     await answer(query.id, toast);
   }
@@ -119,7 +121,7 @@ async function editPing(ping: PingMessage, text: string): Promise<void> {
   try {
     await stripPingButtons(ping.chatId, ping.messageId, text);
   } catch (error) {
-    captureError(error, 'native-reminder-callback-edit', { chat_id: ping.chatId }, 'warning');
+    captureError(error, 'native-reminder-callback-edit', {}, 'warning');
   }
 }
 
@@ -129,7 +131,7 @@ async function removeButtons(ping: PingMessage): Promise<void> {
     await getBot().editMessageReplyMarkup({ chat_id: ping.chatId, message_id: ping.messageId, reply_markup: { inline_keyboard: [] } });
   } catch (error) {
     if (telegramRefusalSays(error, 'message is not modified') || telegramRefusalSays(error, 'message to edit not found')) return;
-    captureError(error, 'native-reminder-callback-edit', { chat_id: ping.chatId }, 'warning');
+    captureError(error, 'native-reminder-callback-edit', {}, 'warning');
   }
 }
 

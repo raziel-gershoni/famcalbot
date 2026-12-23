@@ -69,23 +69,3 @@ export function captureWarning(
     Sentry.captureMessage(message);
   });
 }
-
-/**
- * Capture an info message (for tracking non-error events)
- */
-export function captureInfo(
-  message: string,
-  context: string,
-  extra?: ErrorContext
-): void {
-  console.info(`[${context}]`, message);
-
-  Sentry.withScope(scope => {
-    scope.setTag('context', context);
-    scope.setLevel('info');
-
-    if (extra) scope.setExtras(extra);
-
-    Sentry.captureMessage(message);
-  });
-}

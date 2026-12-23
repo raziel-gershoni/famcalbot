@@ -30,6 +30,7 @@ import type { UserConfig } from '../../types';
 import type { IMessagingService } from '../messaging/types';
 import { MessageFormat } from '../messaging/types';
 import { withPartnerNoteBatch } from '../partner-notes/batch';
+import { keyForLog } from '../../lib/log-safe';
 
 const BATCH_TTL_SECONDS = 10 * 60;
 
@@ -68,7 +69,7 @@ export async function getPendingBatch(pendingId: string): Promise<BulkPendingPay
     user = openUser(data.user);
   } catch (error) {
     console.error('[Voice] Pending batch token does not decrypt:', error);
-    captureError(error, 'voice-confirmations', { pending_id: pendingId }, 'warning');
+    captureError(error, 'voice-confirmations', { pending_id: keyForLog(pendingId) }, 'warning');
     return null;
   }
   return { ...data, user };

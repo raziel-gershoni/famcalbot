@@ -16,11 +16,15 @@
 //   - an email address, a Google calendar's id included: a person's calendar is named by their address, so a calendar
 //     id is logged through calendarIdForLog (src/lib/log-safe.ts) and Sentry scrubs the Calendar API's paths
 //     (src/lib/sentry-scrub.ts, scripts/smoke-sentry-scrub.ts #18).
+//   - a Telegram id or a chat id in place of the FamCal id (a private Telegram chat's id is the person's Telegram id; owner
+//     2026-12-22): a line names `user.id`, and before the account is read the caller goes through callerForLog
+//     (src/lib/log-safe.ts). An id that is Telegram's is named so (`telegramId`, `chatId`; #9), or the scanner cannot see it.
 // A place and its coordinates have their own guard (scripts/smoke-no-open-meteo.ts), on the same scanner
 // (scripts/lib/console-calls.ts).
 //
 // Static: the scanner reads every console and Sentry call of src/, app/, components/, i18n/, instrumentation.ts and
-// proxy.ts. Runtime: notifyAdminWarning and setUserContext with Sentry and the bot faked. No network, no DB.
+// proxy.ts. Runtime: notifyAdminWarning, notifyAdminNotice and setUserContext with Sentry and the bot faked, the Redis lock,
+// and Telegram updates through the real webhook handler. No network, no DB.
 //
 // Run with the fake env (never the real one), from the repo root:
 //   bash scripts/ci-smokes.sh   (or the single-smoke runner)
@@ -83,6 +87,24 @@ const NAME = new Set(['name', 'first_name', 'firstName', 'last_name', 'lastName'
 // A FamCal calendar's id (nativeCalendarId) is no address and stays as it is
 const CALENDAR_ID = /^(?:(?!native)\w*calendar_?id|onCalendar|moveTo)$/i;
 /**
+ * A Telegram id or a chat id, by the names the code gives them (and the webhook's `<kind>UserId`s, which are the sender's
+ * Telegram id). The console and Sentry show it only through callerForLog, and only where no account was read.
+ */
+const TELEGRAM_ID = /^(?:\w*telegram_?(?:user_?)?id|tg_?(?:user_?)?id|\w*chat_?id|(?:voice|callback|reply|photo|fwd|text|caller|query)UserId)$/i;
+/** The owners whose `.id` is a Telegram sender's: `from.id`, `query.from.id`, `albumFrom.id`. */
+const TELEGRAM_SENDER = /^(?:\w*From|from|tgUser)$/;
+/** A log field named for a Telegram or chat id (`telegram_id: …`, `chat_id: …`) with any value but callerForLog(...). */
+const UNSAFE_TELEGRAM_ENTRY = /\b(?:telegram_?id|chat_?id)\s*:(?!\s*(?:callerForLog\(\)\s*[,}]|string\b|number\b|bigint\b))/gi;
+/** The same field anywhere in a file (`telegram_id` is the codebase's name for a log field only): an extras object is often built before its call. */
+const UNSAFE_TELEGRAM_FIELD = /\btelegram_id\s*\??\s*:(?!\s*callerForLog\(\))/g;
+/**
+ * A pending card's id: `<chat id>:<time>`, or `wa:<phone number>:<time>` on WhatsApp. Shown only through keyForLog. A
+ * button's callback data can hold one, so a log gives the button's kind (`button: data.split(':')[0]`), never the data.
+ */
+const PENDING_ID = new Set(['pendingId', 'fullPendingId', 'pending_id', 'callback_data']);
+/** `x.telegramId ? 'set' : 'missing'` (not `??`, not `?.`) and `typeof chatId` say whether there is one or its type, never the id. */
+const TELEGRAM_ID_TEST = /\btypeof\s+[\w$.]+|[\w$.?!]*telegramId\s*\?(?![?.])/g;
+/**
  * What a TEXT or NAME word may be read from: an error's, a status's or our own fixed thing's, never a person's. `error.name`,
  * `errorInfo.title` (Meta's error title), `template.name` (our WhatsApp template), `provider.name` (FamCal or Google).
  */
@@ -92,11 +114,13 @@ const NOT_A_PERSON = new Set(['error', 'err', 'errorInfo', 'problem', 'provider'
 const SENTRY_CALL = /\b(?:captureError|captureWarning|captureInfo|captureException|captureMessage|captureSignInFailure|addBreadcrumb|setUser|setUserContext|setExtra|setExtras|setTag|setTags|setContext|notifyAdminError|trackActivity|trackActivityAsync|googleWriteFailure|googleFailure)\s*\(/g;
 const ADMIN_WARNING_CALL = /\bnotifyAdminWarning\s*\(/g;
 
-/** The arguments with every calendarIdForLog(...) and waMessageForLog(...) emptied: what they are given is shown safely. */
+/** The arguments with every calendarIdForLog(...), waMessageForLog(...), callerForLog(...) and keyForLog(...) emptied: what they are given is shown safely. */
 const withoutSafeIds = (args: string) =>
   args
     .replace(/\bcalendarIdForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'calendarIdForLog()')
-    .replace(/\bwaMessageForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'waMessageForLog()');
+    .replace(/\bwaMessageForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'waMessageForLog()')
+    .replace(/\bcallerForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'callerForLog()')
+    .replace(/\bkeyForLog\s*\((?:[^()]|\([^()]*\))*\)/g, 'keyForLog()');
 
 /** A calendar id's entry (`calendar_id:`, `to_calendar_id:`, `calendarId:`) whose value is anything but calendarIdForLog(...), whatever the value is called. */
 const UNSAFE_CALENDAR_ENTRY = /\b(?!native)\w*calendar_?id\s*:(?!\s*(?:calendarIdForLog\(\)\s*[,}]|string\b))/gi;
@@ -106,9 +130,38 @@ const UNSAFE_CALENDAR_ENTRY = /\b(?!native)\w*calendar_?id\s*:(?!\s*(?:calendarI
  */
 const UNSAFE_CALENDAR_FIELD = /\b(?!native)[a-z_]*calendar_id\s*:(?!\s*(?:calendarIdForLog\(\)\s*[,}]|string\b))/g;
 
-/** What a call's masked arguments hold that a log must not: '<word> (<kind>)' per hit. */
-function personalIn(args: string): string[] {
+/**
+ * The variables of a file (its text masked) written from a Telegram or chat id: `const key = \`album:${chatId}:…\``, and one
+ * written from such a variable. A log line that prints one prints the id.
+ */
+function telegramTexts(masked: string): Set<string> {
+  const names = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const m of withoutSafeIds(masked).matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;]+)?=([^;]*\$\{[^;]*);/g)) {
+      if (names.has(m[1])) continue;
+      const inside = [...m[2].matchAll(/\$\{([^}]*)\}/g)].map(t => `(${t[1]})`).join(',');
+      if (wordsOf(inside.replace(TELEGRAM_ID_TEST, '')).some(w => w.isValue && !w.isKey && (TELEGRAM_ID.test(w.word) || (!w.owner && names.has(w.word))))) {
+        names.add(m[1]);
+        grew = true;
+      }
+    }
+  }
+  return names;
+}
+
+/** What a call's masked arguments hold that a log must not: '<word> (<kind>)' per hit. `telegramNames` are the file's telegramTexts. */
+function personalIn(args: string, telegramNames: ReadonlySet<string> = new Set()): string[] {
   const hits: string[] = [];
+  const telegram = withoutSafeIds(args).replace(TELEGRAM_ID_TEST, '');
+  for (const m of telegram.matchAll(UNSAFE_TELEGRAM_ENTRY)) hits.push(`${m[0].replace(/\s*:.*$/, '')}: not through callerForLog (Telegram id)`);
+  for (const w of wordsOf(telegram)) {
+    if (PENDING_ID.has(w.word) && (w.word === 'callback_data' || (w.isValue && !w.isKey))) hits.push(`${w.word} (a chat id or a phone number inside: not through keyForLog)`);
+    if (!w.isValue || w.isKey) continue;
+    if (TELEGRAM_ID.test(w.word) || (w.word === 'id' && w.owner !== null && TELEGRAM_SENDER.test(w.owner)) || (!w.owner && !w.afterDot && telegramNames.has(w.word))) {
+      hits.push(`${w.owner ? `${w.owner}.` : ''}${w.word} (Telegram id: log user.id, or callerForLog before the account is read)`);
+    }
+  }
   for (const m of withoutSafeIds(args).matchAll(UNSAFE_CALENDAR_ENTRY)) hits.push(`${m[0].replace(/\s*:.*$/, '')}: not through calendarIdForLog (calendar id)`);
   for (const m of withoutSafeIds(args).matchAll(UNSAFE_MESSAGE_ID_ENTRY)) hits.push(`${m[0].replace(/\s*:.*$/, '')}: not through waMessageForLog (WhatsApp message id)`);
   for (const w of wordsOf(withoutSafeIds(args))) {
@@ -129,9 +182,10 @@ function personalIn(args: string): string[] {
 /** Every console and Sentry call of a text that holds a person's data, as 'line N: what' (each once). */
 function personalCalls(text: string): string[] {
   const out = new Set<string>();
+  const telegramNames = telegramTexts(maskCode(text));
   const report = (calls: MaskedCall[], pick: (call: MaskedCall) => string) => {
     for (const call of calls) {
-      const hits = personalIn(pick(call));
+      const hits = personalIn(pick(call), telegramNames);
       for (const hit of hits) out.add(`line ${call.line}: ${hit}`);
     }
   };
@@ -141,6 +195,9 @@ function personalCalls(text: string): string[] {
   const masked = withoutSafeIds(maskCode(text));
   for (const m of masked.matchAll(UNSAFE_CALENDAR_FIELD)) {
     out.add(`line ${masked.slice(0, m.index).split('\n').length}: ${m[0].replace(/\s*:.*$/, '')}: not through calendarIdForLog (calendar id)`);
+  }
+  for (const m of masked.matchAll(UNSAFE_TELEGRAM_FIELD)) {
+    out.add(`line ${masked.slice(0, m.index).split('\n').length}: telegram_id: not through callerForLog (Telegram id)`);
   }
   return [...out];
 }
@@ -180,6 +237,22 @@ async function main() {
       'console.log(`[WhatsApp] Skipping duplicate message: ${waMessageId}`)',
       'console.log(`sent ${wamid}`)',
       'console.warn(`[wa] ${message.id}`)',
+      'console.log(`[Summary Timing] user=${user.telegramId} type=today`)',
+      'console.log(`[Webhook] Voice message received from user ${voiceUserId}`)',
+      'console.log(`[Voice] Starting typing indicator for chat ${chatId}`)',
+      'console.log(`[Webhook] Document received from user ${from.id}`)',
+      'console.error(`for user ${user.telegramId ?? `#${user.id}`}:`, error)',
+      "captureError(error, 'x', { telegramId: String(telegramId) }, 'warning')",
+      "captureError(error, 'x', { telegram_id: userId, charge_id: chargeId })",
+      "captureError(error, 'x', { chat_id: ping.chatId }, 'warning')",
+      'setUserContext(query.from.id)',
+      "addBreadcrumb('x', { user_id: telegramUserId }, 'user_action')",
+      'const key = `album:${chatId}:${groupId}`; const label = `${key} message ${n}`; console.log(`[Album] ${label}: stored`)',
+      'console.warn(`[Voice] pending event ${pendingId} was taken by another tap`)',
+      "captureError(error, 'voice-confirmations', { pending_id: pendingId }, 'warning')",
+      "addBreadcrumb('callback_received', { callback_data: data }, 'user_action')",
+      "await replyAfterClaim(() => send(), { telegram_id: telegramId });",
+      "const why = !user ? `no user has Telegram id ${telegramId}` : 'none'; console.error(`can't be credited: ${why}`)",
     ]) assert(personalCalls(probe).length >= 1, `the scanner misses ${show(probe)}: ${show(personalCalls(probe))}`);
   });
 
@@ -212,10 +285,19 @@ async function main() {
       'console.log(`[WhatsApp] Skipping duplicate message: ${waMessageForLog(waMessageId)}`)',
       "captureError(e, 'x', { message_id: number })",
       'console.log(`[WhatsApp Status] ${status.status} from user ${user.id}`)',
+      'console.log(`[ask] ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}: no account`)',
+      "captureError(e, 'x', { chat_id: callerForLog(Number(chatId), MessagingPlatform.TELEGRAM) }, 'warning')",
+      "console.warn(`no payment (Telegram id ${user.telegramId ? 'set' : 'missing'})`)",
+      "setUserContext(user.id)",
+      'console.warn(`[Voice] pending event ${keyForLog(pendingId)} was taken by another tap`)',
+      "captureError(error, 'voice-confirmations', { pending_id: keyForLog(pendingId) }, 'warning')",
+      "addBreadcrumb('callback_received', { button: data?.split(':')[0], user_id: caller }, 'user_action')",
+      'const who = `user ${user.id}`; await sendMessage(chatId, text); console.log(`${who}: sent`)',
+      'const key = `album:${chatId}:${groupId}`; await redis.del(key); console.log(`[Album] ${groupId}: read`)',
     ]) assert(personalCalls(fine).length === 0, `the scanner flags ${show(fine)}: ${show(personalCalls(fine))}`);
   });
 
-  await check('#3 no console call, Sentry call or admin warning message of the app holds a phone number, an event\'s or a message\'s text, a person\'s name, an email address or a calendar id outside calendarIdForLog', () => {
+  await check('#3 no console call, Sentry call or admin warning message of the app holds a phone number, an event\'s or a message\'s text, a person\'s name, an email address, a calendar id outside calendarIdForLog, or a Telegram or chat id outside callerForLog', () => {
     let calls = 0;
     const hits = CODE_FILES.flatMap(f => {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -257,6 +339,23 @@ async function main() {
     for (const none of [null, undefined, '']) assert(waMessageForLog(none) === '#none', `${show(none)} → ${waMessageForLog(none)}`);
   });
 
+  await check('#9 an id given to a function that takes a Telegram id is named as one (telegramId, chatId, <kind>UserId, from.id), so the scanner sees it wherever it is logged; a request\'s user_id, proved or not, is the one other name', () => {
+    const TAKES_TELEGRAM_ID = /\b(?:getUserByTelegramId|getBotMessagesForTelegramUser|setUserMenuButton)\s*\(/g;
+    const hits: string[] = [];
+    let calls = 0;
+    for (const f of CODE_FILES) {
+      for (const call of callsIn(fs.readFileSync(path.join(ROOT, f), 'utf8'), TAKES_TELEGRAM_ID)) {
+        calls++;
+        const id = wordsOf(argsOf(call.args)[0] ?? '').filter(w => w.isValue && !['Number', 'parseInt', 'number', 'bigint', 'BigInt'].includes(w.word));
+        if (f === 'src/services/user-service.ts') continue; // where the lookups are written
+        const named = id.length > 0 && id.every(w => TELEGRAM_ID.test(w.word) || w.word === 'user_id' || (w.word === 'id' && w.owner !== null && TELEGRAM_SENDER.test(w.owner)));
+        if (!named) hits.push(`${f}:${call.line}: ${argsOf(call.args)[0]}`);
+      }
+    }
+    assert(calls > 25, `only ${calls} calls found: the scanner is broken`);
+    assert(hits.length === 0, `a Telegram id under another name:\n  ${hits.join('\n  ')}`);
+  });
+
   // ---- runtime: Sentry's user and the admin warning ----
   const Module = (await import('module')).default as unknown as {
     new (id: string): { filename: string; loaded: boolean; exports: unknown };
@@ -270,7 +369,30 @@ async function main() {
   };
   const sent: { chatId: number; text: string }[] = [];
   stub('src/utils/prisma.ts', { prisma: { user: { findMany: async () => [{ telegramId: BigInt(900) }] } } });
-  stub('src/services/telegram/index.ts', { getBot: () => ({ sendMessage: async ({ chat_id: chatId, text }: { chat_id: number; text: string }) => { sent.push({ chatId, text }); return {}; } }) });
+  stub('src/services/telegram/index.ts', {
+    getBot: () => ({ sendMessage: async ({ chat_id: chatId, text }: { chat_id: number; text: string }) => { sent.push({ chatId, text }); return {}; } }),
+    getMessagingService: () => ({ sendMessage: async (chatId: number, text: string) => { sent.push({ chatId, text }); return 1; } }),
+  });
+  // #10's world: Redis with its keys recorded, and the account of one Telegram id
+  const redisKeys: string[] = [];
+  let pendingReply: string | null = null;
+  const redisStub = {
+    set: async (key: string) => { redisKeys.push(key); return 'OK'; },
+    get: async (key: string) => (key.startsWith('pending:reply:') ? pendingReply : null),
+    del: async (key: string) => { redisKeys.push(key); return 1; },
+    expire: async () => 1,
+  };
+  stub('src/utils/redis.ts', { redis: redisStub });
+  let account: Row | null = null;
+  stub('src/services/user-service.ts', { getUserByTelegramId: async () => account });
+  stub('src/lib/user-moderation.ts', { isIdentifierBlocked: async ({ telegramId }: { telegramId: number }) => telegramId === 555000999, isUserSuspended: () => false });
+  // @hebcal/core ships ESM only and tsx compiles the smokes to CommonJS (scripts/lib/site-harness.ts does the same)
+  const loader = Module as unknown as { _resolveFilename: (request: string, ...rest: unknown[]) => string };
+  const resolveFilename = loader._resolveFilename;
+  loader._resolveFilename = function (this: unknown, request: string, ...rest: unknown[]) {
+    if (request === '@hebcal/core') return path.join(ROOT, 'node_modules/@hebcal/core/dist/esm/index.js');
+    return resolveFilename.call(this, request, ...rest);
+  };
   const sentry = nodeRequire('@sentry/nextjs') as Row;
   const seen: Row[] = [];
   const scope = {
@@ -279,7 +401,8 @@ async function main() {
     setUser: (u: unknown) => seen.push({ scopeUser: u }),
     setExtra: (k: string, v: unknown) => seen.push({ extra: [k, v] }),
   };
-  const real = { withScope: sentry.withScope, captureMessage: sentry.captureMessage, setUser: sentry.setUser };
+  const real = { withScope: sentry.withScope, captureMessage: sentry.captureMessage, setUser: sentry.setUser, addBreadcrumb: sentry.addBreadcrumb };
+  sentry.addBreadcrumb = (b: unknown) => { seen.push({ breadcrumb: b }); };
   sentry.withScope = (fn: (s: typeof scope) => void) => fn(scope);
   sentry.captureMessage = (m: string) => { seen.push({ message: m }); return ''; };
   sentry.setUser = (u: unknown) => { seen.push({ user: u }); };
@@ -299,11 +422,80 @@ async function main() {
       assert(text.includes('needs to refresh') && text.includes('• Noa (attempt 1)'), `the chat's text: ${show(text)}`);
     });
 
+    await check('#5b notifyAdminNotice (a routine pass\'s note, e.g. the setup reminders sent): the admins\' chat only, the same text a warning has there; nothing goes to Sentry', async () => {
+      const { notifyAdminNotice } = (await import(path.join(ROOT, 'src/utils/error-notifier.ts'))) as Row;
+      seen.length = 0;
+      sent.length = 0;
+      await notifyAdminNotice('Setup Reminders Sent', 'Sent 1 setup reminder(s).', '• user 41 Noa (attempt 1)');
+      assert(sent.length === 1 && sent[0].chatId === 900 && sent[0].text.startsWith('⚠️ <b>Warning: Setup Reminders Sent</b>\n\nSent 1 setup reminder(s).\n\n• user 41 Noa (attempt 1)'), `chat sends: ${show(sent)}`);
+      assert(seen.length === 0, `Sentry got ${show(seen)}`);
+    });
+
     await check('#6 setUserContext: Sentry\'s user is the id, with no name', async () => {
       const analytics = (await import(path.join(ROOT, 'src/services/analytics-service.ts'))) as Row;
       seen.length = 0;
       (analytics.setUserContext as (...a: unknown[]) => void)(77, 'Dana');
       assert(show(seen) === show([{ user: { id: '77' } }]), `Sentry's user: ${show(seen)}`);
+    });
+
+    await check('#10 Telegram updates (a voice note, a forward, a document, a reply to a card, a button) through the real webhook and handlers: every console line, breadcrumb and Sentry user names the account\'s id, never the Telegram or chat id; a sender with no account, or a blocked one, is named by callerForLog; the lock\'s key is unchanged and its line shows a fingerprint', async () => {
+      const TG = 555000111;
+      const { handleTelegramWebhook } = (await import(path.join(ROOT, 'src/services/webhook-handlers.ts'))) as Row;
+      const { acquireVoiceLock, releaseVoiceLock } = (await import(path.join(ROOT, 'src/utils/redis-lock.ts'))) as Row;
+      const lines: string[] = [];
+      const saved = { log: console.log, info: console.info, warn: console.warn, error: console.error };
+      const record = (...args: unknown[]) => { lines.push(args.map(a => (a instanceof Error ? `${a.message}` : typeof a === 'string' ? a : show(a) ?? String(a))).join(' ')); };
+      const from = { id: TG, first_name: 'Noa' };
+      const chat = { id: TG, type: 'private' };
+      const send = async (body: Row) => {
+        lines.length = 0;
+        seen.length = 0;
+        Object.assign(console, { log: record, info: record, warn: record, error: record });
+        try {
+          await handleTelegramWebhook({ body: { update_id: 1, ...body } }, { status: () => ({ json: () => undefined }) });
+        } finally {
+          Object.assign(console, saved);
+        }
+        return `${lines.join('\n')}\n${show(seen)}`;
+      };
+      const updates: [string, Row][] = [
+        ['voice', { message: { message_id: 5, from, chat, voice: { file_id: 'f', file_unique_id: 'uniq', duration: 3 } } }],
+        ['forward', { message: { message_id: 6, from, chat, text: 'party', forward_date: 1 } }],
+        ['document', { message: { message_id: 7, from, chat, document: { file_id: 'd', file_unique_id: 'du', mime_type: 'text/plain' } } }],
+        ['photo', { message: { message_id: 8, from, chat, photo: [{ file_id: 'p', file_unique_id: 'pu', width: 1, height: 1 }] } }],
+        ['button', { callback_query: { id: 'q', from, message: { message_id: 9, chat }, data: `retired:${TG}:17` } }],
+      ];
+      account = { id: 41, telegramId: TG, language: 'en', voiceInputEnabled: false };
+      for (const [what, body] of updates) {
+        const out = await send(body);
+        assert(!out.includes(String(TG)), `${what}: the Telegram id in ${out}`);
+        assert(show(seen.filter(s => 'user' in s).slice(0, 1)) === show([{ user: { id: '41' } }]), `${what}: Sentry's user ${show(seen)}`);
+        if (what !== 'button') assert(/user 41\b/.test(lines.join('\n')), `${what}: no line names user 41: ${show(lines)}`);
+      }
+      // A reply to a card that has expired: its id holds the chat's
+      pendingReply = `${TG}:1766000000000`;
+      const reply = await send({ message: { message_id: 10, from, chat, text: 'at five', reply_to_message: { message_id: 9 } } });
+      pendingReply = null;
+      assert(!reply.includes(String(TG)) && reply.includes('Reply correction from user 41'), `reply: ${reply}`);
+      // No account: the Telegram id is all there is, and Sentry gets no user
+      account = null;
+      const stranger = await send(updates[0][1]);
+      assert(stranger.includes(`User ${TG} not found`) && !seen.some(s => 'user' in s), `a sender with no account: ${stranger}`);
+      const blocked = await send({ message: { message_id: 11, from: { ...from, id: 555000999 }, chat, text: 'hi' } });
+      assert(blocked.includes('blocked id 555000999'), `blocked: ${blocked}`);
+      // The lock a chat's message is claimed by
+      redisKeys.length = 0;
+      lines.length = 0;
+      Object.assign(console, { log: record });
+      try {
+        await acquireVoiceLock(`ask:${TG}:42`);
+        await releaseVoiceLock(`ask:${TG}:42`);
+      } finally {
+        Object.assign(console, saved);
+      }
+      assert(show(redisKeys) === show([`voice:lock:ask:${TG}:42`, `voice:lock:ask:${TG}:42`]), `the keys: ${show(redisKeys)}`);
+      const marks = lines.map(l => /#[0-9a-f]{8}/.exec(l)?.[0]);
+      assert(lines.length === 2 && marks[0] !== undefined && marks[0] === marks[1] && !lines.join().includes(String(TG)), `the lock's lines: ${show(lines)}`);
     });
   } finally {
     Object.assign(sentry, real);

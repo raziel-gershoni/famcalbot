@@ -7,7 +7,7 @@
 
 import { getBot, getMessagingService } from '../telegram';
 import { getUserByTelegramId } from '../user-service';
-import { MessageFormat } from '../messaging/types';
+import { MessagingPlatform, MessageFormat } from '../messaging/types';
 import { processMediaWithGemini, MediaPart, MediaRejectedError } from './gemini-image';
 import { preparePdf, PdfUnreadableError } from './pdf';
 import { resolveUserTimezone } from '../../lib/timezone';
@@ -20,6 +20,7 @@ import { downloadTelegramFile } from '../voice/event-resolution';
 import { captureError } from '../../lib/error-capture';
 import { startTypingInterval } from '../telegram/command-pipeline';
 import type { VoiceIntentResult } from '../event-parser';
+import { callerForLog } from '../../lib/log-safe';
 
 export interface TelegramUser {
   id: number;
@@ -108,14 +109,14 @@ export function dedupeIntents(intents: VoiceIntentResult[]): VoiceIntentResult[]
  */
 export async function handleImageMessage(
   chatId: number,
-  userId: number,
+  telegramId: number,
   photo: TelegramPhotoSize,
   from: TelegramUser,
   caption?: string
 ): Promise<void> {
   await handleMediaMessage(
     chatId,
-    userId,
+    telegramId,
     from,
     [{ fileId: photo.file_id, mimeType: 'image/jpeg', kind: 'image', fileSize: photo.file_size }],
     caption
@@ -128,26 +129,26 @@ export async function handleImageMessage(
  */
 export async function handleDocumentMessage(
   chatId: number,
-  userId: number,
+  telegramId: number,
   document: TelegramDocument,
   from: TelegramUser,
   caption?: string
 ): Promise<void> {
   const file = mediaFileOfDocument(document);
   if (file) {
-    await handleMediaMessage(chatId, userId, from, [file], caption);
+    await handleMediaMessage(chatId, telegramId, from, [file], caption);
     return;
   }
 
-  await replyUnsupportedDocument(chatId, userId);
+  await replyUnsupportedDocument(chatId, telegramId);
 }
 
 /** The polite "I can read photos and PDF files" for a document that is neither. */
-export async function replyUnsupportedDocument(chatId: number, userId: number): Promise<void> {
-  console.log(`[Image] Unsupported document from user ${userId}`);
+export async function replyUnsupportedDocument(chatId: number, telegramId: number): Promise<void> {
   const messagingService = getMessagingService();
   try {
-    const user = await getUserByTelegramId(userId);
+    const user = await getUserByTelegramId(telegramId);
+    console.log(`[Image] Unsupported document from user ${user?.id ?? callerForLog(telegramId, MessagingPlatform.TELEGRAM)}`);
     const t = await getBotMessages(user?.language || 'en');
     await messagingService.sendMessage(
       chatId,
@@ -161,9 +162,9 @@ export async function replyUnsupportedDocument(chatId: number, userId: number): 
 }
 
 /** The generic error reply for an album whose collection or read broke before the handler could answer. */
-export async function replyAlbumFailed(chatId: number, userId: number): Promise<void> {
+export async function replyAlbumFailed(chatId: number, telegramId: number): Promise<void> {
   try {
-    const user = await getUserByTelegramId(userId);
+    const user = await getUserByTelegramId(telegramId);
     const t = await getBotMessages(user?.language || 'en');
     await getMessagingService().sendMessage(chatId, t.voice.geminiError, { format: MessageFormat.PLAIN });
   } catch (error) {
@@ -188,30 +189,31 @@ export interface MediaOptions {
  */
 export async function handleMediaMessage(
   chatId: number,
-  userId: number,
+  telegramId: number,
   from: TelegramUser,
   files: MediaFile[],
   caption?: string,
   options: MediaOptions = {}
 ): Promise<void> {
-  console.log(`[Image] Starting media handler for user ${userId}, ${files.length} file(s)`);
   const messagingService = getMessagingService();
   let user: Awaited<ReturnType<typeof getUserByTelegramId>> | null = null;
   let stopTyping: (() => void) | null = options.stopTyping ?? null;
   let sentEncryptedPdf = false;
 
-  setUserContext(userId);
-  addBreadcrumb('image_processing_started', { user_id: userId, files: files.length }, 'image');
+  addBreadcrumb('image_processing_started', { files: files.length }, 'image');
 
   try {
-    user = await getUserByTelegramId(userId);
+    user = await getUserByTelegramId(telegramId);
 
     if (!user) {
+      console.log(`[Image] User ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)} not found in database`);
       const t = await getBotMessages('en');
       await messagingService.sendMessage(chatId, t.voice.notRegistered, { format: MessageFormat.PLAIN });
       return;
     }
 
+    setUserContext(user.id);
+    console.log(`[Image] Starting media handler for user ${user.id}, ${files.length} file(s)`);
     const t = await getBotMessages(user.language || 'en');
 
     // Reuse the same "AI event creation" toggle as voice / forwarded text.
@@ -273,7 +275,7 @@ export async function handleMediaMessage(
           failures.push('budget');
           continue;
         }
-        console.log(`[Image] Downloading ${file.kind} for user ${userId}, file_id: ${file.fileId}`);
+        console.log(`[Image] Downloading ${file.kind} for user ${user.id}, file_id: ${file.fileId}`);
         let buffer = await downloadTelegramFile(file.fileId);
         console.log(`[Image] Downloaded ${buffer.length} bytes`);
         if (file.kind === 'pdf') {
@@ -312,7 +314,7 @@ export async function handleMediaMessage(
       stopTyping();
       const reason = failures.every(f => f === 'too_large') ? 'too_large'
         : failures.every(f => f === 'pdf') ? 'pdf' : 'other';
-      console.warn(`[Image] Nothing to read for user ${userId}: ${failures.join(',')}`);
+      console.warn(`[Image] Nothing to read for user ${user.id}: ${failures.join(',')}`);
       trackActivityAsync(user.id, 'image_event_failed', { error_type: `no_readable_file:${failures.join(',')}` });
       await messagingService.sendMessage(
         chatId,

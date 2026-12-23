@@ -382,9 +382,8 @@ export async function getDueReminders(
     famcalFailed ||= fetched.failed.includes('famcal');
     if (fetched.failed.length > 0) console.warn(`[Reminders] user ${user.id}: no alerts this run from ${fetched.failed.join(', ')} (the fetch failed)`);
   } catch (error) {
-    // A push entry (no chat) has no Telegram id: it is named by its id, as the handler's own line does
-    console.error(`[Reminders] Error fetching events for user ${user.telegramId ?? `#${user.id}`}:`, error);
-    captureError(error, 'reminders-fetch-events', { telegramId: user.telegramId, user_id: user.id }, 'warning');
+    console.error(`[Reminders] Error fetching events for user ${user.id}:`, error);
+    captureError(error, 'reminders-fetch-events', { user_id: user.id }, 'warning');
     return { due: [], nextFamcalAt: null, famcalFailed: calendarsFailed || famcalAsked, famcalRead: false };
   }
 
@@ -661,11 +660,11 @@ export async function processUserReminders(user: UserConfig, windowMinutes: numb
           const { sendReminderDowngradeNotification } = await import('./telegram');
           await sendReminderDowngradeNotification(user.telegramId, user.language || 'en');
           await redis.set(redisKey, '1', { ex: 30 * 24 * 60 * 60 }); // 30-day TTL
-          console.log(`[Reminders] Sent downgrade notification to user ${user.telegramId}`);
+          console.log(`[Reminders] Sent downgrade notification to user ${user.id}`);
         }
       } catch (error) {
-        console.error(`[Reminders] Failed to send downgrade notification for user ${user.telegramId}:`, error);
-        captureError(error, 'reminders-downgrade-notify', { telegramId: user.telegramId }, 'warning');
+        console.error(`[Reminders] Failed to send downgrade notification for user ${user.id}:`, error);
+        captureError(error, 'reminders-downgrade-notify', { user_id: user.id }, 'warning');
       }
     }
     // No alert of theirs goes out, so none is waited for. Access regained clears the cache, which

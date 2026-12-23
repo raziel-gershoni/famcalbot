@@ -219,7 +219,7 @@ export async function handleTypedReminderText(
   // Telegram redelivers an update it got no answer to, and extraction plus a match can take
   // most of a minute, so the same message would otherwise run twice. The lock expires.
   if (!(await acquireVoiceLock(`typed:${chatId}:${messageId}`))) {
-    console.log(`[NativeReminders] Typed message ${chatId}:${messageId} already being handled - skipping duplicate`);
+    console.log(`[NativeReminders] user ${user.id}: typed message ${messageId} already being handled - skipping duplicate`);
     return;
   }
   if (mode === 'change') return handleTypedChange(user, chatId, text, deps);
