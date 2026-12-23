@@ -63,6 +63,7 @@ export async function POST(request: NextRequest) {
 
     // Create minimal request/response objects for webhook handlers
     const mockReq = { body };
+    let telegramStatus = 200;
     const mockRes = {
       status: () => ({ json: () => {} })
     };
@@ -75,10 +76,11 @@ export async function POST(request: NextRequest) {
     } else {
       console.log('[Webhook] Routing to Telegram handler');
       const { handleTelegramWebhook } = await import('@/src/services/webhook-handlers');
-      await handleTelegramWebhook(mockReq, mockRes);
+      // Its status is the answer: a 503 for an update still being handled makes Telegram deliver it again
+      await handleTelegramWebhook(mockReq, { status: code => { telegramStatus = code; return { json: () => {} }; } });
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: telegramStatus === 200 }, { status: telegramStatus });
   } catch (error) {
     captureError(error, 'webhook', { api_route: '/api/webhook' });
     return NextResponse.json(

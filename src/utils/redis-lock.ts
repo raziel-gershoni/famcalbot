@@ -3,6 +3,7 @@
  * Uses Upstash Redis for serverless-friendly persistent state
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { redis } from './redis';
 import { captureError } from '../lib/error-capture';
 import { keyForLog } from '../lib/log-safe';
@@ -14,6 +15,18 @@ const VOICE_LOCK_KEY_PREFIX = 'voice:lock:';
 // the last renewal, so a crashed job's lock still goes away.
 const VOICE_LOCK_TTL_SECONDS = 120;
 
+/** Whose work is running: the claim key of the Telegram update being handled; nobody's for anything else. */
+const lockHolder = new AsyncLocalStorage<string>();
+
+/**
+ * Runs `work` as `holder`: the locks acquireVoiceLock takes inside carry its name, and the same holder may take one of them
+ * again. Only for a holder that has one live run at a time (a Telegram update under its claim, handleTelegramWebhook): a
+ * lock already in its name is then what a killed run left behind, and must not drop the delivery that redoes the work.
+ */
+export function asLockHolder<T>(holder: string, work: () => Promise<T>): Promise<T> {
+  return lockHolder.run(holder, work);
+}
+
 /**
  * Try to acquire a lock for media message processing (voice, photo, …)
  * @param fileUniqueId - Unique file ID from Telegram (consistent across retries), or a caller's own name for the job. That
@@ -21,19 +34,26 @@ const VOICE_LOCK_TTL_SECONDS = 120;
  * @param ttlSeconds - Lock lifetime; default suits fast voice jobs. Slower jobs
  *   (e.g. image OCR + retry) should pass a longer TTL so the lock doesn't expire
  *   mid-processing and let a webhook retry double-process.
- * @returns true if lock acquired, false if already locked (duplicate)
+ * @returns true if lock acquired (or left behind by a killed run of the same holder, asLockHolder), false if already locked (duplicate)
  */
 export async function acquireVoiceLock(
   fileUniqueId: string,
   ttlSeconds: number = VOICE_LOCK_TTL_SECONDS
 ): Promise<boolean> {
   const lockKey = `${VOICE_LOCK_KEY_PREFIX}${fileUniqueId}`;
+  const holder = lockHolder.getStore();
 
   try {
-    const result = await redis.set(lockKey, Date.now(), { nx: true, ex: ttlSeconds });
+    const result = await redis.set(lockKey, holder ?? Date.now(), { nx: true, ex: ttlSeconds });
 
     if (result === 'OK') {
       console.log(`[Voice Lock] Acquired ${keyForLog(fileUniqueId)}`);
+      return true;
+    }
+
+    if (holder && (await redis.get<string | number>(lockKey)) === holder) {
+      await redis.set(lockKey, holder, { ex: ttlSeconds });
+      console.log(`[Voice Lock] Taken over ${keyForLog(fileUniqueId)}: a killed run of the same update left it`);
       return true;
     }
 

@@ -213,7 +213,7 @@ const stubs: Record<string, object> = {
     streamAICompletion: async () => { throw new Error('no AI stream in this test'); },
   },
   [`${SRC}/utils/redis.ts`]: { redis: fakeRedis },
-  [`${SRC}/utils/redis-lock.ts`]: { acquireVoiceLock: async () => true, releaseVoiceLock: asyncNoop, keepVoiceLock: () => () => {}, keepLockAlive: () => () => {} },
+  [`${SRC}/utils/redis-lock.ts`]: { acquireVoiceLock: async () => true, releaseVoiceLock: asyncNoop, keepVoiceLock: () => () => {}, keepLockAlive: () => () => {}, asLockHolder: async (_holder: string, work: () => Promise<unknown>) => work() },
   [`${SRC}/utils/prisma.ts`]: {
     prisma: new Proxy({}, { get: (_t, model) => { throw new Error(`the database was read (${String(model)})`); } }),
   },

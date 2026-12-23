@@ -216,6 +216,9 @@ const stubs: Record<string, object> = {
     releaseVoiceLock: async (key: string) => { locks.delete(key); },
     // The calendar question step keeps its ask: claim alive while it runs (calendar-questions/answer.ts)
     keepVoiceLock: () => () => {},
+    // The webhook's claim of the update (handleTelegramWebhook)
+    keepLockAlive: () => () => {},
+    asLockHolder: async (_holder: string, work: () => Promise<unknown>) => work(),
   },
   [`${SRC}/utils/prisma.ts`]: {
     prisma: new Proxy({}, { get: (_t, model) => { throw new Error(`the database was read (${String(model)})`); } }),

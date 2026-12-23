@@ -6,15 +6,20 @@
 //   - a blocked or suspended caller is dropped by the moderation gate first;
 //   - a guest message never clears the unreachable flag (it proves nothing about the person's own chat);
 //   - a normal update still reaches its handler and never the guest handler;
-//   - an update Telegram delivers again (it waited too long for the answer) is handled once: the update's id is claimed
-//     in Redis for 5 minutes, given back when the handling fails, and never claimed for a payment.
-// Faked: the guest handler, the bot, the user lookup, Prisma, Redis, the moderation lists, analytics and error capture.
-// The webhook handler is the real one. No network, no database.
+//   - an update Telegram delivers again is handled once: a claim of 30 s, renewed while the work runs, then a done mark
+//     of 5 minutes. After the mark a delivery is answered 200; while a live process works it gets a 503 (through the real
+//     route, app/api/webhook/route.ts) and Telegram asks again; when the process was killed the claim runs out and a later
+//     delivery is handled in full, the locks its handlers left behind included. A failure gives the claim back, and a
+//     payment is never claimed.
+// Faked: the guest handler, the bot, the user lookup, Prisma, Redis and the interval timers (one clock the checks move),
+// the moderation lists, analytics and error capture. The webhook handler, its locks (src/utils/redis-lock.ts) and the
+// route are the real ones. No network, no database.
 //
 //   npx tsx scripts/smoke-ask-in-chat-webhook.ts
 
 import Module from 'node:module';
 import path from 'node:path';
+import { NextRequest } from 'next/server';
 import type { UserConfig } from '../src/types';
 
 type Result = { name: string; ok: boolean; reason?: string };
@@ -37,6 +42,9 @@ process.env.ENCRYPTION_KEY = '0'.repeat(64);
 process.env.DATABASE_URL = 'postgresql://test@db.invalid/test';
 process.env.UPSTASH_REDIS_REST_URL = 'https://redis.invalid';
 process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+process.env.TELEGRAM_WEBHOOK_SECRET = 'tg-secret';
+process.env.WHATSAPP_APP_SECRET = 'wa-secret';
+process.env.WHATSAPP_PHONE_NUMBER_ID = '';
 
 const networkAttempts: string[] = [];
 globalThis.fetch = (async (input: unknown) => {
@@ -81,26 +89,56 @@ const fakePrisma: unknown = new Proxy(() => undefined, {
   }),
 });
 
-/** Redis: `set` with nx and an expiry, `del`, and an empty `get` (no card waits for a correction). */
-const redisStore = new Map<string, { value: string; ex?: number }>();
-let redisDown = false;
+/** The checks' clock, in seconds: Redis's expiries and the interval timers read it, and only `advance` moves it. */
+let clock = 0;
+type Timer = { fn: () => void; everyS: number; next: number };
+let timers: Timer[] = [];
+async function advance(seconds: number) {
+  for (let i = 0; i < seconds; i++) {
+    clock++;
+    for (const t of [...timers]) if (timers.includes(t) && clock >= t.next) { t.next = clock + t.everyS; t.fn(); }
+    await new Promise(r => setImmediate(r));
+  }
+}
+/** The process is killed: its timers are gone, and whatever its handlers were awaiting never settles. */
+const kill = () => { timers = []; };
+
+/** Redis with expiries on the clock; `redisFails` names the commands that throw. */
+const redisStore = new Map<string, { value: unknown; expires: number }>();
+let redisFails = (_command: string, _key: string, _value?: unknown): boolean => false;
+let redisSets: Array<{ key: string; value: unknown; ex?: number; nx?: boolean }> = [];
+const alive = (key: string) => { const v = redisStore.get(key); if (v && v.expires <= clock) redisStore.delete(key); return redisStore.get(key); };
+const failing = (command: string, key: string, value?: unknown) => { if (redisFails(command, key, value)) throw new Error('smoke: Redis is down'); };
 const fakeRedis = {
-  set: async (key: string, value: string, options: { nx?: boolean; ex?: number } = {}) => {
-    if (redisDown) throw new Error('smoke: Redis is down');
-    if (options.nx && redisStore.has(key)) return null;
-    redisStore.set(key, { value, ex: options.ex });
+  set: async (key: string, value: unknown, options: { nx?: boolean; ex?: number } = {}) => {
+    failing('set', key, value);
+    redisSets.push({ key, value, ...options });
+    if (options.nx && alive(key)) return null;
+    redisStore.set(key, { value, expires: options.ex ? clock + options.ex : Infinity });
     return 'OK';
   },
-  get: async () => null,
-  del: async (key: string) => (redisStore.delete(key) ? 1 : 0),
+  get: async (key: string) => { failing('get', key); return alive(key)?.value ?? null; },
+  del: async (key: string) => { failing('del', key); return redisStore.delete(key) ? 1 : 0; },
+  expire: async (key: string, seconds: number) => {
+    failing('expire', key);
+    const held = alive(key);
+    if (held) held.expires = clock + seconds;
+    return held ? 1 : 0;
+  },
 };
-/** What /summary does while a check sets it (a slow run, a failure). */
+let captured: string[] = [];
+/** What /summary and a voice note do while a check sets it (a slow run, a failure). */
 let summaryRun: (() => Promise<void>) | null = null;
+let voiceRun: (() => Promise<void>) | null = null;
 
 function reset() {
   redisStore.clear();
-  redisDown = false;
+  redisFails = () => false;
+  redisSets = [];
+  captured = [];
+  timers = [];
   summaryRun = null;
+  voiceRun = null;
   logs = [];
   handlerCalls = [];
   guestCalls = [];
@@ -160,14 +198,14 @@ async function main() {
     createAccount: record('createAccount'),
   });
   stub('lib/user-reachability.ts', { clearUserUnreachable: async (id: number) => { reachabilityCleared.push(id); } });
-  stub('lib/error-capture.ts', { captureError: () => {}, captureWarning: () => {}, captureInfo: () => {} });
+  stub('lib/error-capture.ts', { captureError: (_error: unknown, context: string) => { captured.push(context); }, captureWarning: () => {}, captureInfo: () => {} });
   stub('services/analytics-service.ts', {
     trackActivityAsync: () => {},
     setUserContext: () => {},
     addBreadcrumb: (_message: string, data: Record<string, unknown>) => { breadcrumbs.push(data); },
   });
   stub('services/voice/index.ts', {
-    handleVoiceMessage: record('handleVoiceMessage'),
+    handleVoiceMessage: async () => { handlerCalls.push('handleVoiceMessage'); await voiceRun?.(); },
     handleEventCallback: record('handleEventCallback'),
     handleEditCallback: record('handleEditCallback'),
     handleDeleteCallback: record('handleDeleteCallback'),
@@ -225,6 +263,14 @@ async function main() {
     assert(show(handlerCalls) === show(['handlePreCheckoutQuery']) && guestCalls.length === 0, show({ handlerCalls, guestCalls }));
   });
 
+  // From here the interval timers run on the checks' clock (keepLockAlive's renewal)
+  globalThis.setInterval = ((fn: () => void, ms: number) => {
+    const timer: Timer = { fn, everyS: ms / 1000, next: clock + ms / 1000 };
+    timers.push(timer);
+    return timer;
+  }) as unknown as typeof setInterval;
+  globalThis.clearInterval = ((timer: unknown) => { timers = timers.filter(t => t !== timer); }) as typeof clearInterval;
+
   const summary = (updateId: number) => ({ update_id: updateId, message: { message_id: 5, from: { id: KNOWN }, chat: { id: KNOWN, type: 'private' }, text: '/summary' } });
   const deliver = async (update: Record<string, unknown>) => {
     const { statuses, res } = makeRes();
@@ -232,31 +278,142 @@ async function main() {
     return show(statuses);
   };
 
-  await check('an update delivered again, while the first is still being handled or after it, is answered 200 and handled once; the next update is handled; the claim lives 5 minutes', async () => {
+  const handled = () => handlerCalls.length;
+  const never = () => new Promise<void>(() => {});
+  /** Starts a delivery whose handler never ends, and waits until the handler runs. */
+  const start = async (update: Record<string, unknown>) => {
+    const before = handled();
+    void deliver(update);
+    for (let i = 0; i < 200 && handled() === before; i++) await new Promise(r => setTimeout(r, 1));
+    assert(handled() === before + 1, 'the delivery never reached its handler');
+  };
+  const claimLines = (updateId: number) => logs.filter(l => l.includes(`update ${updateId} `));
+  const { POST } = await import('../app/api/webhook/route');
+  const post = async (body: unknown, headers: Record<string, string> = { 'x-telegram-bot-api-secret-token': 'tg-secret' }) => {
+    const answer = await POST(new NextRequest('http://localhost/api/webhook', { method: 'POST', headers, body: JSON.stringify(body) }));
+    return answer.status;
+  };
+
+  await check('case 1: an update handled to the end is answered 200 and dropped when it comes again, for 5 minutes from its end; the next update is handled', async () => {
+    reset();
+    summaryRun = () => advance(100); // the 5 minutes count from the end, not from the claim
+    assert(await deliver(summary(71)) === '[200]' && handled() === 1, show(handlerCalls));
+    summaryRun = null;
+    await advance(299);
+    assert(await deliver(summary(71)) === '[200]' && handled() === 1, `after 299 s: ${show(handlerCalls)}`);
+    assert(claimLines(71).length === 1 && claimLines(71)[0].includes('again'), `lines ${show(logs)}`);
+    await advance(1);
+    assert(!alive('tg:update:71'), 'the done mark outlived 5 minutes');
+    await deliver(summary(72));
+    assert(handled() === 2, `the next update: ${show(handlerCalls)}`);
+    assert(timers.length === 0, 'a renewal still runs after the end');
+  });
+
+  await check('case 2: while a live process works, however long, the route answers a second delivery 503 with one line, no report and no second handling; once it ended the answer is 200', async () => {
     reset();
     let finish = () => {};
     summaryRun = () => new Promise<void>(resolve => { finish = resolve; });
-    const first = deliver(summary(71));
-    for (let i = 0; i < 100 && handlerCalls.length === 0; i++) await new Promise(r => setTimeout(r, 1));
+    const first = post(summary(73));
+    for (let i = 0; i < 200 && handled() === 0; i++) await new Promise(r => setTimeout(r, 1));
     summaryRun = null; // only the first run is held
-    assert(await deliver(summary(71)) === '[200]' && handlerCalls.length === 1, `while it runs: ${show(handlerCalls)}`);
+    for (const seconds of [0, 45, 400]) {
+      await advance(seconds);
+      logs = [];
+      const status = await post(summary(73));
+      assert(status === 503, `the second delivery after ${seconds} s more was answered ${status}`);
+      assert(handled() === 1, `handled again: ${show(handlerCalls)}`);
+      assert(claimLines(73).length === 1 && captured.length === 0, `lines ${show(logs)}, reports ${show(captured)}`);
+    }
     finish();
-    assert(await first === '[200]', 'the first was not answered');
-    assert(await deliver(summary(71)) === '[200]' && handlerCalls.length === 1, `after it: ${show(handlerCalls)}`);
-    assert(logs.filter(l => l.includes('update 71') && l.includes('again')).length === 2, `lines ${show(logs)}`);
-    await deliver(summary(72));
-    assert(show(handlerCalls) === show(['handleSummaryCommand', 'handleSummaryCommand']), `the next update: ${show(handlerCalls)}`);
-    assert([...redisStore.values()].every(v => v.ex === 300), `lives ${show([...redisStore])}`);
+    assert(await first === 200, `the first delivery was answered ${await first}`);
+    assert(await post(summary(73)) === 200 && handled() === 1, `after the end: ${show(handlerCalls)}`);
+  });
+
+  await check('case 2: a claim that is held but cannot be read is a 503 too, never a second handling', async () => {
+    reset();
+    summaryRun = never;
+    await start(summary(74));
+    summaryRun = null;
+    await advance(1);
+    redisFails = command => command === 'get';
+    assert(await deliver(summary(74)) === '[503]' && handled() === 1, show(handlerCalls));
+    assert(show(captured) === show(['telegram-update-claim']), `reports ${show(captured)}`);
+  });
+
+  await check('case 3: the process is killed mid-update: its claim is gone within 30 s, and the delivery after that is handled in full', async () => {
+    reset();
+    summaryRun = never;
+    await start(summary(75));
+    await advance(100); // it lived this long, renewing
+    kill();
+    summaryRun = null;
+    const early = await post(summary(75));
+    assert(early === 503, `right after the kill: ${early}`);
+    await advance(30);
+    assert(await post(summary(75)) === 200 && handled() === 2, `after 30 s: ${show(handlerCalls)}`);
+    assert(await post(summary(75)) === 200 && handled() === 2, `after the full handling: ${show(handlerCalls)}`);
+  });
+
+  await check('case 3: a voice note whose process was killed is handled by the later delivery, though the lock of its file is still held; the same file in another update is still a duplicate while it runs', async () => {
+    reset();
+    const voice = (updateId: number) => ({ update_id: updateId, message: { message_id: 7, from: { id: KNOWN }, chat: { id: KNOWN, type: 'private' }, voice: { file_id: 'f', file_unique_id: 'file-1', duration: 3 } } });
+    voiceRun = never;
+    await start(voice(76));
+    voiceRun = null; // only the first run hangs
+    assert(await deliver(voice(77)) === '[200]' && handled() === 1, `another update with the file: ${show(handlerCalls)}`);
+    kill();
+    await advance(31);
+    assert(alive('voice:lock:file-1'), 'the check is empty: the file\'s lock is gone');
+    assert(await deliver(voice(76)) === '[200]' && handled() === 2, `the later delivery: ${show(handlerCalls)}`);
+    assert(!alive('voice:lock:file-1'), 'the lock of the file was not released');
+  });
+
+  await check('case 3: every lock a handler takes by message (a question, typed text, a guest query) is taken again by the same update and by no other', async () => {
+    reset();
+    const { acquireVoiceLock } = await import('../src/utils/redis-lock');
+    const taken: boolean[][] = [];
+    const takeAll = async () => { taken.push([await acquireVoiceLock('ask:1:5'), await acquireVoiceLock('typed:1:5'), await acquireVoiceLock('ask:guest', 3600)]); };
+    summaryRun = async () => { await takeAll(); await never(); };
+    await start(summary(78));
+    await advance(1);
+    kill();
+    await advance(31);
+    summaryRun = takeAll;
+    await deliver(summary(79)); // another update
+    await deliver(summary(78));
+    await takeAll(); // no update: WhatsApp, a check of ours
+    assert(show(taken) === show([[true, true, true], [false, false, false], [true, true, true], [false, false, false]]), show(taken));
+  });
+
+  await check('a done mark that cannot be written is logged and reported, and the update is answered 200', async () => {
+    reset();
+    redisFails = (command, _key, value) => command === 'set' && value === 'done';
+    assert(await deliver(summary(80)) === '[200]' && handled() === 1, show(handlerCalls));
+    assert(claimLines(80).length === 1 && show(captured) === show(['telegram-update-claim']), `lines ${show(logs)}, reports ${show(captured)}`);
+    assert(timers.length === 0, 'a renewal still runs');
+  });
+
+  await check('WhatsApp is untouched: a repeated message is answered 200 by the route, its claim is the same 5 minutes, and none is an update\'s', async () => {
+    reset();
+    const { createHmac } = await import('node:crypto');
+    const body = { object: 'whatsapp_business_account', entry: [{ changes: [{ value: { messages: [{ id: 'wamid.1', from: '15550000000', type: 'sticker' }] } }] }] };
+    const signed = { 'x-hub-signature-256': `sha256=${createHmac('sha256', 'wa-secret').update(JSON.stringify(body)).digest('hex')}` };
+    await fakeRedis.set('wa:dedup:wamid.1', '1', { nx: true, ex: 300 });
+    assert(await post(body, signed) === 200, 'a repeated WhatsApp message was not answered 200');
+    assert(show(redisSets[1]) === show({ key: 'wa:dedup:wamid.1', value: '1', nx: true, ex: 300 }) && redisSets.length === 2, show(redisSets));
   });
 
   await check('an update whose handling throws gives its claim back, so the delivery Telegram makes after the 500 is handled', async () => {
     reset();
     summaryRun = async () => { throw new Error('smoke: the handler failed'); };
     let thrown = '';
+    assert(timers.length === 0, 'timers of an earlier check');
     try { await deliver(summary(81)); } catch (e) { thrown = (e as Error).message; }
     assert(thrown === 'smoke: the handler failed', `the failure did not reach the route: ${thrown || 'nothing thrown'}`);
+    assert(!alive('tg:update:81') && timers.length === 0, `the claim was not given back: ${show([...redisStore])}, ${timers.length} renewals`);
+    assert(await post(summary(81)) === 500, 'the route did not answer a failure 500');
     summaryRun = null;
-    assert(await deliver(summary(81)) === '[200]' && handlerCalls.length === 2, `the second delivery: ${show(handlerCalls)}`);
+    assert(await deliver(summary(81)) === '[200]' && handled() === 3, `the next delivery: ${show(handlerCalls)}`);
   });
 
   await check('a payment and its pre-checkout question are never claimed: a repeated delivery reaches the handler, which credits a charge once', async () => {
@@ -270,9 +427,10 @@ async function main() {
 
   await check('with Redis down the update is handled, and a line says it could not be claimed', async () => {
     reset();
-    redisDown = true;
-    assert(await deliver(summary(95)) === '[200]' && handlerCalls.length === 1, `${show(handlerCalls)}`);
-    assert(logs.some(l => l.includes('update 95') && l.includes('could not be claimed')), show(logs));
+    redisFails = command => command !== 'get'; // the handlers' own reads are not this check's
+    assert(await deliver(summary(95)) === '[200]' && handled() === 1, `${show(handlerCalls)}`);
+    assert(logs.filter(l => l.includes('update 95')).length === 1 && logs.some(l => l.includes('could not be claimed')), show(logs));
+    assert(show(captured) === show(['telegram-update-claim']) && timers.length === 0, `reports ${show(captured)}, ${timers.length} renewals`);
   });
 
   console.log = realLog;

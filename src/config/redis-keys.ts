@@ -90,7 +90,7 @@ export const REDIS_KEYS = {
   // WhatsApp onboarding state machine
   waOnboard: (phone: string) => `wa:onboard:${phone}`,
 
-  // A Telegram update's claim, 5 minutes (src/services/webhook-handlers.ts): a repeated delivery is not handled again
+  // A Telegram update's claim (src/services/webhook-handlers.ts): 30 s and renewed while it is handled, then a done mark of 5 minutes
   telegramUpdate: (updateId: number) => `tg:update:${updateId}`,
 
   // WhatsApp message dedup (prevents webhook retry from re-processing)
