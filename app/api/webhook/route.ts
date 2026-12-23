@@ -4,6 +4,12 @@ import { captureError } from '@/src/lib/error-capture';
 import { checkWhatsAppSignature } from '@/src/lib/whatsapp-signature';
 import { matchesSecret } from '@/src/lib/secret-compare';
 
+/**
+ * How long Telegram waits before it delivers again an update that is still being handled. It sends a chat's updates in
+ * order, so the person's next message waits too, and without this header its wait doubles with each try, up to 2 minutes.
+ */
+const STILL_HANDLED_RETRY_SECONDS = 5;
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get('hub.mode');
@@ -80,7 +86,10 @@ export async function POST(request: NextRequest) {
       await handleTelegramWebhook(mockReq, { status: code => { telegramStatus = code; return { json: () => {} }; } });
     }
 
-    return NextResponse.json({ ok: telegramStatus === 200 }, { status: telegramStatus });
+    return NextResponse.json({ ok: telegramStatus === 200 }, {
+      status: telegramStatus,
+      headers: telegramStatus === 503 ? { 'Retry-After': String(STILL_HANDLED_RETRY_SECONDS) } : undefined,
+    });
   } catch (error) {
     captureError(error, 'webhook', { api_route: '/api/webhook' });
     return NextResponse.json(

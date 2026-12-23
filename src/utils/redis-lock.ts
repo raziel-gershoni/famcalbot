@@ -71,11 +71,13 @@ export async function acquireVoiceLock(
  * Keeps a lock alive while its job runs: every third of `ttlSeconds` its expiry is pushed back
  * to `ttlSeconds`, so a long job (a Gemini read runs to Gemini's own limit) is never run twice
  * by a webhook retry that lands after a fixed expiry. Returns the stop; call it before the
- * release. A failed renewal is logged, and the lock then lives out its last expiry.
+ * release. A renewal already on its way can still reach Redis after the stop, so it only ever
+ * lengthens an expiry (GT) and cannot cut short what the caller wrote there since. A failed
+ * renewal is logged, and the lock then lives out its last expiry.
  */
 export function keepLockAlive(lockKey: string, ttlSeconds: number): () => void {
   const timer = setInterval(() => {
-    redis.expire(lockKey, ttlSeconds).catch(error => {
+    redis.expire(lockKey, ttlSeconds, 'GT').catch(error => {
       console.error('[Lock] Could not extend a lock:', error);
       captureError(error, 'redis-lock', {}, 'warning');
     });
