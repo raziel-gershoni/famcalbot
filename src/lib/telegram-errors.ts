@@ -1,3 +1,5 @@
+import { isConnectFailure } from './connect-failures';
+
 /**
  * What a failed Bot API call says, read from node-telegram-bot-api 2.x's errors by their `code` and fields (never
  * `instanceof`: the package ships an ESM and a CJS build, and a class from one is not the other's).
@@ -43,14 +45,27 @@ function isOpeningFailure(cause: unknown): boolean {
   return syscall === 'connect' || syscall === 'getaddrinfo' || code === 'UND_ERR_CONNECT_TIMEOUT';
 }
 
+/** The reason Node gives under fetch's `TypeError: fetch failed`, when that is what failed a Bot API call. */
+function reasonUnder(error: unknown): unknown {
+  if (telegramErrorInfo(error)?.kind !== 'no-answer') return undefined;
+  const fetchFailure = (error as Error).cause;
+  return fetchFailure instanceof Error ? fetchFailure.cause : undefined;
+}
+
 /**
- * True only when a Bot API call's connection provably never opened, so nothing was sent and asking again cannot send
- * twice. Read from the reason Node gives under fetch's `TypeError: fetch failed`. Everything else is false, because the
- * request may have arrived: a reset (`read ECONNRESET`), a closed socket, a timeout after connecting, a mix of the two
- * kinds, and any shape not known here (a drop inside the TLS handshake names no system call).
+ * True only when a Bot API call's connection provably never got ready, so nothing was sent and asking again cannot send
+ * twice: undici published that very error as a failed connection (connect-failures.ts: a reset inside the TLS handshake is
+ * known only so), or its shape is one of opening a connection. Everything else is false, because the request may have
+ * arrived: a reset once the connection was ready (the same `read ECONNRESET`), a closed socket, a timeout after
+ * connecting, a mix of the two kinds, and any shape not known here.
  */
 export function connectionNeverOpened(error: unknown): boolean {
-  if (telegramErrorInfo(error)?.kind !== 'no-answer') return false;
-  const fetchFailure = (error as Error).cause;
-  return fetchFailure instanceof Error && isOpeningFailure(fetchFailure.cause);
+  const reason = reasonUnder(error);
+  return isConnectFailure(reason) || isOpeningFailure(reason);
+}
+
+/** The system's code for a connection that failed (ECONNRESET, ETIMEDOUT, ...), for a log line: never the message, which can hold an address. */
+export function connectionFailureCode(error: unknown): string {
+  const code = (reasonUnder(error) as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : 'no code';
 }

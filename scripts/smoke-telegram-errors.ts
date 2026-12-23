@@ -4,13 +4,15 @@
 // again on a later tick", the blocked-user flag and the reason stored with it (without 2.x's "403: " prefix), and the
 // edits' "message is not modified" / "message to edit not found" checks (telegramRefusalSays). And connectionNeverOpened,
 // the proof the client's own retry asks for: true only when every failure under fetch's error is one of opening the
-// connection (the shapes are the ones Node 22, 24 and 26 gave for real local failures, 2026-12-23).
+// connection (the shapes are the ones Node 22, 24 and 26 gave for real local failures, 2026-12-23), or when undici itself
+// published the very error as a connection that failed before it was ready (undici:client:connectError).
 //
 // The failures are the library's own classes (scripts/lib/fake-telegram.ts). Nothing is faked but the env (fake values
 // from ci-smokes); no DB, Redis or network.
 //
 // Run: npx tsx scripts/smoke-telegram-errors.ts
 
+import diagnostics from 'node:diagnostics_channel';
 import Module from 'node:module';
 import path from 'node:path';
 import { nodeFailure, tgFetchFailed, tgNoAnswer, tgRefused, tgServerPage, tgUnreadable } from './lib/fake-telegram';
@@ -57,6 +59,7 @@ interface Row {
 
 async function main() {
   const { connectionNeverOpened, telegramErrorInfo, telegramRefusalSays } = await import('../src/lib/telegram-errors');
+  const { createTelegramApi } = await import('../src/services/telegram/bot');
   const { telegramRetryVerdict } = await import('../src/services/messaging/telegram-adapter');
   const { telegramRefusal } = await import('../src/services/admin-refund');
   const { refusalText, alreadyAnswered } = await import('../src/services/ask-in-chat/handler');
@@ -223,6 +226,26 @@ async function main() {
       const error = tgFetchFailed(cause);
       assert(!connectionNeverOpened(error), `${label}: read as never opened`);
       assert(show(telegramRetryVerdict(error)) === show({ retry: true }), `${label}: ${show(telegramRetryVerdict(error))}`);
+    }
+  });
+
+  check('connectionNeverOpened: the same shapes are true once undici published that very error (undici:client:connectError), and only that one: not a twin, not a mixed AggregateError that holds it, not outside a Bot API call', () => {
+    createTelegramApi('123:test');
+    const publish = (error: unknown) => diagnostics.channel('undici:client:connectError').publish({ error });
+    const shapes: [string, () => Error][] = [
+      ['read ECONNRESET', () => nodeFailure('read', 'ECONNRESET')],
+      ['a connection dropped in the TLS handshake (it names no system call)', () => nodeFailure(undefined, 'ECONNRESET')],
+      ['a mixed AggregateError', () => new AggregateError([nodeFailure('connect', 'ECONNREFUSED'), nodeFailure('read', 'ECONNRESET')])],
+    ];
+    for (const [label, make] of shapes) {
+      const [published, twin] = [make(), make()];
+      publish(published);
+      const error = tgFetchFailed(published);
+      assert(connectionNeverOpened(error), `${label}: published, but not read as never opened`);
+      assert(show(telegramRetryVerdict(error)) === show({ retry: false }), `${label}: a second loop asks again`);
+      assert(!connectionNeverOpened(tgFetchFailed(twin)), `${label}: one that was not published is read as never opened`);
+      assert(!connectionNeverOpened(tgFetchFailed(new AggregateError([published, twin]))), `${label}: an AggregateError undici did not publish is read as never opened`);
+      assert(!connectionNeverOpened(new TypeError('fetch failed', { cause: published })), `${label}: read outside a Bot API call`);
     }
   });
 

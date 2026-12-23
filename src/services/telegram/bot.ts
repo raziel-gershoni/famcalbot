@@ -1,7 +1,8 @@
 import { Api, InputFile, type TransportOptions } from 'node-telegram-bot-api';
 import { IMessagingService, getTelegramService } from '../messaging';
 import { menuButtonFor } from './menu-button';
-import { connectionNeverOpened } from '../../lib/telegram-errors';
+import { rememberConnectFailures } from '../../lib/connect-failures';
+import { connectionFailureCode, connectionNeverOpened } from '../../lib/telegram-errors';
 import { retryWithBackoff } from '../../utils/fetch-retry';
 
 let bot: Api | null = null;
@@ -52,18 +53,20 @@ function hasOneTimeStream(value: unknown): boolean {
 }
 
 /**
- * The library's client with the app's one retry, in the one method every call goes through: a connection that never
- * opened (connectionNeverOpened) is asked again, since Telegram got nothing. Any other failure may have been sent and is
+ * The library's client with the app's one retry, in the one method every call goes through: a connection that never got
+ * ready (connectionNeverOpened) is asked again, since Telegram got nothing. Any other failure may have been sent and is
  * thrown as it came. Each attempt encodes the request anew, so a file (fromPath reopens it) or a buffer goes whole.
  */
 class RetryingApi extends Api {
   protected override request<R>(method: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<R> {
     return retryWithBackoff(() => super.request<R>(method, params, signal), {
       label: '[telegram]',
+      // Only a connection that never got ready is asked again, so only that is ever said here
+      describeError: error => `${method}: the connection never got ready (${connectionFailureCode(error)})`,
       retryable: error => {
         if (REPLACED_BY_THE_NEXT.has(method) || !connectionNeverOpened(error)) return { retry: false };
         if (!hasOneTimeStream(params)) return { retry: true };
-        console.warn(`[telegram] ${method}: the connection never opened, but the upload is a one-time stream, so it is not asked again`);
+        console.warn(`[telegram] ${method}: the connection never got ready, but the upload is a one-time stream, so it is not asked again`);
         return { retry: false };
       },
       onGiveUp: (_error, { retried, why }) => {
@@ -76,6 +79,8 @@ class RetryingApi extends Api {
 
 /** Builds the Bot API client. Only getBot() does in the app; the options are the smokes' (a recording fetch, a local listener). */
 export function createTelegramApi(token: string, options: Pick<TransportOptions, 'apiRoot' | 'fetch'> = {}): Api {
+  // Before the client's first request: a failure nobody listened for cannot be told from one after sending
+  rememberConnectFailures();
   return new RetryingApi(token, { ...options, ...TELEGRAM_API_OPTIONS });
 }
 

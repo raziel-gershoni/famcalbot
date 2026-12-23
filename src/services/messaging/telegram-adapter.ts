@@ -50,8 +50,8 @@ export function guestAnswerArticle(text: string, button?: { text: string; url: s
  * whose body is not Telegram's JSON, a gateway's page), a 429 (after the `retry_after` Telegram asks for) and a 5xx are;
  * every other refusal (a 400 "query already answered", a 403) is not. An answer under 500 that is not JSON (EPARSE, a
  * proxy's page) has no status in node-telegram-bot-api 2.x and is not retried (under 0.66 a proxy's HTML 429 was). Nor is
- * a connection that never opened: the client has asked that again itself (RetryingApi, telegram/bot.ts), and two loops
- * would multiply.
+ * a connection that never got ready: the client has asked that again itself (RetryingApi, telegram/bot.ts), and two
+ * loops would multiply.
  */
 export function telegramRetryVerdict(error: unknown): RetryVerdict {
   const info = telegramErrorInfo(error);

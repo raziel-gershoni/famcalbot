@@ -8,27 +8,32 @@
 //   - the menu button: a Hebrew label with a left-to-right mark first (menuButtonLabel), English and Russian as written;
 //   - no library retry or timeout: a lost answer, a gateway's 502 and a 429 each reach Telegram exactly once, also through the
 //     client getBot() itself builds (the recorder stands in for the global fetch while it is built);
-//   - one retry of our own, in the client: a connection that never opened (a closed port, a name that does not resolve) is
+//   - one retry of our own, in the client: a connection that never got ready (a closed port, a name that does not resolve) is
 //     asked again up to 3 times, an upload whole; a request that may have been sent (a reset, a closed socket) never is.
-//     These run Node's real fetch against listeners on 127.0.0.1, with the waits skipped.
+//     These run Node's real fetch against listeners on 127.0.0.1, with the waits skipped;
+//   - the same over TLS: a reset inside the handshake is asked again, a reset once the connection was ready is not, though
+//     both carry the one code ECONNRESET. What tells them apart is Node's channel undici:client:connectError
+//     (src/lib/connect-failures.ts): a Node release that stops publishing it fails here first.
 // 2.x sends a plain call as application/x-www-form-urlencoded (fields as strings, objects JSON-encoded once) and a call with a
 // file as multipart/form-data. No network beyond 127.0.0.1: the fetch is the recorder, or the listener is ours.
 //
 //   npx tsx scripts/smoke-telegram-wire.ts
 
+import diagnostics from 'node:diagnostics_channel';
 import dns from 'node:dns';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import net, { type AddressInfo, type Socket } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { InputFile } from 'node-telegram-bot-api';
 import { createTelegramApi, getBot, menuButtonLabel, setUserMenuButton, TELEGRAM_API_OPTIONS } from '../src/services/telegram/bot';
 import { guestAnswerArticle, TelegramAdapter } from '../src/services/messaging/telegram-adapter';
 import { MessageFormat } from '../src/services/messaging/types';
 import { __useRetryForTests } from '../src/utils/fetch-retry';
-import { nodeFailure } from './lib/fake-telegram';
+import { nodeFailure, tgFetchFailed } from './lib/fake-telegram';
+import { localTls, throwawayCertificate, trusting } from './lib/local-tls';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -145,6 +150,7 @@ async function rawServer(onRequest: (socket: Socket, nth: number) => void) {
   const port = await new Promise<number>(resolve => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
   return { state, port, stopListening: () => server.close() };
 }
+const codeUnder = (failure: Awaited<ReturnType<typeof failureOf>>) => (failure?.cause?.cause as { code?: string } | undefined)?.code;
 const apiAt = (host: string) => createTelegramApi('123:test', { apiRoot: `http://${host}` });
 
 /** The requests of the client getBot() builds (its recorder, set by the getBot() check). */
@@ -319,6 +325,144 @@ async function main() {
       const failure = await failureOf(api.sendMessage({ chat_id: 555, text: 'two' }));
       assert(failure?.code === 'EFETCH' && server.state.requests === 2 && waits.length === 0, `${failure?.code}, ${server.state.requests} requests, waits ${show(waits)}`);
     });
+  });
+
+  // The certificate is made once; only the TLS checks trust it
+  const certificate = throwawayCertificate();
+  const secureApi = (port: number) => createTelegramApi('123:test', { apiRoot: `https://127.0.0.1:${port}` });
+  /** No console line may hold any of these: the token, the chat, the address, the URL. */
+  const leaks = (lines: string[]) => lines.filter(l => ['123:test', '555', '127.0.0.1', '://'].some(secret => l.includes(secret)));
+
+  await check('TLS: a voice note whose first connection is reset inside the handshake arrives exactly once, whole, after one wait, and the line names the method, ECONNRESET and that the connection never got ready', () => trusting(certificate, async () => {
+    const path = join(scratch, 'voice-handshake.opus');
+    const bytes = Buffer.alloc(200_000, 'OggS-handshake-');
+    writeFileSync(path, bytes);
+    const got: { contentType: string; body: Buffer }[] = [];
+    const server = await localTls(certificate, nth => nth === 1, (req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        got.push({ contentType: req.headers['content-type'] ?? '', body: Buffer.concat(chunks) });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, result: { message_id: 4242 } }));
+      });
+    });
+    try {
+      const lines = await withWaits(async waits => {
+        await new TelegramAdapter(secureApi(server.port)).sendVoice(555, path, { caption: 'Your summary' });
+        assert(waits.length === 1 && server.connections() === 2, `${server.connections()} connections, waits ${show(waits)}`);
+      });
+      assert(got.length === 1, `${got.length} requests`);
+      const form = await new Response(new Uint8Array(got[0].body), { headers: { 'content-type': got[0].contentType } }).formData();
+      const part = form.get('voice');
+      assert(part instanceof Blob && Buffer.from(await part.arrayBuffer()).equals(bytes), 'the bytes that arrived are not the file\'s');
+      assert(form.get('caption') === 'Your summary' && form.get('chat_id') === '555', show([...form.keys()]));
+      assert(lines.length === 1 && /^\[telegram\] sendVoice: .*never got ready.*ECONNRESET/.test(lines[0]) && lines[0].includes('retry 1 of 3'), show(lines));
+      assert(leaks(lines).length === 0, `a line holds a secret: ${show(leaks(lines))}`);
+    } finally {
+      await server.close();
+    }
+  }));
+
+  await check('TLS: a reset in every handshake: 3 retries, then the library\'s own error (ECONNRESET under it), and the last line says it gave up', () => trusting(certificate, async () => {
+    const server = await localTls(certificate, () => true, () => {});
+    try {
+      const lines = await withWaits(async waits => {
+        const failure = await failureOf(secureApi(server.port).sendMessage({ chat_id: 555, text: 'hi' }));
+        assert(failure?.code === 'EFETCH' && codeUnder(failure) === 'ECONNRESET', `${failure?.code}, ${String(failure?.cause?.cause)}`);
+        assert(show(waits) === show([500, 1000, 2000]) && server.connections() === 4, `${server.connections()} connections, waits ${show(waits)}`);
+      });
+      assert(lines.length === 4 && lines[3].includes('sendMessage') && lines[3].includes('gave up after 3 retries'), show(lines));
+      assert(leaks(lines).length === 0, `a line holds a secret: ${show(leaks(lines))}`);
+    } finally {
+      await server.close();
+    }
+  }));
+
+  await check('TLS: a voice note that arrived whole before the reset is sent once, never again, though the failure carries the same code (ECONNRESET) as the handshake\'s', () => trusting(certificate, async () => {
+    const path = join(scratch, 'voice-arrived.opus');
+    writeFileSync(path, Buffer.alloc(200_000, 'OggS-arrived-'));
+    let whole = 0;
+    const server = await localTls(certificate, () => false, (req, _res, reset) => {
+      req.on('error', () => { /* the reset this test makes */ });
+      req.on('data', () => {});
+      req.on('end', () => { whole++; reset(); });
+    });
+    try {
+      await withWaits(async waits => {
+        const failure = await failureOf(new TelegramAdapter(secureApi(server.port)).sendVoice(555, path));
+        assert(failure?.code === 'EFETCH' && codeUnder(failure) === 'ECONNRESET', `${failure?.code}, ${String(failure?.cause?.cause)}`);
+        assert(whole === 1 && server.connections() === 1 && waits.length === 0, `${whole} whole requests on ${server.connections()} connections, waits ${show(waits)}`);
+      });
+    } finally {
+      await server.close();
+    }
+  }));
+
+  await check('TLS: a reset in the middle of an upload is not asked again', () => trusting(certificate, async () => {
+    // More than the sockets' buffers hold, so the client is still writing when the reset comes
+    const bytes = Buffer.alloc(16_000_000, 'OggS-middle-');
+    let requests = 0;
+    let whole = 0;
+    const server = await localTls(certificate, () => false, (req, _res, reset) => {
+      requests++;
+      req.on('error', () => { /* the reset this test makes */ });
+      req.on('end', () => { whole++; });
+      req.once('data', reset);
+    });
+    try {
+      await withWaits(async waits => {
+        const failure = await failureOf(new TelegramAdapter(secureApi(server.port)).sendPhoto(555, bytes));
+        // The words differ by system here (a failed write, or a failed read), so only the outcome is asserted
+        assert(failure?.code === 'EFETCH' && requests === 1 && whole === 0 && server.connections() === 1 && waits.length === 0, `${failure?.code}, ${requests} requests (${whole} whole) on ${server.connections()} connections, waits ${show(waits)}`);
+      });
+    } finally {
+      await server.close();
+    }
+  }));
+
+  await check('a second module instance (Next gives the scheduler and the routes one each) shares the remembered failures and does not subscribe again; a message with no error object is ignored', async () => {
+    const connectError = diagnostics.channel('undici:client:connectError');
+    /** Publishes one failure and counts how often a subscriber reads it: once more for every subscription. */
+    const publish = () => {
+      const failure = nodeFailure('read', 'ECONNRESET');
+      let reads = 0;
+      connectError.publish({ get error() { reads++; return failure; } });
+      return { failure, reads };
+    };
+    createTelegramApi('123:test');
+    const before = publish();
+    assert(before.reads > 0, 'nothing subscribed');
+
+    // A new copy of every src module, as another bundle has; the old copies are put back after
+    const nodeRequire = createRequire(__filename);
+    const src = join(__dirname, '..', 'src') + sep;
+    const old = Object.entries(nodeRequire.cache).filter(([file]) => file.startsWith(src));
+    for (const [file] of old) delete nodeRequire.cache[file];
+    try {
+      const secondBot = nodeRequire('../src/services/telegram/bot') as { createTelegramApi: typeof createTelegramApi };
+      const secondErrors = nodeRequire('../src/lib/telegram-errors') as typeof import('../src/lib/telegram-errors');
+      assert(secondBot.createTelegramApi !== createTelegramApi, 'the same instance was loaded again');
+      secondBot.createTelegramApi('123:test');
+      const after = publish();
+      assert(after.reads === before.reads, `one failure is read ${after.reads} times, ${before.reads} before the second instance`);
+      for (const { failure } of [before, after]) assert(secondErrors.connectionNeverOpened(tgFetchFailed(failure)), 'the second instance does not know the failure');
+    } finally {
+      for (const file of Object.keys(nodeRequire.cache)) if (file.startsWith(src)) delete nodeRequire.cache[file];
+      for (const [file, module] of old) nodeRequire.cache[file] = module;
+    }
+
+    // Node rethrows what a subscriber throws as an uncaught exception, on the next tick
+    const thrown: unknown[] = [];
+    const onThrow = (error: unknown) => void thrown.push(error);
+    process.on('uncaughtException', onThrow);
+    try {
+      for (const message of [undefined, null, {}, { error: null }, { error: 'read ECONNRESET' }]) connectError.publish(message);
+      await new Promise(r => setImmediate(r));
+    } finally {
+      process.off('uncaughtException', onThrow);
+    }
+    assert(thrown.length === 0, `a subscriber threw: ${String(thrown[0])}`);
   });
 
   await check('an upload is sent again whole: a voice note from its file and a photo from its buffer', async () => {
