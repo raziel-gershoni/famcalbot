@@ -32,6 +32,7 @@ import { normalizeLocale, type Locale } from '../../utils/locale';
 import { getWhatsAppChatId } from '../user-service';
 import { getWhatsAppService } from '../messaging';
 import { whatsAppCountryBlocked } from '../messaging/whatsapp-country-block';
+import { noteWhatsAppSent } from '../messaging/whatsapp-undelivered';
 import { whatsAppOrEmail } from '../messaging/whatsapp-window';
 import { whatsappErrorCode } from '../../lib/delivery-errors';
 import type { UserConfig } from '../../types';
@@ -112,7 +113,7 @@ async function sentOnWhatsApp(user: UserConfig, chatId: string, text: string, wh
   if (canEmail && (await whatsAppCountryBlocked(user.id, 'sign-in notice'))) return false;
   if (!(await whatsAppOrEmail(user.id, 'sign-in notice'))) return false;
   try {
-    await getWhatsAppService().sendMessage(chatId, text);
+    await noteWhatsAppSent(user.id, await getWhatsAppService().sendMessage(chatId, text));
   } catch (error) {
     const why = String(whatsappErrorCode(error) ?? safeErrorSummary(error));
     console.error(`[signin-notice] user ${user.id}: WhatsApp refused the ${what} notice (${why}); by email instead`);

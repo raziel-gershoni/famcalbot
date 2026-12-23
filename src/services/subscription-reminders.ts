@@ -17,6 +17,7 @@ import { invalidateFeatureAccessCache } from './subscription-service';
 import { REDIS_KEYS, SUBSCRIPTION_REMINDER_TYPES, subscriptionReminderDay } from '../config/redis-keys';
 import { isPaused } from './zmanim/pause';
 import { whatsAppCountryBlocked } from './messaging/whatsapp-country-block';
+import { noteWhatsAppSent } from './messaging/whatsapp-undelivered';
 import { createTranslator } from 'next-intl';
 
 
@@ -234,7 +235,7 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
         const { buildWhatsAppTemplate } = await import('./messaging/whatsapp-template');
         const template = buildWhatsAppTemplate(sub.user.language || 'en');
         const waService = getWhatsAppService();
-        await waService.sendMessage(waChatId, '', { whatsappTemplate: template });
+        await noteWhatsAppSent(sub.userId, await waService.sendMessage(waChatId, '', { whatsappTemplate: template }));
       }
 
       await markReminderSent(sub.userId, telegramId || String(sub.userId), sub.currentPeriodEnd!, reminderType);

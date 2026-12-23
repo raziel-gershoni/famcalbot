@@ -248,6 +248,8 @@ type VoiceCall = { at: number; chatId: number | string; summary: string; user: U
 let voiceCalls: VoiceCall[] = [];
 let usageCalls: unknown[][] = [];
 let redisSets: unknown[][] = [];
+/** What the command said it sent (the scheduled weather-only summary counts it until it is delivered). */
+let sentIds: unknown[] = [];
 type Log = { level: string; text: string };
 let logs: Log[] = [];
 
@@ -394,7 +396,8 @@ async function runWeather(opts: {
   currentRun = `${platform} voice=${opts.voice} infographic=${infographicMode.kind} forecast=${forecastMode.kind}`;
 
   const startedAt = now();
-  await handleWeatherCommand(chatId, chatId, platform);
+  sentIds = [];
+  await handleWeatherCommand(chatId, chatId, platform, undefined, async (id) => { sentIds.push(id); });
   return { startedAt, returnedAt: now() };
 }
 
@@ -429,6 +432,7 @@ async function main() {
     assert(markup.includes('share-story?user_id=7&source=cached') && markup.includes('web_app'), `reply markup ${markup}`);
     assert(forecastCalls.length === 0 && aiCalls.length === 0, `forecast calls ${forecastCalls.length}, AI calls ${aiCalls.length}`);
     assert(sentBy('sendMessage').length === 0, `text messages: ${sentBy('sendMessage').map(c => c.text).join(' | ')}`);
+    assert(JSON.stringify(sentIds) === '[101]', `the photo's id: ${JSON.stringify(sentIds)}`);
     assert(voiceCalls.length === 0, `voice calls ${voiceCalls.length}`);
     assert(indicators('audio').length === 0, `audio indicators ${indicators('audio').length}`);
     assert(redisSets.length === 1 && redisSets[0][1] === PNG.toString('base64'), `story image cache writes ${redisSets.length}`);
@@ -475,6 +479,7 @@ async function main() {
     assert(sentBy('sendPhoto').length === 0, 'a photo went out');
     const messages = sentBy('sendMessage');
     assert(messages.length === 1, `text messages ${messages.length}`);
+    assert(JSON.stringify(sentIds) === '[102]', `the text's id: ${JSON.stringify(sentIds)}`);
     assert(messages[0].text === `${forecastCalls[0].result?.brief}${creditFor('en')}` && messages[0].text!.startsWith(AI_TEXT), `reply ${JSON.stringify(messages[0].text)}`);
     assert((messages[0].options as MessageOptions | undefined)?.format === MessageFormat.HTML, 'reply is not HTML');
     assert(voiceCalls.length === 0 && indicators('audio').length === 0, `voice ${voiceCalls.length}, audio indicators ${indicators('audio').length}`);

@@ -52,6 +52,7 @@ import { callerForLog, waMessageForLog } from '../../lib/log-safe';
 import { getMessagingService } from './bot';
 import { whatsAppDirect } from '../messaging/whatsapp-window';
 import { whatsAppCountryBlocked } from '../messaging/whatsapp-country-block';
+import { noteWhatsAppSent, noteWhatsAppSummarySent, whatsAppSummariesPaused } from '../messaging/whatsapp-undelivered';
 import { sendVoiceMessage } from './voice';
 import { isPaused } from '../zmanim/pause';
 import { fastTimesFor } from '../zmanim/reminder-clock';
@@ -332,7 +333,8 @@ export async function sendSummaryToUser(
   /**
    * `scheduled`: the cron pass runs this for a WhatsApp-only person whose window is open, in place of the template. Unlike
    * a tap (the person's own action, answered every time), its Google reconnect text goes once per outage on WhatsApp
-   * (User.googleReconnectWaNotifiedAt, as sendReconnectNotice's template does).
+   * (User.googleReconnectWaNotifiedAt, as sendReconnectNotice's template does), and its summary is counted until it is
+   * delivered (whatsapp-undelivered.ts).
    */
   options: { scheduled?: boolean } = {}
 ): Promise<boolean> {
@@ -411,6 +413,7 @@ export async function sendSummaryToUser(
         otherEvents: result.otherEvents,
         streamHandle,
         summaryDate,
+        scheduled: options.scheduled,
       });
       // The summary kept FamCal while Google needs reconnecting: then the reconnect text
       if (result.googleReconnect) {
@@ -536,7 +539,7 @@ async function sendReconnectNotice(user: UserConfig, platform: DeliveryPlatform,
         const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
         const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
         const template = buildWhatsAppTemplate(user.language || 'en');
-        await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
+        await noteWhatsAppSent(user.id, await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template }));
         await markWhatsAppReconnectNoticeSent(user);
       }
     }
@@ -710,6 +713,7 @@ async function sendSummaryToAll(
           waDirect,
           otherEvents,
           summaryDate,
+          scheduled: true,
         });
         // The summary kept FamCal while Google needs reconnecting: the reconnect line and button follow
         if (googleReconnect) await sendReconnectNotice(user, platform, googleReconnect);
@@ -790,11 +794,15 @@ async function sendSummaryToAll(
         return;
       }
 
-      // A country Meta refuses: nothing goes to WhatsApp, the reconnect notice of this summary included. Telegram's copy
-      // goes on; with none, nothing is made, counted or marked sent (the next run that chooses them is the next day's).
-      if ((platform === 'whatsapp' || platform === 'all') && (await whatsAppCountryBlocked(user.id, `${summaryDate ? 'tomorrow' : 'daily'} summary`))) {
-        if (platform === 'whatsapp') return;
-        platform = 'telegram';
+      // A country Meta refuses, or summaries that never arrive (one a week still goes out): nothing goes to WhatsApp, the
+      // reconnect notice of this summary included. Telegram's copy goes on; with none, nothing is made, counted or marked
+      // sent (the next run that chooses them is the next day's). The country is asked first, so it can't use the week's try.
+      if (platform === 'whatsapp' || platform === 'all') {
+        const kind = `${summaryDate ? 'tomorrow' : 'daily'} summary`;
+        if ((await whatsAppCountryBlocked(user.id, kind)) || (await whatsAppSummariesPaused(user.id, kind))) {
+          if (platform === 'whatsapp') return;
+          platform = 'telegram';
+        }
       }
 
       // (the weather-only message is a chat message; a browser briefing has no weather)
@@ -1001,17 +1009,17 @@ ${weatherData.tomorrow ? `<b>${t.weatherOnly?.tomorrow || 'Tomorrow'}:</b> ${t.w
     if (await whatsAppDirect(user.id, 'weather')) {
       if (platform === 'all') {
         // On both apps: the forecast Telegram just got, as text with the Telegram button (no second forecast or voice)
-        await routeTextMessage(waChatId, weatherMessage, user, 'whatsapp');
+        await routeTextMessage(waChatId, weatherMessage, user, 'whatsapp', false, undefined, undefined, true);
       } else {
         // The person's window is open: what a tap on the template's Weather button runs
         const { handleWeatherCommand } = await import('./commands');
-        await handleWeatherCommand(waChatId, waChatId, MessagingPlatform.WHATSAPP);
+        await handleWeatherCommand(waChatId, waChatId, MessagingPlatform.WHATSAPP, undefined, (messageId) => noteWhatsAppSummarySent(user.id, messageId));
       }
     } else {
       const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
       const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
       const template = buildWhatsAppTemplate(user.language || 'en', 'weather');
-      await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
+      await noteWhatsAppSummarySent(user.id, await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template }));
     }
   }
 
@@ -1118,13 +1126,15 @@ async function sendWhatsAppSummaryTemplate(user: UserConfig, payload: string): P
     console.log(`[Delivery] Sending WA template to user ${user.id} (${whatsAppAddressKind(user)}) tpl=${template.name} payload=${payload || 'none'}`);
     const tplId = await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template });
     console.log(`[Delivery] WA template sent user=${user.id} msg=${waMessageForLog(tplId)}`);
+    await noteWhatsAppSummarySent(user.id, tplId);
   } catch (e) {
     await failedWhatsAppSend(user, 'template', e);
   }
 }
 
 /**
- * Route text message to appropriate platform(s)
+ * Route text message to appropriate platform(s). `scheduledSummary`: a WhatsApp text here is a scheduled summary's, sent
+ * in an open window, and is counted until it is delivered (whatsapp-undelivered.ts), as the template always is.
  */
 export async function routeTextMessage(
   chatId: number | string,
@@ -1133,7 +1143,8 @@ export async function routeTextMessage(
   platform?: DeliveryPlatform,
   isProactive = false,
   waButtonPayload?: string,
-  streamHandle?: StreamMessageHandle
+  streamHandle?: StreamMessageHandle,
+  scheduledSummary = false
 ): Promise<void> {
   if (!text || text.trim() === '') {
     captureError(
@@ -1203,7 +1214,8 @@ export async function routeTextMessage(
         const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
         console.log(`[Delivery] Sending WA text to user ${user.id} (${whatsAppAddressKind(user)})`);
         const telegramCta = getLabel(TELEGRAM_CTA_LABELS, user.language || 'en');
-        await whatsappService.sendMessage(waChatId, text, { format: MessageFormat.HTML, telegramCta });
+        const messageId = await whatsappService.sendMessage(waChatId, text, { format: MessageFormat.HTML, telegramCta });
+        if (scheduledSummary) await noteWhatsAppSummarySent(user.id, messageId);
       } catch (e) {
         await failedWhatsAppSend(user, 'text', e);
       }
@@ -1231,6 +1243,8 @@ interface DeliveryOptions {
   streamHandle?: StreamMessageHandle;
   /** Set for the tomorrow summary, unset for today's: the voice show must know which day it covers. */
   summaryDate?: Date;
+  /** Sent by the cron pass, not asked for: its WhatsApp message is counted until it is delivered (routeTextMessage). */
+  scheduled?: boolean;
 }
 
 /**
@@ -1249,7 +1263,8 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
     waButtonPayload,
     waDirect,
     streamHandle,
-    summaryDate
+    summaryDate,
+    scheduled
   } = options;
 
   // Use correct messaging service based on delivery platform
@@ -1306,7 +1321,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
   // Handle text delivery
   const tTextDelivery = Date.now();
   if (sendText) {
-    await routeTextMessage(chatId, summaryWithWarning, user, platform, !!waButtonPayload, waButtonPayload, streamHandle);
+    await routeTextMessage(chatId, summaryWithWarning, user, platform, !!waButtonPayload, waButtonPayload, streamHandle, scheduled);
 
     trackActivityAsync(user.id, 'text_summary_generated', {
       word_count: summary.split(/\s+/).length,
@@ -1333,7 +1348,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
 
     if (!sendText && dateHeader) {
       // The header announces the voice note: on Telegram only when the voice stays there (waDirect)
-      await routeTextMessage(chatId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload, waButtonPayload);
+      await routeTextMessage(chatId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload, waButtonPayload, undefined, scheduled);
     }
 
     const tVoice = Date.now();

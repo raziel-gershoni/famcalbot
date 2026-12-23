@@ -184,7 +184,7 @@ function installStubs(): void {
   });
   stub('src/services/messaging/factory.ts', {
     getTelegramService: () => recorder,
-    getWhatsAppService: () => ({ sendMessage: async (chatId: string) => { whatsAppSent.push(chatId); } }),
+    getWhatsAppService: () => ({ sendMessage: async (chatId: string) => { whatsAppSent.push(chatId); return 'wamid.smoke'; } }),
   });
   stub('src/services/analytics-service.ts', {
     trackActivity: async (userId: number, action: string) => { activity.push(`${userId}:${action}`); },
@@ -365,6 +365,8 @@ async function main(): Promise<void> {
     await run('2026-10-21T07:00:00Z');
     assert(whatsAppSent.join() === '+972500000005' && to(6).length === 1, `the next run: WhatsApp ${show(whatsAppSent)}, Telegram ${to(6).length}`);
     assert(redisStore.has(REDIS_KEYS.subscriptionReminder('5', '2026-10-23', '3day')), 'the sent one is not marked');
+    // Whose message it is, so its delivery ends a pause of undelivered summaries (whatsapp-undelivered.ts)
+    assert(show([...redisStore].filter(([k]) => k.startsWith('wa:sent:')).map(([, v]) => v)) === show(['5']), 'whose message it is was not written down');
   });
 
   await check('no chat, paused: a trial found over inside Shabbat sends no browser notification to an account whose switch is on (the pause line), and the trial ends', async () => {

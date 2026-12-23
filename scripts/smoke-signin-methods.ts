@@ -299,6 +299,8 @@ async function main() {
     assert(sent[0].text.includes('d•••@example.com') && /[֐-׿]/.test(sent[0].text), `text ${sent[0].text}`);
     assert(sent[0].text.includes('הגדרות ← כניסה מהדפדפן ← הסרה'), `the Hebrew notice does not name the Settings path: ${sent[0].text}`);
     assert(!sent[0].options.whatsappTemplate && noticesByMail().length === 0, `template or email: ${show(sent[0].options)} ${show(noticesByMail().map(m => m.to))}`);
+    // Whose message it is, so its delivery ends a pause of undelivered summaries (whatsapp-undelivered.ts)
+    assert(show([...redisStore.entries()].filter(([k]) => k.startsWith('wa:sent:')).map(([, v]) => String(v))) === show([String(DANA)]), 'whose message it is was not written down');
   });
 
   await check('#12b a WhatsApp-only account whose window is closed, whose country Meta refuses (130497), or whose send WhatsApp refuses gets the notice by email, once, to the sign-in address it had before, never to the one just added and never as a template', async () => {

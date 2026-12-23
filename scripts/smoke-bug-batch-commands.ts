@@ -34,6 +34,7 @@ import type { MessageOptions } from '../src/services/messaging/types';
 import type { ParsedEvent } from '../src/services/event-parser';
 import type { ZmanSpecValue } from '../src/lib/calendar-view/zman-spec';
 import type { PolicyWords } from '../src/lib/plan-disclosure';
+import { fakeZsetCommands, type FakeZsets } from './lib/fake-zset';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -182,7 +183,9 @@ const fakePrisma: Row = new Proxy({} as Row, {
 // ---- Fake Redis ----
 
 const redisStore = new Map<string, unknown>();
+const redisSets: FakeZsets = new Map();
 const redisImpl: Row = {
+  ...fakeZsetCommands(redisSets),
   get: async (k: string) => {
     if (windowReadFails && k.startsWith('wa:window:')) throw new Error('redis down (smoke)');
     return redisStore.has(k) ? JSON.parse(JSON.stringify(redisStore.get(k))) : null;
@@ -244,12 +247,15 @@ const tgService = {
   updateMessage: async (chatId: unknown, _id: unknown, text: string, options?: Row) => { sent.push({ via: 'telegram', method: 'updateMessage', chatId, text, options }); },
   sendTypingIndicator: async () => {},
 };
+/** The ids the fake WhatsApp answers its sends with, never the same twice; as Meta's, they hold the number in base64. */
+let waIds = 0;
+const waIdOf = (n: number) => `wamid.HBgMOTcyNTAwMDAwMDA${n}`;
 const waService = {
   sendMessage: async (chatId: unknown, text: string, options?: Row) => {
     if (templateFails && options?.whatsappTemplate) throw new Error('WhatsApp template refused (smoke)');
     if (waTextFails && !options?.whatsappTemplate) throw new Error('WhatsApp text refused (smoke)');
     sent.push({ via: 'whatsapp', method: 'sendMessage', chatId, text, options });
-    return `wamid.out${sent.length}`;
+    return waIdOf(++waIds);
   },
   sendTypingIndicator: async () => {},
   downloadMedia: async () => Buffer.from('OggS'),
@@ -291,6 +297,7 @@ function reset() {
   personZone = 'Asia/Jerusalem';
   for (const k of Object.keys(DB)) delete DB[k];
   redisStore.clear();
+  redisSets.clear();
   failing.clear();
   for (const list of [sent, logs, captured, tracked, usage, generated, marks, unreachable, voiceSent, voiceChats, weatherCalls, created]) list.length = 0;
   noCalendars = false;
@@ -420,7 +427,7 @@ Object.assign(stubs, {
   [`${SRC}/services/weather/air-quality.ts`]: { fetchAirQuality: async () => null },
   [`${SRC}/services/weather/dust-storm.ts`]: { detectDustStorm: () => [] },
   [`${SRC}/services/telegram/commands.ts`]: (real: Record<string, unknown>) =>
-    fakeOver(real, { handleWeatherCommand: async (chatId: unknown, _userId: unknown, platform: string) => { weatherCalls.push({ chatId, platform: String(platform) }); } }),
+    fakeOver(real, { handleWeatherCommand: async (chatId: unknown, _userId: unknown, platform: string, _args?: string, onSent?: (id: string) => Promise<void>) => { weatherCalls.push({ chatId, platform: String(platform) }); await onSent?.(waIdOf(++waIds)); } }),
   [`${SRC}/services/zmanim/pause.ts`]: (real: Record<string, unknown>) => fakeOver(real, { isPaused: async (user: { id: number }) => pausedIds.has(user.id) }),
   [`${SRC}/lib/summary-scheduling.ts`]: {
     filterUsersForSummary: async (users: unknown[]) => ({ eligible: users, skippedHour: 0, skippedDay: 0, skippedDedup: 0 }),
@@ -1371,6 +1378,194 @@ async function countryBlock() {
   });
 }
 
+// ---- Summaries that never arrive (docs/superpowers/specs/2026-12-23-cleanup-batch-design.md §10) ----
+
+/** The person's undelivered summaries, sent these many days ago. */
+function undeliveredSince(userId: number, daysAgo: number[]): void {
+  redisSets.set(`wa:undelivered:${userId}`, new Map(daysAgo.map(d => [`old-${userId}-${d}`, Date.now() - d * DAY_MS])));
+}
+const undeliveredCount = (userId: number) => redisSets.get(`wa:undelivered:${userId}`)?.size ?? 0;
+const pausedLines = () => logs.filter(l => l.startsWith('[wa-undelivered] skipped'));
+const PAUSED = [3.5, 2.5, 1.5];
+
+/** A status from Meta about the fake's `n`th send (the last one unless told), as the webhook gets it. */
+async function waStatus(status: 'sent' | 'delivered' | 'read' | 'failed', { n = waIds, to = WA_RU, code = 0 }: { n?: number; to?: string; code?: number } = {}): Promise<void> {
+  const { handleWhatsAppWebhook } = await import('../src/services/webhook-handlers');
+  const errors = code ? { errors: [{ code, title: 'x' }] } : {};
+  await handleWhatsAppWebhook(
+    { body: { object: 'whatsapp_business_account', entry: [{ changes: [{ value: { metadata: { phone_number_id: 'PN' }, statuses: [{ id: waIdOf(n), status, recipient_id: to.replace('+', ''), timestamp: String(Math.floor(Date.now() / 1000)), ...errors }] } }] }] } },
+    res([])
+  );
+}
+
+async function undelivered() {
+  await check('undelivered: every way a scheduled summary goes on WhatsApp is counted once, by its id: the template and the open window, on WhatsApp alone and on both apps, text or voice only, today and tomorrow, and the weather-only one', async () => {
+    for (const id of [4, 6]) for (const open of [false, true]) for (const tomorrow of [false, true]) for (const weather of [false, true]) {
+      reset();
+      scheduled = [id];
+      if (open) openWindow(id);
+      noCalendars = weather;
+      DB.user.find(u => u.id === id)!.weatherEnabled = weather;
+      await runBatch(tomorrow);
+      const what = `user ${id}, window ${open}, tomorrow ${tomorrow}, weather ${weather}`;
+      assertSame(undeliveredCount(id), 1, what);
+      await waStatus('delivered');
+      assertSame(undeliveredCount(id), 0, `${what}: after its delivered status`);
+    }
+    for (const open of [false, true]) {
+      reset();
+      scheduled = [4];
+      if (open) openWindow(4);
+      Object.assign(DB.user.find(u => u.id === 4)!, { textSummaryEnabled: false, voiceSummaryEnabled: true });
+      await runBatch(false);
+      assertSame(undeliveredCount(4), 1, `voice only, window ${open}`);
+    }
+  });
+
+  await check("undelivered: what a tap asked for, and a summary WhatsApp refuses at once, are not counted", async () => {
+    await whatsappMessage(WA_RU, { type: 'button', button: { payload: 'summary', text: 'View' } });
+    await until(() => textsTo(WA_RU).some(s => s.text.includes('AI summary')), 'the summary a tap asked for');
+    assertSame(undeliveredCount(4), 0, 'a tap');
+    templateFails = true;
+    scheduled = [5];
+    await runBatch(false);
+    assertSame(undeliveredCount(5), 0, 'a refused template');
+  });
+
+  await check('undelivered: a WhatsApp-only person who is paused gets no summary, window open or not: nothing made, sent, counted, marked sent or processed, one line', async () => {
+    for (const open of [false, true]) for (const tomorrow of [false, true]) {
+      logs.length = 0;
+      scheduled = [4];
+      if (open) openWindow(4);
+      undeliveredSince(4, PAUSED);
+      const result = await runBatch(tomorrow);
+      assertSame([sent.length, generated.length, usage.length, voiceSent.length, marks.length, result.processed, undeliveredCount(4)], [0, 0, 0, 0, 0, 0, 3], `window ${open}: sent, made, counted, voiced, marked, processed, undelivered`);
+      assertSame(pausedLines(), [`[wa-undelivered] skipped ${tomorrow ? 'tomorrow' : 'daily'} summary on WhatsApp for user 4: 3 sent, none delivered`], 'the line');
+    }
+  });
+
+  await check('undelivered: a paused person on both apps keeps the whole Telegram copy, and is told nothing of the pause', async () => {
+    scheduled = [6];
+    undeliveredSince(6, PAUSED);
+    const result = await runBatch(false);
+    assertSame(sentTo('whatsapp'), [], 'WhatsApp sends');
+    assertSame(sentTo('telegram').filter(s => s.method === 'sendMessage').map(s => [s.chatId, s.text]), [[1006, 'AI summary']], 'the Telegram messages');
+    assertSame([generated.length, usage, marks, result.processed], [1, ['6:textSummaries'], [{ userId: 6, type: 'daily' }], 1], 'made, counted, marked, processed');
+  });
+
+  await check('undelivered: the weather-only summary pauses too: nothing on WhatsApp, Telegram alone for a person on both apps', async () => {
+    noCalendars = true;
+    for (const id of [4, 6]) {
+      DB.user.find(u => u.id === id)!.weatherEnabled = true;
+      undeliveredSince(id, PAUSED);
+      openWindow(id);
+    }
+    scheduled = [4, 6];
+    const result = await runBatch(false);
+    assertSame([sentTo('whatsapp').length, weatherCalls.length, sentTo('telegram').length, result.processed], [0, 0, 1, 1], 'WhatsApp sends, Weather commands, Telegram sends, processed');
+    assertSame(marks, [{ userId: 6, type: 'daily' }], 'the dedup marks');
+  });
+
+  await check("undelivered: the week's retry is one summary, not one of each kind, though both run in the same hour; the next days are paused again", async () => {
+    scheduled = [4];
+    undeliveredSince(4, [10, 9, 8]);
+    await Promise.all([runBatch(false), runBatch(true)]);
+    await runBatch(true);
+    assertSame([templatesTo(WA_RU).length, marks.length, undeliveredCount(4), pausedLines().length], [1, 1, 4, 2], 'templates, marks, undelivered, lines');
+  });
+
+  await check('undelivered: a retry that falls in the Shabbat pause is not used up: the next summary is the retry', async () => {
+    scheduled = [4];
+    undeliveredSince(4, [10, 9, 8]);
+    pausedIds = new Set([4]);
+    await runBatch(false);
+    assertSame([sent.length, pausedLines().length], [0, 0], 'sends and lines in the pause');
+    pausedIds = new Set();
+    await runBatch(true);
+    assertSame(templatesTo(WA_RU).length, 1, 'the retry after it');
+  });
+
+  await check("undelivered: a country mark comes first, and doesn't use the retry up", async () => {
+    scheduled = [4];
+    undeliveredSince(4, [10, 9, 8]);
+    redisStore.set(countryKey(4), '1');
+    await runBatch(false);
+    redisStore.delete(countryKey(4));
+    assertSame([countryLines().length, pausedLines().length], [1, 0], 'lines');
+    await runBatch(false);
+    assertSame(templatesTo(WA_RU).length, 1, 'the retry');
+  });
+
+  await check('undelivered: a delivered status and a read one each end the pause, with no database read; "sent" does not; a failed one takes its own summary out', async () => {
+    for (const status of ['delivered', 'read'] as const) {
+      scheduled = [4];
+      undeliveredSince(4, [10, 9, 8]);
+      redisStore.clear();
+      await runBatch(false);
+      assertSame(undeliveredCount(4), 4, 'with the retry');
+      dbCalls.length = 0;
+      await waStatus('sent');
+      assertSame(undeliveredCount(4), 4, 'after "sent"');
+      await waStatus(status);
+      assertSame([undeliveredCount(4), dbCalls.length], [0, 0], `after "${status}": undelivered, database reads`);
+    }
+    for (const code of [130497, 131049, 130472]) {
+      redisStore.clear();
+      undeliveredSince(4, [10, 9, 8]);
+      await runBatch(false);
+      await waStatus('failed', { code });
+      assertSame(undeliveredCount(4), 3, `after ${code}`);
+    }
+  });
+
+  await check('undelivered: a typed message, a tap, a voice note and a Google-connect message each end the pause', async () => {
+    voiceIntents = [{ intent: 'unknown', confidence: 'low', error: 'not_an_event' }];
+    const messages: Row[] = [
+      { type: 'text', text: { body: 'hello' } },
+      { type: 'button', button: { payload: 'settings', text: 'View' } },
+      { type: 'audio', audio: { id: `media-${++seq}` } },
+      { type: 'text', text: { body: `Connect gc_${'a'.repeat(32)}` } },
+    ];
+    for (const message of messages) {
+      undeliveredSince(5, PAUSED);
+      await whatsappMessage(WA_HE, { ...message, timestamp: String(sentSeconds()) });
+      assertSame(undeliveredCount(5), 0, show(message));
+    }
+  });
+
+  await check('undelivered: a settings notice (window open or not) and the Google reconnect notice are not counted, still go out while the summaries are paused, and end the pause when they arrive', async () => {
+    const { sendWhatsAppSettingsNotice } = await import('../src/services/whatsapp-settings-link');
+    for (const open of [true, false]) {
+      redisStore.clear();
+      undeliveredSince(5, PAUSED);
+      if (open) openWindow(5);
+      assert(await sendWhatsAppSettingsNotice({ id: 5, language: 'he' }, WA_HE, 'x') === true, 'not sent');
+      assertSame(undeliveredCount(5), 3, `the notice, window ${open}`);
+      await waStatus('delivered', { to: WA_HE });
+      assertSame(undeliveredCount(5), 0, `the notice arrived, window ${open}`);
+    }
+    scheduled = [6];
+    readFails = 'GOOGLE_TOKEN_EXPIRED';
+    undeliveredSince(6, [1]);
+    await runBatch(false);
+    assertSame([templatesTo(WA_BOTH).length, undeliveredCount(6)], [1, 1], 'the reconnect notice');
+    await waStatus('delivered', { to: WA_BOTH });
+    assertSame(undeliveredCount(6), 0, 'the reconnect notice arrived');
+  });
+
+  await check("undelivered: the person's own messages and taps are answered as always, and nothing stored or logged holds an id", async () => {
+    undeliveredSince(4, PAUSED);
+    await whatsappMessage(WA_RU, { type: 'button', button: { payload: 'summary', text: 'View' }, timestamp: '1' });
+    await until(() => textsTo(WA_RU).some(s => s.text.includes('AI summary')), 'the summary a tap asked for');
+    assertSame(pausedLines(), [], 'skip lines');
+    scheduled = [5];
+    await runBatch(false);
+    await waStatus('delivered', { to: WA_HE });
+    const all = show([[...redisStore], [...redisSets].map(([k, s]) => [k, [...s]]), logs, captured]);
+    assert(!all.includes('HBgM') && [...redisStore.keys()].some(k => /^wa:sent:[0-9a-f]{64}$/.test(k)), 'an id is stored or logged, or its hash is not');
+  });
+}
+
 async function main() {
   disclosure = await import('../src/lib/plan-disclosure');
   const original = { log: console.log, warn: console.warn, error: console.error, info: console.info };
@@ -1387,6 +1582,7 @@ async function main() {
     await windowRecording();
     await windowSends();
     await countryBlock();
+    await undelivered();
   } finally {
     Object.assign(console, original);
   }

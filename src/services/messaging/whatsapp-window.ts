@@ -9,6 +9,7 @@ import { redis } from '../../utils/redis';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { captureError } from '../../lib/error-capture';
 import { errorKindForLog } from '../../lib/log-safe';
+import { metaInstant, noteWhatsAppHeardFrom } from './whatsapp-undelivered';
 
 /** WhatsApp's customer service window. */
 export const WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -18,11 +19,12 @@ export const SPARE_MS = 10 * 60 * 1000;
 /**
  * Records the window an inbound message opened: `metaTimestamp` is the message's own `timestamp` (unix seconds, as Meta
  * sends it); missing, not a number or in the future, the receipt time stands in, so the window never outlasts Meta's.
- * A message handled late (a webhook retry) never shortens a window a newer one opened. Never throws.
+ * A message handled late (a webhook retry) never shortens a window a newer one opened. Whatever its age, it also shows the
+ * person's WhatsApp is alive, which ends a pause of undelivered summaries (whatsapp-undelivered.ts). Never throws.
  */
 export async function noteWhatsAppWindow(userId: number, metaTimestamp: unknown, now: number = Date.now()): Promise<void> {
-  const seconds = typeof metaTimestamp === 'number' ? metaTimestamp : typeof metaTimestamp === 'string' ? Number(metaTimestamp) : NaN;
-  const sentAt = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, now) : now;
+  const sentAt = metaInstant(metaTimestamp, now);
+  await noteWhatsAppHeardFrom(userId, sentAt);
   const openUntil = sentAt + WINDOW_MS;
   if (openUntil <= now) return;
   try {

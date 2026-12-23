@@ -751,9 +751,13 @@ export async function handleWhatsAppWebhook(
     errors?: Array<{ code: number; title: string; message?: string }>;
   }> | undefined;
   if (statuses && statuses.length > 0) {
+    // What arrived, and what Meta refused, for the summaries that pause when none arrives (Redis only, never throws)
+    const { noteWhatsAppArrived, noteWhatsAppRefused } = await import('./messaging/whatsapp-undelivered');
     for (const status of statuses) {
       const errorInfo = status.errors?.[0];
+      if (status.status === 'delivered' || status.status === 'read') await noteWhatsAppArrived(status.id, status.timestamp);
       if (status.status === 'failed') {
+        await noteWhatsAppRefused(status.id);
         // Who it was for, by their FamCal id: the recipient's number stays out of the logs and Sentry
         let failedUser: UserConfig | null = null;
         try {

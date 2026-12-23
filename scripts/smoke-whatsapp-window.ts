@@ -54,6 +54,8 @@ const fakeRedis = {
     store.set(key, { value: String(value), px: opts?.px, ex: opts?.ex });
     return 'OK';
   },
+  // A message heard also clears the undelivered summaries (smoke-whatsapp-undelivered.ts checks that)
+  zremrangebyscore: async () => 0,
 };
 let captured: Array<{ context: unknown; tags: unknown }> = [];
 

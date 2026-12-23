@@ -285,12 +285,15 @@ export async function handleSummaryCommand(
 /**
  * Handle /weather command
  * Generates AI-powered weather forecast
+ * `onSent` gets the forecast message's id (the photo's, or the text's): the scheduled weather-only summary on WhatsApp
+ * runs this in an open window, and its message is counted until it is delivered.
  */
 export async function handleWeatherCommand(
   chatId: number | string,
   callerId: number | string,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
   args?: string,
+  onSent?: (messageId: string | number) => Promise<void>,
 ): Promise<void> {
   addBreadcrumb('command_started', {
     command: '/weather',
@@ -400,20 +403,22 @@ export async function handleWeatherCommand(
 
         const shareStoryUrl = buildUrl(`/${user.language || 'en'}/share-story?user_id=${user.id}&source=cached`);
         const shareLabel = getLabel(SHARE_STORY_LABELS, user.language || 'en');
-        await messagingService.sendPhoto(chatId, result.imageBuffer, {
+        const photoId = await messagingService.sendPhoto(chatId, result.imageBuffer, {
           replyMarkup: platform === MessagingPlatform.TELEGRAM ? {
             inline_keyboard: [[
               { text: shareLabel, web_app: { url: shareStoryUrl } }
             ]]
           } : undefined,
         });
+        await onSent?.(photoId);
       } else if (result.brief) {
         const t = await getBotMessages(userLanguage);
         // The credit MET Norway's, Copernicus's and Open-Meteo's licences ask for, under the text reply (the photo has it
         // drawn, as plain text): Open-Meteo.com, whose files carry the dust, is the link its licence asks for
         const credit = escapeHtml(t.weatherCredit).replace('Open-Meteo.com', `<a href="${SOURCE_LINKS.om}">Open-Meteo.com</a>`);
         // No link preview: the credit's link is not the reply
-        await messagingService.sendMessage(chatId, `${result.brief}\n\n<i>${credit}</i>`, { format: MessageFormat.HTML, disablePreview: true });
+        const textId = await messagingService.sendMessage(chatId, `${result.brief}\n\n<i>${credit}</i>`, { format: MessageFormat.HTML, disablePreview: true });
+        await onSent?.(textId);
       }
 
       // Voice with typing indicator. On Telegram, "recording" shows while the forecast is

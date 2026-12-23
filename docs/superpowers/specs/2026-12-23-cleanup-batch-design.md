@@ -43,6 +43,23 @@ Find who WhatsApp accepts summaries for but never reports as delivered. Nothing 
 ### 9. Telegram: retry only a connection that never opened
 A request whose connection was never opened (DNS, or a failure in `connect`) never reached Telegram, so asking again cannot send twice. Only those are retried, through `retryWithBackoff`. A reset or any failure after the connection opened stays as it is today: not retried.
 
+## Second round (owner, 2026-12-23, "yes to all")
+
+### 10. Summaries that are never delivered: pause them
+Item 8 found 8 of 14 people whose summaries WhatsApp accepts and never delivers. Meta keeps such messages for up to 30 days, so a person who comes back would get dozens at once, which invites a block.
+- A person's scheduled WhatsApp summaries (daily, tomorrow, weather-only) pause when nothing was delivered to them for 3 days and at least 3 summaries were sent in that time. The count keeps one missed message from pausing somebody who gets a summary once a week.
+- While paused, one summary a week goes out as the retry.
+- They resume with the next summary as soon as any message to them is delivered or read, or they write to us on WhatsApp.
+- A send Meta refused is not counted: refusals have their own handling (§4). Other WhatsApp sends, Telegram copies and replies to the person's own messages are untouched.
+- A paused summary is left out before any model call, logs one line, and is never marked as sent.
+- It lives in Redis only, for at most 30 days, with no phone number and no raw message id in a key or a value. It adds no database query to the status webhook. With Redis down the summary goes out.
+
+### 11. Privacy Policy
+The sign-in notice goes "in your chat, or by email" (he: "בצ׳אט או במייל", ru: "в вашем чате или по электронной почте"), in all three languages with a new `LEGAL_UPDATED`. Nothing else in the text changes.
+
+### 12. The pause in the person's own zone
+The setup nudges, the renewal reminders, the expiry notice and the trial-ended notice ask the Shabbat and Yom Tov pause without the person's Google connection. Someone with Google connected and no saved place can then get Israel's zone for up to a day. They ask it as the other senders do, and a check fails on a caller that leaves a zone source out.
+
 ## Not in this batch
 - The Google reader's deadlines and the Redis cut-offs.
 - Asking Meta to lift the Brazil restriction (the owner's step).

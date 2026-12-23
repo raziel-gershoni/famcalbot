@@ -13,6 +13,7 @@ import { getBotMessages } from '../lib/bot-messages';
 import { buildWhatsAppTemplate } from './messaging/whatsapp-template';
 import { whatsAppDirect } from './messaging/whatsapp-window';
 import { whatsAppCountryBlocked } from './messaging/whatsapp-country-block';
+import { noteWhatsAppSent } from './messaging/whatsapp-undelivered';
 
 type LinkUser = { id: number; language?: string | null };
 
@@ -35,12 +36,14 @@ export async function sendWhatsAppSettingsNotice(user: LinkUser, chatId: string,
   if (await whatsAppCountryBlocked(user.id, 'settings notice')) return false;
   if (await whatsAppDirect(user.id, 'settings')) {
     const wa = (await getBotMessages(user.language || 'en')).whatsapp || {};
-    await getWhatsAppService().sendMessage(chatId, notice, {
+    const noticeId = await getWhatsAppService().sendMessage(chatId, notice, {
       format: MessageFormat.HTML,
       whatsappButtons: [{ id: 'settings', title: wa.settingsButton || 'Open Settings' }],
     });
+    await noteWhatsAppSent(user.id, noticeId);
     return true;
   }
-  await getWhatsAppService().sendMessage(chatId, '', { whatsappTemplate: buildWhatsAppTemplate(user.language || 'en', 'settings') });
+  const templateId = await getWhatsAppService().sendMessage(chatId, '', { whatsappTemplate: buildWhatsAppTemplate(user.language || 'en', 'settings') });
+  await noteWhatsAppSent(user.id, templateId);
   return true;
 }
