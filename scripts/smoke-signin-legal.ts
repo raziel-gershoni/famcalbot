@@ -67,8 +67,11 @@ function assert(cond: unknown, message: string): asserts cond {
 const show = (v: unknown) => JSON.stringify(v);
 /** The day browser notifications' wording was added (the Israel date of its commit): both pages are dated this day or later. */
 const PUSH_WORDING_DAY = '2026-11-06';
-/** The day the sign-in notice became "in your chat, or by email" (cleanup batch spec §11): the Privacy Policy is dated it or later. */
-const NOTICE_WORDING_DAY = '2026-12-23';
+/**
+ * The day the sign-in notice's wording last changed: "in your chat, or by email" (cleanup batch spec §11), then the Google
+ * section's condition, "if we can’t tell you in your chat" (spec 2026-12-24-block-suspends §3). The Policy is dated it or later.
+ */
+const NOTICE_WORDING_DAY = '2026-12-24';
 
 /** Every string under a node, with its path (keys and list positions). */
 function leaves(node: unknown, at: string): [string, string][] {
@@ -96,7 +99,7 @@ const SAYS: Record<Locale, [Doc, string][]> = {
     ['privacy', 'cache copies, until they expire (up to 30 days);'],
     ['privacy', 'sign-in counters, until they expire (up to a day), and copies of sign-in emails at Resend (up to 30 days);'],
     ['privacy', 'When you sign in with Telegram or Google, your browser opens that service’s sign-in page. Like any site you visit, Telegram and Google see your IP address and browser.'],
-    ['privacy', 'We use these only to sign you in, to email you when a way to sign in is added if your account has no chat, and, if we ban the account, to stop it signing up again. We never share them with anyone else, and delete them when you remove Google sign-in, disconnect Google Calendar (the scrambled address) or delete your account, except what a ban keeps (see “What stays after that”).'],
+    ['privacy', 'We use these only to sign you in, to email you when a way to sign in is added if we can’t tell you in your chat, and, if we ban the account, to stop it signing up again. We never share them with anyone else, and delete them when you remove Google sign-in, disconnect Google Calendar (the scrambled address) or delete your account, except what a ban keeps (see “What stays after that”).'],
     ['privacy', 'What we keep to sign you in with Google is under “Your account”, and “Signing in” above says when we delete it.'],
     ['privacy', 'the web app’s sign-in, signing in to zehayom.app with Telegram, and Stars payments.'],
     ['privacy', '**Google,** if you sign in or create your account with Google: your Google account id and email address, to sign you in.'],
@@ -130,7 +133,7 @@ const SAYS: Record<Locale, [Doc, string][]> = {
     ['privacy', 'עותקים בזיכרון המטמון, עד שתוקפם פג (עד 30 יום);'],
     ['privacy', 'ספירת ניסיונות הכניסה והחשבונות החדשים, עד שתוקפה פג (יום לכל היותר), והעותקים של מיילי הכניסה אצל Resend (עד 30 יום);'],
     ['privacy', 'כשנכנסים עם טלגרם או עם Google, הדפדפן שלכם פותח את דף הכניסה שלהם. כמו כל אתר שנכנסים אליו, טלגרם ו־Google רואות את כתובת ה־IP ואת הדפדפן שלכם.'],
-    ['privacy', 'אנחנו משתמשים במידע הזה רק כדי להכניס אתכם, אם לחשבון שלכם אין צ׳אט גם כדי להודיע לכם במייל כשנוספת דרך כניסה, ואם חסמנו את החשבון, כדי שלא יוכל להירשם שוב. אנחנו לא מעבירים אותו לאף אחד אחר, ומוחקים אותו כשמסירים את הכניסה עם Google, כשמנתקים את יומן Google (את הכתובת המעורבלת) או כשמוחקים את החשבון, חוץ ממה שנשמר אחרי חסימה (ראו ״מה נשאר אחרי זה״).'],
+    ['privacy', 'אנחנו משתמשים במידע הזה רק כדי להכניס אתכם, אם אי אפשר להודיע לכם בצ׳אט גם כדי להודיע לכם במייל כשנוספת דרך כניסה, ואם חסמנו את החשבון, כדי שלא יוכל להירשם שוב. אנחנו לא מעבירים אותו לאף אחד אחר, ומוחקים אותו כשמסירים את הכניסה עם Google, כשמנתקים את יומן Google (את הכתובת המעורבלת) או כשמוחקים את החשבון, חוץ ממה שנשמר אחרי חסימה (ראו ״מה נשאר אחרי זה״).'],
     ['privacy', 'מה אנחנו שומרים כדי להכניס אתכם עם Google מפורט תחת ״החשבון שלכם״, ובסעיף ״כניסה״ למעלה מפורט מתי אנחנו מוחקים אותו.'],
     ['privacy', 'ההתחברות לאפליקציית הרשת, הכניסה ל־zehayom.app עם טלגרם, ותשלומים בכוכבים.'],
     ['privacy', '**Google,** אם נכנסים או פותחים חשבון עם Google: המזהה של חשבון ה־Google שלכם וכתובת המייל שלו, כדי להכניס אתכם.'],
@@ -164,7 +167,7 @@ const SAYS: Record<Locale, [Doc, string][]> = {
     ['privacy', 'копии в кеше — до истечения их срока (до 30 дней);'],
     ['privacy', 'счётчики попыток входа и новых аккаунтов — до истечения их срока (не дольше суток) и копии писем, связанных со входом, у Resend (до 30 дней);'],
     ['privacy', 'Когда вы входите через Telegram или Google, ваш браузер открывает их страницу входа. Как и любой сайт, который вы посещаете, Telegram и Google видят ваш IP-адрес и данные о браузере.'],
-    ['privacy', 'Мы используем эти данные только для входа, для уведомления по электронной почте о том, что добавлен способ входа (если у вашего аккаунта нет чата), и — если мы заблокировали аккаунт — чтобы с ними нельзя было зарегистрироваться снова. Мы никому их не передаём и удаляем их, когда вы удаляете вход через Google, отключаете Google Календарь (адрес в преобразованном виде) или удаляете аккаунт, кроме того, что сохраняется после блокировки (см. «Что остаётся после этого»).'],
+    ['privacy', 'Мы используем эти данные только для входа, для уведомления по электронной почте о том, что добавлен способ входа (если мы не можем сообщить об этом в чате), и — если мы заблокировали аккаунт — чтобы с ними нельзя было зарегистрироваться снова. Мы никому их не передаём и удаляем их, когда вы удаляете вход через Google, отключаете Google Календарь (адрес в преобразованном виде) или удаляете аккаунт, кроме того, что сохраняется после блокировки (см. «Что остаётся после этого»).'],
     ['privacy', 'Что мы храним для входа через Google, описано в разделе «Ваш аккаунт», а когда мы это удаляем — выше, в пункте «Вход».'],
     ['privacy', 'вход в веб-приложение, вход на zehayom.app через Telegram и платежи звёздами.'],
     ['privacy', '**Google,** если вы входите или создаёте аккаунт через Google: идентификатор вашего аккаунта Google и адрес электронной почты — чтобы вы могли войти.'],
@@ -276,6 +279,7 @@ const GONE_SIGNUP: Record<Locale, [Doc, string][]> = {
     ['privacy', 'and to tell you when a way to sign in is added: in your chat'],
     ['privacy', '(in your chat, or by email if your account has no chat)'],
     ['privacy', 'We use these only to sign you in and, if your account has no chat'],
+    ['privacy', 'is added if your account has no chat'],
     ['terms', 'Briefings and reminders reach you once you connect Telegram in Settings.'],
   ],
   he: [
@@ -294,6 +298,7 @@ const GONE_SIGNUP: Record<Locale, [Doc, string][]> = {
     ['privacy', 'ולהודיע לכם כשנוספת דרך כניסה: בצ׳אט'],
     ['privacy', '(בצ׳אט, או במייל אם לחשבון שלכם אין צ׳אט)'],
     ['privacy', 'רק כדי להכניס אתכם, ואם לחשבון שלכם אין צ׳אט, גם'],
+    ['privacy', 'רק כדי להכניס אתכם, אם לחשבון שלכם אין צ׳אט'],
     ['terms', 'סיכומים ותזכורות מגיעים אליכם אחרי שמחברים את טלגרם בהגדרות.'],
   ],
   ru: [
@@ -312,6 +317,7 @@ const GONE_SIGNUP: Record<Locale, [Doc, string][]> = {
     ['privacy', 'и для уведомления о том, что добавлен способ входа: в вашем чате'],
     ['privacy', '(в вашем чате или по электронной почте, если у вашего аккаунта нет чата)'],
     ['privacy', 'только для входа и — если у вашего аккаунта нет чата — для уведомления'],
+    ['privacy', 'добавлен способ входа (если у вашего аккаунта нет чата)'],
     ['terms', 'Сводки и напоминания начнут приходить, когда вы подключите Telegram в «Настройках».'],
   ],
 };
