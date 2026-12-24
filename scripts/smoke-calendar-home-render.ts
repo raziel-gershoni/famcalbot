@@ -4629,6 +4629,7 @@ async function main() {
       const before = panelOf('lower');
       m.render(both('b'));
       assert(panelOf('lower') !== before, 'the lower sheet was drawn again');
+      assert(fakeDocument.activeElement !== panelOf('lower'), 'the lower sheet took the focus');
       React.act(() => docListeners.filter((l) => l.type === 'focusin').forEach((l) => l.fn({ type: 'focusin', target: fakeDocument.activeElement })));
       assert(fakeDocument.activeElement === panelOf('upper'), `the focus went to ${fakeDocument.activeElement?.getAttribute?.('aria-label')}`);
       React.act(() => docListeners.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ type: 'keydown', key: 'Escape', target: fakeDocument.body, preventDefault: noop })));
@@ -4647,22 +4648,29 @@ async function main() {
     const dialogs = () => byRole(m.container, 'dialog');
     const top = () => dialogs()[dialogs().length - 1];
     const opened = () => tg.calls.filter((c) => c.startsWith('openLink('));
-    // A tap as a browser stamps it: on performance.now()'s clock
-    const tapAfter = (el: FakeNode, ms: number) => m.fire(el, 'click', { timeStamp: performance.now() + ms });
+    // A tap as a browser stamps it, `ms` after the last one, on performance.now()'s own clock
+    const realNow = performance.now.bind(performance);
+    let ahead = 0;
+    performance.now = () => realNow() + ahead;
+    const tapAfter = (ms: number, el: FakeNode) => {
+      ahead += ms;
+      m.fire(el, 'click', { timeStamp: performance.now() });
+    };
     try {
-      m.click(button(m.container, 'Dentist'));
-      tapAfter(byClass(m.container, 'ch-sheet-backdrop')[0], 120);
+      tapAfter(1000, button(m.container, 'Dentist'));
+      tapAfter(120, byClass(m.container, 'ch-sheet-backdrop')[0]);
       assert(dialogs().length === 1, 'the second tap closed the sheet it opened');
-      m.click(button(top(), 'Clinic on Herzl St'));
-      tapAfter(button(top(), 'Waze'), 120);
+      tapAfter(1000, button(top(), 'Clinic on Herzl St'));
+      tapAfter(120, button(top(), 'Waze'));
       assert(dialogs().length === 2 && opened().length === 0, `the second tap chose an app: ${show(opened())}`);
-      tapAfter(button(top(), 'Waze'), 400);
+      tapAfter(1000, button(top(), 'Waze'));
       assert(dialogs().length === 1 && opened().length === 1, `a later tap: ${show(opened())}`);
-      tapAfter(button(top(), 'Close'), 120);
+      tapAfter(120, button(top(), 'Close'));
       assert(dialogs().length === 1, 'the second tap on an app pressed the details under it');
-      tapAfter(button(top(), 'Close'), 400);
+      tapAfter(1000, button(top(), 'Close'));
       assert(dialogs().length === 0, 'a later tap on Close');
     } finally {
+      performance.now = realNow;
       m.unmount();
       fakeWindow.Telegram = undefined;
     }
