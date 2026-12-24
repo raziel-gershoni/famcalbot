@@ -882,8 +882,21 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
   const externalUserId = value?.contacts?.[0]?.user_id as string | undefined;  // BSUID
   const contactPhone = value?.contacts?.[0]?.wa_id as string | undefined;      // phone (may be absent)
 
+  // Moderation gate: drop incoming WhatsApp messages from blocked phones, voice notes included.
+  // (Done before lookup so a blocked-and-deleted phone never re-registers.)
+  const candidatePhone = contactPhone
+    ? (contactPhone.startsWith('+') ? contactPhone : `+${contactPhone}`)
+    : (isBsuid ? null : fromId);
+  const droppedAsBlocked = async (): Promise<boolean> => {
+    if (!candidatePhone || !(await isIdentifierBlocked({ whatsappPhone: candidatePhone }))) return false;
+    console.log('[Moderation] Dropped a WhatsApp message from a blocked phone');
+    res.status(200).json({ ok: true });
+    return true;
+  };
+
   // Handle audio/voice messages (event creation via voice)
   if (message.type === 'audio') {
+    if (await droppedAsBlocked()) return;
     const mediaId = message.audio?.id;
     if (mediaId) {
       // Duplicate-prevention lock keyed by mediaId. Meta retries delivery on
@@ -900,7 +913,9 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
       try {
         const { getUserByWhatsAppId } = await import('./user-service');
         const user = await getUserByWhatsAppId(fromId);
-        if (user) {
+        if (user && isUserSuspended(user)) {
+          console.log(`[Moderation] Dropped WhatsApp message from suspended user ${user.id}`);
+        } else if (user) {
           await heardOnWhatsApp(user, message.timestamp);
           const { metaInstant } = await import('./messaging/whatsapp-undelivered');
           await handleWhatsAppVoice(fromId, user, mediaId, new Date(metaInstant(message.timestamp, Date.now())));
@@ -928,16 +943,7 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
   // Extract contact name from webhook payload
   const contactName = value?.contacts?.[0]?.profile?.name;
 
-  // Moderation gate: drop incoming WhatsApp messages from blocked phones.
-  // (Done before lookup so a blocked-and-deleted phone never re-registers.)
-  const candidatePhone = contactPhone
-    ? (contactPhone.startsWith('+') ? contactPhone : `+${contactPhone}`)
-    : (isBsuid ? null : fromId);
-  if (candidatePhone && await isIdentifierBlocked({ whatsappPhone: candidatePhone })) {
-    console.log('[Moderation] Dropped a WhatsApp message from a blocked phone');
-    res.status(200).json({ ok: true });
-    return;
-  }
+  if (await droppedAsBlocked()) return;
 
   // Google connect claim: a message with gc_<pendingId> from the OAuth finish page's
   // wa.me link. Before auto-registration: the sender is only looked up, never created, and

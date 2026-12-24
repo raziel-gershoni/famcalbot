@@ -162,7 +162,7 @@ const WA_BLOCKED_PHONE = 'blocked';
 const WA_USERS: Record<string, UserConfig> = {
   [WA_USER]: makeUser(21, 0, { telegramId: null, whatsappBsuid: WA_USER, voiceInputEnabled: false }),
   [WA_BROKEN]: makeUser(23, 0, { telegramId: null, whatsappBsuid: WA_BROKEN }),
-  [WA_SUSPENDED]: makeUser(22, 0, { telegramId: null, whatsappBsuid: WA_SUSPENDED, suspendedAt: new Date('2026-01-01T00:00:00Z') }),
+  [WA_SUSPENDED]: makeUser(22, 0, { telegramId: null, whatsappBsuid: WA_SUSPENDED, voiceInputEnabled: false, suspendedAt: new Date('2026-01-01T00:00:00Z') }),
 };
 let waLookupFails = (_id: string): boolean => false;
 let waSendRun: (() => Promise<void>) | null = null;
@@ -678,6 +678,20 @@ async function main() {
     assert(logs.filter(l => l.includes('from a blocked phone')).length === 1 && waLines('blocked').length === 1, `the blocked phone: ${show(logs)}`);
     assert(handled() === 0, show(handlerCalls));
     assert(await waPost(waMessage('sticker', { type: 'sticker', sticker: {} })) === 200 && waLines('sticker').length === 1, show(logs));
+  });
+
+  await check('WhatsApp: a voice note from a suspended person or a blocked phone is dropped as their words are: 200, nothing read or answered, no window opened, one line; anyone else\'s is answered', async () => {
+    const note = { type: 'audio', audio: { id: 'media-9' } };
+    reset();
+    assert(await waPost({ ...waMessage('suspended-voice', note), from: WA_SUSPENDED }) === 200, 'suspended');
+    assert(handled() === 0 && waTexts.length === 0, `suspended: ${show([handlerCalls, waTexts])}`);
+    assert(![...redisStore.keys()].some(k => k.startsWith('wa:window:')), `suspended: ${show([...redisStore.keys()])}`);
+    assert(logs.filter(l => l === '[Moderation] Dropped WhatsApp message from suspended user 22').length === 1, `suspended: ${show(logs)}`);
+    reset();
+    assert(await waPost(waMessage('blocked-voice', note), { contacts: [{ wa_id: WA_BLOCKED_PHONE }] }) === 200, 'blocked');
+    assert(handled() === 0 && waTexts.length === 0 && logs.filter(l => l.includes('from a blocked phone')).length === 1, `blocked: ${show([handlerCalls, logs])}`);
+    reset();
+    assert(await waPost(waMessage('voice', note)) === 200 && handled() === 1, `anyone else: ${show(handlerCalls)}`);
   });
 
   await check('WhatsApp: a message with no id is handled, each time it comes: there is nothing to claim it by', async () => {
