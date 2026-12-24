@@ -643,6 +643,34 @@ export const AGENDA_CSS = `
   font-size: 15px;
   overflow-wrap: anywhere;
 }
+.ch-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  min-height: 44px;
+  margin-block: -8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ch-accent);
+  font-family: inherit;
+  font-size: 15px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ch-place svg {
+  flex: none;
+}
+.ch-place bdi {
+  min-inline-size: 0;
+}
+.ch-place:focus-visible {
+  outline: 2px solid var(--ch-accent);
+  outline-offset: 2px;
+}
 .ch-fact dd.ch-notes {
   display: block;
   white-space: pre-wrap;

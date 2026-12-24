@@ -156,6 +156,7 @@ import type { MonthDrag } from './MonthView';
 import { EditorSheet, type MoveNote, type SaveOutcome } from './EditorSheet';
 import { FillListSheet, FillSheet, type FillListItem, type FillReply } from './FillSheet';
 import type { SheetActions, SheetEditing, SheetNote } from './ItemSheet';
+import { PlaceSheet } from './PlaceSheet';
 import { MenuSheet } from './MenuSheet';
 import { DOM_VISIBILITY, afterShown } from '@/src/lib/visibility-timers';
 import { ConfirmSheet, ScopeSheet, type SubmitError } from './ScopeSheet';
@@ -503,6 +504,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   /** "Send a copy" in flight (one at a time), and the key whose last try failed (its note). */
   const [copying, setCopying] = useState<string | null>(null);
   const [copyFailedFor, setCopyFailedFor] = useState<string | null>(null);
+  /** The map sheet over the item sheet: the open item's key and its place as it was tapped. */
+  const [place, setPlace] = useState<{ key: string; location: string } | null>(null);
   const copyingRef = useRef(false);
   const actingRef = useRef(false);
   /** The home's root (AppScreen's), which carries --ch-top-h. */
@@ -1507,6 +1510,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     now: deps.now(),
     onAction: (action) => void runAction(action),
     editing,
+    onPlace: (location) => selectedKey !== null && setPlace({ key: selectedKey, location }),
     ...(canSendCopy ? { sendCopy: { busy: copying !== null, failed: copyFailedFor === selectedKey, onSend: () => void sendCopy(selected) } } : {}),
     // The sheet's repeat tag names a Hebrew rule, to a viewer who can't edit too (hebrew-repeats spec §1).
     hebrewRepeat: openInfo?.series.repeat?.hebrew
@@ -1638,6 +1642,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   // The one BackButton (§7.6): a tap closes the send or menu sheet, else the item sheet. The
   // split's collapsed and grown are no back step (spec §3).
   const itemOpen = selected !== null && (activeTab === 'agenda' ? blocked === null && card === null && agenda !== null : monthShown);
+  // The map sheet is the open item's: it goes with it, and is not there when the item opens again.
+  if (place !== null && (!itemOpen || place.key !== selectedKey)) setPlace(null);
   const back = () => {
     if (dragging) dragCancel.current?.();
     else if (jumpShown) setJumping(false);
@@ -1648,6 +1654,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     else if (editor !== null) editorCancel.current?.();
     else if (fillList !== null) fillListCancel.current?.();
     else if (sheet !== null) setSheet(null);
+    else if (place !== null) setPlace(null);
     else if (itemOpen) setSelected(null);
   };
   const backActive = itemOpen || dragging || jumpShown || scopeAsk !== null || (blocked !== 'noCredential' && (sheet !== null || editor !== null || deleting !== null || fillOpen || fillList !== null));
@@ -1868,6 +1875,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           onClose={cancelScopeAsk}
         />
       ) : null}
+      {place !== null ? <PlaceSheet location={place.location} onClose={() => setPlace(null)} /> : null}
       <DragBar bar={bar} undoing={undoing} onUndo={(entry) => void runUndo(entry)} />
       {deleting && deleting.info.scopes.length > 1 ? (
         <ScopeSheet

@@ -219,6 +219,17 @@
       "for": "For {name}",
       "both": "For both of you"
     },
+    "place": {
+      "label": "Open the place",
+      "ask": "Open in:",
+      "link": "Open the link",
+      "waze": "Waze",
+      "google": "Google Maps",
+      "apple": "Apple Maps",
+      "copy": "Copy address",
+      "copied": "Copied",
+      "copyFailed": "Couldn’t copy. Press and hold the address above to copy it."
+    },
     "sheet": {
       "label": "Details",
       "calendar": "Calendar",
@@ -2659,6 +2670,7 @@
               "**Wikidata (Wikimedia Foundation):** the Wikidata entry of your town, if your place is outside Israel, to read the town’s official height.",
               "**Amazon Web Services:** if your place is outside Israel and no official height of its town could be read, which square of about 100 km of a public height map holds it, to read its height there.",
               "When you open the web app, your browser loads Telegram’s web-app script from telegram.org. When you ask for an email code, your browser loads Cloudflare’s Turnstile check from challenges.cloudflare.com. When you sign in with Telegram or Google, your browser opens that service’s sign-in page. Like any site you visit, Telegram and Google see your IP address and browser.",
+              "When you tap an event’s location and choose a map app, it opens with that location’s text.",
               "**Your browser’s push service,** if you turn on notifications: the push service your browser uses (its maker picks it, for example Apple’s, Google’s, Mozilla’s or Microsoft’s) delivers ZeHayom’s notifications to your browser. For each notification, it gets your browser’s notification address, our server’s IP address, and the notification’s time, size and delivery settings, such as how long it may wait. The content is encrypted for your browser, so the push service can’t read it. Which service it is depends on your browser, and it runs under its operator’s own privacy policy."
             ],
             {

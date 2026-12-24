@@ -9,15 +9,13 @@
 // - `disabled` is for a moment when the link is about to change (a request is replacing it): the button is disabled and
 //   copies nothing. A screen that replaces the link gives the field a `key` of the link, so a new link starts without "Copied".
 // - Where the clipboard is not there to use (an old WebView, a refusal) it never says Copied: it logs why and selects the
-//   field's text, so a long press copies it. It never throws.
+//   field's text, so a long press copies it. It never throws (use-copy.ts).
 //
-// Client-safe: no import beyond React and the icons; the labels come in already translated.
+// Client-safe: no import beyond React, the icons and use-copy.ts; the labels come in already translated.
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
-
-/** How long the button says Copied. */
-const COPIED_MS = 2000;
+import { useCopy } from './use-copy';
 
 export interface CopyFieldProps {
   /** The field's accessible name. */
@@ -33,15 +31,6 @@ export interface CopyFieldProps {
 
 export function CopyField({ label, value, copyLabel, copiedLabel, disabled }: CopyFieldProps) {
   const input = useRef<HTMLInputElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
 
   const selectText = () => {
     const el = input.current;
@@ -52,19 +41,7 @@ export function CopyField({ label, value, copyLabel, copiedLabel, disabled }: Co
     el.setSelectionRange(0, el.value.length);
   };
 
-  const copy = async () => {
-    try {
-      if (!navigator.clipboard) throw new Error('navigator.clipboard is not available');
-      await navigator.clipboard.writeText(value);
-    } catch (error) {
-      console.warn('[copy] clipboard unavailable:', error);
-      selectText();
-      return;
-    }
-    setCopied(true);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), COPIED_MS);
-  };
+  const { copied, copy } = useCopy(value, selectText);
 
   return (
     <div className="ch-copy-field">

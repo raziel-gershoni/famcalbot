@@ -18,7 +18,8 @@ import { resolveUserTimezone } from '../lib/timezone';
 import { isPaused } from './zmanim/pause';
 import { getBotMessages } from '../lib/bot-messages';
 import { captureError } from '../lib/error-capture';
-import { nothingArrived } from '../lib/telegram-errors';
+import { nothingArrived, telegramErrorInfo } from '../lib/telegram-errors';
+import { mapUrl, placeOf } from '../lib/map-links';
 import { markUnreachableAfterSendFailure } from '../lib/user-reachability';
 import { isAllDayEvent } from '../utils/event-formatter';
 import { localDate, nextDate } from '../utils/day-events';
@@ -551,6 +552,37 @@ async function formatReminderMessage(
   return isAutoReminder ? messages[lang][type].auto : messages[lang][type].event;
 }
 
+/**
+ * The alert's link buttons, Waze and Google Maps on the event's place (spec 2026-12-24-event-location-maps), named as the
+ * app's map sheet names them. None with no place, and none beside a web link, which Telegram makes tappable in the text.
+ */
+async function mapButtons(location: string | undefined, language: string): Promise<{ inline_keyboard: { text: string; url: string }[][] } | undefined> {
+  const place = placeOf(location);
+  if (!place?.text || place.link) return undefined;
+  const words = (await import(`../../messages/${normalizeLocale(language)}.json`)).default.calendarHome.place as Record<'waze' | 'google', string>;
+  const { text } = place;
+  return { inline_keyboard: [(['waze', 'google'] as const).map(app => ({ text: words[app], url: mapUrl(app, text) }))] };
+}
+
+/**
+ * Sends the alert with its map buttons. If Telegram refuses the message because of them, it goes out without them: an
+ * extra never costs the person the alert. Telegram's words quote the button's address, which holds the place, so the
+ * report carries none of them.
+ */
+async function sendAlertMessage(user: UserConfig, telegramId: number, reminder: DueReminder, message: string): Promise<void> {
+  const service = getTelegramService(getBot());
+  const replyMarkup = await mapButtons(reminder.event.location, user.language);
+  try {
+    await service.sendMessage(telegramId, message, { format: MessageFormat.HTML, ...(replyMarkup ? { replyMarkup } : {}) });
+  } catch (error) {
+    const refusal = telegramErrorInfo(error);
+    if (!replyMarkup || refusal?.kind !== 'refused' || !/button/i.test(refusal.description)) throw error;
+    console.warn(`[Reminders] Telegram refused the map buttons of an alert to user ${user.id} (event ${reminder.event.eventId}); sent without them`);
+    captureError(new Error('Telegram refused the map buttons of an alert'), 'alert-map-buttons', { user_id: user.id }, 'warning');
+    await service.sendMessage(telegramId, message, { format: MessageFormat.HTML });
+  }
+}
+
 /** What a delivered alert leaves, by chat or by notification: the sent mark under the key getDueReminders checks, the activity, and the plan's count. */
 async function recordAlertSent(user: UserConfig, reminder: DueReminder, meta: { platform?: string } = {}): Promise<void> {
   // The event's own id and its other copies' (oneAlertPerOccurrence), a pickup's with its child, on each copy's alert date:
@@ -620,7 +652,7 @@ export async function sendReminder(
   const message = await formatReminderMessage(reminder, user.language, timezone);
 
   try {
-    await getTelegramService(getBot()).sendMessage(user.telegramId, message, { format: MessageFormat.HTML });
+    await sendAlertMessage(user, user.telegramId, reminder, message);
 
     // Mark as sent, under the key getDueReminders checked; the activity and the plan's count
     await recordAlertSent(user, reminder);

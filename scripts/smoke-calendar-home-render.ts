@@ -3318,6 +3318,130 @@ async function main() {
     }
   });
 
+  await check('#58m an event\'s place (spec 2026-12-24-event-location-maps): a tap on it opens the map sheet over the details (Waze, Google Maps, Copy address; Apple Maps on an Apple device), a choice opens the app through Telegram\'s openLink and leaves the details, Back closes the map sheet first; a web link opens at once, one with other words is the sheet\'s first choice; a place with no letter or digit is plain text; a copy says Copied, a refused one says how; the map sheet goes with its item and does not come back by itself', async () => {
+    resetHome();
+    const tg = fakeTelegramHome();
+    fakeWindow.Telegram = { WebApp: tg.webApp };
+    const at0 = (key: string, title: string, location: string | null, hour: string) => item(key, { title, start: at(0, `${hour}:00`), end: at(0, `${hour}:30`), location });
+    const PLACES = [
+      at0('p-clinic', 'Checkup', 'Clinic, Herzl 5', '15'),
+      at0('p-zoom', 'Call', 'https://zoom.us/j/123?pwd=x', '16'),
+      at0('p-both', 'Lunch', 'Cafe, Herzl 7 https://maps.app.goo.gl/x', '17'),
+      at0('p-dash', 'Errand', '-', '18'),
+    ];
+    answerFetch = (c) => answerFor(c, { items: { ...WEEK, [day(0)]: PLACES } });
+    const clock = fakeClock('2026-10-15T11:00:00Z');
+    const m = await mountHome('en', {}, clock);
+    const navigatorBefore = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const setNavigator = (value: Row) => Object.defineProperty(globalThis, 'navigator', { value, configurable: true });
+    const dialogs = () => byRole(m.container, 'dialog');
+    const top = () => dialogs()[dialogs().length - 1];
+    const choices = () => elements(top()).filter((e) => e.localName === 'button').map((e) => textOf(htmlOf(e)));
+    const opened = () => tg.calls.filter((c) => c.startsWith('openLink('));
+    const place = (text: string) => button(dialogs()[0], text);
+    const back = async () => {
+      React.act(() => tg.fire('backButtonClicked'));
+      await settle();
+    };
+    try {
+      setNavigator({ userAgent: 'Mozilla/5.0 (Linux; Android 17; Pixel 11)' });
+      m.click(button(m.container, 'Checkup'));
+      assert(place('Clinic, Herzl 5').getAttribute('aria-haspopup') === 'dialog' && place('Clinic, Herzl 5').getAttribute('type') === 'button', 'the place is a button that opens a dialog');
+      place('Clinic, Herzl 5').focus();
+      m.click(place('Clinic, Herzl 5'));
+      assert(dialogs().length === 2 && top().getAttribute('aria-label') === 'Open the place', `the map sheet: ${dialogs().length} ${top().getAttribute('aria-label')}`);
+      assert(textOf(htmlOf(top())).startsWith('Clinic, Herzl 5 Open in:'), textOf(htmlOf(top())));
+      assert(show(choices()) === show(['Waze', 'Google Maps', 'Copy address', 'Close']), `Android: ${show(choices())}`);
+      // Back: the map sheet, then the details.
+      await back();
+      assert(dialogs().length === 1 && dialogs()[0].getAttribute('aria-label') === 'Details', 'Back closed the map sheet alone');
+      assert(fakeDocument.activeElement === place('Clinic, Herzl 5'), 'focus is back on the place');
+      await back();
+      assert(dialogs().length === 0, 'then the details');
+      // A choice opens the app, in the tap, and leaves the details.
+      m.click(button(m.container, 'Checkup'));
+      for (const [name, url] of [['Waze', 'https://waze.com/ul?q=Clinic%2C%20Herzl%205'], ['Google Maps', 'https://www.google.com/maps/search/?api=1&query=Clinic%2C%20Herzl%205']]) {
+        tg.calls.length = 0;
+        m.click(place('Clinic, Herzl 5'));
+        m.click(button(top(), name));
+        assert(show(opened()) === show([`openLink(${url})`]), `${name}: ${show(tg.calls)}`);
+        assert(dialogs().length === 1, `${name}: the map sheet closed, the details stay`);
+      }
+      setNavigator({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X)' });
+      tg.calls.length = 0;
+      m.click(place('Clinic, Herzl 5'));
+      assert(show(choices()) === show(['Waze', 'Google Maps', 'Apple Maps', 'Copy address', 'Close']), `iPhone: ${show(choices())}`);
+      m.click(button(top(), 'Apple Maps'));
+      assert(show(opened()) === show(['openLink(https://maps.apple.com/?q=Clinic%2C%20Herzl%205)']), show(tg.calls));
+      // Copy address: Copied for a moment, the sheet stays; a refusal says what to do instead, and never Copied.
+      const written: string[] = [];
+      setNavigator({ userAgent: '', clipboard: { writeText: async (text: string) => void written.push(text) } });
+      m.click(place('Clinic, Herzl 5'));
+      await React.act(async () => {
+        m.click(button(top(), 'Copy address'));
+        for (let i = 0; i < 4; i++) await Promise.resolve();
+      });
+      assert(show(written) === show(['Clinic, Herzl 5']) && show(choices()) === show(['Waze', 'Google Maps', 'Copied', 'Close']), `copied: ${show(written)} ${show(choices())}`);
+      assert(byRole(top(), 'status').some((e) => e.textContent === 'Copied'), 'a screen reader hears Copied');
+      await back();
+      setNavigator({ userAgent: '' });
+      const warn = console.warn;
+      const warned: string[] = [];
+      console.warn = (...args: unknown[]) => void warned.push(args.map(String).join(' '));
+      try {
+        m.click(place('Clinic, Herzl 5'));
+        await React.act(async () => {
+          m.click(button(top(), 'Copy address'));
+          for (let i = 0; i < 4; i++) await Promise.resolve();
+        });
+      } finally {
+        console.warn = warn;
+      }
+      assert(choices().includes('Copy address') && !choices().includes('Copied') && textOf(htmlOf(top())).includes('Press and hold the address'), `no clipboard: ${textOf(htmlOf(top()))}`);
+      assert(warned.length === 1 && !warned[0].includes('Herzl'), `the log: ${show(warned)}`);
+      await back();
+      await back();
+      // A web link opens at once; one with other words is the first choice, the maps get the words.
+      tg.calls.length = 0;
+      m.click(button(m.container, 'Call'));
+      assert(place('https://zoom.us/j/123').getAttribute('aria-haspopup') === null, 'a link opens no dialog');
+      m.click(place('https://zoom.us/j/123'));
+      assert(show(opened()) === show(['openLink(https://zoom.us/j/123?pwd=x)']) && dialogs().length === 1, show(tg.calls));
+      await back();
+      tg.calls.length = 0;
+      m.click(button(m.container, 'Lunch'));
+      m.click(place('Cafe, Herzl 7'));
+      assert(show(choices()) === show(['Open the link', 'Waze', 'Google Maps', 'Copy address', 'Close']), `both: ${show(choices())}`);
+      m.click(button(top(), 'Waze'));
+      m.click(place('Cafe, Herzl 7'));
+      m.click(button(top(), 'Open the link'));
+      assert(show(opened()) === show(['openLink(https://waze.com/ul?q=Cafe%2C%20Herzl%207)', 'openLink(https://maps.app.goo.gl/x)']), show(tg.calls));
+      await back();
+      m.click(button(m.container, 'Errand'));
+      assert(!elements(dialogs()[0]).some((e) => e.localName === 'button' && e.textContent.trim() === '-') && textOf(htmlOf(dialogs()[0])).includes('Location -'), 'a dash is plain text');
+      await back();
+      // The details close with their day while the map sheet is open: it goes too, and the item opened again shows the details alone.
+      await openMonth(m);
+      await tap(m, dayButton(m, TODAY));
+      m.click(button(dayPanel(m), 'Checkup'));
+      m.click(place('Clinic, Herzl 5'));
+      assert(dialogs().length === 2, 'the map sheet over the Month\'s details');
+      await tap(m, dayButton(m, '2026-10-20'));
+      assert(dialogs().length === 0, `the day changed: ${dialogs().length} sheets`);
+      await tap(m, dayButton(m, TODAY));
+      m.click(button(dayPanel(m), 'Checkup'));
+      assert(dialogs().length === 1, 'the map sheet came back by itself');
+    } finally {
+      if (navigatorBefore) Object.defineProperty(globalThis, 'navigator', navigatorBefore);
+      m.unmount();
+      fakeWindow.Telegram = undefined;
+    }
+    for (const locale of ['he', 'ru'] as const) {
+      const words = messages[locale].calendarHome.place as Record<string, string>;
+      for (const [key, text] of Object.entries(words)) assert(typeof text === 'string' && text.trim() !== '' && (key === 'waze' || text !== (messages.en.calendarHome.place as Record<string, string>)[key]), `${locale} place.${key}: ${show(text)}`);
+    }
+  });
+
   /** The handle dragged `dy` px (negative: up), then what follows (the fold, the resize). */
   const dragHandle = async (m: Home, dy: number) => {
     const bar = handle(m);

@@ -271,16 +271,19 @@ let nativeEvents: NativeRow[] = [];
 
 const geocodedTimezones: Record<string, string> = { 'Tel Aviv': 'Asia/Jerusalem', 'New York': 'America/New_York' };
 
-type Sent = { at: number; chatId: number; text: string };
+type Sent = { at: number; chatId: number; text: string; buttons: unknown };
 let sent: Sent[] = [];
 /** When set, every Telegram send fails with it, as for a user who blocked the bot. */
 let sendError: Error | null = null;
+/** When set, Telegram refuses a message that carries buttons with it, and takes the others. */
+let buttonsError: Error | null = null;
 let sendAttempts = 0;
 const recorder = {
-  sendMessage: async (chatId: number, text: string) => {
+  sendMessage: async (chatId: number, text: string, options?: { replyMarkup?: { inline_keyboard?: unknown } }) => {
     sendAttempts++;
     if (sendError) throw sendError;
-    sent.push({ at: clock, chatId, text });
+    if (buttonsError && options?.replyMarkup) throw buttonsError;
+    sent.push({ at: clock, chatId, text, buttons: options?.replyMarkup?.inline_keyboard ?? null });
     clock += sendTakes;
   },
 };
@@ -486,6 +489,7 @@ function reset(row: Partial<UserRow> & { id: number }) {
   pauseLines = [];
   sent = [];
   sendError = null;
+  buttonsError = null;
   sendAttempts = 0;
   captured = [];
   capturedDetail = [];
@@ -1226,6 +1230,52 @@ async function main() {
     assert(sent.length === 2, `sent ${sent.length}: ${sentLines(IL).join(' | ')}`);
     assert(sent[0].text === '🤖 <b>Auto-Reminder: Tom &amp; Jerry &lt;live&gt;</b>\n📅 Noa &amp; Leo\n⏰ Starting at 10:00\n📍 Hall &lt;B&gt;', `start ${JSON.stringify(sent[0].text)}`);
     assert(sent[1].text.startsWith('🤖🚗 <b>Auto-Pickup Reminder: Noa &amp; Leo</b>'), `pickup ${JSON.stringify(sent[1].text)}`);
+  });
+
+  await check('an alert whose event has a place carries Waze and Google Maps buttons in the person\'s language, a pickup too; one with no place, a dash or a web link carries none', async () => {
+    const names: Record<string, string[]> = { en: ['Waze', 'Google Maps'], he: ['Waze', 'מפות Google'], ru: ['Waze', 'Google Карты'] };
+    for (const language of ['en', 'he', 'ru']) {
+      reset({ id: 181, language });
+      await fakeRedis.set(REDIS_KEYS.userTimezone(181), IL);
+      const event = (id: string, hour: string, location?: string) => ({ calendarId: kidsCal, id, summary: id, ...(location === undefined ? {} : { location }), start: at(`2026-10-13 ${hour}:00`, IL), end: at(`2026-10-13 ${hour}:30`, IL) });
+      googleEvents = [event('place', '10', 'Hall <B>, Herzl 5'), event('none', '12'), event('dash', '14', '-'), event('zoom', '16', 'https://zoom.us/j/1'), event('both', '18', 'Zoom https://zoom.us/j/1')];
+      await syncCache(handlers, at('2026-10-13 09:00', IL));
+      await runTicks(handlers, at('2026-10-13 09:00', IL), at('2026-10-13 19:00', IL));
+      const want = [[
+        { text: names[language][0], url: 'https://waze.com/ul?q=Hall%20%3CB%3E%2C%20Herzl%205' },
+        { text: names[language][1], url: 'https://www.google.com/maps/search/?api=1&query=Hall%20%3CB%3E%2C%20Herzl%205' },
+      ]];
+      const withPlace = sent.filter(s => s.text.includes('Herzl'));
+      assert(withPlace.length === 2 && withPlace.every(s => JSON.stringify(s.buttons) === JSON.stringify(want)), `${language}: ${JSON.stringify(withPlace.map(s => s.buttons))}`);
+      const others = sent.filter(s => !s.text.includes('Herzl'));
+      assert(others.length === 8 && others.every(s => s.buttons === null), `${language}, the others (${others.length}): ${JSON.stringify(others.map(s => s.buttons))}`);
+    }
+  });
+
+  await check('an alert Telegram refuses because of its buttons goes out without them, once, and is marked sent; the report holds neither the place nor Telegram\'s words, which quote the button\'s address', async () => {
+    for (const description of ["Bad Request: inline keyboard button URL 'https://waze.com/ul?q=Herzl%205' is invalid: Wrong HTTP URL", 'Bad Request: BUTTON_URL_INVALID']) {
+      reset({ id: 182, pickupRemindersEnabled: false });
+      await fakeRedis.set(REDIS_KEYS.userTimezone(182), IL);
+      googleEvents = [{ calendarId: kidsCal, id: 'k182', summary: 'Checkup', location: 'Herzl 5', start: at('2026-10-13 10:00', IL), end: at('2026-10-13 11:00', IL) }];
+      await syncCache(handlers, at('2026-10-13 09:00', IL));
+      buttonsError = Object.assign(new Error(`ETELEGRAM: 400 ${description}`), { code: 'ETELEGRAM', errorCode: 400, description });
+      const errors: string[] = [];
+      const realError = console.error;
+      const realWarn = console.warn;
+      console.error = (...args: unknown[]) => void errors.push(args.map(a => (a instanceof Error ? `${a.stack}` : String(a))).join(' '));
+      console.warn = console.error;
+      try {
+        await runTicks(handlers, at('2026-10-13 09:00', IL), at('2026-10-13 10:30', IL));
+      } finally {
+        console.error = realError;
+        console.warn = realWarn;
+        buttonsError = null;
+      }
+      assert(sent.length === 1 && sent[0].buttons === null && sent[0].text.includes('Herzl 5'), `${description}: sent ${sent.length}, ${JSON.stringify(sent[0]?.buttons)}`);
+      assert(captured.includes('alert-map-buttons'), `${description}: captured ${captured.join(', ')}`);
+      const kept = [...errors, ...capturedDetail, ...logLines].join('\n');
+      assert(!/Herzl|waze\.com/.test(kept), `${description}: a log or a report holds the place: ${kept.slice(0, 400)}`);
+    }
   });
 
   await check('a user who blocked the bot is marked unreachable, quietly, and the next sync leaves them out', async () => {

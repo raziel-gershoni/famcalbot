@@ -137,6 +137,14 @@ export const EDITOR_FORM_CSS = `
 .ch-scope-choice.is-danger {
   color: var(--ch-danger);
 }
+/* The place sheet: the address can be held to copy it, and Copy address is quieter than the apps. */
+.ch-place-title {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ch-place-copy {
+  background: transparent;
+}
 .ch-app[data-theme='dark'] .ch-pill {
   background: var(--ch-separator);
 }

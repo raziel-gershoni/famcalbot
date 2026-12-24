@@ -3,7 +3,9 @@
 // An item's details (spec §7.5): a view-only bottom sheet with the title and time range,
 // the calendar (masked for a partner's private calendar), the location, the description
 // as plain text, whose it is or who set it, and the reminder's state. Google items add
-// "Open in Google Calendar" (Telegram's openLink, through D4's openExternalLink).
+// "Open in Google Calendar" (Telegram's openLink, through D4's openExternalLink). The location is a
+// button (spec 2026-12-24-event-location-maps): a web link opens at once, a place opens the map sheet
+// (`actions.onPlace`; PlaceSheet is the container's).
 //
 // A FamCal reminder the viewer may act on (its owner or its creator, from the DTO's
 // flags) also shows its actions under the state line (reminder-actions spec §1): Done and
@@ -23,7 +25,7 @@
 // and the selection, so this sheet only renders. In a browser, the Close button, a tap on
 // the scrim and Escape do the same.
 
-import { Forward } from 'lucide-react';
+import { ExternalLink, Forward, MapPin } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { reminderStateAt, type AgendaRow } from '@/src/lib/calendar-view/agenda';
 import type { ItemKind } from '@/src/lib/calendar-view/editor-types';
@@ -38,6 +40,7 @@ import {
   formatWeekdayTime,
   instantDay,
 } from '@/src/lib/calendar-view/format';
+import { placeOf } from '@/src/lib/map-links';
 import { openExternalLink } from '@/src/lib/telegram-ui';
 import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { hebrewRepeatText, type HebrewRepeat } from './hebrew-repeat-words';
@@ -76,6 +79,8 @@ export interface SheetActions {
   onAction: (action: ReminderActionName) => void;
   /** The viewer's editing rights on the open item, once known. */
   editing?: SheetEditing;
+  /** A tap on the item's place: the container opens the map sheet on it. */
+  onPlace?: (location: string) => void;
   /** "Send a copy" (a FamCal event, inside Telegram): given only then. `busy` while the card is being prepared; `failed` shows the note. */
   sendCopy?: { busy: boolean; failed: boolean; onSend: () => void };
   /** The open item's Hebrew-date repeat (its interval and anchor), once its info is known: the repeat tag names it (hebrew-repeats spec §1, §4). */
@@ -213,6 +218,27 @@ function When({ item, tz }: { item: ItemDTO; tz: string }) {
   );
 }
 
+/** The location: a button that opens a web link, or the map sheet on a place; plain text when it is neither (a dash). */
+function Location({ location, onPlace }: { location: string; onPlace?: (location: string) => void }) {
+  const place = placeOf(location);
+  const link = place && place.text === null ? place.link : null;
+  if (link) {
+    return (
+      <button type="button" className="ch-place" onClick={() => openExternalLink(link)}>
+        <ExternalLink size={18} aria-hidden="true" />
+        <bdi>{location}</bdi>
+      </button>
+    );
+  }
+  if (!place || !onPlace) return <bdi>{location}</bdi>;
+  return (
+    <button type="button" className="ch-place" aria-haspopup="dialog" onClick={() => onPlace(location)}>
+      <MapPin size={18} aria-hidden="true" />
+      <bdi>{location}</bdi>
+    </button>
+  );
+}
+
 /** The reminder's state, as text beside its icon. */
 function useReminderState(item: ItemDTO, mark: AgendaRow['mark'], today: DayKey, tz: string): string | null {
   const t = useTranslations('calendarHome');
@@ -317,7 +343,7 @@ export function ItemSheet({ row, today, tz, onClose, actions }: ItemSheetProps) 
           <div className="ch-fact">
             <dt>{t('sheet.location')}</dt>
             <dd>
-              <bdi>{location}</bdi>
+              <Location location={location} onPlace={actions?.onPlace} />
             </dd>
           </div>
         ) : null}
