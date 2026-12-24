@@ -64,6 +64,15 @@ export function connectionNeverOpened(error: unknown): boolean {
   return isConnectFailure(reason) || isOpeningFailure(reason);
 }
 
+/**
+ * True when a failed send reached nobody: Telegram refused it, its connection never got ready, or it is no Bot API error
+ * at all (our own failure before the call). After a lost or unreadable answer it is false: the person may have the message.
+ */
+export function nothingArrived(error: unknown): boolean {
+  const info = telegramErrorInfo(error);
+  return info === null || info.kind === 'refused' || connectionNeverOpened(error);
+}
+
 /** The system's code for a connection that failed (ECONNRESET, ETIMEDOUT, ...), for a log line: never the message, which can hold an address. */
 export function connectionFailureCode(error: unknown): string {
   const code = (reasonUnder(error) as { code?: unknown } | null | undefined)?.code;

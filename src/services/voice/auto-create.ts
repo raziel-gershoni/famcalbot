@@ -27,8 +27,11 @@ import { isByZman, reminderCreateFields, zmanAnalytics } from '../native-reminde
 import { trackActivityAsync } from '../analytics-service';
 import { trackCreatedEvent } from './event-resolution';
 import { captureError } from '../../lib/error-capture';
+import { connectionNeverOpened, telegramErrorInfo } from '../../lib/telegram-errors';
 
 const UNDO_TTL_SECONDS = 30;
+/** Once undone, the token stays this long, so that a later tap hears "removed" too and not "expired, event kept". */
+const UNDONE_TTL_SECONDS = 24 * 60 * 60;
 
 /**
  * Read-through cached AdminSettings flag (voiceAutoCreateHighConf). Defaults
@@ -73,18 +76,15 @@ async function readUndoToken(token: string): Promise<UndoPayload | null> {
   return raw as UndoPayload;
 }
 
-/** Atomically consume the token (deletes the key). */
-async function deleteUndoToken(token: string): Promise<void> {
-  await redis.del(REDIS_KEYS.undoToken(token));
-}
-
 /**
  * Auto-create the event without a confirmation card. Returns the messaging
  * surface that the caller should send (text + inline keyboard) so the existing
  * platform adapters wire it up consistently.
  *
- * On failure, returns null and the caller should fall back to the standard
- * confirmation flow (a misparse-prone result feels less bad inside a card).
+ * Returns false when no event was left behind: the caller falls back to the standard
+ * confirmation flow (a misparse-prone result feels less bad inside a card). Once the
+ * event exists and stays, returns true and never throws: a card, or "send it again",
+ * would create a second one.
  */
 export async function autoCreateEvent(
   user: UserConfig,
@@ -122,13 +122,6 @@ export async function autoCreateEvent(
       .catch(err => captureError(err, 'voice-track-event', { user_id: user.id }, 'warning'));
   }
 
-  const token = await storeUndoToken({
-    userId: user.id,
-    provider: provider.name,
-    calendarId,
-    eventId: result.eventId,
-  });
-
   // Feed recent-events for follow-up references.
   await pushRecentEvent(user.id, {
     provider: provider.name,
@@ -140,39 +133,64 @@ export async function autoCreateEvent(
     action: 'create',
   });
 
-  const timezone = await resolveUserTimezone(user);
+  let token: string | null = null;
+  try {
+    token = await storeUndoToken({
+      userId: user.id,
+      provider: provider.name,
+      calendarId,
+      eventId: result.eventId,
+    });
+  } catch (error) {
+    // The message goes out without its Undo button
+    captureError(error, 'voice-auto-create-undo', { user_id: user.id }, 'warning');
+  }
+
   const reminder = event.kind === 'reminder';
-  let summary: string;
-  if (reminder) {
-    summary = await formatReminderCreated(event, user.language || 'en', timezone, user);
-  } else {
-    const dateTimeStr = formatEventDateTime(event, user.language || 'en', t.voice?.allDay || 'All day', timezone);
-    const locationStr = event.location ? `\n📍 ${escapeHtml(event.location)}` : '';
-    summary =
-      `${t.voice?.created || '✅ Event created!'}` +
-      `\n\n📅 <b>${escapeHtml(event.title)}</b>\n${dateTimeStr}${locationStr}`;
+  const plainSummary = `${t.voice?.created || '✅ Event created!'}\n\n📅 <b>${escapeHtml(event.title)}</b>`;
+  let summary = plainSummary;
+  try {
+    const timezone = await resolveUserTimezone(user);
+    if (reminder) {
+      summary = await formatReminderCreated(event, user.language || 'en', timezone, user);
+    } else {
+      const dateTimeStr = formatEventDateTime(event, user.language || 'en', t.voice?.allDay || 'All day', timezone);
+      const locationStr = event.location ? `\n📍 ${escapeHtml(event.location)}` : '';
+      summary = `${plainSummary}\n${dateTimeStr}${locationStr}`;
+    }
+  } catch (error) {
+    captureError(error, 'voice-auto-create-words', { user_id: user.id }, 'warning');
   }
   const undoLabel = t.voice?.undo || '↩️ Undo (30s)';
 
   try {
     await service.sendMessage(chatId, summary, {
       format: MessageFormat.HTML,
-      replyMarkup: {
-        inline_keyboard: [[{ text: undoLabel, callback_data: `voice_undo:${token}` }]],
-      },
+      ...(token && {
+        replyMarkup: {
+          inline_keyboard: [[{ text: undoLabel, callback_data: `voice_undo:${token}` }]],
+        },
+      }),
     });
   } catch (err) {
-    // The event already exists but the user has no undo button — clean up so
-    // we don't leave an invisible auto-created event behind. If the rollback
-    // delete also fails, log and surface failure: returning false makes the
-    // caller fall back to standard confirmation flow.
-    console.error('[AutoCreate] sendMessage failed after createEvent — rolling back:', err);
-    try {
-      await provider.deleteEvent(user, calendarId, result.eventId, { scope: 'single' });
-    } catch (delErr) {
-      console.error('[AutoCreate] rollback deleteEvent also failed:', delErr);
+    captureError(err, 'voice-auto-create-message', { user_id: user.id }, 'warning');
+    // Taken back only when the person cannot have seen the message, so no unseen event is left behind and the card asks.
+    // With no answer they may have seen it: the event stays and counts as shown.
+    if (telegramErrorInfo(err)?.kind === 'refused' || connectionNeverOpened(err)) {
+      try {
+        const removed = await provider.deleteEvent(user, calendarId, result.eventId, { scope: 'single' });
+        if (removed.success || removed.error === 'NOT_FOUND') return false;
+        throw new Error(`The event could not be taken back: ${removed.error ?? 'no code'}`);
+      } catch (delErr) {
+        captureError(delErr, 'voice-auto-create-rollback', { user_id: user.id }, 'warning');
+      }
+      // The event is still there, so no card (it would create a second one): the plain line, once
+      try {
+        await service.sendMessage(chatId, plainSummary, { format: MessageFormat.HTML });
+      } catch (plainError) {
+        captureError(plainError, 'voice-auto-create-plain', { user_id: user.id }, 'warning');
+      }
     }
-    return false;
   }
 
   if (reminder) {
@@ -189,16 +207,15 @@ export async function autoCreateEvent(
 
 /**
  * Process an undo button tap. Deletes the just-created event and removes it
- * from the recent-events list. Idempotent: missing/expired token is treated
- * as a no-op (returns false) so duplicate taps don't cascade.
+ * from the recent-events list. Idempotent: a missing or expired token is a no-op, and
+ * an event that is already gone counts as removed. The token outlives the undo, so a second
+ * tap, or the same one delivered again, gets the same answer.
  */
 export async function handleUndoCallback(
   user: UserConfig,
   token: string
 ): Promise<{ ok: boolean; reason?: 'expired' | 'failed' }> {
-  // Read first so a wrong-user click doesn't consume the token and lock out
-  // the legitimate owner. Only delete after we confirm ownership AND the
-  // delete succeeds.
+  // Read, not consumed: a wrong-user click must not lock out the legitimate owner.
   const payload = await readUndoToken(token);
   if (!payload) return { ok: false, reason: 'expired' };
 
@@ -210,9 +227,16 @@ export async function handleUndoCallback(
     scope: 'single',
     recurringEventId: payload.recurringEventId,
   });
-  if (!result.success) return { ok: false, reason: 'failed' };
+  // Gone already: an earlier tap removed it
+  if (!result.success && result.error !== 'NOT_FOUND') return { ok: false, reason: 'failed' };
 
-  await deleteUndoToken(token);
+  try {
+    await redis.set(REDIS_KEYS.undoToken(token), JSON.stringify(payload), { ex: UNDONE_TTL_SECONDS });
+  } catch (error) {
+    // The event is removed all the same: only a tap after the 30 seconds would hear "expired"
+    captureError(error, 'voice-undo-token', { user_id: user.id }, 'warning');
+  }
+
   const { removeRecentEvent } = await import('./recent-events-store');
   await removeRecentEvent(user.id, payload.eventId);
   return { ok: true };

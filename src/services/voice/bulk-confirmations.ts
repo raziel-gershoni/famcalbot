@@ -13,6 +13,7 @@
 import { redis } from '../../utils/redis';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { createCalendarFor, providerForCalendar } from '../calendar-provider';
+import type { CreateEventResult } from '../calendar-provider';
 import { recurrenceFields, recurrenceNotice, repeatInput, targetOf } from '../recurrence-fields';
 import { hebrewRepeatCard } from './hebrew-repeat-card';
 import { pushRecentEvent } from './recent-events-store';
@@ -24,6 +25,7 @@ import { getBotMessage, getBotMessages } from '../../lib/bot-messages';
 import { writeFailureReason } from './write-failure';
 import { trackCreatedEvent } from './event-resolution';
 import { captureError } from '../../lib/error-capture';
+import { nothingArrived } from '../../lib/telegram-errors';
 import { openUser, sealUser } from './pending-seal';
 import type { ParsedEvent, VoiceIntentResult } from '../event-parser';
 import type { UserConfig } from '../../types';
@@ -86,6 +88,9 @@ export async function removePendingBatch(pendingId: string): Promise<void> {
  *
  * A reminder by zman whose opinion is still to be chosen (zmanChoices) never goes in the list: "Confirm all" cannot
  * choose for the person. It is sent as its own card, with its opinion buttons, right after the list.
+ *
+ * Throws only while nothing was shown: under a working list or card, "could not process" would make the person send it
+ * all again. A later card that fails is named in one message at the end.
  */
 export async function showBulkConfirmation(
   chatId: number,
@@ -108,15 +113,36 @@ export async function showBulkConfirmation(
   const creates = all.filter((i) => !choosing.includes(i));
 
   let pendingId: string | null = null;
+  let cards = choosing;
   if (creates.length >= 2 || choosing.length === 0) {
     pendingId = await showBulkList(chatId, creates, user, transcription, t, service, timezone);
   } else {
     // What is left once the opinions to choose are out is one or none: not a batch any more, so a card of its own
-    for (const it of creates) await showEventConfirmation(chatId, undefined, it.event!, transcription, user, undefined, inputModality);
+    cards = [...creates, ...choosing];
   }
-  for (const it of choosing) {
-    console.log(`[zman-voice] user ${user.id}: a reminder with ${it.event!.zmanChoices!.length} opinions to choose from is sent as its own card, not in the bulk list`);
-    await showEventConfirmation(chatId, undefined, it.event!, transcription, user, undefined, inputModality);
+
+  let shown = pendingId !== null;
+  const notShown: string[] = [];
+  for (const it of cards) {
+    if (it.event!.zmanChoices?.length) {
+      console.log(`[zman-voice] user ${user.id}: a reminder with ${it.event!.zmanChoices.length} opinions to choose from is sent as its own card, not in the bulk list`);
+    }
+    try {
+      await showEventConfirmation(chatId, undefined, it.event!, transcription, user, undefined, inputModality);
+      shown = true;
+    } catch (error) {
+      if (!shown) throw error;
+      captureError(error, 'voice-bulk-card', { user_id: user.id }, 'warning');
+      // With the answer lost the card may be on the screen, so it is not called missing
+      if (nothingArrived(error)) notShown.push(`${escapeHtml(it.event!.title)} — ${t.voice.unknownError}`);
+    }
+  }
+  if (notShown.length > 0) {
+    try {
+      await service.sendMessage(chatId, notShown.join('\n'), { format: MessageFormat.HTML });
+    } catch (error) {
+      captureError(error, 'voice-bulk-card-note', { user_id: user.id }, 'warning');
+    }
   }
   return pendingId;
 }
@@ -286,19 +312,30 @@ export async function handleBulkConfirmAll(pendingId: string): Promise<{
         continue;
       }
       const ev = intent.event;
-      // Each to its own calendar's provider; an unplaced one to the default (spec §3)
-      const calId = await createCalendarFor(pending.user, ev);
-      const provider = providerForCalendar(calId);
-      const result = await provider.createEvent(pending.user, calId, {
-        title: ev.title,
-        startTime: ev.startTime,
-        endTime: ev.endTime,
-        location: ev.location,
-        description: ev.description,
-        allDay: ev.allDay,
-        ...repeatInput(await recurrenceFields(pending.user, provider.name, ev)),
-        ...reminderCreateFields(ev),
-      });
+      let calId: string;
+      let provider: ReturnType<typeof providerForCalendar>;
+      let result: CreateEventResult;
+      try {
+        // Each to its own calendar's provider; an unplaced one to the default (spec §3)
+        calId = await createCalendarFor(pending.user, ev);
+        provider = providerForCalendar(calId);
+        result = await provider.createEvent(pending.user, calId, {
+          title: ev.title,
+          startTime: ev.startTime,
+          endTime: ev.endTime,
+          location: ev.location,
+          description: ev.description,
+          allDay: ev.allDay,
+          ...repeatInput(await recurrenceFields(pending.user, provider.name, ev)),
+          ...reminderCreateFields(ev),
+        });
+      } catch (error) {
+        // This item's failure alone: the ones before it exist, and the ones after it are still to be made
+        captureError(error, 'voice-bulk-item', { user_id: pending.user.id, item: i + 1 });
+        failed++;
+        errors.push(`#${i + 1}: ${escapeHtml(ev.title)} — ${t.voice.unknownError}`);
+        continue;
+      }
       if (result.success && result.eventId) {
         success++;
         if (ev.kind === 'reminder') {

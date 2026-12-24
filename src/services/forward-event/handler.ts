@@ -134,7 +134,7 @@ export async function handleForwardedMessage(
     if (validBulk.length > 1) {
       const { showBulkConfirmation } = await import('../voice/bulk-confirmations');
       await showBulkConfirmation(chatId, validBulk, user, messageText, t, messagingService, timezone);
-      await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService);
+      await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService, user.id, true);
       return;
     }
 
@@ -142,7 +142,7 @@ export async function handleForwardedMessage(
       if (!intentResult.event) {
         // A reminder anchored to an event that couldn't be found asks for a time instead
         if (reminderFailures.length > 0) {
-          await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService);
+          await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService, user.id, false);
           return;
         }
         // No event found or low confidence
@@ -150,7 +150,7 @@ export async function handleForwardedMessage(
         return;
       }
       await showEventConfirmation(chatId, undefined, intentResult.event, messageText, user, adminFooter);
-      await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService);
+      await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService, user.id, true);
 
     } else if (intentResult.intent === 'edit') {
       await handleEditIntent(chatId, undefined, intentResult, messageText, user, t, adminFooter);

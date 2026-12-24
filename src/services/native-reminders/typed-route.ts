@@ -107,7 +107,7 @@ async function routeTypedIntents(ctx: TypedContext, results: VoiceIntentResult[]
     }
     // "an hour before the dentist" with no dentist found: ask for a time instead (sends
     // nothing when every reminder was placed). Asking is the answer, so no "not understood".
-    await sendAnchorQuestions(ctx.chatId, failures, ctx.user.language || 'en', ctx.service);
+    await sendAnchorQuestions(ctx.chatId, failures, ctx.user.language || 'en', ctx.service, ctx.user.id, creates.length > 0);
     return;
   }
 

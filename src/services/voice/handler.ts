@@ -322,7 +322,7 @@ export async function handleVoiceMessage(
     if (validBulk.length > 1) {
       const { showBulkConfirmation } = await import('./bulk-confirmations');
       await showBulkConfirmation(chatId, validBulk, user, transcription, t, messagingService, timezone);
-      await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService);
+      await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService, user.id, true);
       return;
     }
 
@@ -346,7 +346,7 @@ export async function handleVoiceMessage(
       if (!intentResult.event) {
         // A reminder anchored to an event that couldn't be found asks for a time instead
         if (reminderFailures.length > 0) {
-          await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService);
+          await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService, user.id, false);
           return;
         }
         // A reminder by zman the parser refused (a clock time with it, an anchor, an event): one line saying what to change
@@ -383,12 +383,12 @@ export async function handleVoiceMessage(
       ) {
         const handled = await autoCreateEvent(user, intentResult.event, t, messagingService, chatId);
         if (handled) {
-          await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService);
+          await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService, user.id, true);
           return;
         }
       }
       await showEventConfirmation(chatId, undefined, intentResult.event, transcription, user, adminFooter, 'voice');
-      await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService);
+      await sendAnchorQuestions(chatId, reminderFailures, user.language || 'en', messagingService, user.id, true);
 
     } else if (intentResult.intent === 'edit') {
       await handleEditIntent(chatId, undefined, intentResult, transcription, user, t, adminFooter, itemList);

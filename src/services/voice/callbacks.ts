@@ -17,7 +17,8 @@ import { trackCreatedEvent } from './event-resolution';
 import { writeFailureText } from './write-failure';
 import { resolveUserTimezone } from '../../lib/timezone';
 import { reminderCreateFields, zmanAnalytics } from '../native-reminders/resolve';
-import { calendarIdForLog } from '../../lib/log-safe';
+import { calendarIdForLog, callerForLog } from '../../lib/log-safe';
+import { MessagingPlatform } from '../messaging/types';
 import { logCardPress } from './press-log';
 import {
   chooseZmanOpinion,
@@ -52,7 +53,12 @@ export async function handleEventCallback(
 
   if (!pending) {
     const t = await getBotMessagesForTelegramUser(chatId);
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.expired });
+    // A late tap's answer is refused ("query is too old") on every delivery: the card says it all the same
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.expired });
+    } catch (error) {
+      captureError(error, 'voice-expired-progress', { user_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+    }
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
@@ -66,7 +72,11 @@ export async function handleEventCallback(
   const t = await getBotMessages(user.language || 'en');
 
   if (action === 'cancel') {
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.cancelled });
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.cancelled });
+    } catch (error) {
+      captureError(error, 'voice-cancel-progress', { user_id: user.id }, 'warning');
+    }
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
@@ -77,14 +87,22 @@ export async function handleEventCallback(
   }
 
   if (action === 'create') {
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.creating });
-
-    await bot.editMessageText({
-      chat_id: chatId,
-      message_id: messageId,
-      text: t.voice.creatingInCalendar,
-      parse_mode: 'HTML'
-    });
+    // The card is already taken, so a failure to show progress must not stop the create
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.creating });
+    } catch (error) {
+      captureError(error, 'voice-create-progress', { user_id: user.id }, 'warning');
+    }
+    try {
+      await bot.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: t.voice.creatingInCalendar,
+        parse_mode: 'HTML'
+      });
+    } catch (error) {
+      captureError(error, 'voice-create-progress', { user_id: user.id }, 'warning');
+    }
 
     // The calendar it goes to decides: a Google one needs the token, a FamCal one never does
     const calendarId = await createCalendarFor(user, event);
@@ -116,8 +134,8 @@ export async function handleEventCallback(
     );
 
     if (result.success) {
+      // The event exists: nothing below may throw, or Telegram delivers the tap again and the card says "expired"
       const reminder = event.kind === 'reminder';
-      const timezone = await resolveUserTimezone(user);
       if (result.eventId) {
         // "Change it" is kept per Telegram id: an account with no Telegram has none (it would share one key).
         if (user.telegramId != null) {
@@ -139,16 +157,6 @@ export async function handleEventCallback(
         });
       }
 
-      // PR 12: voice-in → voice-out. Mirror modality on the success outcome.
-      if (pending.inputModality === 'voice') {
-        const { speakOutcome, formatOutcomeLine, formatReminderOutcomeLine } = await import('./tts-outcome');
-        const { getMessagingService } = await import('../telegram/bot');
-        const line = reminder
-          ? await formatReminderOutcomeLine(event, user.language || 'en', timezone, user)
-          : formatOutcomeLine('created', event.title, user.language || 'en');
-        speakOutcome(chatId, line, user, getMessagingService()).catch(() => {});
-      }
-
       trackActivityAsync(user.id, 'voice_event_created', {
         calendar_id: calendarIdForLog(calendarId),
       });
@@ -165,25 +173,55 @@ export async function handleEventCallback(
         console.error('[Subscription] Failed to increment voice events:', err)
       );
 
-      const hebrew = await hebrewCardParts({ ...event, calendarId }, user, user.language || 'en', timezone);
-      const dateTimeStr = formatEventDateTime(event, user.language || 'en', t.voice.allDay, timezone)
-        + (hebrew.line ? `\n${hebrew.line}` : '')
-        + hebrew.notices.map(notice => `\n<i>${notice}</i>`).join('');
-      const linkButton = result.eventLink
-        ? `\n\n<a href="${result.eventLink}">${t.voice.openInCalendar}</a>`
-        : '';
+      // PR 12: voice-in → voice-out. Mirror modality on the success outcome.
+      if (pending.inputModality === 'voice') {
+        try {
+          const { speakOutcome, formatOutcomeLine, formatReminderOutcomeLine } = await import('./tts-outcome');
+          const { getMessagingService } = await import('../telegram/bot');
+          const line = reminder
+            ? await formatReminderOutcomeLine(event, user.language || 'en', await resolveUserTimezone(user), user)
+            : formatOutcomeLine('created', event.title, user.language || 'en');
+          speakOutcome(chatId, line, user, getMessagingService())
+            .catch(err => captureError(err, 'voice-create-spoken', { user_id: user.id }, 'warning'));
+        } catch (error) {
+          captureError(error, 'voice-create-spoken', { user_id: user.id }, 'warning');
+        }
+      }
 
-      await bot.editMessageText({
-        chat_id: chatId,
-        message_id: messageId,
-        text: reminder
-          ? await formatReminderCreated(event, user.language || 'en', timezone, user)
-          : `${t.voice.created}\n\n` +
-            `<b>${escapeHtml(event.title)}</b>\n` +
-            `${dateTimeStr}${linkButton}`,
-        parse_mode: 'HTML',
-        link_preview_options: { is_disabled: true }
-      });
+      try {
+        const timezone = await resolveUserTimezone(user);
+        const hebrew = await hebrewCardParts({ ...event, calendarId }, user, user.language || 'en', timezone);
+        const dateTimeStr = formatEventDateTime(event, user.language || 'en', t.voice.allDay, timezone)
+          + (hebrew.line ? `\n${hebrew.line}` : '')
+          + hebrew.notices.map(notice => `\n<i>${notice}</i>`).join('');
+        const linkButton = result.eventLink
+          ? `\n\n<a href="${result.eventLink}">${t.voice.openInCalendar}</a>`
+          : '';
+
+        await bot.editMessageText({
+          chat_id: chatId,
+          message_id: messageId,
+          text: reminder
+            ? await formatReminderCreated(event, user.language || 'en', timezone, user)
+            : `${t.voice.created}\n\n` +
+              `<b>${escapeHtml(event.title)}</b>\n` +
+              `${dateTimeStr}${linkButton}`,
+          parse_mode: 'HTML',
+          link_preview_options: { is_disabled: true }
+        });
+      } catch (error) {
+        captureError(error, 'voice-create-card', { user_id: user.id }, 'warning');
+        try {
+          await bot.editMessageText({
+            chat_id: chatId,
+            message_id: messageId,
+            text: `${t.voice.created}\n\n<b>${escapeHtml(event.title)}</b>`,
+            parse_mode: 'HTML'
+          });
+        } catch (plainError) {
+          captureError(plainError, 'voice-create-card-plain', { user_id: user.id }, 'warning');
+        }
+      }
     } else if (result.error === 'FORBIDDEN' || (result.error === 'PERMISSION_DENIED' && isFamcalId(calendarId))) {
       // No grant fixes this: the calendar is not theirs to add to (built-in), or Google refuses
       // it (a read-only calendar, an event they don't organize)
@@ -271,7 +309,11 @@ export async function handleEditCallback(
 
   if (!pending) {
     const t = await getBotMessagesForTelegramUser(chatId);
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.expired });
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.expired });
+    } catch (error) {
+      captureError(error, 'voice-expired-progress', { user_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+    }
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
@@ -289,7 +331,11 @@ export async function handleEditCallback(
 
   if (action === 'cancel') {
     logCardPress({ ...press, outcome: 'cancelled' });
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.cancelled || 'Cancelled' });
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.cancelled || 'Cancelled' });
+    } catch (error) {
+      captureError(error, 'voice-cancel-progress', { user_id: user.id }, 'warning');
+    }
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
@@ -300,14 +346,22 @@ export async function handleEditCallback(
   }
 
   if (action === 'confirm') {
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.updating || 'Updating...' });
-
-    await bot.editMessageText({
-      chat_id: chatId,
-      message_id: messageId,
-      text: t.voice?.updatingEvent || '⏳ Updating event...',
-      parse_mode: 'HTML'
-    });
+    // As in the create: the card is already taken, so a failure to show progress must not stop the edit
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.updating || 'Updating...' });
+    } catch (error) {
+      captureError(error, 'voice-edit-progress', { user_id: user.id }, 'warning');
+    }
+    try {
+      await bot.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: t.voice?.updatingEvent || '⏳ Updating event...',
+        parse_mode: 'HTML'
+      });
+    } catch (error) {
+      captureError(error, 'voice-edit-progress', { user_id: user.id }, 'warning');
+    }
 
     // A Google calendar needs the token; a FamCal one never does
     if (!isFamcalId(calendarId) && !user.googleRefreshToken) {
@@ -348,21 +402,7 @@ export async function handleEditCallback(
     logCardPress({ ...press, outcome: result.success ? 'ok' : { failed: result.error ?? 'unknown' } });
 
     if (result.success) {
-      const linkButton = result.eventLink
-        ? `\n\n<a href="${result.eventLink}">${t.voice?.openInCalendar || 'Open in Calendar'}</a>`
-        : '';
-
-      const editedMsg = t.voice?.edited || '✅ <b>Event updated!</b>';
-
-      await bot.editMessageText({
-        chat_id: chatId,
-        message_id: messageId,
-        text: `${editedMsg}\n\n` +
-          `📅 ${escapeHtml(updates.title || originalEvent.summary)}${linkButton}`,
-        parse_mode: 'HTML',
-        link_preview_options: { is_disabled: true }
-      });
-
+      // The event is changed: nothing below may throw (see the create)
       // Recent-events: refresh the sliding window with the edited event (PR 9).
       const { pushRecentEvent } = await import('./recent-events-store');
       await pushRecentEvent(user.id, {
@@ -375,6 +415,30 @@ export async function handleEditCallback(
         endsAt: (updates.endTime ?? new Date(originalEvent.end)).toISOString(),
         action: 'edit',
       });
+
+      const linkButton = result.eventLink
+        ? `\n\n<a href="${result.eventLink}">${t.voice?.openInCalendar || 'Open in Calendar'}</a>`
+        : '';
+
+      const editedMsg = t.voice?.edited || '✅ <b>Event updated!</b>';
+
+      try {
+        await bot.editMessageText({
+          chat_id: chatId,
+          message_id: messageId,
+          text: `${editedMsg}\n\n` +
+            `📅 ${escapeHtml(updates.title || originalEvent.summary)}${linkButton}`,
+          parse_mode: 'HTML',
+          link_preview_options: { is_disabled: true }
+        });
+      } catch (error) {
+        captureError(error, 'voice-edit-card', { user_id: user.id }, 'warning');
+        try {
+          await bot.editMessageText({ chat_id: chatId, message_id: messageId, text: editedMsg, parse_mode: 'HTML' });
+        } catch (plainError) {
+          captureError(plainError, 'voice-edit-card-plain', { user_id: user.id }, 'warning');
+        }
+      }
 
       // A reminder moved to another time was re-armed: its pings still on screen say
       // where it went, and lose their buttons (spec §7).
@@ -446,7 +510,11 @@ export async function handleDeleteCallback(
 
   if (!pending) {
     const t = await getBotMessagesForTelegramUser(chatId);
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.expired });
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice.expired });
+    } catch (error) {
+      captureError(error, 'voice-expired-progress', { user_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+    }
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
@@ -464,7 +532,11 @@ export async function handleDeleteCallback(
 
   if (action === 'cancel') {
     logCardPress({ ...press, outcome: 'cancelled' });
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.kept || 'Kept' });
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.kept || 'Kept' });
+    } catch (error) {
+      captureError(error, 'voice-cancel-progress', { user_id: user.id }, 'warning');
+    }
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
@@ -475,14 +547,22 @@ export async function handleDeleteCallback(
   }
 
   if (action === 'confirm') {
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.deleting || 'Deleting...' });
-
-    await bot.editMessageText({
-      chat_id: chatId,
-      message_id: messageId,
-      text: t.voice?.deletingEvent || '⏳ Deleting event...',
-      parse_mode: 'HTML'
-    });
+    // As in the create: the card is already taken, so a failure to show progress must not stop the delete
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.voice?.deleting || 'Deleting...' });
+    } catch (error) {
+      captureError(error, 'voice-delete-progress', { user_id: user.id }, 'warning');
+    }
+    try {
+      await bot.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: t.voice?.deletingEvent || '⏳ Deleting event...',
+        parse_mode: 'HTML'
+      });
+    } catch (error) {
+      captureError(error, 'voice-delete-progress', { user_id: user.id }, 'warning');
+    }
 
     // A Google calendar needs the token; a FamCal one never does
     if (!isFamcalId(calendarId) && !user.googleRefreshToken) {
@@ -519,15 +599,7 @@ export async function handleDeleteCallback(
     logCardPress({ ...press, outcome: result.success ? 'ok' : { failed: result.error ?? 'unknown' } });
 
     if (result.success) {
-      const deletedMsg = t.voice?.deleted || '✅ <b>Event deleted!</b>';
-      await bot.editMessageText({
-        chat_id: chatId,
-        message_id: messageId,
-        text: `${deletedMsg}\n\n` +
-          `📅 <s>${escapeHtml(event.summary)}</s>`,
-        parse_mode: 'HTML'
-      });
-
+      // The event is gone: nothing below may throw (see the create)
       // Recent-events: drop the deleted event from the sliding window so the
       // user doesn't see "the meeting" resolve to a tombstone (PR 9).
       const { removeRecentEvent, pushRecentEvent } = await import('./recent-events-store');
@@ -545,6 +617,24 @@ export async function handleDeleteCallback(
           endsAt: event.end,
           action: 'delete',
         });
+      }
+
+      const deletedMsg = t.voice?.deleted || '✅ <b>Event deleted!</b>';
+      try {
+        await bot.editMessageText({
+          chat_id: chatId,
+          message_id: messageId,
+          text: `${deletedMsg}\n\n` +
+            `📅 <s>${escapeHtml(event.summary)}</s>`,
+          parse_mode: 'HTML'
+        });
+      } catch (error) {
+        captureError(error, 'voice-delete-card', { user_id: user.id }, 'warning');
+        try {
+          await bot.editMessageText({ chat_id: chatId, message_id: messageId, text: deletedMsg, parse_mode: 'HTML' });
+        } catch (plainError) {
+          captureError(plainError, 'voice-delete-card-plain', { user_id: user.id }, 'warning');
+        }
       }
     } else if (result.error === 'FORBIDDEN' || (result.error === 'PERMISSION_DENIED' && isFamcalId(calendarId))) {
       // No grant fixes this: the item is not theirs to delete (built-in), or Google refuses it
@@ -608,7 +698,12 @@ export async function handleVoiceUndoCallback(
   callbackUserId: number
 ): Promise<void> {
   const bot = await getBot();
-  await bot.answerCallbackQuery({ callback_query_id: queryId, text: '⏳' });
+  // A late tap's answer is refused on every delivery: it must not stop the work
+  try {
+    await bot.answerCallbackQuery({ callback_query_id: queryId, text: '⏳' });
+  } catch (error) {
+    captureError(error, 'voice-undo-progress', { user_id: callerForLog(callbackUserId, MessagingPlatform.TELEGRAM) }, 'warning');
+  }
 
   const { getUserByTelegramId } = await import('../user-service');
   const user = await getUserByTelegramId(callbackUserId);
@@ -619,12 +714,17 @@ export async function handleVoiceUndoCallback(
   const result = await handleUndoCallback(user, token);
 
   if (result.ok) {
-    await bot.editMessageText({
-      chat_id: chatId,
-      message_id: messageId,
-      text: t.voice?.undone || '↩️ <b>Event removed.</b>',
-      parse_mode: 'HTML',
-    });
+    // Removed: a throw would only bring the tap again
+    try {
+      await bot.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: t.voice?.undone || '↩️ <b>Event removed.</b>',
+        parse_mode: 'HTML',
+      });
+    } catch (error) {
+      captureError(error, 'voice-undo-card', { user_id: user.id }, 'warning');
+    }
   } else if (result.reason === 'expired') {
     await bot.editMessageText({
       chat_id: chatId,
@@ -654,7 +754,11 @@ export async function handleBulkCallback(
   pendingId: string
 ): Promise<void> {
   const bot = getBot();
-  await bot.answerCallbackQuery({ callback_query_id: queryId, text: '⏳' });
+  try {
+    await bot.answerCallbackQuery({ callback_query_id: queryId, text: '⏳' });
+  } catch (error) {
+    captureError(error, 'voice-bulk-progress', { user_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+  }
 
   if (action === 'cancel') {
     const { handleBulkCancel } = await import('./bulk-confirmations');
@@ -670,28 +774,10 @@ export async function handleBulkCallback(
   }
 
   // confirm
+  const { handleBulkConfirmAll } = await import('./bulk-confirmations');
+  let result: Awaited<ReturnType<typeof handleBulkConfirmAll>>;
   try {
-    const { handleBulkConfirmAll } = await import('./bulk-confirmations');
-    const result = await handleBulkConfirmAll(pendingId);
-    const t = await getBotMessages(result.user.language || 'en');
-    let summary: string;
-    if (result.failureCount === 0) {
-      summary = (t.voice?.bulkAllCreated || '✅ Created {count} events.').replace('{count}', String(result.successCount));
-    } else if (result.successCount === 0) {
-      summary = (t.voice?.bulkAllFailed || '❌ Could not create the events. Please re-dictate.');
-    } else {
-      const partialMsg = t.voice?.bulkPartial || '⚠️ Created {ok} of {total}. Failures:\n{errors}';
-      summary = partialMsg
-        .replace('{ok}', String(result.successCount))
-        .replace('{total}', String(result.successCount + result.failureCount))
-        .replace('{errors}', result.failureMessages.map((e) => `• ${e}`).join('\n'));
-    }
-    await bot.editMessageText({
-      chat_id: chatId,
-      message_id: messageId,
-      text: summary,
-      parse_mode: 'HTML',
-    });
+    result = await handleBulkConfirmAll(pendingId);
   } catch (err) {
     const t = await getBotMessagesForTelegramUser(chatId);
     if (err instanceof Error && err.message === 'bulk_pending_expired') {
@@ -710,6 +796,37 @@ export async function handleBulkCallback(
       text: t.voice?.unknownError || '❌ Something went wrong.',
       parse_mode: 'HTML',
     });
+    return;
+  }
+
+  // The batch is done: its summary failing is not the batch failing
+  const t = await getBotMessages(result.user.language || 'en');
+  let summary: string;
+  if (result.failureCount === 0) {
+    summary = (t.voice?.bulkAllCreated || '✅ Created {count} events.').replace('{count}', String(result.successCount));
+  } else if (result.successCount === 0) {
+    summary = (t.voice?.bulkAllFailed || '❌ Could not create the events. Please re-dictate.');
+  } else {
+    const partialMsg = t.voice?.bulkPartial || '⚠️ Created {ok} of {total}. Failures:\n{errors}';
+    summary = partialMsg
+      .replace('{ok}', String(result.successCount))
+      .replace('{total}', String(result.successCount + result.failureCount))
+      .replace('{errors}', result.failureMessages.map((e) => `• ${e}`).join('\n'));
+  }
+  try {
+    await bot.editMessageText({
+      chat_id: chatId,
+      message_id: messageId,
+      text: summary,
+      parse_mode: 'HTML',
+    });
+  } catch (error) {
+    captureError(error, 'voice-bulk-summary', { user_id: result.user.id, step: 'edit' }, 'warning');
+    try {
+      await bot.sendMessage({ chat_id: chatId, text: summary, parse_mode: 'HTML' });
+    } catch (sendError) {
+      captureError(sendError, 'voice-bulk-summary', { user_id: result.user.id, step: 'message' }, 'warning');
+    }
   }
 }
 
@@ -729,7 +846,11 @@ export async function handleQuickFixCallback(
   const bot = getBot();
   const pending = await getPendingEvent(pendingId);
   if (!pending) {
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: '⏰' });
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: '⏰' });
+    } catch (error) {
+      captureError(error, 'voice-expired-progress', { user_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+    }
     const t = await getBotMessagesForTelegramUser(chatId);
     await bot.editMessageText({
       chat_id: chatId,
@@ -740,7 +861,11 @@ export async function handleQuickFixCallback(
     return;
   }
 
-  await bot.answerCallbackQuery({ callback_query_id: queryId });
+  try {
+    await bot.answerCallbackQuery({ callback_query_id: queryId });
+  } catch (error) {
+    captureError(error, 'voice-quick-fix-progress', { user_id: pending.user.id }, 'warning');
+  }
   const t = await getBotMessages(pending.user.language || 'en');
   const { setQuickCorrection } = await import('./quick-correction');
   await setQuickCorrection(chatId, { pendingId, field, messageId });
@@ -766,7 +891,11 @@ export async function handleBulkEditCallback(
   pendingId: string
 ): Promise<void> {
   const bot = getBot();
-  await bot.answerCallbackQuery({ callback_query_id: queryId, text: '✏️' });
+  try {
+    await bot.answerCallbackQuery({ callback_query_id: queryId, text: '✏️' });
+  } catch (error) {
+    captureError(error, 'voice-bulk-edit-progress', { user_id: callerForLog(chatId, MessagingPlatform.TELEGRAM) }, 'warning');
+  }
 
   const { popEventFromBatch } = await import('./bulk-confirmations');
   const { showEventConfirmation } = await import('./confirmations');
@@ -787,6 +916,11 @@ export async function handleBulkEditCallback(
   const t = await getBotMessages(popped.user.language || 'en');
   const splitTemplate = t.voice?.bulkSplitOff || `✏️ Editing #{n} only — the other events were not created. You can re-dictate them.`;
   const splitMsg = splitTemplate.replace('{n}', String(index + 1));
-  await bot.editMessageText({ text: splitMsg, chat_id: chatId, message_id: messageId, parse_mode: 'HTML' });
+  // The batch is already gone, so the card below is sent whatever this edit does
+  try {
+    await bot.editMessageText({ text: splitMsg, chat_id: chatId, message_id: messageId, parse_mode: 'HTML' });
+  } catch (error) {
+    captureError(error, 'voice-bulk-split', { user_id: popped.user.id }, 'warning');
+  }
   await showEventConfirmation(chatId, undefined, popped.event, popped.transcription, popped.user, undefined, 'voice');
 }

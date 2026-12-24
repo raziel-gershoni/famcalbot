@@ -676,15 +676,28 @@ export async function zmanParseQuestion(results: Array<Pick<VoiceIntentResult, '
   return reason ? getBotMessage(language, `nativeReminders.${ZMAN_PARSE_QUESTIONS[reason]}`) : null;
 }
 
-/** Ask about each reminder in a message that couldn't be placed (Telegram). */
+/**
+ * Ask about each reminder in a message that couldn't be placed (Telegram). `answered`: a card or a created event already
+ * reached the person. Then, and once a first question went out, a question that can't be sent is reported here and never
+ * thrown, so the caller doesn't call the whole message failed. With nothing shown yet the failure is the caller's.
+ */
 export async function sendAnchorQuestions(
   chatId: number | string,
   failures: ReminderFailure[],
   language: string,
-  service: IMessagingService
+  service: IMessagingService,
+  userId: number,
+  answered: boolean
 ): Promise<void> {
+  let shown = answered;
   for (const failure of failures) {
-    await service.sendMessage(chatId, await anchorQuestion(failure, language), { format: MessageFormat.HTML });
+    try {
+      await service.sendMessage(chatId, await anchorQuestion(failure, language), { format: MessageFormat.HTML });
+      shown = true;
+    } catch (error) {
+      if (!shown) throw error;
+      captureError(error, 'reminder-question', { user_id: userId, reason: failure.error }, 'warning');
+    }
   }
 }
 
@@ -772,6 +785,7 @@ export async function showEventConfirmation(
       ]
   };
 
+  let shownMessageId: number;
   if (messageId) {
     await bot.editMessageText({
       chat_id: chatId,
@@ -780,8 +794,7 @@ export async function showEventConfirmation(
       parse_mode: 'HTML',
       reply_markup: replyMarkup,
     });
-    // Store reverse mapping for reply-to-correct
-    await redis.set(REDIS_KEYS.pendingReply(chatId, messageId), pendingId, { ex: PENDING_TTL_SECONDS });
+    shownMessageId = messageId;
   } else {
     const sentMessage = await bot.sendMessage({
       chat_id: chatId,
@@ -789,8 +802,14 @@ export async function showEventConfirmation(
       parse_mode: 'HTML',
       reply_markup: replyMarkup,
     });
-    // Store reverse mapping for reply-to-correct
-    await redis.set(REDIS_KEYS.pendingReply(chatId, sentMessage.message_id), pendingId, { ex: PENDING_TTL_SECONDS });
+    shownMessageId = sentMessage.message_id;
+  }
+
+  // Store reverse mapping for reply-to-correct. The card is already shown: without the mapping only that is lost.
+  try {
+    await redis.set(REDIS_KEYS.pendingReply(chatId, shownMessageId), pendingId, { ex: PENDING_TTL_SECONDS });
+  } catch (error) {
+    captureError(error, 'pending-reply-mapping', { user_id: user.id }, 'warning');
   }
 }
 
