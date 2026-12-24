@@ -20,6 +20,7 @@ import { formatVoiceCaption } from '../../utils/ai-footer';
 import type { VoiceCondenserContext } from '../../prompts/voice-condenser';
 import type { ProducedVoice, ShowKind } from '../voice-show/types';
 import { liveGoogleChoices } from '../../lib/google-state';
+import { errorKindForLog } from '../../lib/log-safe';
 
 /**
  * Make the voice note for a summary: the show where the language has hosts, the
@@ -114,10 +115,32 @@ async function sendNoteThenCaption(
   }
 }
 
+/** What sendVoiceMessage does about a note that could not be made or sent. */
+/** The person's last WhatsApp message, for the typing indicator only: when Redis can't say, there is none and the note goes on. */
+async function lastWhatsAppMessage(chatId: number | string, userId: number): Promise<string | undefined> {
+  try {
+    const { redis } = await import('../../utils/redis');
+    const { REDIS_KEYS } = await import('../../config/redis-keys');
+    return await redis.get<string>(REDIS_KEYS.waLastMsg(String(chatId))) || undefined;
+  } catch (error) {
+    console.warn(`[Voice] user ${userId}: no typing indicator, their last message could not be read (${errorKindForLog(error)})`);
+    return undefined;
+  }
+}
+
+export interface VoiceMessageOptions {
+  /**
+   * For a person whose text summary is off (spec 2026-12-24-block-suspends-design.md §1), so that nothing points at a text
+   * that is not there: 'say-unavailable' says only that there is no voice message this time, and a function answers in the
+   * apology's place. Unset: the text is above, and the apology says so.
+   */
+  onFailure?: 'say-unavailable' | (() => Promise<void>);
+}
+
 /**
  * Generate and send voice version of summary
  * Shows animated progress that gets deleted when voice arrives (optional)
- * Non-blocking - errors logged but don't affect text summary delivery
+ * Non-blocking - a failure is logged, answered in the chat (options.onFailure) and told to the admin, never thrown
  * @param kind - 'tomorrow' for the tomorrow summary, 'weather' for /weather, else 'daily'
  */
 export async function sendVoiceMessage(
@@ -128,7 +151,8 @@ export async function sendVoiceMessage(
   showProgress: boolean = true,
   platform: MessagingPlatform = MessagingPlatform.TELEGRAM,
   waMessageId?: string,
-  kind: 'daily' | 'tomorrow' | 'weather' = 'daily'
+  kind: 'daily' | 'tomorrow' | 'weather' = 'daily',
+  { onFailure }: VoiceMessageOptions = {}
 ): Promise<void> {
   let voiceFilePath: string | null = null;
   const msgService = service || (platform === MessagingPlatform.WHATSAPP
@@ -136,13 +160,7 @@ export async function sendVoiceMessage(
     : getMessagingService());
   const userLanguage = user.language || 'en';
 
-  // Resolve WA message ID from Redis if not provided
-  let msgId = waMessageId;
-  if (!msgId && platform === MessagingPlatform.WHATSAPP) {
-    const { redis } = await import('../../utils/redis');
-    const { REDIS_KEYS } = await import('../../config/redis-keys');
-    msgId = await redis.get<string>(REDIS_KEYS.waLastMsg(String(chatId))) || undefined;
-  }
+  const msgId = waMessageId ?? (platform === MessagingPlatform.WHATSAPP ? await lastWhatsAppMessage(chatId, user.id) : undefined);
 
   // Start typing indicator if enabled
   let stopTyping: (() => void) | null = null;
@@ -176,14 +194,22 @@ export async function sendVoiceMessage(
     const { markUnreachableAfterSendFailure } = await import('../../lib/user-reachability');
     if (await markUnreachableAfterSendFailure(user, error)) return;
 
+    // On its own: the admin hears of the failed note also when what goes out in its place fails
     try {
-      const { getBotMessages } = await import('../../lib/bot-messages');
-      const t = await getBotMessages(userLanguage);
-      const errorText = t.errors?.voiceGenerationFailed || 'Voice message unavailable — your text summary is above.';
-      await msgService.sendMessage(chatId, errorText);
-      trackActivityAsync(user.id, 'user_error_shown', { error_type: 'voice_generation_failed' });
+      if (typeof onFailure === 'function') {
+        await onFailure();
+      } else {
+        const { getBotMessages } = await import('../../lib/bot-messages');
+        const t = await getBotMessages(userLanguage);
+        const errorText = onFailure === 'say-unavailable'
+          ? t.errors?.voiceUnavailable || 'Voice message unavailable this time.'
+          : t.errors?.voiceGenerationFailed || 'Voice message unavailable — your text summary is above.';
+        await msgService.sendMessage(chatId, errorText);
+        trackActivityAsync(user.id, 'user_error_shown', { error_type: 'voice_generation_failed' });
+      }
     } catch (sendErr) {
-      console.error('[Voice] Failed to send error message:', sendErr);
+      console.error(`[Voice] The answer to the failed voice note failed for user ${user.id}:`, sendErr);
+      captureError(sendErr, 'voice-failure-answer', { user_id: user.id }, 'warning');
     }
 
     const { notifyAdminWarning } = await import('../../utils/error-notifier');
@@ -240,13 +266,7 @@ export async function sendWeeklyVoiceMessage(
     : getMessagingService());
   const userLanguage = user.language || 'en';
 
-  // Resolve WA message ID from Redis if not provided
-  let msgId = waMessageId;
-  if (!msgId && platform === MessagingPlatform.WHATSAPP) {
-    const { redis } = await import('../../utils/redis');
-    const { REDIS_KEYS } = await import('../../config/redis-keys');
-    msgId = await redis.get<string>(REDIS_KEYS.waLastMsg(String(chatId))) || undefined;
-  }
+  const msgId = waMessageId ?? (platform === MessagingPlatform.WHATSAPP ? await lastWhatsAppMessage(chatId, user.id) : undefined);
 
   const stopTyping = startTypingInterval(chatId, msgService, platform === MessagingPlatform.WHATSAPP ? 'text' : 'audio', msgId);
 

@@ -10,6 +10,11 @@
 // line under the text. On demand, a Google outage (GOOGLE_FETCH_FAILED) gets Ruling
 // R13's text, in place of an open draft, and no admin page.
 //
+// A summary someone asked for always answers (spec 2026-12-24-block-suspends-design.md §1): with the text off and no
+// voice note coming, the text goes out; with a voice note coming, its date header ends an open draft. A note that then
+// fails (the real voice.ts, its producer faked) is replaced by the text for one who asked, and by the "no voice message
+// this time" line for a scheduled summary: no text is above.
+//
 // The real summary.ts, command pipeline and bot texts run. Faked: the user lookup, the
 // calendar lookup, readDigestDay (the rest of digest.ts is real), the timezone, open
 // reminders, the week lookahead, the AI, the voice note, quota, analytics, Redis, the
@@ -116,7 +121,16 @@ const GOOGLE_USER = fixtureUser({ id: 3, telegramId: 1003, language: 'he' });
 const FAMCAL_USER = fixtureUser({ id: 4, telegramId: 1004, language: 'ru', calendarSource: 'NATIVE', googleRefreshToken: '', calendarAssignments: undefined });
 const NEW_YORKER = fixtureUser({ id: 5, telegramId: 1005, location: 'Brooklyn' });
 const WHATSAPP_USER = fixtureUser({ id: 6, telegramId: null, language: 'ru', messagingPlatform: 'whatsapp', whatsappPhone: '972500000006' });
-const USERS = [GOOGLE_USER, FAMCAL_USER, NEW_YORKER, WHATSAPP_USER];
+/** Both switches off, on Telegram and on WhatsApp. */
+const DANA_OFF = fixtureUser({ id: 7, telegramId: 1007, name: 'Dana', textSummaryEnabled: false, voiceSummaryEnabled: false });
+const DANA_OFF_WA = fixtureUser({ id: 8, telegramId: null, name: 'Dana', messagingPlatform: 'whatsapp', whatsappPhone: '972500000008', textSummaryEnabled: false, voiceSummaryEnabled: false });
+/** The voice note alone. */
+const RAZIEL_VOICE = fixtureUser({ id: 9, telegramId: 1009, name: 'Raziel', textSummaryEnabled: false });
+/** The same in Hebrew, in Russian, and on WhatsApp. */
+const NOA_VOICE_HE = fixtureUser({ id: 10, telegramId: 1010, name: 'Noa', language: 'he', textSummaryEnabled: false });
+const DANA_VOICE_RU = fixtureUser({ id: 11, telegramId: 1011, name: 'Dana', language: 'ru', textSummaryEnabled: false });
+const NOA_VOICE_WA = fixtureUser({ id: 12, telegramId: null, name: 'Noa', messagingPlatform: 'whatsapp', whatsappPhone: '972500000012', textSummaryEnabled: false });
+const USERS = [GOOGLE_USER, FAMCAL_USER, NEW_YORKER, WHATSAPP_USER, DANA_OFF, DANA_OFF_WA, RAZIEL_VOICE, NOA_VOICE_HE, DANA_VOICE_RU, NOA_VOICE_WA];
 const TZ_OF: Record<number, string> = { 5: NY };
 
 const ev = (id: string, start: string, end: string, cal: CalendarAssignment = MINE): CalendarEvent => ({
@@ -148,6 +162,18 @@ type Sent = { via: string; method: string; chatId?: number | string; text: strin
 const sent: Sent[] = [];
 const voice: string[] = [];
 const admin: string[] = [];
+/** What was counted against a plan, as "<user id> <counter>". */
+const usage: string[] = [];
+/** The activity rows, as "<user id> <action>". */
+const activities: string[] = [];
+/** Set: the real sendVoiceMessage runs, and this is what goes wrong with its note. Unset: a fake that only takes the text. */
+let noteFails: 'making' | 'sending' | 'blocked' | null = null;
+/** Redis refuses every read. */
+let redisDown = false;
+/** The real voice runs; the summary does not wait for them. */
+const voiceRuns: Promise<void>[] = [];
+/** A chat message that fails to send. */
+let failMessage: (text: string) => boolean = () => false;
 const cleared: unknown[] = [];
 const logs: string[] = [];
 /** Sentry, as "<context> <level> <message>". */
@@ -159,6 +185,8 @@ let readOutcome: () => Promise<CalendarEvent[]>;
 let lookaheadOutcome: () => Promise<CalendarEvent[]>;
 let aiText: string;
 let scheduledUsers: UserConfig[] = [];
+/** The plan's voice summaries: in it, not in it (or none left this month), or a plan that could not be read. */
+let voicePlan: 'yes' | 'no' | 'unreadable' = 'yes';
 
 const failWith = (message: string) => async (): Promise<CalendarEvent[]> => {
   throw Object.assign(new Error(message), { day: '2026-10-17' });
@@ -166,13 +194,17 @@ const failWith = (message: string) => async (): Promise<CalendarEvent[]> => {
 
 function reset() {
   clock = MORNING;
-  for (const list of [digestCalls, lookedUp, reminderDays, lookaheadRefs, lookaheadSources, aiCalls, headers, sent, voice, admin, cleared, captured]) {
+  for (const list of [digestCalls, lookedUp, reminderDays, lookaheadRefs, lookaheadSources, aiCalls, headers, sent, voice, admin, usage, activities, voiceRuns, cleared, captured, logs]) {
     list.length = 0;
   }
   readOutcome = async () => READ.map(e => ({ ...e }));
   lookaheadOutcome = async () => [READ[4]];
   aiText = 'AI summary';
   scheduledUsers = [];
+  voicePlan = 'yes';
+  noteFails = null;
+  redisDown = false;
+  failMessage = () => false;
 }
 
 // ---- Fakes ----
@@ -180,6 +212,7 @@ function reset() {
 function service(via: 'telegram' | 'whatsapp') {
   return {
     sendMessage: async (chatId: number | string, text: string, options?: MessageOptions) => {
+      if (failMessage(text)) throw new Error('the message was refused (smoke)');
       sent.push({ via, method: 'sendMessage', chatId, text, format: options?.format });
       return 500 + sent.length;
     },
@@ -187,6 +220,9 @@ function service(via: 'telegram' | 'whatsapp') {
       sent.push({ via, method: 'updateMessage', chatId, text, format: options?.format });
     },
     sendTypingIndicator: async () => {},
+    sendVoice: async () => {
+      throw new Error(noteFails === 'blocked' ? '403: Forbidden: bot was blocked by the user' : 'the note was refused (smoke)');
+    },
   };
 }
 const telegram = service('telegram');
@@ -221,6 +257,7 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
     },
     getAllUsers: async () => scheduledUsers.map(u => ({ ...u })),
     getWhatsAppChatId: (u: UserConfig) => u.whatsappPhone ?? null,
+    whatsAppAddressKind: () => 'phone',
     // A tripwire: missing permissions keep the token now (a cleared one made stale Google choices)
     clearGoogleRefreshToken: async (telegramId: bigint) => {
       cleared.push(telegramId);
@@ -272,17 +309,34 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
     getMessagingService: (platform: MessagingPlatform) => (platform === MessagingPlatform.WHATSAPP ? whatsapp : telegram),
   },
   [`${SRC}/services/telegram/bot.ts`]: { getMessagingService: () => telegram },
-  [`${SRC}/services/telegram/voice.ts`]: {
-    sendVoiceMessage: async (_chatId: number | string, text: string) => {
-      voice.push(text);
+  [`${SRC}/services/telegram/voice.ts`]: real => ({
+    sendVoiceMessage: async (...args: [number | string, string]) => {
+      voice.push(args[1]);
+      if (!noteFails) return;
+      const run = (real.sendVoiceMessage as (...a: unknown[]) => Promise<void>)(...args);
+      voiceRuns.push(run);
+      await run;
     },
     sendWeeklyVoiceMessage: async () => {},
+  }),
+  [`${SRC}/services/voice-show/produce.ts`]: {
+    isShowLanguage: () => true,
+    produceShowVoice: async () => {
+      if (noteFails === 'making') throw new Error('TTS failed (smoke)');
+      return { filePath: '/tmp/seam.ogg', caption: '', durationSeconds: 30 };
+    },
   },
+  [`${SRC}/services/voice-generator.ts`]: { cleanupVoiceFile: async () => {} },
   [`${SRC}/services/telegram/commands.ts`]: { sendSetupNudgeIfNeeded: async () => false },
-  [`${SRC}/services/analytics-service.ts`]: { trackActivityAsync: () => {}, addBreadcrumb: () => {} },
+  [`${SRC}/services/analytics-service.ts`]: { trackActivityAsync: (id: number, action: string) => { activities.push(`${id} ${action}`); }, addBreadcrumb: () => {} },
   [`${SRC}/services/subscription-service.ts`]: {
-    checkFeatureAccess: async () => ({ allowed: true }),
-    incrementUsage: async () => {},
+    checkFeatureAccess: async (_id: number, feature: string) => {
+      if (feature === 'voice_summary' && voicePlan === 'unreadable') throw new Error('the plan could not be read (smoke)');
+      return { allowed: feature !== 'voice_summary' || voicePlan === 'yes' };
+    },
+    incrementUsage: async (id: number, counter: string) => {
+      usage.push(`${id} ${counter}`);
+    },
   },
   [`${SRC}/services/kid-name-detection.ts`]: { sendKidNameFollowUp: async () => {} },
   [`${SRC}/lib/error-capture.ts`]: {
@@ -294,8 +348,8 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
     },
     captureInfo: () => {},
   },
-  [`${SRC}/utils/prisma.ts`]: { prisma: {}, withRetry: (fn: () => unknown) => fn() },
-  [`${SRC}/utils/redis.ts`]: { redis: { set: async () => 'OK', get: async () => null, del: async () => 0, mget: async () => [] } },
+  [`${SRC}/utils/prisma.ts`]: { prisma: { user: { updateMany: async () => ({ count: 1 }) } }, withRetry: (fn: () => unknown) => fn() },
+  [`${SRC}/utils/redis.ts`]: { redis: { set: async () => 'OK', get: async (key: string) => { if (redisDown) throw new Error(`redis is down (smoke), command was: ["get","${key}"]`); return null; }, del: async () => 0, mget: async () => [] } },
   [`${SRC}/utils/error-notifier.ts`]: {
     notifyAdminError: async (context: string) => {
       admin.push(`error: ${context}`);
@@ -623,6 +677,188 @@ async function main() {
     assert(aiCalls[0].context.googleUnavailable === true, `the prompt context: ${show(aiCalls[0].context)}`);
     assertEqual(messages(), [['telegram', 'sendMessage', 1003, `AI summary\n\n<i>${text('he', 'googleOutageNote')}</i>`]], 'what the user got');
     assertEqual(admin, [], 'admin pages');
+  });
+
+  // ---- A summary someone asked for always answers (spec 2026-12-24-block-suspends-design.md §1) ----
+
+  const askedLines = () => logs.filter(l => l.includes('asked for a summary'));
+  const ASKED = (id: number) => `[Delivery] user ${id}: asked for a summary with the text off and no voice note to come; the text goes out`;
+
+  await check('asked, both switches off: the text goes out once, today and tomorrow, on Telegram and on WhatsApp, with no header and no voice note; one text use is counted and one line logged', async () => {
+    for (const [ask, id, via, chat] of [
+      [() => summary.sendDailySummaryToUser(1007), 7, 'telegram', 1007],
+      [() => summary.sendTomorrowSummaryToUser(1007), 7, 'telegram', 1007],
+      [() => summary.sendDailySummaryToUser('972500000008', MessagingPlatform.WHATSAPP), 8, 'whatsapp', '972500000008'],
+    ] as const) {
+      reset();
+      const answered = await ask();
+      assertEqual(messages(), [[via, 'sendMessage', chat, 'AI summary']], `${via}: messages`);
+      assertEqual([answered, voice, usage, askedLines()], [true, [], [`${id} textSummaries`], [ASKED(id)]], `${via}: answered, voice notes, usage, log`);
+    }
+  });
+
+  await check('asked, both switches off, a draft open: the text ends the draft and is not sent as a message too', async () => {
+    await summary.sendDailySummaryToUser(1007, MessagingPlatform.TELEGRAM, draft());
+    assertEqual(messages(), [['draft', 'finalize', null, 'AI summary']], 'messages');
+  });
+
+  await check('asked, voice alone and no voice summaries in the plan: the text, no header, no voice note', async () => {
+    voicePlan = 'no';
+    await summary.sendDailySummaryToUser(1009);
+    assertEqual(messages(), [['telegram', 'sendMessage', 1009, 'AI summary']], 'messages');
+    assertEqual([voice, usage, askedLines()], [[], ['9 textSummaries'], [ASKED(9)]], 'voice notes, usage, log');
+  });
+
+  await check('asked, voice alone and a plan that could not be read: the text, no error for the person or the admin, one warning to Sentry', async () => {
+    voicePlan = 'unreadable';
+    const answered = await summary.sendDailySummaryToUser(1009);
+    assertEqual(messages(), [['telegram', 'sendMessage', 1009, 'AI summary']], 'messages');
+    assertEqual([answered, voice, admin, captured], [true, [], [], ['summary-voice-access warning the plan could not be read (smoke)']], 'answered, voice notes, admin, Sentry');
+  });
+
+  await check('asked, voice alone and in the plan: the date header and the voice note, no text and no text use', async () => {
+    await summary.sendDailySummaryToUser(1009);
+    assertEqual(messages(), [['telegram', 'sendMessage', 1009, `Header ${headers[0]?.date}`]], 'messages');
+    assertEqual([voice, usage, askedLines()], [['AI summary'], [], []], 'voice notes, usage, log');
+  });
+
+  await check('asked, voice alone and in the plan, a draft open: the date header ends the draft, once, and is not sent as a message too', async () => {
+    await summary.sendDailySummaryToUser(1009, MessagingPlatform.TELEGRAM, draft());
+    assertEqual(messages(), [['draft', 'finalize', null, `Header ${headers[0]?.date}`]], 'messages');
+    assertEqual(voice, ['AI summary'], 'voice notes');
+  });
+
+  await check('asked, voice alone, a draft whose safety timer already sent the raw text: the date header replaces that message, and no other is sent (the real adapter)', async () => {
+    const { TelegramAdapter } = await import('../src/services/messaging/telegram-adapter');
+    const calls: string[] = [];
+    let nextId = 900;
+    const bot = {
+      sendMessage: async (m: { text: string }) => { calls.push(`send ${++nextId} ${m.text}`); return { message_id: nextId }; },
+      editMessageText: async (m: { message_id: number; text: string }) => { calls.push(`edit ${m.message_id} ${m.text}`); return true; },
+      deleteMessage: async (m: { message_id: number }) => { calls.push(`delete ${m.message_id}`); return true; },
+      sendMessageDraft: async () => true,
+    };
+    // The safety guard is the adapter's one timer this long; here it fires at once
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => realSetTimeout(fn, ms && ms > 20_000 && ms < 30_000 ? 0 : ms)) as typeof setTimeout;
+    try {
+      const handle = await new TelegramAdapter(bot as never).streamMessage(1009, { initialPlaceholder: 'Working' });
+      handle.pushDelta('AI summ');
+      for (let i = 0; i < 100 && calls.length < 3; i++) await new Promise(resolve => realSetTimeout(resolve, 5));
+      assertEqual(calls, ['send 901 Working', 'delete 901', 'send 902 AI summ'], 'before the answer');
+      await summary.sendDailySummaryToUser(1009, MessagingPlatform.TELEGRAM, handle);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    assertEqual(calls.slice(3), [`edit 902 Header ${headers[0]?.date}`], 'after it');
+    assertEqual(messages(), [], 'other messages');
+    assertEqual(voice, ['AI summary'], 'voice notes');
+  });
+
+  // ---- The voice note fails for a person whose text is off ----
+
+  const noteDone = async () => { await Promise.all(voiceRuns); };
+  const headerOf = () => `Header ${headers[0]?.date}`;
+  const errorRows = () => activities.filter(a => a.endsWith(' user_error_shown'));
+  const textRows = () => activities.filter(a => a.endsWith(' text_summary_generated'));
+  const VOICE_WARNING = ['warning: Voice Generation'];
+
+  for (const [name, ask, id, via, chat] of [
+    ['on Telegram', () => summary.sendDailySummaryToUser(1009), 9, 'telegram', 1009],
+    ['on Telegram, for tomorrow', () => summary.sendTomorrowSummaryToUser(1009), 9, 'telegram', 1009],
+    ['on WhatsApp', () => summary.sendDailySummaryToUser('972500000012', MessagingPlatform.WHATSAPP), 12, 'whatsapp', '972500000012'],
+  ] as const) {
+    for (const fails of ['making', 'sending'] as const) {
+      await check(`asked, voice alone, ${name}: ${fails} the note fails: the header, then the summary's text and no apology; one text use and activity row, no voice use, the admin warned`, async () => {
+        noteFails = fails;
+        await ask();
+        await noteDone();
+        assertEqual(messages(), [[via, 'sendMessage', chat, headerOf()], [via, 'sendMessage', chat, 'AI summary']], 'messages');
+        assertEqual([usage, textRows(), errorRows(), admin], [[`${id} textSummaries`], [`${id} text_summary_generated`], [], VOICE_WARNING], 'usage, text rows, error rows, admin');
+      });
+    }
+  }
+
+  await check('asked, voice alone, a draft open, the note fails: the header ended the draft, so the text is a plain message', async () => {
+    noteFails = 'making';
+    await summary.sendDailySummaryToUser(1009, MessagingPlatform.TELEGRAM, draft());
+    await noteDone();
+    assertEqual(messages(), [['draft', 'finalize', null, headerOf()], ['telegram', 'sendMessage', 1009, 'AI summary']], 'messages');
+  });
+
+  await check('asked, voice alone, the note refused by a chat that blocked the bot: nothing more is sent or counted, and no admin warning', async () => {
+    noteFails = 'blocked';
+    await summary.sendDailySummaryToUser(1009);
+    await noteDone();
+    assertEqual(messages(), [['telegram', 'sendMessage', 1009, headerOf()]], 'messages');
+    assertEqual([usage, textRows(), errorRows(), admin], [[], [], [], []], 'usage, text rows, error rows, admin');
+  });
+
+  await check("asked, voice alone, the note fails and so does the text in its place: that failure reaches Sentry, no apology, and the admin is still warned", async () => {
+    noteFails = 'making';
+    failMessage = sentText => sentText === 'AI summary';
+    await summary.sendDailySummaryToUser(1009);
+    await noteDone();
+    assertEqual(messages(), [['telegram', 'sendMessage', 1009, headerOf()]], 'messages');
+    assertEqual([captured, admin], [['telegram-delivery error the message was refused (smoke)'], VOICE_WARNING], 'Sentry, admin');
+    assertEqual([usage, textRows()], [[], []], 'a text that never went out is not counted: usage, text rows');
+  });
+
+  await check('asked on WhatsApp, voice alone, Redis down so the last message\'s id is unknown: the note is still tried, and when it fails the text goes out and the admin is warned', async () => {
+    noteFails = 'making';
+    redisDown = true;
+    await summary.sendDailySummaryToUser('972500000012', MessagingPlatform.WHATSAPP);
+    await noteDone();
+    assertEqual(messages(), [['whatsapp', 'sendMessage', '972500000012', headerOf()], ['whatsapp', 'sendMessage', '972500000012', 'AI summary']], 'messages');
+    assertEqual([admin, captured], [VOICE_WARNING, []], 'admin, Sentry');
+  });
+
+  await check('asked, a text that no chat took: no use counted, no activity row, and the summary is not answered as delivered; with the voice note after it, it is', async () => {
+    for (const [ask, voiceToo] of [
+      [() => summary.sendDailySummaryToUser(1007), false],
+      [() => summary.sendDailySummaryToUser('972500000008', MessagingPlatform.WHATSAPP), false],
+      [() => summary.sendDailySummaryToUser(1003), true],
+    ] as const) {
+      reset();
+      failMessage = sentText => sentText === 'AI summary';
+      const answered = await ask();
+      await noteDone();
+      assertEqual([messages(), usage, textRows(), answered], [[], [], [], voiceToo], 'messages, usage, text rows, answered');
+    }
+  });
+
+  await check('scheduled, voice alone, the note fails: the header, then "no voice message this time" in the person\'s language; no text, no use counted, the admin warned', async () => {
+    for (const [who, lang, chat] of [[RAZIEL_VOICE, 'en', 1009], [NOA_VOICE_HE, 'he', 1010], [DANA_VOICE_RU, 'ru', 1011]] as const) {
+      reset();
+      noteFails = 'making';
+      scheduledUsers = [who];
+      await summary.sendDailySummaryToAll();
+      await noteDone();
+      assertEqual(messages(), [['telegram', 'sendMessage', chat, headerOf()], ['telegram', 'sendMessage', chat, `${lang}:errors.voiceUnavailable`]], `${lang}: messages`);
+      assertEqual([usage, textRows(), errorRows(), admin], [[], [], [`${who.id} user_error_shown`], VOICE_WARNING], `${lang}: usage, text rows, error rows, admin`);
+    }
+    reset();
+    noteFails = 'making';
+    await summary.sendDailySummaryToUser('972500000012', MessagingPlatform.WHATSAPP, undefined, { scheduled: true });
+    await noteDone();
+    assertEqual(messages(), [['whatsapp', 'sendMessage', '972500000012', headerOf()], ['whatsapp', 'sendMessage', '972500000012', 'en:errors.voiceUnavailable']], 'an open WhatsApp window: messages');
+  });
+
+  await check('the text on, the note fails: the apology that points at the text above, asked and scheduled; one text use', async () => {
+    for (const run of [() => summary.sendDailySummaryToUser(1003), () => { scheduledUsers = [GOOGLE_USER]; return summary.sendDailySummaryToAll(); }]) {
+      reset();
+      noteFails = 'making';
+      await run();
+      await noteDone();
+      assertEqual(messages(), [['telegram', 'sendMessage', 1003, 'AI summary'], ['telegram', 'sendMessage', 1003, 'he:errors.voiceGenerationFailed']], 'messages');
+      assertEqual([usage, textRows(), errorRows(), admin], [['3 textSummaries'], ['3 text_summary_generated'], ['3 user_error_shown'], VOICE_WARNING], 'usage, text rows, error rows, admin');
+    }
+  });
+
+  await check('scheduled, both switches off: nothing is written or sent, and nothing is counted', async () => {
+    scheduledUsers = [DANA_OFF, DANA_OFF_WA];
+    const result = await summary.sendDailySummaryToAll();
+    assertEqual([result.processed, aiCalls.length, sent, voice, usage, askedLines()], [0, 0, [], [], [], []], 'processed, AI calls, sends, voice notes, usage, log');
   });
 
   await check('scheduled: the reader reads today with the scheduled 30 s deadline; the text and the voice note go out', async () => {

@@ -83,6 +83,8 @@ const WEATHER_ONLY = { location: 'Haifa', weatherEnabled: true, noCalendars: tru
 
 type Sent = { platform: 'telegram' | 'whatsapp'; to: string; text: string; options: Row };
 let users: UserConfig[] = [];
+/** The person's row when their chat is looked up, when it changed after the pass read its people. */
+let latest: UserConfig | null = null;
 let sent: Sent[] = [];
 let tried: Sent[] = [];
 let edits = 0;
@@ -113,7 +115,7 @@ const isReconnect = (m: Sent) => m.text.startsWith(EN.tokenExpired.title);
 const contexts = () => captured.map(c => `${c.context}:${c.severity}`);
 
 function reset(...who: UserConfig[]) {
-  users = who;
+  users = who; latest = null;
   sent = []; tried = []; edits = 0; captured = []; tracked = []; adminErrors = []; voices = []; unreachable = []; feedbackRows = []; logs = [];
   adminNotes = 0; windowOpen = false; gap = undefined;
   redisStore.clear(); redisTtl.clear(); accounts.clear();
@@ -178,7 +180,7 @@ const stubs: Record<string, Row> = {
   'services/week-lookahead.ts': { getWeekLookahead: weekEvents, getNextWeekLookahead: weekEvents, formatTomorrowLookahead: () => '' },
   'services/user-service.ts': {
     getAllUsers: async () => users,
-    getUserByIdentifier: async (id: unknown) => byChat(id),
+    getUserByIdentifier: async (id: unknown) => latest ?? byChat(id),
     getUserByTelegramId: async (id: unknown) => byChat(id),
     getWhatsAppChatId: (u: UserConfig) => u.whatsappPhone || u.whatsappBsuid || null,
     whatsAppAddressKind: () => 'phone',
@@ -373,6 +375,25 @@ async function main() {
     failVoiceCheck = true;
     const result = await morning();
     assert(result.processed === 0 && marks().length === 0 && show(contexts()) === show(['summary-batch-user:error']), show({ result, marks: marks(), c: contexts() }));
+  });
+
+  await check('24 a person who asked with the text off gets the text when the plan check fails: no voice, no error text, completed', async () => {
+    reset(dana({ voiceSummaryEnabled: true, textSummaryEnabled: false }));
+    failVoiceCheck = true;
+    await commands.handleSummaryCommand(DANA_TG, DANA_TG, TG);
+    assert(show(sent.map(m => m.text)) === show(['The day in short.']) && voices.length === 0, show({ sent: sent.map(m => m.text), voices }));
+    assert(adminErrors.length === 0 && !tracked.includes('user_error_shown') && tracked.includes('command_completed'), show({ adminErrors, tracked }));
+    reported('summary-voice-access', 51);
+    assert(captured.length === 1, show(contexts()));
+  });
+  await check('a scheduled summary to an open WhatsApp window, both switches turned off after the pass read its people: nothing goes out, while a tap on the same settings gets the text', async () => {
+    reset(raziel({ voiceSummaryEnabled: true }));
+    windowOpen = true;
+    latest = raziel({ textSummaryEnabled: false, voiceSummaryEnabled: false });
+    await morning();
+    assert(sent.length === 0 && voices.length === 0, `scheduled: ${show({ sent: sent.map(m => m.text), voices })}`);
+    await summary.sendDailySummaryToUser(RAZ_WA, 'whatsapp' as never);
+    assert(show(sent.map(m => [m.platform, m.text])) === show([['whatsapp', 'The day in short.']]) && voices.length === 0, `a tap: ${show({ sent: sent.map(m => m.text), voices })}`);
   });
 
   // ---- 25 ----

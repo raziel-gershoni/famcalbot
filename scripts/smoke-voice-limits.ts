@@ -4,6 +4,8 @@
 // counts toward it (incrementUsage 'voiceSummaries', once, only when the voice reached the user).
 // The daily voice keeps counting once. The real voice.ts runs; the show, the TTS, the messaging
 // services, the plan checks and analytics are faked. No network, no DB.
+// A daily note that fails with no text above it (onFailure): what the caller sends in its place, or the line that points at
+// no text; the failure of that send is reported, and the admin is warned all the same.
 //
 // Run: TZ=Asia/Jerusalem npx tsx scripts/smoke-voice-limits.ts
 
@@ -47,6 +49,7 @@ const producedFor: string[] = [];
 let caption = '';
 let messageFails = false;
 let voiceSendFails = false;
+let voiceBlocked = false;
 const messages: string[] = [];
 const warnings: string[] = [];
 const captureDetails: string[] = [];
@@ -61,6 +64,7 @@ const service = {
     return 1;
   },
   sendVoice: async (chatId: number | string, file: string) => {
+    if (voiceBlocked) throw new Error('403: Forbidden: bot was blocked by the user');
     if (voiceSendFails) throw new Error('voice refused');
     voicesSent.push(`${chatId} ${file}`);
     events.push('voice');
@@ -92,6 +96,7 @@ const stubs: Record<string, Record<string, unknown>> = {
   },
   [`${SRC}/services/voice-generator.ts`]: { cleanupVoiceFile: async (file: string) => { cleaned.push(file); } },
   [`${SRC}/utils/error-notifier.ts`]: { notifyAdminWarning: async (title: string) => { warnings.push(title); }, notifyAdminError: async () => undefined },
+  [`${SRC}/utils/prisma.ts`]: { prisma: { user: { updateMany: async () => ({ count: 1 }) } } },
   [`${SRC}/utils/redis.ts`]: { redis: { get: async () => null } },
 };
 const ModuleInternals = Module as unknown as {
@@ -126,6 +131,7 @@ function reset() {
   caption = '';
   messageFails = false;
   voiceSendFails = false;
+  voiceBlocked = false;
   for (const list of [captured, featureChecks, usage, produced, voicesSent, rows, cleaned, producedFor, messages, warnings, captureDetails, events, errorLines]) list.length = 0;
 }
 
@@ -248,6 +254,37 @@ async function main() {
       assert(voicesSent.length === 1 && messages.length === 0, `notes ${voicesSent.length} messages ${messages.length}`);
     });
   }
+
+  // ---- A note that fails with no text above it (spec 2026-12-24-block-suspends-design.md §1) ----
+
+  const failing = (onFailure?: 'say-unavailable' | (() => Promise<void>)) =>
+    sendVoiceMessage(7031, 'the day', user, undefined, false, MessagingPlatform.TELEGRAM, undefined, 'daily', onFailure ? { onFailure } : undefined);
+
+  await check('the caller\'s own answer goes in place of the apology, once, with no error row and no voice use; the admin is warned', async () => {
+    reset();
+    produceFails = true;
+    let instead = 0;
+    await quiet(() => failing(async () => { instead++; }));
+    assert(instead === 1 && messages.length === 0 && rows.length === 0 && usage.length === 0, `instead ${instead} messages ${messages.join()} rows ${rows.join()} usage ${usage.join()}`);
+    assert(warnings.join() === 'Voice Generation' && captured.length === 0, `warnings ${warnings.join()} captured ${captured.join()}`);
+  });
+
+  await check('the caller\'s own answer fails: one line with the user id, one report, no apology after it, and the admin is still warned', async () => {
+    reset();
+    produceFails = true;
+    await quiet(() => failing(async () => { throw new Error('the text failed'); }));
+    assert(captureDetails.join() === 'voice-failure-answer|31|warning', `captured ${captureDetails.join() || '(none)'}`);
+    assert(errorLines.filter(l => l.includes('the text failed') && l.includes('user 31')).length === 1, `error lines ${errorLines.join(' / ')}`);
+    assert(messages.length === 0 && warnings.join() === 'Voice Generation', `messages ${messages.join()} warnings ${warnings.join()}`);
+  });
+
+  await check('a note refused by a chat that blocked the bot: the caller\'s answer is not asked for, and nothing else is sent', async () => {
+    reset();
+    voiceBlocked = true;
+    let instead = 0;
+    await quiet(() => failing(async () => { instead++; }));
+    assert(instead === 0 && messages.length === 0 && warnings.length === 0, `instead ${instead} messages ${messages.join()} warnings ${warnings.join()}`);
+  });
 }
 
 main().then(() => {

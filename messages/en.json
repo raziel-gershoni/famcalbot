@@ -725,7 +725,8 @@
       "unblock": "Unblock",
       "reasonNone": "No reason given",
       "blockedOn": "Blocked {date}",
-      "unblocked": "Unblocked"
+      "unblocked": "Unblocked",
+      "stillBlocked": "Unblocked. Their account is still suspended, because something else they sign in with is blocked. To unblock everything at once, open their profile."
     },
     "apiKeys": {
       "section": "Other apps",
@@ -846,6 +847,7 @@
         "overdue": "Overdue: {count}",
         "allDone": "They are fully set up.",
         "noTelegram": "No Telegram, so there is nothing to send: setup reminders go out on Telegram only.",
+        "suspended": "They're suspended, so setup reminders aren't sent to them.",
         "send": "Send a setup reminder",
         "sendTitle": "Send a setup reminder to {name}?",
         "sendBody": "This sends a real message right now. Pick the reminder.",
@@ -910,11 +912,14 @@
         "unsuspended": "{name} is no longer suspended",
         "block": "Block",
         "blockTitle": "Block {name}?",
-        "blockBody": "Everything they sign in with is blocked: their Telegram id, WhatsApp number, Google account and email. They can't sign up again with any of it, even after their account is deleted, and they're signed out on the web.",
+        "blockBody": "Their account is suspended: the bot stops replying, nothing more is sent to them, and the app won't open. Everything they sign in with is blocked too: their Telegram id, WhatsApp number, Google account and email. They can't sign up again with any of it, even after their account is deleted, and they're signed out on the web.",
         "blockTelegram": "Telegram id",
         "blockWhatsapp": "WhatsApp number",
         "blockConfirm": "Block",
         "blockedDone": "Blocked",
+        "blockedOn": "Blocked {date}",
+        "unblock": "Unblock",
+        "unblocked": "{name} is no longer blocked",
         "delete": "Delete for good",
         "deleteTitle": "Delete {name} for good?",
         "deleteBody": "This deletes the account and everything about it: plan, usage, activity, feedback and overrides. It can't be undone. Their Google access is revoked too: anyone else who connected the same Google account will need to connect it again.",
@@ -947,7 +952,8 @@
       "compRevoke": "They don't have free Pro to stop.",
       "selfBan": "You can't block your own Telegram or WhatsApp.",
       "noIdentifier": "This account has nothing to block: no Telegram id, WhatsApp number, Google account or email.",
-      "selfModerate": "You can't suspend or delete your own account."
+      "selfModerate": "You can't suspend or delete your own account.",
+      "unsuspendBlocked": "They're blocked, so their account stays suspended. Unblock them instead."
     },
     "common": {
       "showMore": "Show more"
@@ -1544,6 +1550,7 @@
       "generatingSummary": "Sorry, there was an error generating the summary.",
       "aiBusy": "The AI service is currently busy. Please try again in a few minutes.",
       "voiceGenerationFailed": "Voice message unavailable — your text summary is above.",
+      "voiceUnavailable": "Voice message unavailable this time.",
       "googleUnreachable": "Couldn't reach Google Calendar. Please try again in a minute.",
       "googleOutageNote": "⚠️ Couldn't reach Google Calendar, so your Google events aren't in this summary. You can ask for a new one in a few minutes.",
       "weekAheadNote": "⚠️ Couldn't load your week ahead, so it's not included in this summary."

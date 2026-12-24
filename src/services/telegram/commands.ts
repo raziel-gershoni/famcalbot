@@ -541,7 +541,7 @@ export async function handleLookaheadCommand(
     },
     onSuccess: async ({ text: formattedLookahead, googleGap }) => {
       const deliveryPlatform = platform === MessagingPlatform.TELEGRAM ? 'telegram' : 'whatsapp';
-      const refused = await routeTextMessage(chatId, formattedLookahead, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
+      const { refused } = await routeTextMessage(chatId, formattedLookahead, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
       // The week kept FamCal's events without Google's: say why, as a failed read would
       if (googleGap) {
         try {
@@ -658,7 +658,7 @@ export async function handleNextWeekCommand(
     },
     onSuccess: async ({ text: formattedSummary, googleGap }) => {
       const deliveryPlatform = platform === MessagingPlatform.TELEGRAM ? 'telegram' : 'whatsapp';
-      const refused = await routeTextMessage(chatId, formattedSummary, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
+      const { refused } = await routeTextMessage(chatId, formattedSummary, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
       // Next week kept FamCal's events without Google's: say why, as a failed read would
       if (googleGap) {
         try {

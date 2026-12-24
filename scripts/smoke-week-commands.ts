@@ -167,7 +167,7 @@ const stubs: Record<string, Record<string, unknown>> = {
   [`${SRC}/services/telegram/summary.ts`]: {
     sendDailySummaryToUser: async () => undefined,
     sendTomorrowSummaryToUser: async () => undefined,
-    routeTextMessage: async (_chatId: unknown, text: string) => { deliveries.push(text); },
+    routeTextMessage: async (_chatId: unknown, text: string) => { deliveries.push(text); return { refused: false, delivered: true }; },
   },
   // google-read-errors.ts is deliberately NOT stubbed: the real shared answers run.
   [`${SRC}/services/analytics-service.ts`]: {
