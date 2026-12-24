@@ -235,12 +235,24 @@ async function pingOccurrence(
 ): Promise<SendOutcome> {
   const claim = await claimOccurrence(series.id, candidate.occ.instanceStartsAt, recipient.id, candidate.due, now);
   if (!claim) return 'lost'; // another pass sent it, or it was just marked done
-  if (await changedSinceRead(series)) {
-    // An edit landed between the read and the claim: give the claim back, and the next
-    // tick reads the series as it is now.
-    console.log(`[NativeReminders] Series ${series.id} changed during the pass; pinging on the next tick`);
-    await undoClaim(claim);
-    return 'raced';
+  try {
+    if (await changedSinceRead(series)) {
+      // An edit landed between the read and the claim: give the claim back, and the next
+      // tick reads the series as it is now.
+      console.log(`[NativeReminders] Series ${series.id} changed during the pass; pinging on the next tick`);
+      await undoClaim(claim);
+      return 'raced';
+    }
+  } catch (error) {
+    // No send was tried, so the claim goes back as if it had never happened (it is no attempt), and the next tick pings.
+    const extra = { user_id: recipient.id, series_id: series.id, state_id: claim.stateId };
+    captureError(error, 'native-reminders-before-send', extra, 'warning');
+    try {
+      await undoClaim(claim);
+    } catch (undoError) {
+      captureError(undoError, 'native-reminders-release', extra);
+    }
+    return 'retry';
   }
 
   // Each marks their own Done: the partner who already has is named on the ping.
@@ -337,7 +349,14 @@ async function pushPing(
   if (result.sent === 0) {
     if (result.retriable && claim.pingAttempts < MAX_PING_ATTEMPTS) {
       console.warn(`[NativeReminders] Push ping to user ${recipient.id} for series ${series.id}, state ${claim.stateId} reached no device (attempt ${claim.pingAttempts}), retrying`);
-      await releaseClaim(claim);
+      try {
+        await releaseClaim(claim);
+      } catch (releaseError) {
+        // The claim stays, so this ping may never go out: both failures are reported
+        const extra = { user_id: recipient.id, series_id: series.id, state_id: claim.stateId, attempts: claim.pingAttempts };
+        captureError(new Error('Push ping reached no device'), 'native-reminders-send', extra);
+        captureError(releaseError, 'native-reminders-release', extra);
+      }
       return 'retry';
     }
     console.error(`[NativeReminders] Push ping to user ${recipient.id} for series ${series.id}, state ${claim.stateId} reached none of ${result.total} devices (attempt ${claim.pingAttempts}); not retried`);
@@ -397,7 +416,14 @@ async function handleSendFailure(error: unknown, claim: Claim, recipient: PassUs
   if (await markUnreachableAfterSendFailure(recipient, error)) return 'failed';
   if (isPassingFailure(error) && claim.pingAttempts < MAX_PING_ATTEMPTS) {
     console.warn(`[NativeReminders] Ping to user ${recipient.id} for series ${seriesId}, state ${claim.stateId} failed (attempt ${claim.pingAttempts}), retrying: ${describeDeliveryError(error)}`);
-    await releaseClaim(claim);
+    try {
+      await releaseClaim(claim);
+    } catch (releaseError) {
+      // The claim stays, so this ping may never go out: the send's own failure is reported too
+      const extra = { user_id: recipient.id, series_id: seriesId, state_id: claim.stateId, attempts: claim.pingAttempts };
+      captureError(error, 'native-reminders-send', extra);
+      captureError(releaseError, 'native-reminders-release', extra);
+    }
     return 'retry';
   }
   console.error(`[NativeReminders] Ping to user ${recipient.id} for series ${seriesId}, state ${claim.stateId} failed for good (attempt ${claim.pingAttempts}): ${describeDeliveryError(error)}`);

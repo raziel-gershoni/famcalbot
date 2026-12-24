@@ -528,9 +528,14 @@ export async function handleSetupReminders(): Promise<CronResult> {
       replyMarkup: { inline_keyboard: [[{ text: buttonText, web_app: { url } }]] },
     });
 
-    // Mark this attempt as sent in Redis
-    await redis.set(REDIS_KEYS.setupReminder(user.id, type, attempt), '1', { ex: ttlSeconds });
     results.push({ type, userId: user.id, name: user.name, attempt, success: true });
+
+    // Mark this attempt as sent in Redis. It went out whatever the mark does, so a failure here is not the nudge's.
+    try {
+      await redis.set(REDIS_KEYS.setupReminder(user.id, type, attempt), '1', { ex: ttlSeconds });
+    } catch (error) {
+      captureError(error, 'cron-setup-reminders-mark', { user_id: user.id, track: type, attempt }, 'warning');
+    }
   }
 
   const userSelect = {

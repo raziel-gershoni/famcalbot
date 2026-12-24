@@ -12,6 +12,7 @@ import { PLAN_CONFIGS, PlanId } from '../config/plans';
 import { trackActivity } from './analytics-service';
 import { buildUrl } from '../config/urls';
 import { captureError } from '../lib/error-capture';
+import { markUnreachableAfterSendFailure } from '../lib/user-reachability';
 import { getEarlyAdoptionMode } from './reminder-cache';
 import { invalidateFeatureAccessCache } from './subscription-service';
 import { REDIS_KEYS, SUBSCRIPTION_REMINDER_TYPES, subscriptionReminderDay } from '../config/redis-keys';
@@ -217,11 +218,13 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
       ? (t.reminders?.expiringSoon?.button || '\uD83D\uDCAB Renew Subscription')
       : (t.reminders?.lastDay?.button || '\uD83D\uDCAB Renew for \u2B50{price}').replace('{price}', String(planConfig.priceStars));
 
-    try {
-      // Send to Telegram if available
-      if (telegramId) {
-        const chatId = String(telegramId);
-        await service.sendMessage(chatId, message, {
+    // Each channel on its own: the reminder is marked and recorded once either took it, so one that keeps refusing
+    // doesn't send the other's copy again on every daily run.
+    let delivered = false;
+    // Send to Telegram if available
+    if (telegramId) {
+      try {
+        await service.sendMessage(String(telegramId), message, {
           format: MessageFormat.HTML,
           replyMarkup: {
             inline_keyboard: [[
@@ -229,31 +232,41 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
             ]],
           },
         });
+        delivered = true;
+      } catch (error) {
+        captureError(error, 'subscription-reminder-send', {
+          user_id: sub.userId,
+          type: reminderType,
+        });
       }
+    }
 
-      // Send to WhatsApp if available — template notification only (no free-form).
-      if (waChatId && onWhatsApp) {
+    // Send to WhatsApp if available — template notification only (no free-form).
+    if (waChatId && onWhatsApp) {
+      try {
         const { getWhatsAppService } = await import('./messaging/factory');
         const { buildWhatsAppTemplate } = await import('./messaging/whatsapp-template');
         const template = buildWhatsAppTemplate(sub.user.language || 'en');
         const waService = getWhatsAppService();
-        await noteWhatsAppSent(sub.userId, await waService.sendMessage(waChatId, '', { whatsappTemplate: template }));
+        const messageId = await waService.sendMessage(waChatId, '', { whatsappTemplate: template });
+        delivered = true;
+        await noteWhatsAppSent(sub.userId, messageId);
+      } catch (error) {
+        captureError(error, 'subscription-reminder-whatsapp', { user_id: sub.userId, type: reminderType }, delivered ? 'warning' : 'error');
+        // Flags only a person whom WhatsApp alone reaches
+        await markUnreachableAfterSendFailure({ id: sub.userId, telegramId }, error);
       }
-
-      await markReminderSent(sub.userId, telegramId || String(sub.userId), sub.currentPeriodEnd!, reminderType);
-      await trackActivity(sub.userId, 'subscription_reminder_sent', {
-        type: reminderType,
-        plan: sub.plan,
-        days_left: userDaysLeft,
-      });
-
-      console.log(`[Subscription Reminders] Sent ${reminderType} reminder to user ${sub.userId}`);
-    } catch (error) {
-      captureError(error, 'subscription-reminder-send', {
-        user_id: sub.userId,
-        type: reminderType,
-      });
     }
+    if (!delivered) continue;
+
+    await markReminderSent(sub.userId, telegramId || String(sub.userId), sub.currentPeriodEnd!, reminderType);
+    await trackActivity(sub.userId, 'subscription_reminder_sent', {
+      type: reminderType,
+      plan: sub.plan,
+      days_left: userDaysLeft,
+    });
+
+    console.log(`[Subscription Reminders] Sent ${reminderType} reminder to user ${sub.userId}`);
   }
 }
 

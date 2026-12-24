@@ -425,16 +425,22 @@ async function outage(run: UserRun, reason: 'token' | 'scopes', cause: string): 
   if (user.googleSyncNotifiedAt) return;
   await assertConnected(run);
   try {
-    if (await sendReconnect(user, reason)) {
-      // The run's snapshot too: another outage call in this run (a queued turn-off, then the copies that are on) sends nothing more.
-      user.googleSyncNotifiedAt = run.now;
-      await assertConnected(run);
-      await prisma.user.update({ where: { id: user.id }, data: { googleSyncNotifiedAt: run.now } });
-      console.log(`[google-sync] user ${user.id}: reconnect message sent (${reason})`);
-    }
+    if (!(await sendReconnect(user, reason))) return;
   } catch (error) {
     console.error(`[google-sync] user ${user.id}: reconnect message failed`, error);
     captureError(error, 'google-sync-reconnect-message', { user_id: user.id, reason }, 'warning');
+    return;
+  }
+  console.log(`[google-sync] user ${user.id}: reconnect message sent (${reason})`);
+  // The run's snapshot too: another outage call in this run (a queued turn-off, then the copies that are on) sends nothing more.
+  user.googleSyncNotifiedAt = run.now;
+  try {
+    await assertConnected(run);
+    await prisma.user.update({ where: { id: user.id }, data: { googleSyncNotifiedAt: run.now } });
+  } catch (error) {
+    // A disconnect landed as the message went out: the run stops, with nothing to stamp (stopUser)
+    if (error instanceof Disconnected) throw error;
+    captureError(error, 'google-sync-reconnect-stamp', { user_id: user.id, reason }, 'warning');
   }
 }
 

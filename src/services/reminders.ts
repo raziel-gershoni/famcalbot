@@ -18,6 +18,7 @@ import { resolveUserTimezone } from '../lib/timezone';
 import { isPaused } from './zmanim/pause';
 import { getBotMessages } from '../lib/bot-messages';
 import { captureError } from '../lib/error-capture';
+import { nothingArrived } from '../lib/telegram-errors';
 import { markUnreachableAfterSendFailure } from '../lib/user-reachability';
 import { isAllDayEvent } from '../utils/event-formatter';
 import { localDate, nextDate } from '../utils/day-events';
@@ -665,9 +666,25 @@ export async function processUserReminders(user: UserConfig, windowMinutes: numb
         // pass for a user who was told already must read none.
         if (!alreadyNotified && !(await isPaused(user, new Date(), 'reminders downgrade notice'))) {
           const { sendReminderDowngradeNotification } = await import('./telegram');
-          await sendReminderDowngradeNotification(user.telegramId, user.language || 'en');
-          await redis.set(redisKey, '1', { ex: 30 * 24 * 60 * 60 }); // 30-day TTL
-          console.log(`[Reminders] Sent downgrade notification to user ${user.id}`);
+          // Marked before the send (30 days): a mark that can't be written after it would send the notice every 5 minutes
+          if ((await redis.set(redisKey, '1', { nx: true, ex: 30 * 24 * 60 * 60 })) === 'OK') {
+            try {
+              await sendReminderDowngradeNotification(user.telegramId, user.language || 'en');
+            } catch (sendError) {
+              // The mark goes back, so the next run tries again, only when nothing can have arrived: Telegram refused it,
+              // the connection never got ready, or it failed before the send (no Bot API error). With the answer lost the
+              // person may have it, and a mark given back would send it every 5 minutes.
+              if (nothingArrived(sendError)) {
+                try {
+                  await redis.del(redisKey);
+                } catch (error) {
+                  captureError(error, 'reminders-downgrade-unmark', { user_id: user.id }, 'warning');
+                }
+              }
+              throw sendError;
+            }
+            console.log(`[Reminders] Sent downgrade notification to user ${user.id}`);
+          }
         }
       } catch (error) {
         console.error(`[Reminders] Failed to send downgrade notification for user ${user.id}:`, error);
