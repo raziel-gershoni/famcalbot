@@ -507,6 +507,15 @@ async function main() {
     assert(scrub.scrubGoogleCalendarIds(`${failed} (then ${move})`) === 'request to https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events failed, reason: socket hang up (then https://www.googleapis.com/calendar/v3/calendars/[scrubbed]/events/ev1/move?destination=[scrubbed]&sendUpdates=none)', `text ${scrub.scrubGoogleCalendarIds(`${failed} (then ${move})`)}`);
   });
 
+  await check('#18b a Redis error keeps the name of the command it refused, never its key or value: in an event\'s message, its error value and a breadcrumb', () => {
+    const refused = 'ERR max daily request limit exceeded, command was: [["get","wa:onboard:+15550123456"]]';
+    const kept = 'ERR max daily request limit exceeded, command was: [["get"[scrubbed]';
+    const event = scrub.scrubServerEvent({ message: refused, logentry: { message: refused }, exception: { values: [{ type: 'UpstashError', value: refused }] } });
+    assert(event.message === kept && event.logentry.message === kept && event.exception.values[0].value === kept, `event ${show(event)}`);
+    const crumb = scrub.scrubServerBreadcrumb({ category: 'console', message: `[x] failed ${refused}`, data: { arguments: [refused] } });
+    assert(crumb.message === `[x] failed ${kept}` && !show(crumb).includes('15550123456'), `breadcrumb ${show(crumb)}`);
+  });
+
   await check('#19 WhatsApp ids: a wamid (it holds the recipient\'s number) scrubbed from messages, error values, breadcrumbs, span data and descriptions; wa_id and recipient_id (and a message\'s numeric `from`) scrubbed from a webhook body of any depth, object or string, also cut off; the business\'s phone_number_id, a Telegram `from` object and the rest kept', () => {
     const wamid = `wamid.${Buffer.concat([Buffer.from([0x1c, 0x18, 11]), Buffer.from('15550123456'), Buffer.from([0x15, 0x02, 0x00, 0x12])]).toString('base64')}`;
     const NUMBER = '15550123456';

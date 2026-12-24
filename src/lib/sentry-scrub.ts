@@ -139,10 +139,18 @@ export function scrubWhatsAppIds(text: string): string {
     .replace(WHATSAPP_NUMBER_MEMBER, `$1$2${SCRUBBED}$2`)
     .replace(WHATSAPP_FROM_MEMBER, `$1$2${SCRUBBED}$2`);
 }
+/**
+ * Upstash's errors quote the command they refused, key and value ("…, command was: [["get","wa:onboard:<number>"]]"), and
+ * a key can hold a phone number or a Telegram id. The rest of the line goes, but for the command's name.
+ */
+const REDIS_COMMAND = /(\bcommand was: (?:\[*"[a-z]+")?).*/gi;
+export function scrubRedisCommands(text: string): string {
+  return text.replace(REDIS_COMMAND, `$1${SCRUBBED}`);
+}
 /** The ids and tokens out of a string. gc_ first: a w_ pattern could match inside a gc_ id that holds "-w_" and leave the rest. */
 function scrubConnectIds(text: string): string {
   return scrubWhatsAppIds(
-    text
+    scrubRedisCommands(text)
       .replace(GOOGLE_CONNECT_ID, `gc_${SCRUBBED}`)
       .replace(COPY_TOKEN, `$1${SCRUBBED}`)
       .replace(INVITE_START, `$1${SCRUBBED}`)
@@ -185,7 +193,7 @@ const SECRET_HEADER_ATTRIBUTE = /^http\.request\.header\.(x_telegram_init_data|c
 
 /** initData, the secret query values, a place's and the account's (user_id), a bot token, a push service's path, a Google calendar id, the height map's tile and a Wikidata town scrubbed from a URL, a path or a description. */
 function scrubSecrets(text: string): string {
-  return scrubWhatsAppIds(text
+  return scrubWhatsAppIds(scrubRedisCommands(text)
     .replace(INIT_DATA_PARAM, `initData=${SCRUBBED}`)
     .replace(SECRET_PARAM, `$1$2=${SCRUBBED}`)
     .replace(PLACE_PARAM, `$1$2=${SCRUBBED}`)

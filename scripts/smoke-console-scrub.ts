@@ -109,6 +109,17 @@ check('a WhatsApp message id (a wamid: base64 of a protobuf whose first field is
   assert(line.includes('[x] status msg=wamid.[scrubbed] delivered') && line.includes('user=7 msg=#a1b2c3d4'), `the lines lost their meaning:\n${line}`);
 });
 
+check('a Redis error prints the command it refused by its name only, never its key or value (a key can hold a phone number or a Telegram id)', () => {
+  const { target, lines } = capturedConsole();
+  // Upstash's own wording: "<error>, command was: <the request's body>"
+  const error = new Error('ERR max daily request limit exceeded, command was: [["get","blocked:wa:+15550123456"],["set","wa:onboard:+15550123456","{\\"step\\":1}"]]');
+  target.warn('[Moderation] Reading the blocklist cache failed; asking the database', error);
+  target.error('[y] failed', { cause: new Error('WRONGTYPE, command was: ["hget","blocked:tg:987654321","x"]') });
+  const line = lines.join('\n');
+  assert(!/15550123456|987654321|step/.test(line), `a key or a value is in the log:\n${line}`);
+  assert(line.includes('ERR max daily request limit exceeded, command was: [["get"[scrubbed]') && line.includes('command was: ["hget"[scrubbed]') && line.includes('asking the database'), `the lines lost their meaning:\n${line}`);
+});
+
 check('an object with Meta\'s wa_id, recipient_id or a numeric from, printed the way util.inspect prints it, loses the number; a business id is kept', () => {
   const { target, lines } = capturedConsole();
   target.log('[w] body', { contacts: [{ wa_id: '15550123456' }], statuses: [{ recipient_id: '15550123456', id: 'x' }], messages: [{ from: '15550123456' }], metadata: { phone_number_id: '104000000000000' } });
