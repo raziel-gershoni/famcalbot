@@ -33,6 +33,13 @@
 // live Accept button (#17, the page mounted in real React on the small fake DOM, in the app's
 // design: an information notice and no Accept button, not an error notice).
 //
+// A suspended inviter (block-suspends spec §2.5): their invite answers INVITE_REVOKED to an acceptor (also when they are
+// blocked and not suspended: blocked before the release; by any way they have, so a website account by its email or its
+// Google account too), pairs nobody, shares nothing and is not used up (the accept's
+// transaction rolls back, which the fake does for the checks that ask for it, #19 to #24), so it works after the
+// suspension is lifted; the invite page's lookup answers null; the accept notice is not sent; two people already paired
+// still hear ALREADY_PAIRED_TOGETHER.
+//
 // The check named [guard] already passes before the fix and must keep passing. The
 // others fail until the fix lands. Numbers follow the design's smoke list.
 //
@@ -96,6 +103,8 @@ const userWrites: { method: string; where: Row; data: Row; hit: number[] }[] = [
 const currentTx = new AsyncLocalStorage<number>();
 const txEnds = new Map<number, Promise<void>>();
 let txSeq = 0;
+/** Whether a transaction that throws puts every table back as it was (a single transaction, nothing else running). */
+let rollbackOnThrow = false;
 /** User row id -> the open transaction that wrote it. */
 const userRowLocks = new Map<number, number>();
 
@@ -262,8 +271,15 @@ const fakePrisma: Row = new Proxy({} as Row, {
         const tx = ++txSeq;
         let end = () => {};
         txEnds.set(tx, new Promise<void>(r => { end = r; }));
+        const before = rollbackOnThrow ? structuredClone(DB) : null;
         try {
           return await currentTx.run(tx, () => arg(fakePrisma));
+        } catch (err) {
+          if (before) {
+            for (const k of Object.keys(DB)) delete DB[k];
+            Object.assign(DB, before);
+          }
+          throw err;
         } finally {
           for (const [id, holder] of userRowLocks) if (holder === tx) userRowLocks.delete(id);
           txEnds.delete(tx);
@@ -1108,6 +1124,164 @@ async function main() {
     } finally {
       g.fetch = blocked;
       delete g.window;
+    }
+    assert(problems.length === 0, problems.join('; '));
+  });
+
+  // ---- A suspended inviter (block-suspends spec §2.5) ----
+
+  /** Dana (user 1) answers to `how`; Telegram's and WhatsApp's identifiers are on her row. */
+  const DANA_PHONE = '+972500000001';
+  const suspend = (id: number) => { userRow(id).suspendedAt = new Date(Date.now() - DAY); };
+  /** Dana's account made on the website: no chat, and one way to sign in. */
+  const websiteOnly = (way: Row) => {
+    userRow(1).telegramId = null;
+    DB.signInIdentity = [{ id: 'way-1', userId: 1, ...way }];
+  };
+  const lift = () => { DB.blockedIdentifier = []; redisStore.clear(); };
+  const blockRow = (o: Row) => { (DB.blockedIdentifier ??= []).push({ id: `block-${++seq}`, telegramId: null, whatsappPhone: null, googleSub: null, email: null, ...o }); };
+  /** Nothing was shared, paired or used up: what a refused accept leaves. */
+  const untouched = (): string[] => {
+    const problems: string[] = [];
+    const invite = DB.pairingInvite.find(i => i.id === 'inv-1') as Row;
+    if (DB.pairing.length) problems.push(`pairings ${show(DB.pairing)}`);
+    if (userRow(1).pairingId || userRow(2).pairingId) problems.push(`pairingIds ${userRow(1).pairingId}/${userRow(2).pairingId}`);
+    if (DB.nativeCalendar.some(c => c.privacy !== 'PRIVATE')) problems.push(`shared ${show(DB.nativeCalendar.map(c => c.privacy))}`);
+    if (invite.acceptedAt || invite.acceptedByUserId) problems.push(`the invite is used up: ${show(invite)}`);
+    return problems;
+  };
+  const worked = (): string[] => {
+    const problems: string[] = [];
+    if (DB.pairing.length !== 1 || DB.pairing[0].status !== 'ACTIVE') problems.push(`pairings ${show(DB.pairing)}`);
+    if (DB.nativeCalendar.some(c => c.privacy !== 'SHARED_EDITOR')) problems.push(`not shared ${show(DB.nativeCalendar.map(c => c.privacy))}`);
+    return problems;
+  };
+
+  for (const c of [
+    { how: 'suspended', setup: () => suspend(1), lift: () => { userRow(1).suspendedAt = null; } },
+    { how: 'blocked by Telegram id, not suspended', setup: () => blockRow({ telegramId: BigInt(5550001) }), lift },
+    { how: 'blocked by WhatsApp number, not suspended', setup: () => { userRow(1).whatsappPhone = DANA_PHONE; blockRow({ whatsappPhone: DANA_PHONE }); }, lift },
+    { how: 'with a website account alone, blocked by email, not suspended', setup: () => { websiteOnly({ kind: 'email', subject: 'dana@example.com', address: 'dana@example.com' }); blockRow({ email: 'dana@example.com' }); }, lift },
+    { how: 'with a website account alone, blocked by Google account, not suspended', setup: () => { websiteOnly({ kind: 'google', subject: 'g-dana', address: 'dana@gmail.com' }); blockRow({ googleSub: 'g-dana' }); }, lift },
+  ]) {
+    await check(`#19 an inviter ${c.how}: accepting their invite answers INVITE_REVOKED and pairs nobody, shares no calendar and leaves the invite unused; after they are back it works`, async () => {
+      const { acceptInvite } = await load('src/services/pairing-service.ts');
+      seed();
+      rollbackOnThrow = true;
+      try {
+        c.setup();
+        const got = outcome((await Promise.allSettled([acceptInvite(TOKEN_1, 2)]))[0]);
+        const problems = untouched();
+        if (got !== 'INVITE_REVOKED') problems.unshift(`answered ${got}`);
+        c.lift();
+        const after = outcome((await Promise.allSettled([acceptInvite(TOKEN_1, 2)]))[0]);
+        if (after !== 'ok') problems.push(`after they are back: ${after}`);
+        else problems.push(...worked());
+        assert(problems.length === 0, problems.join('; '));
+      } finally {
+        rollbackOnThrow = false;
+      }
+    });
+  }
+
+  await check('#20 two people already paired still get ALREADY_PAIRED_TOGETHER from a suspended inviter\'s invite (the order of the checks), and a third party the old code', async () => {
+    const { acceptInvite } = await load('src/services/pairing-service.ts');
+    pairedSeed();
+    suspend(1);
+    rollbackOnThrow = true;
+    try {
+      const together = outcome((await Promise.allSettled([acceptInvite(TOKEN_1, 2)]))[0]);
+      const elsewhere = outcome((await Promise.allSettled([acceptInvite(TOKEN_1, 5)]))[0]);
+      assert(together === 'ALREADY_PAIRED_TOGETHER' && elsewhere === 'INVITER_ALREADY_PAIRED', `together ${together}, third party ${elsewhere}`);
+    } finally {
+      rollbackOnThrow = false;
+    }
+  });
+
+  await check('#21 the invite page\'s lookup answers null for a suspended inviter, and for one who is blocked and not suspended, and answers again when they are back', async () => {
+    const { getInviteByToken } = await load('src/services/pairing-service.ts');
+    seed();
+    const problems: string[] = [];
+    const look = async () => ((await getInviteByToken(TOKEN_1)) as Row | null)?.inviter?.name ?? null;
+    if ((await look()) !== 'Dana') problems.push('the control: an open invite was not found');
+    suspend(1);
+    if ((await look()) !== null) problems.push('a suspended inviter\'s invite was found');
+    userRow(1).suspendedAt = null;
+    blockRow({ telegramId: BigInt(5550001) });
+    if ((await look()) !== null) problems.push('a blocked inviter\'s invite was found');
+    lift();
+    if ((await look()) !== 'Dana') problems.push('the invite was not found after they were back');
+    websiteOnly({ kind: 'email', subject: 'dana@example.com', address: 'dana@example.com' });
+    if ((await look()) !== 'Dana') problems.push('the control: a website account\'s invite was not found');
+    blockRow({ email: 'dana@example.com' });
+    if ((await look()) !== null) problems.push('the invite of a website account blocked by its email was found');
+    assert(problems.length === 0, problems.join('; '));
+  });
+
+  await check('#21b an inviter whose account is gone: the lookup answers null and the accept UNKNOWN_ERROR, as before the blocklist was asked', async () => {
+    const { acceptInvite, getInviteByToken } = await load('src/services/pairing-service.ts');
+    seed();
+    DB.user = DB.user.filter(u => u.id !== 1);
+    const found = await getInviteByToken(TOKEN_1);
+    const [res] = await Promise.allSettled([acceptInvite(TOKEN_1, 2)]);
+    assert(found === null && outcome(res) === 'UNKNOWN_ERROR' && String((res as PromiseRejectedResult).reason?.message).includes('Inviter no longer exists'), `found ${show(found)}, accept ${outcome(res)}`);
+  });
+
+  await check('#22 chat and API accept of a suspended inviter\'s invite: the acceptor hears the invite was revoked (en/he/ru, Telegram), the API answers 400 INVITE_REVOKED, and the inviter is told nothing', async () => {
+    const { handlePairAccept } = await load('src/services/telegram/pair-handler.ts');
+    const { POST } = await load('app/api/pair/accept/route.ts');
+    const { PAIR_COPY_REVOKED } = { PAIR_COPY_REVOKED: { en: 'This invite was revoked', he: 'ההזמנה הזו בוטלה', ru: 'Это приглашение отменили' } as Record<string, string> };
+    const problems: string[] = [];
+    rollbackOnThrow = true;
+    try {
+      for (const lang of ['en', 'he', 'ru']) {
+        seed();
+        suspend(1);
+        await handlePairAccept(7770002, 2, TOKEN_1, lang, 'telegram');
+        await settle();
+        const reply = toChat(7770002).map(m => m.text ?? '');
+        if (reply.length !== 1 || !reply[0].includes(PAIR_COPY_REVOKED[lang])) problems.push(`${lang}: reply ${show(reply)}`);
+        if (sent.length !== 1) problems.push(`${lang}: sends ${show(sent.map(m => [m.chatId, m.text]))}`);
+        problems.push(...untouched().map(p => `${lang}: ${p}`));
+      }
+      seed();
+      suspend(1);
+      const res: Response = await POST(new NextRequest('http://localhost/api/pair/accept?user_id=7770002', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: APP_ORIGIN },
+        body: JSON.stringify({ token: TOKEN_1, initData: initDataFor(7770002) }),
+      }));
+      await settle();
+      const body = await res.json();
+      if (res.status !== 400 || body.error !== 'INVITE_REVOKED' || sent.length) problems.push(`API: ${res.status} ${show(body)}, sends ${show(sent)}`);
+    } finally {
+      rollbackOnThrow = false;
+    }
+    assert(problems.length === 0, problems.join('; '));
+  });
+
+  await check('#23 the accept notice is not sent to an inviter who was suspended after the accept (one line, no push, no message); one who is not suspended is still told', async () => {
+    const { notifyInviterOfAccept } = await load('src/services/telegram/pair-handler.ts');
+    const quiet = console.log;
+    const lines: string[] = [];
+    console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+    const problems: string[] = [];
+    try {
+      seed();
+      suspend(1);
+      await notifyInviterOfAccept(1, 'Noam');
+      // An inviter with no chat and a device: no push either
+      userRow(3).telegramId = null;
+      userRow(3)._count = { pushDevices: 1 };
+      suspend(3);
+      await notifyInviterOfAccept(3, 'Noam');
+      if (sent.length || pushes.length) problems.push(`sent ${show(sent)}, pushes ${show(pushes.map(p => p.input))}`);
+      if (lines.filter(l => l.startsWith('[pair]')).join('|') !== '[pair] inviter 1 is suspended; accept notice not sent|[pair] inviter 3 is suspended; accept notice not sent') problems.push(`logged ${show(lines)}`);
+      userRow(1).suspendedAt = null;
+      await notifyInviterOfAccept(1, 'Noam');
+      if (toChat(5550001).length !== 1) problems.push(`the control was told ${toChat(5550001).length} times`);
+    } finally {
+      console.log = quiet;
     }
     assert(problems.length === 0, problems.join('; '));
   });

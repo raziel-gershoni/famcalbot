@@ -40,6 +40,7 @@ model User {
   unreachableSince           DateTime?
   suspendedBy                Int? // Admin User.id who suspended
   suspendedReason            String?   @db.Text // Why suspended (admin-facing audit)
+  suspendedByBlock           Boolean   @default(false) // The suspension is a block's (banIdentifier): an unblock lifts it, never an admin's own
   textSummaryEnabled         Boolean   @default(true) // Receive text summaries
   voiceSummaryEnabled        Boolean   @default(true) // Receive voice summaries
   voiceFormat                String    @default("show") // Voice style of the summary voice notes: 'show' (two hosts) | 'calm' (one presenter); read only through voiceFormatOf

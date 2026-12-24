@@ -3,7 +3,8 @@
  * POST: Send a registration reminder to a specific user, on Telegram. A WhatsApp-only account is refused (409): a person
  * who blocks or reports the business number lowers its quality rating and there is no spare number, so setup reminders
  * never go out on WhatsApp (docs/superpowers/specs/2026-12-22-whatsapp-quiet-design.md). The panel shows that reason in
- * place of the button (profile Setup section).
+ * place of the button (profile Setup section). So is a suspended person (409): they are sent nothing
+ * (docs/superpowers/specs/2026-12-24-block-suspends-design.md §2.4).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -100,6 +101,7 @@ export async function POST(request: NextRequest) {
         whatsappBsuid: true,
         language: true,
         name: true,
+        suspendedAt: true,
       },
     });
 
@@ -124,6 +126,14 @@ export async function POST(request: NextRequest) {
       console.log(`[send-reminder] Admin ${auth.adminId} asked for a ${reminder_type} reminder for user ${user_id}: refused, WhatsApp-only account`);
       return NextResponse.json(
         { error: 'WhatsApp-only account: setup reminders go out on Telegram only, so nothing was sent' },
+        { status: 409 }
+      );
+    }
+
+    if (user.suspendedAt) {
+      console.log(`[send-reminder] Admin ${auth.adminId} asked for a ${reminder_type} reminder for user ${user_id}: refused, suspended`);
+      return NextResponse.json(
+        { error: 'The person is suspended, so nothing was sent' },
         { status: 409 }
       );
     }

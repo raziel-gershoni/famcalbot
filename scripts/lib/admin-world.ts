@@ -50,6 +50,7 @@ export const detail = (id: number, over: Row = {}): Row => ({
   createdAt: '2026-10-01T10:00:00.000Z',
   suspendedBy: null,
   suspendedReason: null,
+  blocked: null,
   usage: { textSummariesUsed: 1, voiceSummariesUsed: 0, voiceEventsCreated: 0 },
   limits: { textSummaries: 10, voiceSummaries: 3, calendars: 2 },
   override: null,

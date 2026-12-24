@@ -18,6 +18,9 @@
 // #7 covers the calendar home's rollout switch being gone: the settings route neither
 // reads, accepts nor answers calendarHomeRollout, and the loader carries none.
 //
+// #8 a suspended admin is no admin (spec 2026-12-24 block-suspends §2.4a): admin-auth, which every admin route asks,
+// refuses them as it refuses a user.
+//
 // Run with the fake env from the task brief (no dotenv):
 //   npx tsx scripts/smoke-admin-panel-ssr.ts
 
@@ -577,6 +580,26 @@ async function main() {
     assert(withToggle.status === 200 && answer.remindersEnabled === false && !('calendarHomeRollout' in answer), `with a toggle: ${withToggle.status} ${show(answer)}`);
     assert(!('calendarHomeRollout' in DB.adminSettings[0]) && ![...redisStore.keys()].some(k => /rollout/i.test(k)),
       `saved: ${show(DB.adminSettings[0])} ${show([...redisStore.keys()])}`);
+  });
+
+  await check('#8 a suspended admin gets a user\'s answer (403, the same words), reads and changes nothing, and the log line names the user id and says suspended; back once unsuspended', async () => {
+    seed();
+    const admin = initDataFor(ADMIN_TG);
+    const lines: string[] = [];
+    console.warn = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+    DB.user[0].suspendedAt = new Date();
+    const { POST } = await load('app/api/admin/settings/route.ts');
+    const read = await get('settings', { header: admin });
+    const write = await POST(new NextRequest('http://localhost/api/admin/settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: admin, remindersEnabled: false }),
+    }));
+    console.warn = () => {};
+    const user = await get('settings', { header: initDataFor(USER_TG) });
+    assert(read.status === 403 && write.status === 403 && show(await json(read)) === show(await json(user)), `read ${read.status} ${show(await json(read))}, write ${write.status}, a user ${show(await json(user))}`);
+    assert(DB.adminSettings[0].remindersEnabled === true, 'a suspended admin changed a toggle');
+    assert(lines.length === 2 && lines.every(l => l.includes('[admin-auth]') && /user 9\b/.test(l) && /suspended/i.test(l) && !l.includes(String(ADMIN_TG))), `lines ${show(lines)}`);
+    DB.user[0].suspendedAt = null;
+    assert((await get('settings', { header: admin })).status === 200, 'an unsuspended admin is refused');
   });
 
   Object.assign(console, quiet);

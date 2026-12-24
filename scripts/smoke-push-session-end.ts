@@ -7,7 +7,8 @@
 //   - Remove keeps the device it was pressed on (the endpoint the browser sends), and only that one of the account's,
 //     and only for a web session (a Mini App Remove keeps none); an endpoint the server would not accept keeps none and
 //     the removal still goes ahead; a removal that changes nothing keeps every device;
-//   - a Telegram account (no device) is written as before: its cache entry is not rewritten;
+//   - a Telegram account (no device) that signs out is written as before: its cache entry is not rewritten; a suspension
+//     or an unsuspension re-syncs it all the same (spec 2026-12-24 block-suspends §2.3);
 //   - every writer of sessionsValidAfter in src/ and app/ deletes devices (a fence for a new writer: any key, shorthand,
 //     assignment or raw-SQL column outside a where / select / orderBy; E10b pins what the detector reads as a write);
 //   - no log line or Sentry capture holds an endpoint.
@@ -254,7 +255,7 @@ async function main() {
     assert(none.status === 200 && devicesOf(W).length === 3 && user(W).sessionsValidAfter === null, `none: ${none.status} ${show(devicesOf(W))}`);
   });
 
-  await check('E8 a suspension deletes the account\'s devices in its write and re-syncs its entry; a failing delete leaves the account unsuspended; a Telegram account\'s entry is not rewritten', async () => {
+  await check('E8 a suspension deletes the account\'s devices in its write and re-syncs its entry; a failing delete leaves the account unsuspended; a Telegram account with no device is re-synced too, by the suspension and by the unsuspension', async () => {
     seed();
     await moderation.suspendUser(W, ADMIN, 'smoke');
     assert(user(W).suspendedAt instanceof Date && user(W).sessionsValidAfter instanceof Date, 'not suspended');
@@ -268,7 +269,9 @@ async function main() {
     assert(threw && user(W).suspendedAt === null && user(W).sessionsValidAfter === null && devicesOf(W).length === 3, `a failed delete: threw ${threw}, ${show(user(W).suspendedAt)}`);
     seed();
     await moderation.suspendUser(T, ADMIN, null);
-    assert(cached().find(e => e.id === T)?.name === 'sentinel', `T's entry was rewritten: ${show(cached())}`);
+    assert(!cached().some(e => e.id === T), `T's entry stayed after the suspension: ${show(cached())}`);
+    await moderation.unsuspendUser(T, ADMIN);
+    assert(user(T).suspendedAt === null && cached().find(e => e.id === T)?.name === 'Tom', `T's entry did not come back: ${show(cached())}`);
   });
 
   await check('E9 a ban deletes the devices of every account it signs out, in the same write: by account, and a bare ban of an address another account holds; other accounts keep theirs', async () => {

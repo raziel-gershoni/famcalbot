@@ -546,6 +546,8 @@ async function expireTrialSubscription(userId: number): Promise<Subscription> {
         where: { id: userId },
         select: {
           telegramId: true, whatsappPhone: true, whatsappBsuid: true, language: true,
+          // A suspended person is sent nothing (block-suspends spec §2.4)
+          suspendedAt: true,
           // The Shabbat and Yom Tov pause (isPaused): the switch, the place and community its windows are counted at, and
           // with no place the Google token (the zone)
           location: true, pauseOnShabbat: true, zmanimCommunity: true, latitude: true, longitude: true, elevationM: true, googleRefreshToken: true,
@@ -558,6 +560,9 @@ async function expireTrialSubscription(userId: number): Promise<Subscription> {
       // WhatsApp alone reaches nobody here (the notice is Telegram's, and push is for an account with no chat): skipped, logged.
       if (!user) {
         console.warn(`[trial-expired notice] skipped user ${userId}: no user row`);
+      } else if (user.suspendedAt) {
+        // The trial has ended all the same; a suspended person is told nothing (it is sent once, so no later check tells them)
+        console.log(`[trial-expired notice] skipped user ${userId}: suspended`);
       } else if (user.telegramId) {
         if (!(await isPaused({ ...user, id: userId }, new Date(), 'trial-expired notice'))) {
           const { sendTrialExpiredNotification } = await import('./telegram');

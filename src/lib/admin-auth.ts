@@ -15,7 +15,8 @@ interface AdminAuthResult {
 }
 
 /**
- * Verify admin access from Telegram initData
+ * Verify admin access from Telegram initData. A suspended admin is no admin (block-suspends spec §2.4a): they could lift
+ * their own block here. They get a non-admin's answer.
  * Used by all admin API routes
  */
 export async function verifyAdminAccess(initData: string | undefined): Promise<AdminAuthResult> {
@@ -38,6 +39,11 @@ export async function verifyAdminAccess(initData: string | undefined): Promise<A
   const user = await getUserByTelegramId(telegramId);
   if (!user?.isAdmin) {
     console.warn(`[admin-auth] Non-admin user ${user?.id ?? callerForLog(telegramId, MessagingPlatform.TELEGRAM)} attempted admin access`);
+    return { authorized: false, error: 'Admin access required' };
+  }
+
+  if (user.suspendedAt) {
+    console.warn(`[admin-auth] Suspended admin user ${user.id} attempted admin access`);
     return { authorized: false, error: 'Admin access required' };
   }
 

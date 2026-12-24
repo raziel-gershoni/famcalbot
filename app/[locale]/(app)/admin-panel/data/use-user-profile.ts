@@ -20,7 +20,7 @@ import type { ActivityAnswer, ActivityItem, OverrideInput, ReminderType, UserDet
 
 export const ACTIVITY_PAGE = 20;
 
-export type ProfileAction = 'saveOverrides' | 'grantComp' | 'revokeComp' | 'refund' | 'sendReminder' | 'resetReminders' | 'switchToWhatsApp' | 'suspend' | 'unsuspend' | 'hardDelete' | 'ban';
+export type ProfileAction = 'saveOverrides' | 'grantComp' | 'revokeComp' | 'refund' | 'sendReminder' | 'resetReminders' | 'switchToWhatsApp' | 'suspend' | 'unsuspend' | 'hardDelete' | 'ban' | 'unban';
 
 export interface ProfileActivity {
   items: ActivityItem[];
@@ -180,12 +180,14 @@ export function useUserProfile(onUsersChanged: () => unknown) {
   const hardDelete = (confirmation: string) => act('hardDelete', (id) => adminPost('users/moderation', { action: 'hard_delete', user_id: id, reason: null, confirmation }));
   /**
    * Block everything the person signs in with (web sign-up spec §2.8): their Telegram id, WhatsApp number, Google account
-   * and sign-in email, which the server reads by the database id, so a browser-only account is blocked too.
+   * and sign-in email, which the server reads by the database id, so a browser-only account is blocked too. It suspends them.
    */
   const ban = (reason: string) => act('ban', (id) => adminPost('users/blocklist', { action: 'ban', user_id: id, reason: orNull(reason) }));
+  /** Unblock all of it at once; a suspension that came with the block goes too, an admin's own stays. */
+  const unban = () => act('unban', (id) => adminPost('users/blocklist', { action: 'unban', user_id: id }));
 
   /** The profile as it is now (a reload that finished a moment ago, before the next render): what a draft is rebuilt from. */
   const current = () => profileRef.current;
 
-  return { profile, status, activity, working, current, load, clear, loadMoreActivity, saveOverrides, grantComp, revokeComp, refund, sendReminder, resetReminders, switchToWhatsApp, suspend, unsuspend, hardDelete, ban };
+  return { profile, status, activity, working, current, load, clear, loadMoreActivity, saveOverrides, grantComp, revokeComp, refund, sendReminder, resetReminders, switchToWhatsApp, suspend, unsuspend, hardDelete, ban, unban };
 }

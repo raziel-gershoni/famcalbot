@@ -2122,6 +2122,34 @@ async function main() {
     assert(counts() === forChat && cacheV2().entries.some(e => e.id === 65), 'a Telegram account cost a count');
   });
 
+  await check('an entry sync whose read of the cache fails writes nothing (one failed read emptied the cache, so nobody got alerts until the hourly rebuild): not an update, which still opens the alerts gate, and not a removal; a cache that is not there yet counts as empty', async () => {
+    reset({ id: 70 });
+    userRows.push({ ...userRows[0], id: 71, telegramId: BigInt(1071) });
+    await syncCache(handlers, at('2026-10-13 07:00', IL));
+    const { syncReminderCacheEntry } = await import('../src/services/reminder-cache');
+    const { convertPrismaUserToConfig } = await import('../src/types');
+    const before = cacheV2().raw;
+    const realGet = fakeRedis.get;
+    const failingRead = async (run: () => Promise<void>) => {
+      fakeRedis.get = async (key: string) => { if (key === REDIS_KEYS.REMINDER_USERS) throw new Error('redis read failed (smoke)'); return realGet(key); };
+      try { await quietly(run); } finally { fakeRedis.get = realGet; }
+    };
+    const now = at('2026-10-13 07:10', IL);
+    // The gate as an idle pass leaves it: closed until the next whole hour
+    alertsGate.shouldReadFamcal(now);
+    alertsGate.setNextFamcalAlert(null, now, alertsGate.startFamcalPass());
+    assert(!alertsGate.shouldReadFamcal(now), 'the gate did not close');
+    await failingRead(() => syncReminderCacheEntry(convertPrismaUserToConfig({ ...userRows[0], name: 'Dana' } as never)));
+    assert(cacheV2().raw === before, `an update wrote ${cacheV2().raw}`);
+    assert(alertsGate.shouldReadFamcal(now), 'an update whose read failed left the alerts gate closed');
+    await failingRead(() => syncReminderCacheEntry(convertPrismaUserToConfig({ ...userRows[0], suspendedAt: new RealDate(0) } as never)));
+    assert(cacheV2().raw === before, `a removal wrote ${cacheV2().raw}`);
+    assert(captured.filter(c => c === 'reminder-cache').length === 2, `captured ${captured.join(', ')}`);
+    store.delete(REDIS_KEYS.REMINDER_USERS);
+    await quietly(() => syncReminderCacheEntry(convertPrismaUserToConfig(userRows[0] as never)));
+    assert(JSON.stringify(cacheV2().entries.map(e => e.id)) === '[70]', `with no cache yet: ${cacheV2().raw}`);
+  });
+
   await check('push: a cached push account\'s alerts come as notifications: the event\'s title, Telegram\'s time line and the place, until the event, tagged per event and type, the home in its language; nothing on Telegram; marked sent once; no log line holds the title or the place', async () => {
     reset({ id: 60, telegramId: null, _count: { pushDevices: 1 } });
     await fakeRedis.set(REDIS_KEYS.userTimezone(60), IL);

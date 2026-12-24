@@ -17,6 +17,9 @@
 //      that never renews, the 14-day full refund and the ways to cancel, "give your name and the payment date"), and
 //      /terms, every /start welcome and the WhatsApp welcome link the Privacy Policy and the Terms in the person's
 //      language (Telegram's anchors with no link preview; plain "label: url" lines on WhatsApp).
+//   8. A person whose account has one WhatsApp id and whose message comes from the other (spec
+//      docs/superpowers/specs/2026-12-24-block-suspends-design.md §2.6): the id they lack is saved before the commands,
+//      which look them up again by the id the message came from, so the first message already works.
 //
 // The real webhook handlers, command handlers, user-service, summary delivery, confirmations, the admin notifier and the
 // zman card run. Faked: Prisma (in memory), Redis (in memory), both messaging services and the bot (every send is
@@ -690,6 +693,40 @@ async function fix2() {
     assertSame(sentTo('whatsapp').map(s => s.text), [botText('he', 'feedback.tooShort')], 'the reply');
     assertSame(feedbackRows(), [], 'nothing was saved');
   });
+}
+
+// ---- Fix 8 ----
+
+async function fix8() {
+  const BSUID = 'IL.55';
+  // [their one id, the id the message comes from, the contact that names both]
+  const people: [string, Row, string, Row][] = [
+    ['the BSUID alone', { whatsappPhone: null, whatsappBsuid: BSUID }, WA_HE, { user_id: BSUID }],
+    ['the number alone', { whatsappPhone: WA_HE, whatsappBsuid: null }, BSUID, { wa_id: WA_HE.slice(1), user_id: BSUID }],
+  ];
+  const commands: [string, () => boolean][] = [
+    ['summary', () => generated.length > 0],
+    ['weather', () => weatherCalls.length > 0],
+    ['lookahead', () => sentTo('whatsapp').length > 0],
+    ['nextweek', () => sentTo('whatsapp').length > 0],
+    ['feedback הבוט ממש נוח, תודה רבה', () => sentTo('whatsapp').length > 0],
+  ];
+  for (const [who, ids, from, contact] of people) {
+    await check(`8: a person whose account has ${who}, writing from the other id: summary, weather, lookahead, nextweek and feedback each work on the first message, with nothing said in English`, async () => {
+      const { getUserByIdentifier } = await import('../src/services/user-service');
+      for (const [command, done] of commands) {
+        reset();
+        Object.assign(DB.user.find(u => u.id === 5)!, ids);
+        const people = DB.user.length;
+        await whatsappMessage(from, { type: 'text', text: { body: command } }, 'Yael', contact);
+        await until(() => done() || sentTo('whatsapp').some(s => s.text === botText('en', 'errors.unauthorized')), `${command}'s answer`);
+        assertSame(sentTo('whatsapp').filter(s => s.text === botText('en', 'errors.unauthorized')).length, 0, `${command}: told they are not authorised`);
+        assertSame((await getUserByIdentifier(from))?.id, 5, `${command}: the account of the id the message came from`);
+        assertSame(DB.user.length, people, `${command}: accounts`);
+        if (command.startsWith('feedback')) assertSame([feedbackRows().map(f => f.userId), sentTo('whatsapp').map(s => s.text)], [[5], [botText('he', 'feedback.success')]], 'the feedback');
+      }
+    });
+  }
 }
 
 // ---- Fix 3 ----
@@ -1669,6 +1706,7 @@ async function main() {
     await fix1();
     await fix2();
     await fix3();
+    await fix8();
     await fix4();
     await fix5();
     await fix6();

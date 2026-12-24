@@ -4,7 +4,8 @@
 // docs/superpowers/plans/2026-10-27-app-ui-A-admin-panel.md, Design > Blocked; web sign-up spec §2.8). A row is the entry as the
 // server shows it (always left to right: the id or number in full, a Google account by the last 4 of its id, an email masked),
 // what kind it is and why; a tap opens a sheet with the reason and the date and one button, Unblock, which works at once. A
-// failure is said in the sheet, which stays; success closes it and the list says so. (Blocking someone is done from their profile.)
+// failure is said in the sheet, which stays; success closes it and the list says so, or that the account is still suspended because it
+// has another entry. (Blocking someone, and unblocking everything of theirs at once, is done from their profile.)
 
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -29,7 +30,7 @@ export function BlockedView({ blocklist, onBack }: { blocklist: ReturnType<typeo
   const { load, unban } = blocklist;
   const [open, setOpen] = useState<BlocklistEntry | null>(null);
   const [failed, setFailed] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   useEffect(() => {
     void load();
   }, [load]);
@@ -49,7 +50,7 @@ export function BlockedView({ blocklist, onBack }: { blocklist: ReturnType<typeo
     const outcome = await unban(open);
     if (outcome.ok) {
       setOpen(null);
-      setDone(true);
+      setDone(outcome.stillBlocked ? t('blocked.stillBlocked') : t('blocked.unblocked'));
     } else if (!isBusy(outcome)) {
       setFailed(true);
     }
@@ -59,7 +60,7 @@ export function BlockedView({ blocklist, onBack }: { blocklist: ReturnType<typeo
     <>
       <ScreenHeader title={t('blocked.title')} backLabel={ui('back')} onBack={onBack} />
       <div className="ch-form-page ch-form-page-grouped">
-        {done ? <Notice>{t('blocked.unblocked')}</Notice> : null}
+        {done ? <Notice>{done}</Notice> : null}
         <p className="ch-form-fixed">{t('blocked.intro')}</p>
         {blocklist.status === 'failed' ? <LoadFailed onRetry={() => void load()} /> : null}
         {blocklist.status === 'loading' ? <Waiting /> : null}
@@ -79,7 +80,7 @@ export function BlockedView({ blocklist, onBack }: { blocklist: ReturnType<typeo
                   </>
                 }
                 onClick={() => {
-                  setDone(false);
+                  setDone(null);
                   setFailed(false);
                   setOpen(entry);
                 }}

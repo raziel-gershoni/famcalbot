@@ -5,7 +5,8 @@
 // many of its reminders were sent and are overdue, as a bar and as words. Under them: send a setup reminder (it sends a REAL message,
 // so it asks first and names the person, with the reminder to pick among the steps still open; with every step done there is nothing
 // to send; a person with no Telegram chat, WhatsApp-only, is sent none: setup reminders go out on Telegram only, so the reason
-// stands in place of the row, nothing counts as overdue, and there is no reset), and reset the reminders (asks first).
+// stands in place of the row, nothing counts as overdue, and there is no reset; a suspended person is sent none either, so
+// that reason stands in place of the row), and reset the reminders (asks first).
 
 import { useState } from 'react';
 import { Check, Circle } from 'lucide-react';
@@ -99,9 +100,9 @@ export function Setup({ person, profile }: SectionProps) {
             </div>
           );
         })}
-        {offered.length > 0 && noTelegram ? (
+        {offered.length > 0 && (noTelegram || person.suspendedAt) ? (
           <div className="ch-form-row">
-            <span className="ch-form-hint">{t('profile.setup.noTelegram')}</span>
+            <span className="ch-form-hint">{t(noTelegram ? 'profile.setup.noTelegram' : 'profile.setup.suspended')}</span>
           </div>
         ) : offered.length > 0 ? (
           <button type="button" className="ch-form-row ch-action-row" aria-haspopup="dialog" onClick={openSend}>

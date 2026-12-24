@@ -28,6 +28,7 @@
 //  - E4 nothing that fails after the credit commits (a read of the rows on the root client, the activity row, the
 //    messages) throws out of the handler: Telegram's next delivery would credit nothing and confirm nothing, so the
 //    person would never get the confirmation. Exactly one confirmation (or its fallback) goes out.
+//  - Q1 a payment of a suspended or blocked person (quiet) is credited, or reported, as any other, and sends them nothing.
 //
 // The real payment handler, subscription service and zone lookup (src/lib/timezone.ts) run over a fake Prisma (the
 // subscription, usage and payment rows; updateMany's where read as Postgres reads it; the payment's unique charge id;
@@ -538,6 +539,37 @@ async function main() {
       assert(DB.payment.length === 1 && subOf(user.id).plan === 'PRO', `${how}: the credit ${show(DB.payment)} ${show(subOf(user.id))}`);
       assert(sent.length === 1 && (sent[0].text === confirmation(user, ZONES[user.id]) || sent[0].text === fallback), `${how}: ${sent.length} confirmations: ${show(sent.map((x) => x.text.slice(0, 40)))}`);
     }
+  });
+
+  await check('Q1 a payment that lands after a suspension or a block (quiet) is credited as any other, one that can\'t be credited is captured as any other, a credit that fails is thrown as any other; the person is sent nothing, whatever fails, and one line says so by user id', async () => {
+    const payQuietly = (user: Row, charge: string, payload = JSON.stringify({ plan: 'PRO', userId: user.id, action: 'upgrade' })) =>
+      quietly(() => handler.handleSuccessfulPayment(Number(user.telegramId), Number(user.telegramId), { currency: 'XTR', total_amount: 5000, invoice_payload: payload, telegram_payment_charge_id: charge, provider_payment_charge_id: '' }, { quiet: true }));
+    const saidOnce = (id: number, label: string) => {
+      const lines = logs.filter((line) => line.includes(`user ${id}`) && /nothing (is|was) sent/.test(line));
+      assert(lines.length === 1, `${label}: ${lines.length} lines: ${show(logs)}`);
+    };
+    const user = USERS[1];
+    for (const how of ['as it should', 'the activity row fails'] as const) {
+      reset();
+      seedSub(user.id, {}); // a trial row already there: the only activity row is the credit's own
+      activityFails = how !== 'as it should';
+      await payQuietly(user, 'chg_Q');
+      assert(subOf(user.id)?.plan === 'PRO' && subOf(user.id).status === 'ACTIVE', `${how}: ${show(subOf(user.id))}`);
+      rowMatches(user.id, 'chg_Q', 'PRO');
+      assert(sent.length === 0, `${how}: sent ${show(sent)}`);
+      saidOnce(user.id, how);
+    }
+    await payQuietly(user, 'chg_Q');
+    assert(paymentsOf(user.id).length === 1 && sent.length === 0, `delivered again: ${show([paymentsOf(user.id), sent])}`);
+    reset();
+    await payQuietly(user, 'chg_bad', '{not json');
+    assert(captured.some((c) => c.startsWith('payment-successful')) && sent.length === 0 && DB.payment.length === 0, `a bad payload: ${show([captured, sent])}`);
+    saidOnce(user.id, 'a bad payload');
+    reset();
+    failing.add('payment.createMany');
+    let threw = false;
+    await payQuietly(user, 'chg_T').catch(() => (threw = true));
+    assert(threw && sent.length === 0, `a credit that fails: threw ${threw}, sent ${show(sent)}`);
   });
 
   let failed = 0;

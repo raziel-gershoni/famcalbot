@@ -75,8 +75,19 @@ export async function createInvite(inviterUserId: number): Promise<PairingInvite
   });
 }
 
+/**
+ * Whether the inviter's account is on the blocklist, by any way it has (a website account has only a Google one or an
+ * email): one blocked before the release that made a block suspend is blocked and not suspended yet (block-suspends spec
+ * §2.5). It reads the database, so a caller asks it outside a transaction, and only for an account that exists (it throws
+ * for one that is gone). Imported late: user-moderation reaches this file through the chat code.
+ */
+async function inviterIsBlocked(inviterUserId: number): Promise<boolean> {
+  const { accountBlock } = await import('../lib/user-moderation');
+  return (await accountBlock(inviterUserId)) !== null;
+}
+
 /** Look up an active invite by token without consuming it (used by the
- *  invite-landing page to render preview info). */
+ *  invite-landing page to render preview info). The invite of a suspended or blocked inviter is not found. */
 export async function getInviteByToken(token: string): Promise<{
   invite: PairingInvite;
   inviter: Pick<User, 'id' | 'name' | 'englishName' | 'language' | 'pairingId'>;
@@ -88,10 +99,11 @@ export async function getInviteByToken(token: string): Promise<{
   if (invite.expiresAt.getTime() <= Date.now()) return null;
   const inviter = await prisma.user.findUnique({
     where: { id: invite.inviterUserId },
-    select: { id: true, name: true, englishName: true, language: true, pairingId: true },
+    select: { id: true, name: true, englishName: true, language: true, pairingId: true, suspendedAt: true },
   });
   if (!inviter) return null;
-  return { invite, inviter };
+  if (inviter.suspendedAt || await inviterIsBlocked(inviter.id)) return null;
+  return { invite, inviter: { id: inviter.id, name: inviter.name, englishName: inviter.englishName, language: inviter.language, pairingId: inviter.pairingId } };
 }
 
 /** Revoke a user's active invite. Idempotent. */
@@ -175,8 +187,19 @@ async function unavailableFor(
  * with each other (the loser of a mutual accept, or a stale invite) get
  * ALREADY_PAIRED_TOGETHER instead of INVITER_/INVITEE_ALREADY_PAIRED, and so
  * does the acceptor re-tapping this invite instead of INVITE_ALREADY_USED.
+ *
+ * A suspended inviter, or one on the blocklist (blocked before a block suspended), gives INVITE_REVOKED after the
+ * "already paired" checks: the throw rolls the transaction back, so the invite is not used up and works again once
+ * they are back (block-suspends spec §2.5).
  */
 export async function acceptInvite(token: string, acceptingUserId: number): Promise<AcceptResult> {
+  // The blocklist is asked before the transaction (it reads the database on its own): the invite's inviter, read once here
+  const preview = await prisma.pairingInvite.findUnique({ where: { token }, select: { inviterUserId: true } });
+  const previewInviter = preview
+    ? await prisma.user.findUnique({ where: { id: preview.inviterUserId }, select: { id: true } })
+    : null;
+  const inviterBlocked = previewInviter ? await inviterIsBlocked(previewInviter.id) : false;
+
   const accepted = await prisma.$transaction(async (tx) => {
     const invite = await tx.pairingInvite.findUnique({ where: { token } });
     if (!invite) throw new PairingError('INVITE_NOT_FOUND');
@@ -199,7 +222,7 @@ export async function acceptInvite(token: string, acceptingUserId: number): Prom
     const [inviter, invitee] = await Promise.all([
       tx.user.findUnique({
         where: { id: invite.inviterUserId },
-        select: { id: true, pairingId: true },
+        select: { id: true, pairingId: true, suspendedAt: true },
       }),
       tx.user.findUnique({
         where: { id: acceptingUserId },
@@ -213,6 +236,9 @@ export async function acceptInvite(token: string, acceptingUserId: number): Prom
       if (await pairedWithEachOther(tx, inviter.id, invitee.id)) throw new PairingError('ALREADY_PAIRED_TOGETHER');
       throw new PairingError(inviter.pairingId ? 'INVITER_ALREADY_PAIRED' : 'INVITEE_ALREADY_PAIRED');
     }
+
+    // A suspended or blocked inviter's invite is revoked while they are: the throw undoes the claim above
+    if (inviter.suspendedAt || inviterBlocked) throw new PairingError('INVITE_REVOKED');
 
     const pairing = await tx.pairing.create({
       data: {

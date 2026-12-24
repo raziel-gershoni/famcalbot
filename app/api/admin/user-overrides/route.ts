@@ -18,6 +18,7 @@ import { redis } from '@/src/utils/redis';
 import { REDIS_KEYS } from '@/src/config/redis-keys';
 import { refundWindowStart } from '@/src/lib/refund-eligibility';
 import { hasChat } from '@/src/lib/has-chat';
+import { accountBlock } from '@/src/lib/user-moderation';
 import { PUSH_DEVICE_COUNT, pushDeviceCountOf, reachableForReminders } from '@/src/services/web-push/reach';
 
 export const dynamic = 'force-dynamic';
@@ -228,6 +229,9 @@ export async function GET(request: NextRequest) {
         select: { id: true, plan: true, amount: true, paidAt: true },
       });
 
+      // Whether anything they sign in with is on the blocklist (since when, and why): the panel offers Unblock then
+      const block = await accountBlock(userId);
+
       // Calculate trial days remaining
       const trialDaysRemaining = subscription?.status === 'TRIALING' && subscription?.trialEndsAt
         ? calculateTrialDaysRemaining(subscription.trialEndsAt)
@@ -268,6 +272,7 @@ export async function GET(request: NextRequest) {
           suspendedAt: user.suspendedAt ? user.suspendedAt.toISOString() : null,
           suspendedBy: user.suspendedBy ?? null,
           suspendedReason: user.suspendedReason ?? null,
+          blocked: block ? { at: block.at.toISOString(), reason: block.reason } : null,
           subscription: subscription ? {
             plan: subscription.plan,
             status: subscription.status,

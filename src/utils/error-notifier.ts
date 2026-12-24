@@ -9,12 +9,12 @@ import { prisma } from './prisma';
 import { escapeHtml } from './html';
 
 /**
- * Get all admin user Telegram IDs
+ * Get all admin user Telegram IDs, a suspended admin's left out: they are sent nothing
  */
 export async function getAdminUserIds(): Promise<number[]> {
   try {
     const admins = await prisma.user.findMany({
-      where: { isAdmin: true },
+      where: { isAdmin: true, suspendedAt: null },
       select: { telegramId: true }
     });
     return admins.map(a => Number(a.telegramId));

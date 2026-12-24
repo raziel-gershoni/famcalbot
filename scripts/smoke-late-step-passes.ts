@@ -511,6 +511,14 @@ async function main(): Promise<void> {
     assert(unreachable.join() === '1' && contexts() === 'subscription-reminder-whatsapp/error', `flagged ${unreachable}, reported ${contexts()}`);
   });
 
+  await check('#0 a suspended person is sent no reminder, on either channel, and it is not marked or recorded: skipped, not failed', async () => {
+    subscriptions = [paid({ suspendedAt: new Date() })];
+    await processSubscriptionReminders();
+    assert(shown.length === 0 && whatsAppNoted.length === 0, `sent ${show(shown)}, noted ${whatsAppNoted}`);
+    assert(!reminderMarked() && tracked.length === 0, `marked ${reminderMarked()}, tracked ${tracked}`);
+    assert(captured.length === 0 && unreachable.length === 0, `reported ${contexts()}, flagged ${unreachable}`);
+  });
+
   // ---- 28: the upgrade notice ----
 
   const noticeKey = REDIS_KEYS.reminderDowngradeNotified(1);

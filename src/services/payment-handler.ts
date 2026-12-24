@@ -164,11 +164,15 @@ function readPayload(raw: string): PaymentPayload | null {
  *   3. The one confirmation (src/lib/plan-disclosure.ts): the plan, the price, when the month ends in the person's zone,
  *      that it never renews, the seller and the ways to cancel within 14 days. The plan is active by now, so a failure
  *      here never says activation failed: it is logged and captured, and the short plain-text fallback is sent instead.
+ *
+ * `quiet`: the payer was suspended or blocked after they paid. The charge is credited, or reported, as any other (the admin
+ * can refund it), and they are sent nothing.
  */
 export async function handleSuccessfulPayment(
   chatId: number,
   telegramId: number,
-  payment: SuccessfulPayment
+  payment: SuccessfulPayment,
+  { quiet = false }: { quiet?: boolean } = {}
 ): Promise<void> {
   const messagingService = getMessagingService();
   const chargeId = payment.telegram_payment_charge_id;
@@ -186,6 +190,10 @@ export async function handleSuccessfulPayment(
     const why = !user ? `no user has Telegram id ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}` : `its payload names no paid plan: ${payment.invoice_payload}`;
     console.error(`[Payment] Charge ${chargeId} can't be credited: ${why}`);
     captureError(new Error(`A paid charge can't be credited: ${why}`), 'payment-successful', { user_id: user?.id ?? callerForLog(telegramId, MessagingPlatform.TELEGRAM), charge_id: chargeId });
+    if (quiet) {
+      console.log(`[Payment] Charge ${chargeId}: user ${user?.id ?? 'unknown'} is suspended or blocked, so nothing is sent`);
+      return;
+    }
     const errorT = await getSubscriptionMessages(user?.language || 'en');
     await messagingService.sendMessage(chatId, errorT.paymentError, { format: MessageFormat.HTML });
     return;
@@ -209,10 +217,12 @@ export async function handleSuccessfulPayment(
   // 3. The one confirmation, in the person's language and zone; its plain fallback if it can't be sent. The plan is active
   // now, so nothing below may throw out of the handler (a 500 would bring a delivery that credits nothing and confirms nothing).
   const localizedName = (names: Record<string, { name?: string }> | undefined) => names?.[payload.plan.toLowerCase()]?.name || payload.plan;
+  if (quiet) console.log(`[Payment] Subscription activated for user ${user.id}, plan: ${payload.plan}; they are suspended or blocked, so nothing is sent`);
   try {
     addBreadcrumb('subscription_activated', { user_id: user.id, plan: payload.plan, action: payload.action }, 'payment');
     // Track payment (use internal DB user.id)
     await trackActivity(user.id, 'subscription_upgraded', { plan: payload.plan, to_plan: payload.plan });
+    if (quiet) return;
     const [t, botMessages] = await Promise.all([getSubscriptionMessages(language), getBotMessages(language)]);
     const dashboardUrl = buildUrl(`/${language}/subscription?user_id=${telegramId}`);
     const successMessage = paymentConfirmation({
@@ -238,8 +248,9 @@ export async function handleSuccessfulPayment(
     });
     console.log(`[Payment] Subscription activated for user ${user.id}, plan: ${payload.plan}`);
   } catch (error) {
-    console.error(`[Payment] The confirmation of charge ${chargeId} to user ${user.id} failed (the plan is active); sending its short fallback:`, error);
     captureError(error, 'payment-confirmation', { user_id: user.id, charge_id: chargeId });
+    if (quiet) return;
+    console.error(`[Payment] The confirmation of charge ${chargeId} to user ${user.id} failed (the plan is active); sending its short fallback:`, error);
     try {
       const t = await getSubscriptionMessages(language);
       await messagingService.sendMessage(chatId, paymentFallback({ template: t.paymentFallback, locale: language, planName: localizedName(t.plans), periodEnd: credit.payment.periodEnd, timeZone }));

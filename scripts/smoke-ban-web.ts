@@ -8,6 +8,16 @@
 //   - a bare ban of a Google id or an address signs out the account that holds it;
 //   - isIdentifierBlocked and signInRefusal see the new kinds, and finishSignIn refuses them;
 //   - an unban (by the account, or by one entry of the list) clears the rows and the keys;
+//   - a ban suspends and an unban lifts it (spec 2026-12-24 block-suspends §2.1-2.3):
+//     - the account named, or the holders of a bare identifier, with suspendedByBlock; never an account signed out only
+//       because its sign-in email is the banned account's Google address; an admin's own suspension stays theirs;
+//     - an unban lifts a block's suspension once no identifier of the account is on the list, and says stillBlocked
+//       until then, whoever suspended the account; Unsuspend refuses a blocked account (409 BLOCKED);
+//     - Block, Unblock and Unsuspend are one transaction each and write the account's row first, the blocklist after it,
+//       so two of them at once are served one after the other; what follows a block's commit can't fail it;
+//     - the event alerts entry follows at once, also for an account with no browser device, and an alerts cache that
+//       can't be read is left as it was;
+//     - the profile's data says blocked: { at, reason };
 //   - the list shows a Google id by its last 4 and an address masked;
 //   - the admin route:
 //     - takes { user_id } for a browser-only account;
@@ -30,7 +40,7 @@ import fs from 'fs';
 import path from 'path';
 import {
   assert, baseUser, body, check, DB, drainAfter, everyCapture, everyLog, fakePrisma, flowCookie, identityRow, initDataFor, installSigninWorld, load, logs, mails,
-  fakeRedis, redisStore, report, request, resetWorld, ROOT, sent, show, type Row,
+  prismaCalls, txCalls, fakeRedis, redisStore, report, request, resetWorld, ROOT, sent, show, type Row,
 } from './lib/signin-world';
 
 const ADMIN = 9;
@@ -96,6 +106,8 @@ async function main() {
   const { finishAddGoogle } = await load('src/services/web-signin/add-google.ts');
   const blocklistRoute = await load('app/api/admin/users/blocklist/route.ts');
   const overridesRoute = await load('app/api/admin/user-overrides/route.ts');
+  const moderationRoute = await load('app/api/admin/users/moderation/route.ts');
+  const { REDIS_KEYS } = await load('src/config/redis-keys.ts');
   const addRoute = await load('app/api/signin-methods/email/add/route.ts');
   const confirmRoute = await load('app/api/signin-methods/email/confirm/route.ts');
   const { reachLabel } = await import('../app/[locale]/(app)/admin-panel/data/format');
@@ -104,6 +116,43 @@ async function main() {
   const post = async (b: Row): Promise<{ status: number; body: Row }> => {
     const res = await blocklistRoute.POST(request('/api/admin/users/blocklist', { body: { ...b, initData: adminInit } }));
     return { status: res.status, body: await body(res) };
+  };
+  const moderate = async (b: Row): Promise<{ status: number; body: Row }> => {
+    const res = await moderationRoute.POST(request('/api/admin/users/moderation', { body: { ...b, initData: adminInit } }));
+    return { status: res.status, body: await body(res) };
+  };
+  /** The profile's `blocked`, as the panel reads it. */
+  const profileBlocked = async (id: number): Promise<unknown> => {
+    const res = await overridesRoute.GET(request(`/api/admin/user-overrides?user_id=${id}`, { initData: adminInit }));
+    const answer = await body(res);
+    assert(res.status === 200 && answer.user, `the profile of ${id}: ${res.status} ${show(answer)}`);
+    return answer.user.blocked;
+  };
+  /** An account's suspension, as its row holds it: whose, why and whether it is a block's; null when there is none. */
+  const suspension = (id: number): unknown => {
+    const u = user(id);
+    if (u.suspendedAt === null) return u.suspendedBy === null && u.suspendedReason === null && u.suspendedByBlock === false ? null : `leftovers ${show(u)}`;
+    return { by: u.suspendedBy, reason: u.suspendedReason, block: u.suspendedByBlock };
+  };
+  /** The ids in the event alerts cache now. */
+  const alerted = (): number[] => (JSON.parse(redisStore.get(REDIS_KEYS.REMINDER_USERS) ?? '[]') as Row[]).map(e => e.id).sort();
+  /** T and Q get event alerts on Telegram, and are in the cache as the hourly rebuild leaves them. */
+  const seedAlerts = (): void => {
+    seed();
+    for (const id of [T, Q]) user(id).remindersEnabled = true;
+    redisStore.set(REDIS_KEYS.REMINDER_USERS, JSON.stringify([T, Q].map(id => ({ id, telegramId: String(user(id).telegramId), name: 'sentinel' }))));
+  };
+  const accessKey = (id: number): string => REDIS_KEYS.featureAccess(id, 'reminders');
+  /** The statements `run` makes on its one transaction's client, in order; it writes nothing outside it. */
+  const statements = async (run: () => Promise<unknown>): Promise<string[]> => {
+    const [from, fromTx] = [prismaCalls.length, txCalls.length];
+    await run();
+    const inside = txCalls.slice(fromTx);
+    const calls = prismaCalls.slice(from);
+    assert(calls.filter(c => c === '$transaction').length === 1, `not one transaction: ${show(calls)}`);
+    const writes = (list: string[]) => list.filter(c => /\.(create|update|upsert|delete)/.test(c));
+    assert(show(writes(calls)) === show(writes(inside)), `written outside the transaction: ${show(calls)}, inside ${show(inside)}`);
+    return inside;
   };
   /** Add email as account Q for `address`: asks for the code, confirms it, and answers the confirm. */
   const addEmailAs = async (address: string): Promise<{ status: number; body: Row }> => {
@@ -144,7 +193,7 @@ async function main() {
     assert(user(B).sessionsValidAfter instanceof Date, 'B holds the banned address as its email way and kept its web session');
     assert(user(V).sessionsValidAfter === null && user(T).sessionsValidAfter === null, 'an account with another address was signed out');
     const lines = logs.slice(before);
-    assert(lines.includes(`[Moderation] Ban by admin ${ADMIN}: 2 account(s) signed out on the web`) && lines.includes(`[Moderation] Admin ${ADMIN} banned user ${W}: google, email`), `logs ${show(lines)}`);
+    assert(lines.includes(`[Moderation] Ban by admin ${ADMIN}: 2 account(s) signed out on the web, 1 suspended`) && lines.includes(`[Moderation] Admin ${ADMIN} banned user ${W}: google, email`), `logs ${show(lines)}`);
   });
 
   await check('#2 a ban by the database id of a chat account records its Telegram id, WhatsApp number and address; a second ban updates the reason and adds no row', async () => {
@@ -201,19 +250,23 @@ async function main() {
     assert(blockedCount() === 0 && blockedKeys().length === 0, `after the retry: rows ${blockedCount()}, keys ${show(blockedKeys())}`);
   });
 
-  await check('#4 signInRefusal reads the account\'s ways: a bare ban of an address, or of a Google account, signs out the account that holds it and refuses it; finishSignIn answers blocked with no session cookie', async () => {
+  await check('#4 signInRefusal reads the account\'s ways: a bare ban of an address, or of a Google account, signs out the account that holds it and refuses it (as suspended, which a ban does too; as blocked, one banned before bans suspended); finishSignIn answers the same with no session cookie', async () => {
     seed();
     assert((await signInRefusal(user(V))) === null && (await signInRefusal(user(W))) === null, 'an account in good standing was refused');
     const bare = await moderation.banIdentifier({ email: 'v@example.com' }, ADMIN, null);
     assert(show(bare) === show({ kinds: ['email'] }), `kinds ${show(bare)}`);
     assert(user(V).sessionsValidAfter instanceof Date && user(W).sessionsValidAfter === null, 'the holder of the address was not signed out');
-    assert((await signInRefusal(user(V))) === 'blocked', 'a banned email way');
+    // An account banned before bans suspended (none is suspended after the fact): the blocklist alone refuses it
+    const bannedBefore = (id: number): Row => ({ ...user(id), suspendedAt: null });
+    assert((await signInRefusal(user(V))) === 'suspended' && (await signInRefusal(bannedBefore(V))) === 'blocked', 'a banned email way');
     await moderation.banIdentifier({ googleSub: 'g-web-0050' }, ADMIN, null);
-    assert(user(W).sessionsValidAfter instanceof Date && (await signInRefusal(user(W))) === 'blocked', 'a banned Google way');
+    assert(user(W).sessionsValidAfter instanceof Date && (await signInRefusal(bannedBefore(W))) === 'blocked', 'a banned Google way');
     assert(logs.includes(`[Moderation] Admin ${ADMIN} banned identifiers: email`) && logs.includes(`[Moderation] Admin ${ADMIN} banned identifiers: google`), `logs ${show(logs)}`);
-    const res = await finishSignIn(user(V), 'email', { respond: 'json' });
-    const setCookie = res.headers.get('set-cookie') ?? '';
-    assert(res.status === 403 && show(await body(res)) === show({ ok: false, status: 'blocked' }) && !new RegExp(`${SESSION_COOKIE_NAME}=[^;]`).test(setCookie), `finishSignIn ${res.status} ${setCookie}`);
+    for (const [account, status] of [[user(V), 'suspended'], [bannedBefore(V), 'blocked']] as const) {
+      const res = await finishSignIn(account, 'email', { respond: 'json' });
+      const setCookie = res.headers.get('set-cookie') ?? '';
+      assert(res.status === 403 && show(await body(res)) === show({ ok: false, status }) && !new RegExp(`${SESSION_COOKIE_NAME}=[^;]`).test(setCookie), `finishSignIn ${status}: ${res.status} ${setCookie}`);
+    }
   });
 
   await check('#4b a sign-in with an existing account whose Google address was banned through another account\'s email way is refused (spec §2.8); a ban of the address as the account\'s own email way is not checked twice', async () => {
@@ -236,13 +289,13 @@ async function main() {
     await moderation.banIdentifier({ userId: W }, ADMIN, null);
     await moderation.banIdentifier({ userId: T }, ADMIN, null);
     const off = await moderation.unbanIdentifier({ userId: W }, ADMIN);
-    assert(show(off) === show({ kinds: ['google', 'email'] }), `kinds ${show(off)}`);
+    assert(show(off) === show({ kinds: ['google', 'email'], stillBlocked: false }), `kinds ${show(off)}`);
     assert(blockedCount() === 3 && !DB.blockedIdentifier.some(r => r.googleSub === 'g-web-0050' || r.email === 'web@example.com' || r.email === 'web@gmail.com'), `rows ${show(DB.blockedIdentifier)}`);
     assert(!blockedKeys().includes('blocked:google:g-web-0050') && !blockedKeys().includes(mailKey('web@example.com')) && !blockedKeys().includes(mailKey('web@gmail.com')), `keys ${show(blockedKeys())}`);
     assert((await signInRefusal(user(W))) === null, 'W is still refused');
     const phoneRow = DB.blockedIdentifier.find(r => r.whatsappPhone === T_PHONE) as Row;
     const one = await moderation.unbanIdentifier({ entryId: phoneRow.id }, ADMIN);
-    assert(show(one) === show({ kinds: ['whatsapp'] }) && blockedCount() === 2, `entry ${show(one)} ${show(DB.blockedIdentifier)}`);
+    assert(show(one) === show({ kinds: ['whatsapp'], stillBlocked: true }) && blockedCount() === 2, `entry ${show(one)} ${show(DB.blockedIdentifier)}`);
     assert(!blockedKeys().includes(`blocked:wa:${T_PHONE}`) && blockedKeys().includes(`blocked:tg:${T_TG}`), `keys ${show(blockedKeys())}`);
     let missing: unknown = null;
     try {
@@ -257,7 +310,7 @@ async function main() {
     await moderation.banIdentifier({ userId: W }, ADMIN, null);
     const addressRow = DB.blockedIdentifier.find(r => r.email === 'web@gmail.com') as Row;
     const addressOnly = await moderation.unbanIdentifier({ entryId: addressRow.id }, ADMIN);
-    assert(show(addressOnly) === show({ kinds: ['email'] }) && blockedCount() === 2 && !DB.blockedIdentifier.some(r => r.email === 'web@gmail.com'), `address entry ${show(addressOnly)} ${show(DB.blockedIdentifier)}`);
+    assert(show(addressOnly) === show({ kinds: ['email'], stillBlocked: true }) && blockedCount() === 2 && !DB.blockedIdentifier.some(r => r.email === 'web@gmail.com'), `address entry ${show(addressOnly)} ${show(DB.blockedIdentifier)}`);
     assert(show(blockedKeys()) === show(['blocked:google:g-web-0050', mailKey('web@example.com')].sort()), `keys ${show(blockedKeys())}`);
   });
 
@@ -418,7 +471,7 @@ async function main() {
       throw Object.assign(new Error('Invalid prisma.blockedIdentifier.upsert() invocation: email: "web@example.com" googleSub: "g-web-0050"'), { code: 'P1001' });
     };
     // A read that takes a real round trip (here a timer) while a write has already failed would leave that failure with no
-    // handler: an unhandled rejection, which ends the server's process. The ban does every read before its first write.
+    // handler: an unhandled rejection, which ends the server's process. The ban does every read before its transaction.
     const realFind = fakePrisma.signInIdentity.findMany;
     fakePrisma.signInIdentity.findMany = async (...a: unknown[]) => {
       await new Promise(resolve => setTimeout(resolve, 5));
@@ -441,6 +494,296 @@ async function main() {
     assert(!everyLog.some(l => l.includes('web@example.com') || l.includes('g-web-0050')), `log leak ${show(everyLog.filter(l => l.includes('web@example.com') || l.includes('g-web-0050')))}`);
     assert(!everyCapture.some(c => show(c).includes('web@example.com') || show(c).includes('g-web-0050')), 'Sentry leak');
     assert(everyCapture.some(c => show(c).includes('P1001')), `the failure was not captured: ${show(everyCapture)}`);
+  });
+
+  // ---- A ban suspends, an unban lifts it (spec 2026-12-24 block-suspends §2.1-2.3) ----
+
+  await check('#11 a ban by account suspends it as a block\'s own (who, why, the flag), clears its feature cache and takes its alert entry out at once (a Telegram account with no device); a second ban updates the reason and the date; another account is not suspended', async () => {
+    seedAlerts();
+    redisStore.set(accessKey(T), '1');
+    const result = await moderation.banIdentifier({ userId: T }, ADMIN, 'spam');
+    assert(show(result) === show({ kinds: ['telegram', 'whatsapp', 'email'] }), `kinds ${show(result)}`);
+    assert(show(suspension(T)) === show({ by: ADMIN, reason: 'spam', block: true }), `T ${show(suspension(T))}`);
+    assert(user(T).suspendedAt.getTime() === user(T).sessionsValidAfter.getTime(), 'the suspension and the sign-out are not one moment');
+    assert(suspension(Q) === null && suspension(W) === null, 'another account was suspended');
+    assert(!redisStore.has(accessKey(T)), 'the feature cache stayed');
+    assert(show(alerted()) === show([Q]), `alert entries ${show(alerted())}`);
+    user(T).suspendedAt = new Date(0);
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'again');
+    assert(show(suspension(T)) === show({ by: ADMIN, reason: 'again', block: true }) && user(T).suspendedAt.getTime() > 0, `a second ban ${show(suspension(T))} ${show(user(T).suspendedAt)}`);
+  });
+
+  await check('#11b the suspension and the sign-out are one write: when the suspension fails, or the device delete after it, the account is neither suspended nor signed out', async () => {
+    const reset = Object.assign(new Error('connection reset (smoke)'), { code: 'P1001' });
+    const realUpdate = fakePrisma.user.updateMany;
+    const realDelete = fakePrisma.pushDevice.deleteMany;
+    for (const failing of ['suspension', 'device delete']) {
+      seedAlerts();
+      if (failing === 'suspension') fakePrisma.user.updateMany = async (a: Row) => { if (a.data.suspendedAt) throw reset; return realUpdate(a); };
+      else fakePrisma.pushDevice.deleteMany = async () => { throw reset; };
+      let threw = false;
+      try { await moderation.banIdentifier({ userId: T }, ADMIN, null); } catch { threw = true; } finally { fakePrisma.user.updateMany = realUpdate; fakePrisma.pushDevice.deleteMany = realDelete; }
+      assert(threw && suspension(T) === null && user(T).sessionsValidAfter === null, `${failing}: threw ${threw}, ${show(suspension(T))} ${show(user(T).sessionsValidAfter)}`);
+    }
+  });
+
+  await check('#11c a ban is one transaction that writes the accounts first and the blocklist last: the sign-out, the suspension, the devices, the rows; nothing is written outside it; a bare ban nobody holds still writes its row', async () => {
+    seedAlerts();
+    const inside = await statements(() => moderation.banIdentifier({ userId: T }, ADMIN, 'spam'));
+    assert(show(inside) === show(['user.findMany', 'user.updateMany', 'user.updateMany', 'pushDevice.deleteMany', 'blockedIdentifier.upsert', 'blockedIdentifier.upsert', 'blockedIdentifier.upsert']), `inside ${show(inside)}`);
+    seed();
+    await moderation.banIdentifier({ telegramId: 777000111 }, ADMIN, 'nobody');
+    const address = await statements(() => moderation.banIdentifier({ email: 'nobody@example.org' }, ADMIN, 'nobody'));
+    assert(!address.includes('user.findMany') && address.at(-1) === 'blockedIdentifier.upsert', `an address with no account: the accounts are read with no condition ${show(address)}`);
+    assert(blockedCount() === 2 && !DB.user.some(u => u.suspendedAt || u.sessionsValidAfter), `nobody's ${show(DB.blockedIdentifier)}`);
+  });
+
+  await check('#11d a blocklist row that fails to write (the first, or the last) leaves no row and the account untouched: not suspended, not signed out, its alert entry there, no cache key', async () => {
+    const real = fakePrisma.blockedIdentifier.upsert;
+    for (const failing of [1, 3]) {
+      seedAlerts();
+      let n = 0;
+      fakePrisma.blockedIdentifier.upsert = async (a: Row) => { if (++n === failing) throw Object.assign(new Error('connection reset (smoke)'), { code: 'P1001' }); return real(a); };
+      let threw = false;
+      try { await moderation.banIdentifier({ userId: T }, ADMIN, null); } catch { threw = true; } finally { fakePrisma.blockedIdentifier.upsert = real; }
+      assert(threw && blockedCount() === 0 && suspension(T) === null && user(T).sessionsValidAfter === null, `row ${failing}: threw ${threw}, rows ${blockedCount()}, ${show(suspension(T))} ${show(user(T).sessionsValidAfter)}`);
+      assert(show(alerted()) === show([Q, T].sort()) && blockedKeys().length === 0, `row ${failing}: alert entries ${show(alerted())}, keys ${show(blockedKeys())}`);
+    }
+  });
+
+  await check('#11e a cache key that can\'t be primed does not fail the ban: the rows and the suspension stand, the feature cache and the alert entry were put right before it, the database answers the next check, and the failure is logged and reported by its kind only', async () => {
+    seedAlerts();
+    redisStore.set(accessKey(T), '1');
+    const real = fakeRedis.set;
+    let atPrime: unknown = null;
+    fakeRedis.set = async (k: string, ...rest: unknown[]) => {
+      if (!k.startsWith('blocked:')) return real(k, ...rest);
+      atPrime ??= { alerted: alerted(), access: redisStore.has(accessKey(T)) };
+      throw Object.assign(new Error(`redis refused SET ${k}`), { code: 'ECONNRESET' });
+    };
+    const reported = everyCapture.length;
+    const lines = logs.length;
+    let result: unknown;
+    try { result = await moderation.banIdentifier({ userId: T }, ADMIN, 'spam'); } catch (error) { result = `threw ${String(error)}`; } finally { fakeRedis.set = real; }
+    assert(show(result) === show({ kinds: ['telegram', 'whatsapp', 'email'] }), `answer ${show(result)}`);
+    assert(blockedCount() === 3 && show(suspension(T)) === show({ by: ADMIN, reason: 'spam', block: true }), `rows ${blockedCount()} ${show(suspension(T))}`);
+    assert(show(atPrime) === show({ alerted: [Q], access: false }), `when the keys were primed: ${show(atPrime)}`);
+    const captures = everyCapture.slice(reported);
+    assert(captures.length === 1 && show(captures[0]).includes('ECONNRESET') && !show(captures[0]).includes('blocked:'), `captures ${show(captures)}`);
+    assert(logs.slice(lines).filter(l => l.includes('cache') && l.includes('ECONNRESET')).length === 1 && logs.slice(lines).includes(`[Moderation] Admin ${ADMIN} banned user ${T}: telegram, whatsapp, email`), `logs ${show(logs.slice(lines))}`);
+    assert((await moderation.isIdentifierBlocked({ whatsappPhone: T_PHONE })) === true, 'the database did not answer');
+  });
+
+  await check('#11f an alerts cache that can\'t be read is left as it was by a suspension and an unsuspension: nobody else loses their entry', async () => {
+    seedAlerts();
+    const real = fakeRedis.get;
+    fakeRedis.get = async (k: string) => { if (k === REDIS_KEYS.REMINDER_USERS) throw new Error('redis read failed (smoke)'); return real(k); };
+    try {
+      await moderation.suspendUser(T, ADMIN, null);
+      assert(show(alerted()) === show([Q, T].sort()), `after the suspension ${show(alerted())}`);
+      await moderation.unsuspendUser(T, ADMIN);
+      assert(show(alerted()) === show([Q, T].sort()), `after the unsuspension ${show(alerted())}`);
+    } finally { fakeRedis.get = real; }
+  });
+
+  await check('#12 an admin\'s own suspension is kept through a ban and an unban; an admin who suspends an account a ban has suspended makes it their own, which outlives the unban', async () => {
+    seedAlerts();
+    await moderation.suspendUser(T, ADMIN, 'mine');
+    const at = user(T).suspendedAt.getTime();
+    await moderation.banIdentifier({ userId: T }, ADMIN + 1, 'spam');
+    assert(show(suspension(T)) === show({ by: ADMIN, reason: 'mine', block: false }) && user(T).suspendedAt.getTime() === at, `after the ban ${show(suspension(T))}`);
+    const off = await moderation.unbanIdentifier({ userId: T }, ADMIN);
+    assert(off.stillBlocked === false && blockedCount() === 0 && show(suspension(T)) === show({ by: ADMIN, reason: 'mine', block: false }), `after the unban ${show(off)} ${show(suspension(T))}`);
+    assert(show(alerted()) === show([Q]), `alert entries ${show(alerted())}`);
+    seedAlerts();
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'spam');
+    await moderation.suspendUser(T, ADMIN, 'mine');
+    await moderation.unbanIdentifier({ userId: T }, ADMIN);
+    assert(show(suspension(T)) === show({ by: ADMIN, reason: 'mine', block: false }), `an own suspension after a ban ${show(suspension(T))}`);
+  });
+
+  await check('#13 an unban by account lifts a block\'s suspension (every field of it), clears the feature cache and puts the alert entry back at once; its web sessions stay ended; one line says it by user id', async () => {
+    seedAlerts();
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'spam');
+    await moderation.banIdentifier({ userId: Q }, ADMIN, 'spam');
+    redisStore.set(accessKey(T), '1');
+    const before = logs.length;
+    const off = await moderation.unbanIdentifier({ userId: T }, ADMIN);
+    assert(show(off) === show({ kinds: ['telegram', 'whatsapp', 'email'], stillBlocked: false }), `answer ${show(off)}`);
+    assert(suspension(T) === null, `T ${show(suspension(T))}`);
+    assert(show(suspension(Q)) === show({ by: ADMIN, reason: 'spam', block: true }), `Q ${show(suspension(Q))}`);
+    assert(user(T).sessionsValidAfter instanceof Date && !redisStore.has(accessKey(T)), 'the sessions came back, or the feature cache stayed');
+    assert(show(alerted()) === show([T]), `alert entries ${show(alerted())}`);
+    assert(logs.slice(before).filter(l => l === `[Moderation] User ${T} unsuspended: nothing of theirs is blocked any more`).length === 1, `logs ${show(logs.slice(before))}`);
+  });
+
+  await check('#14 unbanning one of an account\'s entries leaves it suspended and says stillBlocked (in the route\'s answer too), however many are left; the last one lifts the suspension', async () => {
+    seedAlerts();
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'spam');
+    const entry = (pred: (r: Row) => boolean): number => (DB.blockedIdentifier.find(pred) as Row).id;
+    const phone = await post({ action: 'unban', entryId: entry(r => r.whatsappPhone === T_PHONE) });
+    assert(phone.status === 200 && phone.body.stillBlocked === true && show(suspension(T)) === show({ by: ADMIN, reason: 'spam', block: true }), `the phone ${show(phone)} ${show(suspension(T))}`);
+    const tg = await moderation.unbanIdentifier({ telegramId: T_TG }, ADMIN);
+    assert(tg.stillBlocked === true && user(T).suspendedAt instanceof Date && show(alerted()) === show([Q]), `the Telegram id ${show(tg)}`);
+    const mail = await post({ action: 'unban', entryId: entry(r => r.email === 't@example.com') });
+    assert(mail.status === 200 && mail.body.stillBlocked === false && suspension(T) === null && show(alerted()) === show([Q, T].sort()), `the address ${show(mail)} ${show(suspension(T))} ${show(alerted())}`);
+    // The address of a Google way counts as the account's own too, in the form the list keeps it
+    seed();
+    await moderation.banIdentifier({ userId: G }, ADMIN, null);
+    const google = await moderation.unbanIdentifier({ googleSub: 'g-solo-0090' }, ADMIN);
+    assert(google.stillBlocked === true && user(G).suspendedAt instanceof Date, `the Google account ${show(google)}`);
+    const address = await moderation.unbanIdentifier({ email: 'solo@gmail.com' }, ADMIN);
+    assert(address.stillBlocked === false && suspension(G) === null, `the Google address ${show(address)} ${show(suspension(G))}`);
+  });
+
+  await check('#14b stillBlocked is about the entry\'s own account: an entry of nobody answers false while another account is still blocked; an account an admin suspended answers true while something of theirs is on the list, and keeps that suspension; one banned before bans suspended (not suspended) answers false', async () => {
+    seed();
+    await moderation.banIdentifier({ userId: T }, ADMIN, null);
+    await moderation.banIdentifier({ telegramId: 777000111 }, ADMIN, null);
+    const nobody = await moderation.unbanIdentifier({ telegramId: 777000111 }, ADMIN);
+    assert(nobody.stillBlocked === false && user(T).suspendedAt instanceof Date, `nobody's ${show(nobody)}`);
+    await moderation.suspendUser(W, ADMIN, 'mine');
+    await moderation.banIdentifier({ userId: W }, ADMIN, null);
+    const own = await moderation.unbanIdentifier({ googleSub: 'g-web-0050' }, ADMIN);
+    assert(own.stillBlocked === true && show(suspension(W)) === show({ by: ADMIN, reason: 'mine', block: false }), `an admin's own suspension ${show(own)}`);
+    // Its Google way's address too, which no way of anyone names as such
+    const address = await moderation.unbanIdentifier({ email: 'web@gmail.com' }, ADMIN);
+    assert(address.stillBlocked === true, `its Google address ${show(address)}`);
+    const rest = await moderation.unbanIdentifier({ userId: W }, ADMIN);
+    assert(rest.stillBlocked === false && show(suspension(W)) === show({ by: ADMIN, reason: 'mine', block: false }), `with nothing left ${show(rest)} ${show(suspension(W))}`);
+    seed();
+    await moderation.banIdentifier({ userId: T }, ADMIN, null);
+    Object.assign(user(T), { suspendedAt: null, suspendedBy: null, suspendedReason: null, suspendedByBlock: false });
+    const before = await moderation.unbanIdentifier({ telegramId: T_TG }, ADMIN);
+    assert(before.stillBlocked === false && suspension(T) === null, `banned before bans suspended ${show(before)}`);
+  });
+
+  await check('#14c an unban writes the accounts first, then deletes the rows, then looks for what is left and lifts, all in one transaction', async () => {
+    seed();
+    await moderation.banIdentifier({ userId: T }, ADMIN, null);
+    const inside = await statements(() => moderation.unbanIdentifier({ userId: T }, ADMIN));
+    assert(show(inside) === show(['user.updateMany', 'user.findMany', 'blockedIdentifier.deleteMany', 'blockedIdentifier.findFirst', 'user.updateMany']), `inside ${show(inside)}`);
+    assert(suspension(T) === null && blockedCount() === 0, `T ${show(suspension(T))}`);
+  });
+
+  await check('#14d a block that commits while an unblock of the same account is on its way (after it read who is suspended, before its transaction) is not left as a suspension with no entry behind it, whatever the unblock names', async () => {
+    const P = 94; // WhatsApp only
+    const P_PHONE = '+972500000094';
+    const cases: [string, number, (entryId: number) => Row][] = [
+      ['the account', T, () => ({ userId: T })],
+      ['an entry', Q, (entryId) => ({ entryId })],
+      ['the Telegram id', Q, () => ({ telegramId: Q_TG })],
+      ['the number', P, () => ({ whatsappPhone: P_PHONE })],
+      ['the Google account', N, () => ({ googleSub: 'g-nonascii-0092' })],
+      ['the address', V, () => ({ email: 'v@example.com' })],
+    ];
+    for (const [what, id, target] of cases) {
+      seed();
+      DB.user.push(baseUser({ id: P, name: 'Pia', whatsappPhone: P_PHONE, messagingPlatform: 'whatsapp' }));
+      // Banned before bans suspended: on the list, and not suspended when the unblock looks
+      await moderation.banIdentifier({ userId: id }, ADMIN, null);
+      Object.assign(user(id), { suspendedAt: null, suspendedBy: null, suspendedReason: null, suspendedByBlock: false });
+      const real = fakeRedis.del;
+      // The first delete of the cache keys sits between the unblock's reads and its transaction
+      fakeRedis.del = async (...keys: unknown[]) => {
+        fakeRedis.del = real;
+        await moderation.banIdentifier({ userId: id }, ADMIN + 1, 'again');
+        return real(...keys);
+      };
+      try { await moderation.unbanIdentifier(target(DB.blockedIdentifier[0].id), ADMIN); } finally { fakeRedis.del = real; }
+      assert(blockedCount() === 0 && suspension(id) === null, `${what}: rows ${blockedCount()}, ${show(suspension(id))}`);
+    }
+  });
+
+  await check('#15 the account whose sign-in email is only the banned account\'s Google address is signed out and not suspended, and its alert entry is synced; a bare ban suspends the account that holds the identifier (Telegram id, number, Google account, address)', async () => {
+    seedAlerts();
+    DB.user.push(baseUser({ id: B, name: 'Bea', telegramId: BigInt(930000093), remindersEnabled: true }));
+    DB.signInIdentity.push(identityRow({ userId: B, kind: 'email', subject: 'web@gmail.com', address: 'web@gmail.com' }));
+    await moderation.banIdentifier({ userId: W }, ADMIN, 'spam');
+    assert(user(B).sessionsValidAfter instanceof Date && suspension(B) === null, `B ${show(suspension(B))}`);
+    assert(show(suspension(W)) === show({ by: ADMIN, reason: 'spam', block: true }), `W ${show(suspension(W))}`);
+    assert(alerted().includes(B), `B's alert entry was not synced: ${show(alerted())}`);
+    for (const [target, id] of [[{ telegramId: Q_TG }, Q], [{ whatsappPhone: T_PHONE }, T], [{ googleSub: 'g-web-0050' }, W], [{ email: 'v@example.com' }, V]] as const) {
+      seedAlerts();
+      await moderation.banIdentifier(target, ADMIN, 'bare');
+      assert(show(suspension(id)) === show({ by: ADMIN, reason: 'bare', block: true }), `${show(target)}: ${show(suspension(id))}`);
+      assert(DB.user.filter(u => u.suspendedAt).length === 1 && !alerted().includes(id), `${show(target)}: ${show(DB.user.filter(u => u.suspendedAt).map(u => u.id))}, alert entries ${show(alerted())}`);
+    }
+  });
+
+  await check('#16 Unsuspend of a blocked account answers 409 BLOCKED and changes nothing, whoever suspended it; once it is unblocked an admin\'s own suspension is lifted by Unsuspend, the flag and the alert entry with it', async () => {
+    seedAlerts();
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'spam');
+    const refused = await moderate({ action: 'unsuspend', user_id: T });
+    assert(refused.status === 409 && show(refused.body) === show({ error: 'BLOCKED' }), `a block's ${refused.status} ${show(refused.body)}`);
+    assert(show(suspension(T)) === show({ by: ADMIN, reason: 'spam', block: true }) && blockedCount() === 3 && show(alerted()) === show([Q]), `changed ${show(suspension(T))} ${show(alerted())}`);
+    await moderation.unbanIdentifier({ userId: T }, ADMIN);
+    await moderate({ action: 'suspend', user_id: T, reason: 'mine' });
+    await moderation.banIdentifier({ telegramId: T_TG }, ADMIN, null);
+    const own = await moderate({ action: 'unsuspend', user_id: T });
+    assert(own.status === 409 && show(suspension(T)) === show({ by: ADMIN, reason: 'mine', block: false }), `an own suspension ${own.status} ${show(suspension(T))}`);
+    await moderation.unbanIdentifier({ userId: T }, ADMIN);
+    const fine = await moderate({ action: 'unsuspend', user_id: T });
+    assert(fine.status === 200 && suspension(T) === null && show(alerted()) === show([T, Q].sort()), `after the unban ${fine.status} ${show(suspension(T))} ${show(alerted())}`);
+  });
+
+  await check('#16b Unsuspend writes the account\'s row first and then reads the blocklist, in one transaction: a block that committed while it waited is seen, the answer is 409 BLOCKED and the write is undone; a database failure is a failure (500), not "blocked"', async () => {
+    seedAlerts();
+    await moderation.suspendUser(T, ADMIN, 'mine');
+    const inside = await statements(() => moderation.unsuspendUser(T, ADMIN));
+    assert(show(inside) === show(['user.update', 'blockedIdentifier.findFirst']), `inside ${show(inside)}`);
+    await moderation.suspendUser(T, ADMIN, 'mine');
+    const real = fakePrisma.user.update;
+    // The block's rows commit while the update waits for the account's row
+    fakePrisma.user.update = async (a: Row) => {
+      DB.blockedIdentifier.push({ id: 1, telegramId: null, whatsappPhone: T_PHONE, googleSub: null, email: null, bannedBy: ADMIN, bannedReason: null, createdAt: new Date() });
+      return real(a);
+    };
+    let res: { status: number; body: Row };
+    try { res = await moderate({ action: 'unsuspend', user_id: T }); } finally { fakePrisma.user.update = real; }
+    assert(res.status === 409 && res.body.error === 'BLOCKED' && show(suspension(T)) === show({ by: ADMIN, reason: 'mine', block: false }), `${res.status} ${show(res.body)} ${show(suspension(T))}`);
+    assert(show(alerted()) === show([Q]), `alert entries ${show(alerted())}`);
+    fakePrisma.user.update = async () => { throw Object.assign(new Error('connection reset (smoke)'), { code: 'P1001' }); };
+    try { res = await moderate({ action: 'unsuspend', user_id: T }); } finally { fakePrisma.user.update = real; }
+    assert(res.status === 500 && res.body.error !== 'BLOCKED', `a database failure ${res.status} ${show(res.body)}`);
+  });
+
+  await check('#17 an unban by account whose rows are already gone (a run that died in between) still lifts the suspension; Unsuspend lifts it too, the flag with it', async () => {
+    seedAlerts();
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'spam');
+    DB.blockedIdentifier = [];
+    const off = await post({ action: 'unban', user_id: T });
+    assert(off.status === 200 && off.body.stillBlocked === false && suspension(T) === null && alerted().includes(T), `unban ${show(off)} ${show(suspension(T))}`);
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'spam');
+    DB.blockedIdentifier = [];
+    const direct = await moderate({ action: 'unsuspend', user_id: T });
+    assert(direct.status === 200 && suspension(T) === null, `unsuspend ${show(direct)} ${show(suspension(T))}`);
+  });
+
+  await check('#18 an unban is one write: when the suspension can\'t be lifted the rows stay, so the retry works', async () => {
+    seedAlerts();
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'spam');
+    const real = fakePrisma.user.updateMany;
+    fakePrisma.user.updateMany = async () => { throw Object.assign(new Error('connection reset (smoke)'), { code: 'P1001' }); };
+    let threw = false;
+    try { await moderation.unbanIdentifier({ userId: T }, ADMIN); } catch { threw = true; } finally { fakePrisma.user.updateMany = real; }
+    assert(threw && blockedCount() === 3 && user(T).suspendedAt instanceof Date, `threw ${threw}, rows ${blockedCount()}`);
+    await moderation.unbanIdentifier({ userId: T }, ADMIN);
+    assert(blockedCount() === 0 && suspension(T) === null, `the retry ${show(suspension(T))}`);
+  });
+
+  await check('#19 accountBlock and the profile\'s blocked: null with nothing blocked, else the oldest entry\'s date and reason, read from the database (a stale cache key does not count), for a Google way\'s address too', async () => {
+    seed();
+    redisStore.set(`blocked:tg:${T_TG}`, '1');
+    assert((await moderation.accountBlock(T)) === null && (await profileBlocked(T)) === null, `nothing blocked ${show(await moderation.accountBlock(T))}`);
+    await moderation.banIdentifier({ userId: T }, ADMIN, 'newer');
+    const old = DB.blockedIdentifier.find(r => r.whatsappPhone === T_PHONE) as Row;
+    Object.assign(old, { createdAt: new Date('2026-12-01T08:00:00.000Z'), bannedReason: 'older' });
+    const block = await moderation.accountBlock(T);
+    assert(show(block) === show({ at: new Date('2026-12-01T08:00:00.000Z'), reason: 'older' }) && block.at instanceof Date, `block ${show(block)}`);
+    assert(show(await profileBlocked(T)) === show({ at: '2026-12-01T08:00:00.000Z', reason: 'older' }), `profile ${show(await profileBlocked(T))}`);
+    await moderation.banIdentifier({ email: 'solo@gmail.com' }, ADMIN, null);
+    assert(show(((await profileBlocked(G)) as Row | null)?.reason) === 'null' && (await profileBlocked(V)) === null, `the Google address ${show(await profileBlocked(G))}, another ${show(await profileBlocked(V))}`);
   });
 
   await check('#10 no log line or Sentry report of the run holds an identifier or a name, and user-moderation prints no argument object', () => {

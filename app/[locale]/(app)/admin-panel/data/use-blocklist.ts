@@ -3,11 +3,12 @@
 // The blocklist: Telegram ids, WhatsApp numbers, Google accounts and sign-in emails that cannot sign up again (GET
 // users/blocklist; it survives a delete of the person; a Google account and an email come masked). `load` asks for the
 // whole list. `unban` takes one entry off by its id (POST users/blocklist, action unban, entryId), reloads the list when
-// it worked, and answers an Outcome the screen words; one unban runs at a time (`unbanning` is its entry's id).
+// it worked, and answers an Outcome the screen words, with `stillBlocked` when the entry's account has something else on
+// the list and stays suspended; one unban runs at a time (`unbanning` is its entry's id).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { adminGet, adminPost, BUSY, outcomeOf, type Outcome } from './admin-api';
-import type { BlocklistAnswer, BlocklistEntry } from './types';
+import { adminGet, adminPost, BUSY, type AdminFailure } from './admin-api';
+import type { BlocklistAnswer, BlocklistEntry, UnbanAnswer } from './types';
 import type { LoadStatus } from './use-users';
 
 export function useBlocklist() {
@@ -37,14 +38,15 @@ export function useBlocklist() {
   }, []);
 
   const unban = useCallback(
-    async (entry: BlocklistEntry): Promise<Outcome> => {
+    async (entry: BlocklistEntry): Promise<{ ok: true; stillBlocked: boolean } | AdminFailure> => {
       if (running.current) return BUSY;
       running.current = true;
       setUnbanning(entry.id);
       try {
-        const outcome = outcomeOf(await adminPost('users/blocklist', { action: 'unban', entryId: entry.id }));
-        if (outcome.ok) await load();
-        return outcome;
+        const result = await adminPost<UnbanAnswer>('users/blocklist', { action: 'unban', entryId: entry.id });
+        if (!result.ok) return result;
+        await load();
+        return { ok: true, stillBlocked: result.data.stillBlocked === true };
       } finally {
         running.current = false;
         setUnbanning(null);

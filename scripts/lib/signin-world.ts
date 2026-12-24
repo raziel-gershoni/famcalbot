@@ -86,6 +86,8 @@ export function report(): never {
 
 export const DB: Record<string, Row[]> = {};
 export const prismaCalls: string[] = [];
+/** Of those, the calls made through a transaction's own client (the rollback below undoes the others too, so only this tells). */
+export const txCalls: string[] = [];
 
 const num = (x: unknown) => (x instanceof Date ? x.getTime() : Number(x));
 function same(a: unknown, b: unknown): boolean {
@@ -211,7 +213,8 @@ function assertUnique(name: string, row: Row, all: Row[]) {
 const DEFAULTS: Record<string, () => Row> = {
   signInIdentity: () => ({ lastUsedAt: null }),
   user: () => ({
-    telegramId: null, whatsappPhone: null, whatsappBsuid: null, pairingId: null, suspendedAt: null, unreachableSince: null,
+    telegramId: null, whatsappPhone: null, whatsappBsuid: null, pairingId: null, suspendedAt: null, suspendedBy: null, suspendedReason: null,
+    suspendedByBlock: false, unreachableSince: null,
     sessionsValidAfter: null, googleAccountKey: null, googleCalendarSignIn: true, isAdmin: false, calendarSource: 'NATIVE',
     calendarAssignments: null, googleScopes: [], globalRules: [], remindersEnabled: false, voiceInputEnabled: true,
     textSummaryEnabled: true, voiceSummaryEnabled: false, weatherEnabled: true,
@@ -338,6 +341,10 @@ function restoreDB(saved: Record<string, Row[]>): void {
   for (const k of Object.keys(DB)) delete DB[k];
   Object.assign(DB, saved);
 }
+/** A model as a transaction's client gives it: the same one, with its calls kept in txCalls. */
+const inTx = (name: string): Row => new Proxy(fakePrisma[name], {
+  get: (m: Row, fn) => (typeof m[fn as string] !== 'function' ? m[fn as string] : (...args: unknown[]) => { txCalls.push(`${name}.${String(fn)}`); return m[fn as string](...args); }),
+});
 export const fakePrisma: Row = new Proxy({} as Row, {
   get(_t, prop) {
     if (typeof prop !== 'string' || prop === 'then') return undefined;
@@ -350,7 +357,7 @@ export const fakePrisma: Row = new Proxy({} as Row, {
         const saved = snapshotDB();
         const held: (() => void)[] = [];
         const tx = new Proxy({} as Row, {
-          get: (_x, p) => (p === '$queryRaw' ? (s: TemplateStringsArray, ...v: unknown[]) => queryRaw(held, s, ...v) : fakePrisma[p as string]),
+          get: (_x, p) => (p === '$queryRaw' ? (s: TemplateStringsArray, ...v: unknown[]) => queryRaw(held, s, ...v) : inTx(p as string)),
         });
         try {
           return await arg(tx);
@@ -536,6 +543,7 @@ export function resetWorld(): void {
   redisOffsetMs = 0;
   afterQueue.length = 0;
   prismaCalls.length = 0;
+  txCalls.length = 0;
   sent.length = 0;
   menuButtons.length = 0;
   callbackAnswers.length = 0;
@@ -569,7 +577,8 @@ export function baseUser(o: Row): Row {
   return {
     name: 'x', englishName: '', gender: 'male', language: 'en', location: 'Tel Aviv', culture: 'default',
     messagingPlatform: 'telegram', googleRefreshToken: '', googleScopes: [], calendarAssignments: null, calendarSource: 'NATIVE',
-    pairingId: null, remindersEnabled: false, suspendedAt: null, unreachableSince: null, whatsappPhone: null, whatsappBsuid: null,
+    pairingId: null, remindersEnabled: false, suspendedAt: null, suspendedBy: null, suspendedReason: null, suspendedByBlock: false,
+    unreachableSince: null, whatsappPhone: null, whatsappBsuid: null,
     telegramId: null, isAdmin: false, globalRules: [], voiceInputEnabled: true, textSummaryEnabled: true, voiceSummaryEnabled: false,
     weatherEnabled: true, sessionsValidAfter: null, googleAccountKey: null, googleCalendarSignIn: true,
     createdAt: new Date(Date.now() - 30 * DAY), updatedAt: new Date(Date.now() - DAY),

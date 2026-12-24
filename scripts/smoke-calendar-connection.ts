@@ -1149,6 +1149,24 @@ async function main() {
     assert(both.status === 200 && (sent.length as number) === 1 && String(sent[0].chatId) === '5550005', `on both apps: ${show(both)} ${show(sent)}`);
   });
 
+  await check('H5s admin send-reminder refuses a suspended person with the reason and sends nothing (spec 2026-12-24 block-suspends §2.4); a WhatsApp-only one keeps the WhatsApp reason', async () => {
+    seed();
+    Object.assign(userRow(5), { suspendedAt: new Date() });
+    Object.assign(userRow(6), { telegramId: null, whatsappPhone: '+15550000066', messagingPlatform: 'whatsapp', suspendedAt: new Date() });
+    const { POST } = await load('app/api/admin/send-reminder/route.ts');
+    const { NextRequest } = await import('next/server');
+    const send = async (user_id: number) => {
+      const res = await POST(new NextRequest('https://famcal.test/api/admin/send-reminder', { method: 'POST', body: JSON.stringify({ initData: 'x', user_id, reminder_type: 'reconnect' }) }));
+      return { status: res.status, body: await res.json() as Row };
+    };
+    const chat = await send(5);
+    assert(chat.status === 409 && /suspended/i.test(String(chat.body.error)) && sent.length === 0, `${show(chat)} sent ${show(sent)}`);
+    const phone = await send(6);
+    assert(phone.status === 409 && /WhatsApp-only/.test(String(phone.body.error)), `WhatsApp-only ${show(phone)}`);
+    Object.assign(userRow(5), { suspendedAt: null });
+    assert((await send(5)).status === 200 && (sent.length as number) === 1, `once unsuspended: sent ${show(sent)}`);
+  });
+
   await check('H6 the daily run\'s reminder-cache sync takes a Google user without a token (FamCal alerts), beside the Google and FamCal users', async () => {
     seed();
     for (const id of [1, 4, 5]) userRow(id).remindersEnabled = true;

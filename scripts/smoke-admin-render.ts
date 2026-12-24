@@ -23,7 +23,10 @@
 //    U6 a late answer for another person shows nowhere; U7 the panel is made of the kit and its messages are all read;
 //  - the fix round: U8 a delete waits for the people list and lands on Users with its notice, from Users or from the log; U9 saving away
 //    the last override settles; U10 notices sit under their action; U11 RTL rows start on the page's start side; U12 only open setup
-//    steps can be sent; U13 scroll is kept per view; U14 a plan that will not renew says so.
+//    steps can be sent; U13 scroll is kept per view; U14 a plan that will not renew says so;
+//  - U15 the Account rows in each state (nothing, suspended, blocked and suspended, blocked only), in en, he and ru; Unblock works at once
+//    and an Unsuspend the server refuses as blocked says so (spec 2026-12-24 block-suspends §2.2).
+//  - U12s a suspended person has no send-reminder row: the reason stands in its place, and Reset stays (the same spec, §2.4).
 //
 // Run with the fake env from the task brief (no dotenv), under two clocks:
 //   TZ=UTC npx tsx scripts/smoke-admin-render.ts
@@ -173,6 +176,8 @@ const scenario = {
   /** A route held until released: "GET user-activity". */
   hold: new Map<string, (r: Response) => void>(),
   resetCount: 4,
+  /** What an unban answers: the account still has something on the list. */
+  stillBlocked: false,
   denied: false,
   loadFails: false,
 };
@@ -261,12 +266,15 @@ const respond = (call: Call): Response | Promise<Response> => {
     return ok({});
   }
   if (key === 'POST users/blocklist' && call.body?.action === 'ban') {
+    // A ban suspends the person too, unless an admin has already
+    if (target) Object.assign(target, { blocked: { at: ago(0), reason: call.body.reason ?? null } }, target.suspendedAt ? {} : { suspendedAt: ago(0), suspendedReason: call.body.reason ?? null, suspendedByBlock: true });
     scenario.blocked.push({ id: 90 + scenario.blocked.length, kind: 'telegram', shown: String(target?.telegramId ?? ''), bannedBy: 9, bannedReason: call.body.reason, createdAt: ago(0) });
     return ok({ kinds: ['telegram'] });
   }
   if (key === 'POST users/blocklist' && call.body?.action === 'unban') {
     scenario.blocked = scenario.blocked.filter((b) => b.id !== call.body?.entryId);
-    return ok({ kinds: [] });
+    if (target) Object.assign(target, { blocked: null }, target.suspendedByBlock ? { suspendedAt: null, suspendedReason: null, suspendedByBlock: false } : {});
+    return ok({ kinds: [], stillBlocked: scenario.stillBlocked });
   }
   if (key === 'POST reset-reminders' && call.body?.reset_all) return ok({ usersReset: scenario.resetCount });
   if (key === 'GET api-keys') return ok({ keys: scenario.apiKeys });
@@ -298,6 +306,7 @@ const reset = () => {
   scenario.answers.clear();
   scenario.hold.clear();
   scenario.resetCount = 4;
+  scenario.stillBlocked = false;
   scenario.denied = false;
   scenario.loadFails = false;
 };
@@ -856,7 +865,7 @@ async function main() {
     }
   });
 
-  await check('R7 Blocked: a row per entry (as the server shows it, always left to right, its kind and its reason); a tap opens a sheet with the reason, the date and Unblock; Unblock posts the entry\'s id { action: "unban", entryId, initData } once, closes the sheet, says Unblocked and the entry is gone; a failure stays in the sheet with the error and a log (it is never silent); the Overview counts the entries', async () => {
+  await check('R7 Blocked: a row per entry (as the server shows it, always left to right, its kind and its reason); a tap opens a sheet with the reason, the date and Unblock; Unblock posts the entry\'s id { action: "unban", entryId, initData } once, closes the sheet, says Unblocked and the entry is gone, or, while the account still has another entry, that it is still suspended and where to unblock everything; a failure stays in the sheet with the error and a log (it is never silent); the Overview counts the entries', async () => {
     for (const locale of LOCALES) {
       reset();
       const o = open(locale, propsOf(locale), { version: '7.7' });
@@ -881,6 +890,11 @@ async function main() {
         // Opening another entry forgets the notice
         o.m.click(listRows(o.m)[0]);
         assert(statusesIn(o.m.container).filter((s) => s === word(locale, 'blocked.unblocked')).length === 0, `${locale}: the old notice stayed`);
+        // The account still has something else on the list: the notice says so instead
+        scenario.stillBlocked = true;
+        o.m.click(confirmOf(o.m) as FakeElement);
+        await settle();
+        assert(dialogs(o.m).length === 0 && show(statusesIn(o.m.container)) === show([word(locale, 'blocked.stillBlocked').replace(/\s+/g, ' ')]), `${locale}: still blocked: ${show(statusesIn(o.m.container))}`);
       } finally {
         close(o);
       }
@@ -2139,6 +2153,33 @@ async function main() {
     }
   });
 
+  await check('U12s a suspended person with a step still open has no send-reminder row: the reason stands in its place, in all three languages, with the reset row as before; with no Telegram the reason is that; with every step done it says so', async () => {
+    const setupDone = { googleState: 'none', hasOAuth: false, hasCalendars: false, hasLocation: true, applicableReminder: null };
+    const cases: [string, Row, string, boolean][] = [
+      ['suspended', {}, 'suspended', true],
+      ['suspended, no Telegram', { telegramId: null, whatsappPhone: '+972501230023', messagingPlatform: 'whatsapp', remindable: false }, 'noTelegram', false],
+      ['suspended, set up', { registrationStatus: setupDone }, 'allDone', true],
+    ];
+    for (const lang of ['en', 'he', 'ru'] as const) {
+      for (const [what, over, reason, reset_] of cases) {
+        reset();
+        const o = open(lang, propsOf(lang), { version: '7.7' });
+        try {
+          Object.assign(scenario.people.get(TRIAL) as Row, { suspendedAt: ago(0), suspendedReason: null, suspendedBy: 9 }, over);
+          await openPerson(o, lang, 0);
+          // The page's text is read with plain spaces (flat), and the Russian lines have no-break ones
+          const setup = (key: string) => word(lang, `profile.setup.${key}`).replace(/\s+/g, ' ');
+          assert(!btn(o.m, setup('send')), `${lang}, ${what}: the send row is there`);
+          const shown = ['suspended', 'noTelegram', 'allDone'].filter((key) => page(o.m).includes(setup(key)));
+          assert(show(shown) === show([reason]), `${lang}, ${what}: says ${show(shown)}`);
+          assert(!!btn(o.m, setup('reset')) === reset_, `${lang}, ${what}: the reset row`);
+        } finally {
+          close(o);
+        }
+      }
+    }
+  });
+
   await check('U13 a view opens at the top and Back puts the view it returns to where it was left: Users at the row that was opened, the Overview where it was, also after a delete that returns to Users; the offset is the document\'s', async () => {
     const scrolled: number[] = [];
     fakeWindow.scrollTo = (_x: number, y: number) => void scrolled.push(y);
@@ -2198,6 +2239,82 @@ async function main() {
       }
     }
     assert(messages.he.admin.feedback.telegram === 'Telegram' && messages.en.admin.feedback.telegram === 'Telegram' && messages.ru.admin.feedback.telegram === 'Telegram', 'the Telegram source label is the brand in every language');
+  });
+
+  await check('U15 the Account rows in each state, in en, he and ru: with nothing Suspend, Block and Delete; suspended by an admin its date and reason, with Unsuspend in place of Suspend; blocked and suspended the block\'s date and reason and Unblock, with no Suspend, Unsuspend or Block; blocked and not suspended (banned before bans suspended) Unblock and Block; Unblock asks nothing, posts { action: "unban", user_id } once, says so and reloads, and an admin\'s own suspension then shows; a failure says errors.unban, and an Unsuspend refused as BLOCKED says to unblock', async () => {
+    const blockedAt = '2026-12-20T09:30:00.000Z';
+    const suspendedAt = '2026-12-18T07:15:00.000Z';
+    const block = { at: blockedAt, reason: '99' };
+    const own = { suspendedAt, suspendedReason: '55', suspendedBy: 9 };
+    const { dateTime24 } = await import('../app/[locale]/(app)/admin-panel/data/format');
+    for (const locale of LOCALES) {
+      const w = (key: string, args?: Row) => word(locale, key, 'admin', args);
+      const row = (key: string) => w(`profile.account.${key}`);
+      const name = PEOPLE_NAMES[locale][0];
+      const all = ['suspend', 'unsuspend', 'unblock', 'block', 'delete'].map(row);
+      /** The Account rows on screen, in order. */
+      const rowsOf = (o: ReturnType<typeof open>) => buttonsOf(o.m).filter((b) => classes(b).some((c) => c === 'ch-action-row' || c === 'ch-danger-row')).map(flat).filter((text) => all.includes(text));
+      const suspendedLine = `${w('profile.account.suspendedOn', { date: dateTime24(suspendedAt, locale) })} ${w('profile.account.suspendedReason', { reason: '55' })}`;
+      const blockedLine = `${w('profile.account.blockedOn', { date: dateTime24(blockedAt, locale) })} ${w('profile.account.suspendedReason', { reason: '99' })}`;
+      const lineOn = (o: ReturnType<typeof open>, line: string) => page(o.m).replace(/\s/g, '').includes(line.replace(/\s/g, ''));
+      const states: [string, Row, string[], string | null][] = [
+        ['nothing', {}, ['suspend', 'block', 'delete'], null],
+        ['suspended', own, ['unsuspend', 'block', 'delete'], suspendedLine],
+        ['blocked and suspended', { ...own, blocked: block }, ['unblock', 'delete'], blockedLine],
+        ['blocked only', { blocked: block }, ['unblock', 'block', 'delete'], blockedLine],
+      ];
+      for (const [state, over, rows, line] of states) {
+        reset();
+        scenario.userActivityTotal = 0;
+        const o = open(locale, propsOf(locale), { version: '7.7' });
+        Object.assign(scenario.people.get(TRIAL) as Row, over);
+        const where = `${locale}, ${state}`;
+        try {
+          await openPerson(o, locale, 0);
+          assert(show(rowsOf(o)) === show(rows.map(row)), `${where}: rows ${show(rowsOf(o))}, wanted ${show(rows.map(row))}`);
+          for (const other of [suspendedLine, blockedLine]) assert(lineOn(o, other) === (other === line), `${where}: the line "${other}" ${other === line ? 'is missing' : 'shows'}`);
+          if (state !== 'blocked and suspended') continue;
+          // Unblock: a failure in our words, then at once with no sheet; the admin's own suspension is what is left
+          calls.splice(0);
+          scenario.fail.add('POST users/blocklist');
+          o.m.click(btn(o.m, row('unblock')));
+          await settle();
+          assert(dialogs(o.m).length === 0 && show(alertsIn(o.m.container)) === show([w('errors.unban')]) && show(rowsOf(o)) === show(rows.map(row)), `${where}: a failed Unblock: ${show(alertsIn(o.m.container))}`);
+          scenario.fail.clear();
+          calls.splice(0);
+          o.m.click(btn(o.m, row('unblock')));
+          o.m.click(btn(o.m, row('unblock')));
+          await settle();
+          const made = posts('users/blocklist');
+          assert(dialogs(o.m).length === 0 && made.length === 1 && show(made[0].body) === show({ action: 'unban', user_id: TRIAL, initData: INIT_DATA }), `${where}: Unblock sent ${show(made.map((c) => c.body))}`);
+          assert(reloadedAfter(calls.indexOf(made[0]), TRIAL) && statusesIn(o.m.container).includes(w('profile.account.unblocked', { name })), `${where}: after Unblock: ${show(statusesIn(o.m.container))}`);
+          assert(show(rowsOf(o)) === show(['unsuspend', 'block', 'delete'].map(row)) && lineOn(o, suspendedLine), `${where}: what is left: ${show(rowsOf(o))}`);
+          // Blocked meanwhile (another admin): Unsuspend is refused, and says what to do
+          scenario.answers.set('POST users/moderation', () => json({ error: 'BLOCKED' }, 409));
+          o.m.click(btn(o.m, row('unsuspend')));
+          await settle();
+          assert(show(alertsIn(o.m.container)) === show([w('errors.unsuspendBlocked')]), `${where}: a refused Unsuspend: ${show(alertsIn(o.m.container))}`);
+        } finally {
+          close(o);
+        }
+      }
+    }
+    // Block, then Unblock: a ban's own suspension goes with it
+    reset();
+    const o = open('en', propsOf('en'), { version: '7.7' });
+    try {
+      const account = (key: string) => word('en', `profile.account.${key}`);
+      await openPerson(o, 'en', 0);
+      o.m.click(btn(o.m, account('block')));
+      o.m.click(confirmOf(o.m) as FakeElement);
+      await settle();
+      assert(!!btn(o.m, account('unblock')) && !btn(o.m, account('block')) && !btn(o.m, account('unsuspend')), 'after Block');
+      o.m.click(btn(o.m, account('unblock')));
+      await settle();
+      assert(!!btn(o.m, account('suspend')) && !!btn(o.m, account('block')) && !btn(o.m, account('unblock')), 'after Unblock');
+    } finally {
+      close(o);
+    }
   });
 
   await check('R10 the panel\'s CSS keeps the kit\'s rules (logical properties, no hover, nothing under 11 px, no hex outside a token, a 44 px tap) and its class names are its own: no other file defines .ch-admin-*; the list row\'s and the tag tones\' names are free of the home\'s', () => {

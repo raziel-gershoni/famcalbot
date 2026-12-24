@@ -3,10 +3,11 @@
 // went out, a later step that fails is one warning. The person is never told that the finished part failed, and nothing
 // that was done is lost or done twice; when the thing itself fails, they are told as before.
 //  - 14 a tap on a card's Create: the activity, the use and the recent event come before the created line, which falls back
-//    to the plain one
+//    to the plain one; and a person known only by their BSUID is answered in their language
 //  - 15 a voice note: the created line, and the questions after something shown
 //  - 16 a batch: one event that throws is that event's failure; the row, the summary and the questions go their own ways
-//  - 31 a new person: the link prompt, and the language question after a welcome or a question that failed
+//  - 31 a new person: the link prompt, and the language question after a welcome or a question that failed; a voice note as
+//    the first message is answered as a text is
 //  - 32 the language step: each message is on its own, and "Address me as" is always asked
 //  - 34 Meta's 2xx is a sent message, whatever its body
 //  - 37 "Address me as": saved is saved, whatever the confirmation did
@@ -190,13 +191,14 @@ const stubs: Record<string, object | ((real: Row) => object)> = {
   [`${SRC}/services/user-service.ts`]: {
     getUserByTelegramId: async () => dana,
     getUserByWhatsAppId: async (id: string) => users.get(id) ?? null,
-    getUserByWhatsAppPhone: async (id: string) => users.get(id) ?? null,
+    getUserByWhatsAppPhone: async (id: string) => (id.startsWith('+') ? users.get(id) ?? null : null),
     getUserByWhatsAppBsuid: async () => null,
     updateWhatsAppBsuid: async () => {},
+    updateWhatsAppPhone: async () => {},
     getOrCreateUserByWhatsApp: async (id: string) => {
       const made = { ...dana, id: 9, name: 'Noa', telegramId: null } as unknown as UserConfig;
       users.set(id, made);
-      return made;
+      return { user: made, created: true };
     },
     updateUserById: async (id: number, data: Row) => {
       if (saveFails) throw new Error('smoke: the save failed');
@@ -311,7 +313,7 @@ async function main() {
   const wa = en.whatsapp;
   const post = async (from: string, content: Row) => {
     answers = [];
-    const message = { from: from.slice(1), id: `wamid.in${++messageNumber}`, timestamp: String(Math.floor(Date.now() / 1000)), ...content };
+    const message = { from: from.replace(/^\+/, ''), id: `wamid.in${++messageNumber}`, timestamp: String(Math.floor(Date.now() / 1000)), ...content };
     await handleWhatsAppWebhook(
       { body: { entry: [{ changes: [{ value: { messages: [message] } }] }] } },
       { status: code => ({ json: () => { answers.push(code); } }) },
@@ -355,6 +357,25 @@ async function main() {
     placeFails = () => true;
     await tapCreate(event('Water the plants'));
     assert(show(texts()) === show([wa.genericError]) && tracked.length === 0 && uses === 0, `sent ${show(texts())}, rows ${show(tracked)}`);
+  });
+
+  await check('14d a person known only by their BSUID is answered on a card\'s buttons in their language, an opinion\'s tap too', async () => {
+    const { setPendingEvent } = await import('../src/services/voice/confirmations');
+    const day = new Date().toISOString().slice(0, 10);
+    const noa = { ...dana, id: 7, name: 'Noa', language: 'he', telegramId: null, whatsappPhone: null, whatsappBsuid: 'IL.7' } as unknown as UserConfig;
+    users.set('IL.7', noa);
+    const pick = reminder('Say Shema', { allDay: true, zmanChoices: [{ spec: { zman: 'SOF_SHMA_MGA', offsetMin: -10 }, day }, { spec: { zman: 'SOF_SHMA_GRA', offsetMin: -10 }, day }] } as Partial<ParsedEvent>);
+    await setPendingEvent('wa:smoke:pick', { event: pick, user: noa, transcription: 'smoke words' });
+    placeFails = () => true;
+    for (const [id, words] of [
+      ['event_create:wa:smoke:gone', he.whatsapp.eventExpired],
+      ['event_cancel:wa:smoke:gone', `❌ ${he.whatsapp.eventCancelled}`],
+      ['event_pick:0:wa:smoke:pick', he.whatsapp.genericError],
+    ]) {
+      sent = [];
+      await press('IL.7', id);
+      assert(show(texts()) === show([words]), `${id}: ${show(texts())}`);
+    }
   });
 
   // ---- 15: a voice note ----
@@ -497,6 +518,33 @@ async function main() {
     await say(NEW_PHONE, 'hello');
     assert(texts().length === 2 && texts()[1] === wa.genericError && welcomes() === 1, `sent ${show(texts())}`);
     assert(show(contexts()) === show(['wa-new-person:warning', 'whatsapp-command:error']), `reports ${show(captured)}`);
+  });
+
+  await check('31d a new person whose first message is a voice note gets what a first text gets, and its failure is told and remembered the same way', async () => {
+    const both = async (run: () => Promise<void>) => {
+      const answered: string[][] = [];
+      for (const first of [() => say(NEW_PHONE, 'hello'), () => post(NEW_PHONE, { type: 'audio', audio: { id: 'media-new' } })]) {
+        reset();
+        extracted = [intent(event('Water the plants'))];
+        await run();
+        await first();
+        assert(created.length === 0, `the note was read: ${show(created)}`);
+        answered.push([...texts(), ...contexts(), String(store.get(onboardKey)?.ex)]);
+      }
+      return answered;
+    };
+    const [text, voice] = await both(async () => {});
+    assert(text.length === 4 && show(voice) === show(text), `a text: ${show(text)}, a voice note: ${show(voice)}`);
+    const [failedText, failedVoice] = await both(async () => { sendFails = words => words.includes('/privacy'); });
+    assert(failedText.includes(wa.genericError) && show(failedVoice) === show(failedText), `the welcome fails, a text: ${show(failedText)}, a voice note: ${show(failedVoice)}`);
+  });
+
+  await check('31e a person who was asked for their language and sends a voice note gets the note read, not the question again', async () => {
+    users.set(NEW_PHONE, { ...dana, id: 9 } as unknown as UserConfig);
+    store.set(onboardKey, { value: show({ step: 'language', userId: 9 }) });
+    extracted = [intent(event('Water the plants'))];
+    await post(NEW_PHONE, { type: 'audio', audio: { id: 'media-asked' } });
+    assert(show(created) === show(['Water the plants']) && !texts().some(t => t.startsWith(ASK)) && store.has(onboardKey), `sent ${show(texts())}`);
   });
 
   // ---- 32: the language step ----

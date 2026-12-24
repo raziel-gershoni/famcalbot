@@ -1561,6 +1561,18 @@ async function main() {
     assert(show(DB) === before, 'the database changed');
   });
 
+  await check('#12b the code of a suspended Telegram account: invalid_or_expired, and nothing is merged, linked or deleted', async () => {
+    for (const phone of [PHONE, '972500000099']) {
+      seed();
+      userRow(T).suspendedAt = new Date();
+      const before = show(DB);
+      const { redeemLinkCode } = await load('src/services/account-linking.ts');
+      const result = await redeemLinkCode(CODE, phone);
+      assert(show(result) === show({ success: false, error: 'invalid_or_expired' }), `${phone}: ${show(result)}`);
+      assert(show(DB) === before, `${phone}: the database changed`);
+    }
+  });
+
   await check('#19 a WhatsApp-only user known only by a BSUID (no phone) links from that BSUID: W merges into T, which takes the BSUID and no phone', async () => {
     seed();
     Object.assign(userRow(W), { whatsappPhone: null, whatsappBsuid: 'IL.20' });

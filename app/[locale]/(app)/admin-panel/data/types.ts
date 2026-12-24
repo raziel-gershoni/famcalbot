@@ -75,6 +75,8 @@ export interface UserOverrideDetails {
   suspendedAt: string | null;
   suspendedBy: number | null;
   suspendedReason: string | null;
+  /** Whether anything they sign in with is on the blocklist: since when (the oldest entry, ISO) and why. */
+  blocked: { at: string; reason: string | null } | null;
   subscription: {
     plan: string;
     status: string;
@@ -203,6 +205,11 @@ export interface FeedbackAnswer {
 }
 export interface BlocklistAnswer {
   blocklist: BlocklistEntry[];
+}
+/** POST users/blocklist { action: 'unban' }. */
+export interface UnbanAnswer {
+  /** The entry's account still has something else on the list, so it stays suspended. */
+  stillBlocked: boolean;
 }
 /** A key of the Jewish times API as the admin list shows it (GET api-keys). */
 export interface ApiKeyItem {

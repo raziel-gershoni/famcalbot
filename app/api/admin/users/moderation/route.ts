@@ -3,7 +3,8 @@
  * POST: { action: 'suspend' | 'unsuspend' | 'hard_delete', user_id, reason?, confirmation? }
  *
  * - suspend: marks user as suspended; bot stops replying, cron skips them
- * - unsuspend: clears suspension
+ * - unsuspend: clears suspension. A blocked account stays suspended: 409 { error: 'BLOCKED' } (unblock it instead,
+ *   users/blocklist)
  * - hard_delete: irreversible cascade delete of user + related rows.
  *   Requires confirmation === 'DELETE' to guard against accidents.
  */
@@ -49,7 +50,9 @@ export async function POST(request: NextRequest) {
       }
 
       case 'unsuspend': {
-        await unsuspendUser(user_id, auth.adminId!);
+        if (!(await unsuspendUser(user_id, auth.adminId!))) {
+          return NextResponse.json({ error: 'BLOCKED' }, { status: 409 });
+        }
         return NextResponse.json({ success: true, message: 'User unsuspended' });
       }
 

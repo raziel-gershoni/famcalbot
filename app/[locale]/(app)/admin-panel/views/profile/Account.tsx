@@ -1,11 +1,14 @@
 'use client';
 
 // What an admin can do to the account itself (plan docs/superpowers/plans/2026-10-27-app-ui-A-admin-panel.md, Design > User profile 7),
-// last on the page and none of it without asking:
+// last on the page, and nothing that takes something away without asking:
 // - Suspend (optional reason, asks first), or Unsuspend (it works at once and says so);
-// - Block everything they sign in with, so they cannot sign up again (web sign-up spec 2026-11-03 §2.8): a sheet that names the
-//   Telegram id and WhatsApp number they have (the body says their Google account and email go too; the server reads all of them by
-//   the database id), a reason, a confirm. It shows for every account but the viewer's own, a browser-only one included;
+// - Block everything they sign in with, so they cannot sign up again (web sign-up spec 2026-11-03 §2.8), which suspends them too: a
+//   sheet that names the Telegram id and WhatsApp number they have (the body says their Google account and email go too; the server
+//   reads all of them by the database id), a reason, a confirm. It shows for every account but the viewer's own, a browser-only one
+//   included, until they are blocked and suspended;
+// - for a blocked person, since when and why, and Unblock in place of Suspend and Unsuspend (the server suspends them for as long as
+//   they are blocked): everything of theirs at once, no question, like Unsuspend (spec 2026-12-24 block-suspends §2.2);
 // - Delete for good: a sheet in which the person types DELETE, which is what the server requires (so it is Latin in every language).
 //   While it works nothing closes the sheet. When it is done the profile is gone and the panel goes back to the people list, which says
 //   whose account was deleted.
@@ -45,11 +48,30 @@ export function Account({ person, profile, isSelf, onDeleted }: SectionProps & {
     setMessage({ tone: 'info', text });
   };
 
-  const unsuspend = async () => {
+  // What holds the account now, and the action that lifts it. A block comes first: Unsuspend is refused while it stands
+  const held = person.blocked
+    ? {
+        line: t('profile.account.blockedOn', { date: dateTime24(person.blocked.at, locale) }),
+        reason: person.blocked.reason,
+        action: 'unban' as const,
+        label: t('profile.account.unblock'),
+        done: t('profile.account.unblocked', { name: person.name }),
+      }
+    : person.suspendedAt
+      ? {
+          line: t('profile.account.suspendedOn', { date: dateTime24(person.suspendedAt, locale) }),
+          reason: person.suspendedReason,
+          action: 'unsuspend' as const,
+          label: t('profile.account.unsuspend'),
+          done: t('profile.account.unsuspended', { name: person.name }),
+        }
+      : null;
+
+  const lift = async ({ action, done: text }: { action: 'unban' | 'unsuspend'; done: string }) => {
     setMessage(null);
-    const outcome = await profile.unsuspend();
-    if (outcome.ok) setMessage({ tone: 'info', text: t('profile.account.unsuspended', { name: person.name }) });
-    else if (!isBusy(outcome)) setMessage({ tone: 'error', text: failureText(t as unknown as (key: string) => string, 'unsuspend', outcome) });
+    const outcome = await profile[action]();
+    if (outcome.ok) setMessage({ tone: 'info', text });
+    else if (!isBusy(outcome)) setMessage({ tone: 'error', text: failureText(t as unknown as (key: string) => string, action, outcome) });
   };
 
   return (
@@ -59,21 +81,21 @@ export function Account({ person, profile, isSelf, onDeleted }: SectionProps & {
         <Notice>{t('profile.self')}</Notice>
       ) : (
         <FormCard>
-          {person.suspendedAt ? (
+          {held ? (
             <>
               <div className="ch-form-row">
                 <span className="ch-form-label">
-                  <span>{t('profile.account.suspendedOn', { date: dateTime24(person.suspendedAt, locale) })}</span>
-                  {person.suspendedReason ? (
+                  <span>{held.line}</span>
+                  {held.reason ? (
                     <span className="ch-form-hint" dir="auto">
-                      {t('profile.account.suspendedReason', { reason: person.suspendedReason })}
+                      {t('profile.account.suspendedReason', { reason: held.reason })}
                     </span>
                   ) : null}
                 </span>
               </div>
-              <button type="button" className="ch-form-row ch-action-row" disabled={profile.working !== null} aria-busy={profile.working === 'unsuspend' || undefined} onClick={() => void unsuspend()}>
-                <span className="ch-form-label">{t('profile.account.unsuspend')}</span>
-                {profile.working === 'unsuspend' ? <span className="ch-form-spinner" aria-hidden="true" /> : null}
+              <button type="button" className="ch-form-row ch-action-row" disabled={profile.working !== null} aria-busy={profile.working === held.action || undefined} onClick={() => void lift(held)}>
+                <span className="ch-form-label">{held.label}</span>
+                {profile.working === held.action ? <span className="ch-form-spinner" aria-hidden="true" /> : null}
               </button>
             </>
           ) : (
@@ -81,9 +103,12 @@ export function Account({ person, profile, isSelf, onDeleted }: SectionProps & {
               <span className="ch-form-label">{t('profile.account.suspend')}</span>
             </button>
           )}
-          <button type="button" className="ch-form-row ch-action-row" aria-haspopup="dialog" onClick={() => open('block')}>
-            <span className="ch-form-label">{t('profile.account.block')}</span>
-          </button>
+          {/* Blocked but not suspended (blocked before a block suspended): pressing Block again suspends them */}
+          {person.blocked && person.suspendedAt ? null : (
+            <button type="button" className="ch-form-row ch-action-row" aria-haspopup="dialog" onClick={() => open('block')}>
+              <span className="ch-form-label">{t('profile.account.block')}</span>
+            </button>
+          )}
           <button type="button" className="ch-form-row ch-danger-row" aria-haspopup="dialog" onClick={() => open('delete')}>
             {t('profile.account.delete')}
           </button>

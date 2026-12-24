@@ -6,6 +6,7 @@
 //  - A2 from a Telegram account: "FamCal id: 7" and "Telegram id: 1007"; a payment question's facts follow the sender.
 //  - A3 both callers (the web app's /api/feedback and the bot's /feedback and /paysupport) hand it the person, not a
 //    bare Telegram id.
+//  - A4 the messages to the admins (all go to getAdminUserIds) skip a suspended admin (spec 2026-12-24 block-suspends §2.4a).
 //
 // Real: error-notifier.ts and the escaping; the bot and Prisma are fakes that record. No network, no DB.
 //
@@ -39,7 +40,9 @@ globalThis.fetch = (async (input: unknown) => {
 
 const sent: { chatId: number; text: string }[] = [];
 const fakeBot = { sendMessage: async ({ chat_id: chatId, text }: { chat_id: number; text: string }) => { sent.push({ chatId, text }); return {}; } };
-const fakePrisma = { user: { findMany: async () => [{ telegramId: BigInt(900) }] } };
+/** The people the admins' list is read from: one admin, unless a check adds more. */
+let people: Row[] = [{ telegramId: BigInt(900), isAdmin: true, suspendedAt: null }];
+const fakePrisma = { user: { findMany: async ({ where }: { where: Row }) => people.filter(p => Object.entries(where).every(([k, v]) => p[k] === v)) } };
 
 async function main() {
   const Module = (await import('module')).default as unknown as {
@@ -79,6 +82,13 @@ async function main() {
     const bot = fs.readFileSync(path.join(ROOT, 'src/services/telegram/commands.ts'), 'utf8');
     assert(/notifyAdminFeedback\(user, trimmedText, 'dashboard'\)/.test(route), 'the web route still passes the name and the Telegram id');
     assert(/notifyAdminFeedback\(user, trimmedText, source,/.test(bot), 'the bot still passes the name and the Telegram id');
+  });
+
+  await check('A4 a suspended admin gets none of the admins\' messages; the other admins still do', async () => {
+    people = [...people, { telegramId: BigInt(901), isAdmin: true, suspendedAt: new Date() }, { telegramId: BigInt(902), isAdmin: false, suspendedAt: null }];
+    sent.length = 0;
+    await notifyAdminFeedback({ id: 7, name: 'Noa', telegramId: 1007 }, 'Hello', 'telegram');
+    assert(show(sent.map(m => m.chatId)) === '[900]', `sent to ${show(sent.map(m => m.chatId))}`);
   });
 
   let failed = 0;

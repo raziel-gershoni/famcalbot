@@ -16,7 +16,7 @@
  *      as it is. If this step fails the money is back with the person but nothing is recorded: logged and sent to Sentry
  *      loudly, so an admin can finish it (tapping Refund again does).
  *   4. The person is told in their language: back on the Free plan, or which earlier payment was refunded. A message that
- *      fails to send does not undo the refund.
+ *      fails to send does not undo the refund. A suspended person is told nothing (Telegram shows the refund itself).
  * Never logs the bot token: Telegram's errors can carry the request's URL, which holds it.
  */
 
@@ -35,11 +35,12 @@ export type RefundOutcome =
   | { ok: true }
   | { ok: false; code: 'NO_PAYMENT' | 'REFUND_REFUSED' | 'REFUND_FAILED' | 'NOT_RECORDED' };
 
-/** The person, as the route reads their row: the ids and the language. */
+/** The person, as the route reads their row: the ids, the language and whether they are suspended. */
 interface RefundTarget {
   id: number;
   telegramId: bigint | number | null;
   language: string | null;
+  suspendedAt: Date | null;
 }
 
 /** What an error says, with the bot token (which a Telegram request's URL carries) taken out. */
@@ -107,6 +108,11 @@ export async function refundPayment(user: RefundTarget, paymentId: string, admin
   if (!recorded.ok) {
     // Another admin's refund of the same payment finished first (Telegram refunded once, and it is recorded)
     console.warn(`[admin-refund] Admin ${adminId}: payment ${paymentId} of user ${user.id} was refunded and recorded already${refundedBefore ? ' (Telegram said so too)' : ''}; nothing left to do`);
+    return { ok: true };
+  }
+
+  if (user.suspendedAt) {
+    console.log(`[admin-refund] User ${user.id} is suspended; not told of the refund of payment ${paymentId}`);
     return { ok: true };
   }
 

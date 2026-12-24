@@ -14,7 +14,14 @@
 //   - a WhatsApp message goes through the same claim (src/services/webhook-claim.ts), with a done mark of 7 days, as long
 //     as Meta asks again; its statuses are read on every delivery and act once; and a message that still fails a day after
 //     it was sent is given up, answered 200; one that says no time is not. A new person whose first run was killed is
-//     welcomed by the next delivery, and a command that fails after the account was read is reported and answered.
+//     welcomed by the next delivery, and a command that fails after the account was read is reported and answered;
+//   - a voice note goes the way of a text (spec docs/superpowers/specs/2026-12-24-block-suspends-design.md §2.6): a new
+//     person is registered and welcomed, an account found only by the contact's BSUID or phone number is served; and a
+//     message with no phone number in it is checked by the number of the account it found;
+//   - the WhatsApp id an account lacks (the BSUID or the number) is saved, before a suspended or blocked person's message is
+//     dropped too, so a later message that carries only that id is known; a save that fails changes nothing else;
+//   - only the message that made the account is welcomed; and a payment of a suspended or blocked person reaches its handler,
+//     told to be quiet, while their pre-checkout question is dropped.
 // Faked: the guest handler, the bot, the user lookup, Prisma, Redis and the interval timers (one clock the checks move),
 // the moderation lists, analytics and error capture. The webhook handler, its locks (src/utils/redis-lock.ts) and the
 // route are the real ones. No network, no database.
@@ -72,6 +79,8 @@ const record = (name: string) => async () => { handlerCalls.push(name); };
 let guestCalls: Array<{ message: unknown; user: UserConfig | null }> = [];
 let breadcrumbs: Array<Record<string, unknown>> = [];
 let reachabilityCleared: number[] = [];
+
+type Row = Record<string, unknown>;
 
 const KNOWN = 4001;
 const BLOCKED = 4004;
@@ -159,11 +168,21 @@ const WA_BROKEN = 'XX.broken';
 const WA_NEW = 'XX.new';
 /** The number (made up, no digits) the contact card of a blocked person's message names. */
 const WA_BLOCKED_PHONE = 'blocked';
-const WA_USERS: Record<string, UserConfig> = {
+/** An account known by its number alone, one whose message comes from a number it doesn't have, and one with a blocked number. */
+const WA_PHONE = '+972500000031';
+const WA_OTHER_PHONE = '+972500000032';
+const WA_MOVED = 'XX.moved';
+const WA_BLOCKED = 'XX.blocked';
+const waUsers = (): Record<string, UserConfig> => ({
+  [WA_PHONE]: makeUser(25, 0, { telegramId: null, whatsappPhone: WA_PHONE, voiceInputEnabled: false }),
+  [WA_MOVED]: makeUser(26, 0, { telegramId: null, whatsappBsuid: WA_MOVED, whatsappPhone: '+972500000033', voiceInputEnabled: false }),
+  [WA_BLOCKED]: makeUser(27, 0, { telegramId: null, whatsappBsuid: WA_BLOCKED, whatsappPhone: `+${WA_BLOCKED_PHONE}`, voiceInputEnabled: false }),
   [WA_USER]: makeUser(21, 0, { telegramId: null, whatsappBsuid: WA_USER, voiceInputEnabled: false }),
   [WA_BROKEN]: makeUser(23, 0, { telegramId: null, whatsappBsuid: WA_BROKEN }),
   [WA_SUSPENDED]: makeUser(22, 0, { telegramId: null, whatsappBsuid: WA_SUSPENDED, voiceInputEnabled: false, suspendedAt: new Date('2026-01-01T00:00:00Z') }),
-};
+});
+let WA_USERS = waUsers();
+const waUserBy = (column: 'whatsappPhone' | 'whatsappBsuid', id: string) => Object.values(WA_USERS).find(u => u[column] === id) ?? null;
 let waLookupFails = (_id: string): boolean => false;
 let waSendRun: (() => Promise<void>) | null = null;
 /** The words of every WhatsApp send that was asked for. */
@@ -171,14 +190,35 @@ let waTexts: string[] = [];
 /** Whether the message was already written down as a new person's when their account was made. */
 let newPersonNoted = false;
 let flagged: number[] = [];
+/** The accounts looked up by a WhatsApp id, the numbers the blocklist was asked about, and the ids saved on accounts. */
+let waLookups: string[] = [];
+let blockAsks: unknown[] = [];
+let savedIds: Array<[number, string]> = [];
+/** Another account has the id a save is asked for (Prisma's P2002). */
+let idTaken = false;
+/** Another message made the sender's account a moment before this one did. */
+let madeByAnother = false;
+/** What the payment handler was told of each payment. */
+let paymentCalls: unknown[][] = [];
+function saveId(id: number, column: 'whatsappPhone' | 'whatsappBsuid', value: string) {
+  if (idTaken) throw Object.assign(new Error(`Unique constraint failed on ${column}: ${value}`), { code: 'P2002' });
+  savedIds.push([id, value]);
+  Object.assign(Object.values(WA_USERS).find(u => u.id === id)!, { [column]: value });
+}
 
 function reset() {
   hashes.clear();
   waLookupFails = () => false;
   waSendRun = null;
   waTexts = [];
-  delete WA_USERS[WA_NEW];
+  WA_USERS = waUsers();
   flagged = [];
+  waLookups = [];
+  blockAsks = [];
+  savedIds = [];
+  idTaken = false;
+  madeByAnother = false;
+  paymentCalls = [];
   redisStore.clear();
   redisFails = () => false;
   renewalsHeld = null;
@@ -243,16 +283,24 @@ async function main() {
   });
   stub('services/user-service.ts', {
     getUserByTelegramId: async (telegramId: number | bigint) => { lookups.push(Number(telegramId)); return USERS[Number(telegramId)] ?? null; },
-    getUserByWhatsAppPhone: record('getUserByWhatsAppPhone'),
-    getUserByWhatsAppId: async (id: string) => {
-      if (waLookupFails(id)) throw new Error('smoke: the account could not be read');
-      return WA_USERS[id] ?? null;
+    getUserByWhatsAppPhone: async (phone: string) => {
+      waLookups.push(phone);
+      if (waLookupFails(phone)) throw new Error('smoke: the account could not be read');
+      return waUserBy('whatsappPhone', phone);
     },
-    getUserByWhatsAppBsuid: async () => null,
+    getUserByWhatsAppId: async (id: string) => {
+      waLookups.push(id);
+      if (waLookupFails(id)) throw new Error('smoke: the account could not be read');
+      return waUserBy('whatsappPhone', id) ?? waUserBy('whatsappBsuid', id);
+    },
+    getUserByWhatsAppBsuid: async (bsuid: string) => { waLookups.push(bsuid); return waUserBy('whatsappBsuid', bsuid); },
+    updateWhatsAppBsuid: async (id: number, bsuid: string) => saveId(id, 'whatsappBsuid', bsuid),
+    updateWhatsAppPhone: async (id: number, phone: string) => saveId(id, 'whatsappPhone', phone),
     getOrCreateUserByWhatsApp: async (id: string) => {
       handlerCalls.push('getOrCreateUserByWhatsApp');
       newPersonNoted = [...redisStore.keys()].some(k => k.startsWith('wa:new:'));
-      return (WA_USERS[id] = makeUser(24, 0, { telegramId: null, whatsappBsuid: id, name: 'New' }));
+      WA_USERS[id] = makeUser(24, 0, { telegramId: null, whatsappBsuid: id, name: 'New', voiceInputEnabled: false });
+      return { user: WA_USERS[id], created: !madeByAnother };
     },
     createAccount: record('createAccount'),
   });
@@ -277,9 +325,12 @@ async function main() {
     handleDeleteCallback: record('handleDeleteCallback'),
   });
   stub('services/voice/speech-presence.ts', { NO_SPEECH: 'no_speech' });
-  stub('services/payment-handler.ts', { handlePreCheckoutQuery: record('handlePreCheckoutQuery'), handleSuccessfulPayment: record('handleSuccessfulPayment') });
+  stub('services/payment-handler.ts', { handlePreCheckoutQuery: record('handlePreCheckoutQuery'), handleSuccessfulPayment: async (...args: unknown[]) => { handlerCalls.push('handleSuccessfulPayment'); paymentCalls.push(args); } });
   stub('lib/user-moderation.ts', {
-    isIdentifierBlocked: async (args: { telegramId?: number; whatsappPhone?: string }) => args.telegramId === BLOCKED || args.whatsappPhone === `+${WA_BLOCKED_PHONE}`,
+    isIdentifierBlocked: async (args: { telegramId?: number; whatsappPhone?: string }) => {
+      blockAsks.push(args.whatsappPhone ?? args.telegramId);
+      return args.telegramId === BLOCKED || args.whatsappPhone === `+${WA_BLOCKED_PHONE}`;
+    },
     isUserSuspended: (user: { suspendedAt?: Date | null }) => Boolean(user.suspendedAt),
   });
 
@@ -525,6 +576,24 @@ async function main() {
     assert(show(handlerCalls) === show(['handleSuccessfulPayment', 'handleSuccessfulPayment', 'handlePreCheckoutQuery']) && redisStore.size === 0, `${show(handlerCalls)}, claims ${show([...redisStore.keys()])}`);
   });
 
+  await check('a payment of a suspended or a blocked person reaches its handler, told to be quiet; anyone else\'s is not quiet; a pre-checkout question of theirs, and everything else, is still dropped', async () => {
+    const charge = { telegram_payment_charge_id: 'ch' };
+    const said: Row = {};
+    for (const id of [KNOWN, SUSPENDED, BLOCKED]) {
+      reset();
+      assert(await deliver({ update_id: 93, message: { message_id: 6, from: { id }, chat: { id }, successful_payment: charge } }) === '[200]', `${id}: not 200`);
+      assert(paymentCalls.length === 1 && show(paymentCalls[0].slice(0, 3)) === show([id, id, charge]), `${id}: ${show(paymentCalls)}`);
+      said[id] = Boolean((paymentCalls[0][3] as { quiet?: boolean } | undefined)?.quiet);
+    }
+    assert(show(said) === show({ [KNOWN]: false, [SUSPENDED]: true, [BLOCKED]: true }), `quiet: ${show(said)}`);
+    for (const id of [SUSPENDED, BLOCKED]) {
+      reset();
+      assert(await deliver({ update_id: 94, pre_checkout_query: { id: 'q', from: { id } } }) === '[200]', `${id}: not 200`);
+      assert(await deliver({ ...summary(95), message: { ...summary(95).message, from: { id } } }) === '[200]' && handled() === 0, `${id}: ${show(handlerCalls)}`);
+      assert(logs.filter(l => l.startsWith('[Moderation] Dropped Telegram update')).length === 2, `${id}: ${show(logs)}`);
+    }
+  });
+
   await check('with Redis down the update is handled, and a line says it could not be claimed', async () => {
     reset();
     redisFails = command => command !== 'get'; // the handlers' own reads are not this check's
@@ -538,7 +607,6 @@ async function main() {
   const { WhatsAppAdapter } = await import('../src/services/messaging/whatsapp-adapter');
   WhatsAppAdapter.prototype.sendMessage = async (_to, text) => { handlerCalls.push('whatsapp.sendMessage'); waTexts.push(text); await waSendRun?.(); return 'wamid.sent'; };
   const DAY_S = 24 * 60 * 60;
-  type Row = Record<string, unknown>;
   const secondsAgo = (seconds: number) => String(Math.floor(Date.now() / 1000) - seconds);
   const waBody = (rest: Row, phoneId = 'PN') => ({ object: 'whatsapp_business_account', entry: [{ changes: [{ value: { metadata: { phone_number_id: phoneId }, ...rest } }] }] });
   const waMessage = (id: string, extra: Row = { type: 'text', text: { body: 'menu' } }): Row => ({ id: `wamid.${id}`, from: WA_USER, timestamp: secondsAgo(5), ...extra });
@@ -694,6 +762,195 @@ async function main() {
     assert(await waPost(waMessage('voice', note)) === 200 && handled() === 1, `anyone else: ${show(handlerCalls)}`);
   });
 
+  const VOICE_NOTE = { type: 'audio', audio: { id: 'media-10' } };
+  const voiceLocks = () => redisSets.filter(s => s.key.startsWith('voice:lock:')).length;
+  const windows = () => [...redisStore.keys()].filter(k => k.startsWith('wa:window:'));
+
+  await check('WhatsApp: a new person whose first message is a voice note gets one account, the welcome and the language question, and the note is not read; with no media in it too', async () => {
+    for (const audio of [{ id: 'media-10' }, {}]) {
+      reset();
+      const note = { ...waMessage('first-voice'), from: WA_NEW, type: 'audio', text: undefined, audio };
+      for (let i = 0; i < 2; i++) assert(await waPost(note) === 200, 'not 200');
+      assert(handlerCalls.filter(c => c === 'getOrCreateUserByWhatsApp').length === 1 && newPersonNoted, `accounts: ${show(handlerCalls)}`);
+      assert(waTexts.length === 2 && waTexts[0].includes('/privacy') && waTexts[1].includes('Choose your language'), `sent ${show(waTexts)}`);
+      assert([...redisStore.keys()].some(k => k.startsWith('wa:onboard')) && show(windows()) === show(['wa:window:24']), `kept ${show([...redisStore.keys()])}`);
+      assert(voiceLocks() === 0 && captured.length === 0, `read: ${show([redisSets, captured])}`);
+    }
+  });
+
+  await check('WhatsApp: an account found only by the BSUID in the contact is served: its voice note, its text and its Google connect', async () => {
+    const contacts = [{ user_id: WA_MOVED }];
+    for (const [kind, content] of WA_KINDS) {
+      reset();
+      assert(await waPost({ ...waMessage('moved', content), from: WA_OTHER_PHONE }, { contacts }) === 200, `${kind}: not 200`);
+      assert(handled() === 1 && !handlerCalls.includes('getOrCreateUserByWhatsApp') && show(windows()) === show(['wa:window:26']), `${kind}: ${show([handlerCalls, windows()])}`);
+      assert(voiceLocks() === (kind === 'voice' ? 1 : 0), `${kind}: ${show(redisSets)}`);
+    }
+  });
+
+  await check('WhatsApp: an account known by its number gets its BSUID saved by a voice note, once, and the note is answered', async () => {
+    reset();
+    const contacts = [{ wa_id: WA_PHONE.slice(1), user_id: 'XX.fresh' }];
+    for (const id of ['save-1', 'save-2']) assert(await waPost({ ...waMessage(id, VOICE_NOTE), from: WA_PHONE.slice(1) }, { contacts }) === 200, 'not 200');
+    assert(show(savedIds) === show([[25, 'XX.fresh']]) && handled() === 2, show([savedIds, handlerCalls]));
+    assert(show(blockAsks) === show([WA_PHONE, WA_PHONE]), `the number in the message is asked about, and only once: ${show(blockAsks)}`);
+  });
+
+  await check('WhatsApp: a message with no phone number whose account has a blocked one is dropped, and so is one of a suspended person found by the contact\'s BSUID: a voice note, a text, a Google connect; one line with the user id, no window, nothing sent', async () => {
+    const cases: Array<[string, Row, Row, string]> = [
+      ['blocked', { from: WA_BLOCKED }, { contacts: [{ user_id: WA_BLOCKED }] }, '[Moderation] Dropped WhatsApp message from blocked user 27'],
+      ['suspended', { from: WA_OTHER_PHONE }, { contacts: [{ user_id: WA_SUSPENDED }] }, '[Moderation] Dropped WhatsApp message from suspended user 22'],
+    ];
+    const missed: string[] = [];
+    for (const [who, from, rest, line] of cases) {
+      for (const [kind, content] of WA_KINDS) {
+        reset();
+        assert(await waPost({ ...waMessage('refused', content), ...from }, rest) === 200, `${who}, ${kind}: not 200`);
+        const dropped = logs.filter(l => l === line).length === 1;
+        if (!dropped || handled() > 0 || waTexts.length > 0 || windows().length > 0 || voiceLocks() > 0) missed.push(`${who}, ${kind}: line ${dropped}, ${show([handlerCalls, windows()])}`);
+      }
+    }
+    assert(missed.length === 0, missed.join('; '));
+  });
+
+  await check('WhatsApp: a message from a BSUID is known by the phone number in its contact too: a voice note, a text, a Google connect and a photo, with no second account; the BSUID it came from is saved, so the next one, with no number in it, is known', async () => {
+    const contacts = [{ wa_id: WA_PHONE.slice(1) }];
+    for (const [kind, content] of [...WA_KINDS, ['photo', { type: 'image', image: {} }]] as Array<[string, Row]>) {
+      reset();
+      assert(await waPost({ ...waMessage('by-phone', content), from: 'XX.fresh' }, { contacts }) === 200, `${kind}: not 200`);
+      assert(!handlerCalls.includes('getOrCreateUserByWhatsApp') && show(windows()) === show(['wa:window:25']) && handled() === (kind === 'photo' ? 0 : 1), `${kind}: ${show([handlerCalls, windows()])}`);
+      if (kind === 'photo') continue; // nothing to answer, and nothing is saved for it
+      assert(show(savedIds) === show([[25, 'XX.fresh']]), `${kind}: saved ${show(savedIds)}`);
+      assert(await waPost({ ...waMessage('by-bsuid', content), from: 'XX.fresh' }) === 200 && handled() === 2 && savedIds.length === 1, `${kind}, the next: ${show([handlerCalls, savedIds])}`);
+    }
+    reset();
+    assert(await waPost({ ...waMessage('same-number', { type: 'image', image: {} }), from: WA_OTHER_PHONE.slice(1) }, { contacts: [{ wa_id: WA_OTHER_PHONE.slice(1) }] }) === 200, 'not 200');
+    assert(show(waLookups) === show([WA_OTHER_PHONE]), `a number that is the sender is asked for once: ${show(waLookups)}`);
+  });
+
+  await check('WhatsApp: an account known by its BSUID alone gets the phone number its message names saved, once', async () => {
+    reset();
+    const contacts = [{ wa_id: WA_OTHER_PHONE.slice(1), user_id: WA_USER }];
+    for (const id of ['phone-1', 'phone-2']) assert(await waPost({ ...waMessage(id), from: WA_OTHER_PHONE.slice(1) }, { contacts }) === 200, 'not 200');
+    assert(show(savedIds) === show([[21, WA_OTHER_PHONE]]) && handled() === 2, show([savedIds, handlerCalls]));
+    reset();
+    assert(await waPost(waMessage('no-phone')) === 200 && savedIds.length === 0 && handled() === 1, `no number in it: ${show(savedIds)}`);
+  });
+
+  await check('WhatsApp: an id another account has is not saved: one line and one report by the kind of the error, neither with the id, and the message is answered', async () => {
+    const cases: Array<[string, Row, Row, number, string, string]> = [
+      ['BSUID', { from: WA_PHONE }, { contacts: [{ user_id: 'XX.taken' }] }, 25, 'XX.taken', 'wa-bsuid-backfill'],
+      ['phone number', { from: WA_USER }, { contacts: [{ wa_id: WA_OTHER_PHONE.slice(1) }] }, 21, WA_OTHER_PHONE.slice(1), 'wa-phone-backfill'],
+    ];
+    for (const [what, from, rest, id, value, report] of cases) {
+      reset();
+      idTaken = true;
+      assert(await waPost({ ...waMessage('taken'), ...from }, rest) === 200 && handled() === 1, `${what}: ${show(handlerCalls)}`);
+      assert(logs.filter(l => l.includes(`the ${what} of user ${id}`) && l.includes('P2002')).length === 1, `${what}: ${show(logs)}`);
+      assert(show(captured) === show([report]) && show(capturedExtra) === show([{ user_id: id }]), `${what}: ${show([captured, capturedExtra])}`);
+      assert(!show([logs, capturedMessages]).includes(value), `${what}: the id is told: ${show([logs, capturedMessages])}`);
+    }
+  });
+
+  await check('WhatsApp: a suspended person known by one id has the other saved before the message is dropped, so a later one with only that id is dropped too, with no account made', async () => {
+    const suspendedAt = new Date('2026-01-01T00:00:00Z');
+    for (const [kind, content] of WA_KINDS) {
+      reset();
+      WA_USERS[WA_PHONE].suspendedAt = suspendedAt;
+      assert(await waPost({ ...waMessage('drop-1', content), from: WA_PHONE }, { contacts: [{ user_id: 'XX.fresh' }] }) === 200, `${kind}: not 200`);
+      assert(show(savedIds) === show([[25, 'XX.fresh']]) && handled() === 0, `${kind}: ${show([savedIds, handlerCalls])}`);
+      assert(await waPost({ ...waMessage('drop-2', content), from: 'XX.fresh' }) === 200 && handled() === 0, `${kind}, the later one: ${show(handlerCalls)}`);
+      assert(logs.filter(l => l === '[Moderation] Dropped WhatsApp message from suspended user 25').length === 2, `${kind}: ${show(logs)}`);
+    }
+  });
+
+  await check('WhatsApp: a blocked phone\'s message that names a BSUID, in its contact or as its sender, has it saved on the account with that phone and is dropped, so a later one with only the BSUID is dropped too', async () => {
+    const contact = { wa_id: WA_BLOCKED_PHONE };
+    const cases: Array<[string, Row, Row]> = [
+      ['in the contact', { from: '972500000034' }, { contacts: [{ ...contact, user_id: 'XX.late' }] }],
+      ['as the sender', { from: 'XX.late' }, { contacts: [contact] }],
+    ];
+    for (const [where, from, rest] of cases) {
+      for (const [kind, content] of WA_KINDS) {
+        reset();
+        WA_USERS[WA_BLOCKED].whatsappBsuid = null;
+        assert(await waPost({ ...waMessage('blocked-1', content), ...from }, rest) === 200, `${where}, ${kind}: not 200`);
+        assert(show(savedIds) === show([[27, 'XX.late']]) && handled() === 0 && waTexts.length === 0 && windows().length === 0, `${where}, ${kind}: ${show([savedIds, handlerCalls, windows()])}`);
+        assert(await waPost({ ...waMessage('blocked-2', content), from: 'XX.late' }) === 200 && handled() === 0, `${where}, ${kind}, the later one: ${show(handlerCalls)}`);
+        assert(logs.filter(l => l === '[Moderation] Dropped WhatsApp message from blocked user 27').length === 1, `${where}, ${kind}: ${show(logs)}`);
+      }
+    }
+  });
+
+  await check('WhatsApp: a blocked person who was deleted never signs up again: the message that names the blocked phone is dropped, with one look for the account when it names a BSUID and none when it doesn\'t', async () => {
+    for (const [kind, content] of WA_KINDS) {
+      for (const [contact, looks] of [[{ user_id: WA_NEW }, [`+${WA_BLOCKED_PHONE}`]], [{}, []]] as Array<[Row, string[]]>) {
+        reset();
+        delete WA_USERS[WA_BLOCKED];
+        assert(await waPost({ ...waMessage('blocked-first', content), from: '972500000034' }, { contacts: [{ wa_id: WA_BLOCKED_PHONE, ...contact }] }) === 200, `${kind}: not 200`);
+        assert(show(waLookups) === show(looks) && handled() === 0 && waTexts.length === 0 && savedIds.length === 0, `${kind}: ${show([waLookups, handlerCalls, savedIds])}`);
+      }
+    }
+  });
+
+  await check('WhatsApp: a blocked phone\'s message is dropped with a 200 when its account can\'t be read or the BSUID can\'t be saved, with one report', async () => {
+    const contacts = [{ wa_id: WA_BLOCKED_PHONE, user_id: 'XX.late' }];
+    for (const [what, fail, report] of [
+      ['the lookup', () => { waLookupFails = () => true; }, 'wa-blocked-bsuid'],
+      ['the save', () => { idTaken = true; }, 'wa-bsuid-backfill'],
+    ] as Array<[string, () => void, string]>) {
+      reset();
+      WA_USERS[WA_BLOCKED].whatsappBsuid = null;
+      fail();
+      assert(await waPost(waMessage('blocked-fails'), { contacts }) === 200 && handled() === 0, `${what}: ${show(handlerCalls)}`);
+      assert(show(captured) === show([report]) && logs.filter(l => l.includes('from a blocked phone')).length === 1, `${what}: ${show([captured, logs])}`);
+    }
+  });
+
+  await check('WhatsApp: a first message whose account another message made a moment earlier is an existing person\'s: no welcome, its own mark of a new person is gone, and it is answered; a voice note is read', async () => {
+    for (const [kind, content] of WA_KINDS.slice(0, 2)) {
+      reset();
+      madeByAnother = true;
+      let marks = -1;
+      waSendRun = async () => { marks = [...redisStore.keys()].filter(k => k.startsWith('wa:new:')).length; };
+      assert(await waPost({ ...waMessage('second', content), from: WA_NEW }) === 200, `${kind}: not 200`);
+      assert(newPersonNoted && marks === 0, `${kind}: marks when it is answered: ${marks}`);
+      assert(waTexts.length === 1 && !waTexts[0].includes('/privacy') && voiceLocks() === (kind === 'voice' ? 1 : 0), `${kind}: ${show([waTexts, redisSets])}`);
+      assert(logs.some(l => l.includes('from user 24 (existing)')), `${kind}: ${show(logs)}`);
+    }
+  });
+
+  await check('WhatsApp: a voice note whose handling throws is a 500, never "something went wrong", its file\'s lock is released, and the next delivery is handled; one with no media is a 200 and nothing done', async () => {
+    reset();
+    const noa = WA_USERS[WA_USER];
+    // The one thing the voice handler does not catch: its own words could not be loaded
+    Object.defineProperty(noa, 'language', { configurable: true, enumerable: true, get: () => { throw new Error('smoke: no words'); } });
+    try {
+      assert(await waPost(waMessage('voice-throws', VOICE_NOTE)) === 500, 'not a 500');
+    } finally {
+      Object.defineProperty(noa, 'language', { configurable: true, enumerable: true, writable: true, value: 'en' });
+    }
+    assert(voiceLocks() === 1 && !alive('voice:lock:media-10') && timers.length === 0, `the lock: ${show([redisSets, timers.length])}`);
+    assert(waTexts.length === 0 && !captured.includes('whatsapp-command'), show([waTexts, captured]));
+    assert(await waPost(waMessage('voice-throws', VOICE_NOTE)) === 200 && handled() === 1, `the next delivery: ${show(handlerCalls)}`);
+    reset();
+    assert(await waPost(waMessage('no-media', { type: 'audio', audio: {} })) === 200 && handled() === 0 && voiceLocks() === 0, `no media: ${show([handlerCalls, redisSets])}`);
+  });
+
+  await check('WhatsApp: a voice note keeps its file\'s lock for as long as it is read, and the same file in another message is a 200 and not read', async () => {
+    reset();
+    let finish = () => {};
+    waSendRun = () => new Promise<void>(resolve => { finish = resolve; });
+    const first = startWa(waMessage('long-voice', VOICE_NOTE));
+    await new Promise(r => setTimeout(r, 50));
+    waSendRun = null;
+    await advance(300);
+    assert(alive('voice:lock:media-10'), 'the lock ran out while the note was read');
+    assert(await waPost(waMessage('same-file', VOICE_NOTE)) === 200 && handled() === 1, `the same file: ${show(handlerCalls)}`);
+    finish();
+    assert(await (await first) === 200 && !alive('voice:lock:media-10'), 'after the end');
+  });
+
   await check('WhatsApp: a message with no id is handled, each time it comes: there is nothing to claim it by', async () => {
     reset();
     const nameless = { ...waMessage('x'), id: undefined };
@@ -737,25 +994,25 @@ async function main() {
   });
 
   await check('WhatsApp: the process is killed after a new person\'s account was made: the next delivery still welcomes them and starts the onboarding, and only that message does', async () => {
-    const first = waMessage('hello', { from: WA_NEW, type: 'text', text: { body: 'hello' } });
     const welcomes = () => waTexts.filter(w => w.includes('/privacy')).length;
     const languages = () => waTexts.filter(w => w.includes('Choose your language')).length;
-    // Killed while the welcome is sent, and while the onboarding's question is
-    for (const sendsBefore of [0, 1]) {
+    // A first message in words and a voice note, killed while the welcome is sent, and while the onboarding's question is
+    for (const [kind, sendsBefore] of [['text', 0], ['text', 1], ['voice', 0], ['voice', 1]] as const) {
+      const first = waMessage('hello', { from: WA_NEW, ...(kind === 'text' ? { type: 'text', text: { body: 'hello' } } : VOICE_NOTE) });
       reset();
       let sends = 0;
       waSendRun = () => (sends++ === sendsBefore ? never() : Promise.resolve());
       void waPost(first);
       for (let i = 0; i < 500 && waTexts.length <= sendsBefore; i++) await new Promise(r => setTimeout(r, 1));
-      assert(waTexts.length === sendsBefore + 1 && WA_USERS[WA_NEW], `the check is empty: ${show(waTexts)}`);
+      assert(waTexts.length === sendsBefore + 1 && WA_USERS[WA_NEW], `the check is empty: ${show(waTexts)}, ${kind}`);
       assert(newPersonNoted, 'the account was made before the message was written down as a new person\'s: a kill in between loses the welcome');
       await advance(1);
       kill();
       await advance(31);
       waSendRun = null;
       waTexts = [];
-      assert(await waPost(first) === 200 && welcomes() === 1 && languages() === 1, `killed at send ${sendsBefore + 1}, then: ${show(waTexts)}`);
-      assert(handlerCalls.filter(c => c === 'getOrCreateUserByWhatsApp').length === 1, show(handlerCalls));
+      assert(await waPost(first) === 200 && welcomes() === 1 && languages() === 1, `${kind}, killed at send ${sendsBefore + 1}, then: ${show(waTexts)}`);
+      assert(handlerCalls.filter(c => c === 'getOrCreateUserByWhatsApp').length === 1 && waTexts.length === 2, `${kind}: ${show([handlerCalls, waTexts])}`);
       waTexts = [];
       assert(await waPost(waMessage('next', { from: WA_NEW, type: 'text', text: { body: 'menu' } })) === 200 && welcomes() === 0, `their next message: ${show(waTexts)}`);
       assert(![...redisStore.keys()].some(k => k.startsWith('wa:new:')), `left behind: ${show([...redisStore.keys()])}`);

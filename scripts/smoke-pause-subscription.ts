@@ -408,6 +408,58 @@ async function main(): Promise<void> {
     assert(subscriptions[0].status === 'EXPIRED' && pushes.length === 0 && skips.length === 0, `trial ${show(subscriptions[0])}, pushes ${show(pushes)}, skips ${skips.join('|')}`);
   });
 
+  // ---- A suspended person (block-suspends spec §2.4) ----
+
+  /** Persons 3 and 4 (Telegram 1003 and 1004), the switch off, as person 2; `extra` is person 3's own. */
+  const another = (id: number, extra: Row = {}) => {
+    users[id] = { ...users[2], id, telegramId: BigInt(1000 + id), ...extra };
+    redisStore.set(`tz:user:${id}`, 'Asia/Jerusalem');
+  };
+  const SUSPENDED = { suspendedAt: new RealDate(at('2026-10-01T00:00:00Z')) };
+
+  await check('suspended: no 3-day, last-day or expiry notice goes to a suspended person (one line each, by user id), the plan still ends and nothing is marked sent; the people beside them are told as before', async () => {
+    reset();
+    Object.assign(users[1], SUSPENDED);
+    another(3, SUSPENDED);
+    another(4);
+    const soon = at(TUESDAY) + DAY / 2; // inside the 3-day window and the last-day one
+    subscriptions = [paid(1, soon), paid(2, soon), paid(3, at(TUESDAY) - DAY / 12), paid(4, at(TUESDAY) - DAY / 12)];
+    await run(TUESDAY);
+    assert(to(1).length === 0 && to(3).length === 0, `a suspended person was told: ${show(sent.filter(s => s.chatId === '1001' || s.chatId === '1003'))}`);
+    assert(to(2).length === 2 && to(4).length === 1, `the others: user 2 ${to(2).length} (3-day and last-day), user 4 ${to(4).length} (expiry)`);
+    assert(subscriptions[2].status === 'EXPIRED' && subscriptions[2].plan === 'FREE' && subscriptions[3].status === 'EXPIRED', `plans: ${show(subscriptions.map(s => [s.userId, s.status, s.plan]))}`);
+    assert([...redisStore.keys()].every(k => !k.includes('1001') && !k.includes('1003')), `marked sent: ${[...redisStore.keys()].join(',')}`);
+    assert(!activity.some(a => a.startsWith('1:') || a.startsWith('3:')), `activity ${activity.join(',')}`);
+    assert(skips.join('|') === '[3day subscription reminder] skipped user 1: suspended|[lastday subscription reminder] skipped user 1: suspended|[subscription expiry notice] skipped user 3: suspended', `logged: ${skips.join('|') || '(nothing)'}`);
+    assert(logs.length === 0, `the pause was asked: ${logs.join('|')}`);
+  });
+
+  await check('suspended: the next run after the suspension is lifted sends the 3-day reminder, which was never marked sent', async () => {
+    reset();
+    Object.assign(users[1], SUSPENDED);
+    subscriptions = [paid(1, at('2026-10-23T07:00:00Z'))]; // 3 days after Tuesday
+    await run(TUESDAY);
+    assert(to(1).length === 0, 'told while suspended');
+    users[1].suspendedAt = null;
+    await run('2026-10-21T07:00:00Z');
+    assert(to(1).length === 1 && to(1)[0].text.includes('plan ends in'), `after: ${show(to(1))}`);
+  });
+
+  await check('suspended: a trial found over ends all the same, and a suspended person is told by neither Telegram nor a browser notification (one line each)', async () => {
+    reset();
+    clock = at(TUESDAY);
+    Object.assign(users[1], SUSPENDED);
+    noChat(3, { ...SUSPENDED, _count: { pushDevices: 2 } });
+    noChat(4, { _count: { pushDevices: 1 } });
+    subscriptions = [trialOver(1), trialOver(2), trialOver(3), trialOver(4)];
+    for (const id of [1, 2, 3, 4]) await service.getSubscriptionWithUsage(id);
+    assert(subscriptions.every(s => s.status === 'EXPIRED' && s.plan === 'FREE'), `trials: ${show(subscriptions.map(s => [s.userId, s.status]))}`);
+    assert(trialNotices.join(',') === '1002', `Telegram notices: ${trialNotices.join(',') || '(nothing)'}`);
+    assert(show(pushes.map(p => p.user.id)) === show([4]), `pushes to ${show(pushes.map(p => p.user.id))}`);
+    assert(skips.join('|') === '[trial-expired notice] skipped user 1: suspended|[trial-expired notice] skipped user 3: suspended', `logged: ${skips.join('|') || '(nothing)'}`);
+    assert(logs.length === 0, `the pause was asked: ${logs.join('|')}`);
+  });
+
   // ---- The person's own zone (cleanup batch spec §12) ----
 
   const TOKEN = 'smoke-google-token';

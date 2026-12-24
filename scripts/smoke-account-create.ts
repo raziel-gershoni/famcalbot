@@ -15,7 +15,8 @@
 //     - the shared defaults;
 //     - Telegram's name and language, WhatsApp's ids and language, the web's typed name and page language;
 //     - one primary calendar;
-//     - an existing account is returned, never made again;
+//     - an existing account is returned, never made again; of two first WhatsApp messages at once, only the one that made
+//       the account answers created: true;
 //   - the web:
 //     - one user, one way and one calendar, the user and the way in one transaction, after the ban check;
 //     - a way someone took meanwhile (P2002) rolls the user back and makes no calendar;
@@ -167,17 +168,47 @@ async function main() {
   await check('#4 a first WhatsApp message: a number gets its account (phone, language, messagingPlatform whatsapp, the defaults, one calendar), a BSUID alone gets one with no phone; each found again by its lookup', async () => {
     seed();
     prismaCalls.length = 0;
-    const avi = await users.getOrCreateUserByWhatsApp('+972500000001', 'Avi', undefined, '+972500000001', 'ru');
+    const { user: avi, created } = await users.getOrCreateUserByWhatsApp('+972500000001', 'Avi', undefined, '+972500000001', 'ru');
+    assert(created === true, 'a new number: created is not true');
     assert(!prismaCalls.includes('$transaction') && prismaCalls.includes('user.create'), `a chat account is one row, with no transaction: ${show(prismaCalls)}`);
     const row = newest();
     const got = { telegramId: row.telegramId, whatsappPhone: row.whatsappPhone, whatsappBsuid: row.whatsappBsuid, name: row.name, language: row.language, messagingPlatform: row.messagingPlatform, ...sharedOf(row) };
     const want = { telegramId: null, whatsappPhone: '+972500000001', whatsappBsuid: null, name: 'Avi', language: 'ru', messagingPlatform: 'whatsapp', ...SHARED };
     assert(row.id === avi.id && show(got) === show(want), `the row ${show(got)}`);
     assert(calendarsOf(row.id).length === 1 && createdLines().includes(`[account] created user ${row.id} via whatsapp`), `calendar ${calendarsOf(row.id).length}, log ${show(createdLines())}`);
-    const mira = await users.getOrCreateUserByWhatsApp('IL.123', 'Mira', 'IL.123');
+    const { user: mira } = await users.getOrCreateUserByWhatsApp('IL.123', 'Mira', 'IL.123');
     assert(newest().id === mira.id && newest().whatsappBsuid === 'IL.123' && newest().whatsappPhone === null && newest().language === 'en', `BSUID only: ${show({ phone: newest().whatsappPhone, bsuid: newest().whatsappBsuid })}`);
     const count = DB.user.length;
-    assert((await users.getOrCreateUserByWhatsApp('+972500000001')).id === avi.id && (await users.getOrCreateUserByWhatsApp('IL.123', undefined, 'IL.123')).id === mira.id && DB.user.length === count, 'a known number or BSUID made another account');
+    const again = [await users.getOrCreateUserByWhatsApp('+972500000001'), await users.getOrCreateUserByWhatsApp('IL.123', undefined, 'IL.123')];
+    assert(show(again.map(a => [a.user.id, a.created])) === show([[avi.id, false], [mira.id, false]]) && DB.user.length === count, 'a known number or BSUID made another account');
+  });
+
+  await check('#4b two first WhatsApp messages at once: the one whose account another message made a moment earlier (P2002) gets that account with created false, also by the other of the two ids; a P2002 with still nobody found is thrown, and so is any other failure', async () => {
+    const model = (fakePrisma as Row).user as Row;
+    const real = model.create;
+    const P2002 = () => Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+    const attempt = async (other: Row | null, error: Error) => {
+      seed();
+      model.create = async () => {
+        if (other) DB.user.push(baseUser({ id: 91, name: 'Noa', messagingPlatform: 'whatsapp', ...other }));
+        throw error;
+      };
+      try {
+        return await users.getOrCreateUserByWhatsApp('+972500000001', 'Avi', 'IL.123', '+972500000001');
+      } catch (thrown) {
+        return thrown;
+      } finally {
+        model.create = real;
+      }
+    };
+    for (const other of [{ whatsappPhone: '+972500000001' }, { whatsappBsuid: 'IL.123' }]) {
+      const got = await attempt(other, P2002());
+      assert(got.user?.id === 91 && got.created === false && DB.user.length === 2, `${show(other)}: ${show({ got, message: got.message })}`);
+    }
+    const nobody = P2002();
+    assert(await attempt(null, nobody) === nobody, 'a P2002 with nobody found is not thrown as it came');
+    const down = Object.assign(new Error('no database'), { code: 'P1001' });
+    assert(await attempt({ whatsappPhone: '+972500000001' }, down) === down, 'another failure is not thrown as it came');
   });
 
   await check('#5 a sign-up on zehayom.app: after the ban check, one transaction makes the user (the typed name, the page language, the defaults, no chat, and the gender chosen at sign-up (female here)) and its way (used now), then one primary calendar; the log says via web-email / web-google; web_signup is recorded with the way', async () => {

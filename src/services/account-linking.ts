@@ -26,7 +26,7 @@ import { invalidateDueGate } from './native-reminders/due-gate';
 import { openEventAlertsGate } from './event-alerts-gate';
 import { markSyncDirty, unlinkSync, type SyncSeries } from './google-sync/marks';
 import { openSyncGate } from './google-sync/gate';
-import { clearDeletedUserCaches, personalCacheKeys } from '../lib/user-moderation';
+import { clearDeletedUserCaches, isUserSuspended, personalCacheKeys } from '../lib/user-moderation';
 import { setUserMenuButton } from './telegram/bot';
 import { clearOtherPrimaries } from './calendar-provider/primary';
 import { hasGoogleChoices } from './native-calendar/onboarding';
@@ -112,7 +112,7 @@ function runsLonger(a: Subscription, b: Subscription): boolean {
  * location with its coordinates (latitude, longitude, elevationM), have their own rules
  * (setupFromW).
  * Never copied: ids and bookkeeping (id, telegramId, createdAt, updatedAt,
- * reminderStartAt), admin and moderation state (isAdmin, suspendedAt/By/Reason),
+ * reminderStartAt), admin and moderation state (isAdmin, suspendedAt/By/Reason/ByBlock),
  * Telegram delivery state (unreachableSince) and T's web sessions (sessionsValidAfter). Set by the merge itself: the
  * WhatsApp ids, messagingPlatform, pairingId, the Google connection (googleRefreshToken,
  * calendarAssignments, googleScopes, googleAccountKey, googleCalendarSignIn; calendarSource is a legacy column the
@@ -736,6 +736,11 @@ export async function redeemLinkCode(code: string, whatsappPhone: string): Promi
   const telegramUser = await getUserByTelegramId(data.telegramId);
   if (!telegramUser) {
     return { success: false, error: 'telegram_user_not_found' };
+  }
+  // Answered as an expired code: nothing joins a suspended account, and nobody is told of the suspension
+  if (isUserSuspended(telegramUser)) {
+    console.log(`[AccountLink] Refused a link code of suspended user ${telegramUser.id}`);
+    return { success: false, error: 'invalid_or_expired' };
   }
 
   // Check if TG user already has a WhatsApp phone

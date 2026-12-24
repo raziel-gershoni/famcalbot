@@ -111,6 +111,8 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
           messagingPlatform: true,
           language: true,
           name: true,
+          // A suspended person is sent nothing (block-suspends spec §2.4)
+          suspendedAt: true,
           // The Shabbat and Yom Tov pause (isPaused): the switch, the place and community its windows are counted at,
           // and with no place the Google token (the zone)
           location: true,
@@ -145,6 +147,13 @@ async function sendExpiringReminders(daysLeft: number): Promise<void> {
     // Skip users without any messaging channel
     if (!telegramId && !whatsappPhone) {
       console.log(`[Subscription Reminders] Skipping user ${sub.userId} - no messaging channel`);
+      continue;
+    }
+
+    // A suspended person is sent no notice about a plan (block-suspends spec §2.4): not sent and not marked sent, so a
+    // 3-day reminder is still due on the first run after the suspension is lifted (the last-day one has one run only)
+    if (sub.user.suspendedAt) {
+      console.log(`[${reminderType} subscription reminder] skipped user ${sub.userId}: suspended`);
       continue;
     }
 
@@ -299,6 +308,8 @@ async function expireSubscriptions(): Promise<void> {
           messagingPlatform: true,
           language: true,
           name: true,
+          // A suspended person is sent nothing (block-suspends spec §2.4)
+          suspendedAt: true,
           // The Shabbat and Yom Tov pause (isPaused): the switch, the place and community its windows are counted at,
           // and with no place the Google token (the zone)
           location: true,
@@ -345,6 +356,13 @@ async function expireSubscriptions(): Promise<void> {
     // The feature-access cache (up to a day: featureAccessTtlSeconds) would otherwise keep
     // serving paid access after the downgrade.
     await invalidateFeatureAccessCache(sub.userId);
+
+    // A suspended person is downgraded on time too, and told nothing (block-suspends spec §2.4): the subscription is
+    // EXPIRED now, so no later run finds it, and nothing is marked sent.
+    if (sub.user.suspendedAt) {
+      console.log(`[subscription expiry notice] skipped user ${sub.userId}: suspended`);
+      continue;
+    }
 
     // Shabbat and Yom Tov (the pause): the plan is downgraded on time whatever the day, but the notice is not sent
     // (the subscription is EXPIRED now, so no later run finds it to tell the person).

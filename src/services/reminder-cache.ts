@@ -158,11 +158,13 @@ export async function syncReminderCache(users: CachedReminderUser[]): Promise<vo
  * Adds user if not in cache, updates if exists. The entry is built by toEntry (token sealed).
  * Then opens the event alerts gate: a settings save (the default lead, the pickup switch, alerts
  * on), a Google connect, the calendar choices or a merge can each add an alert.
+ * Reads the list itself, so a read that fails lands in the catch and nothing is written: taken as an empty list
+ * (getCachedReminderUsers answers null for it), it would wipe everyone's entry until the hourly rebuild.
  */
 export async function updateUserInCache(user: ReminderCacheSource): Promise<void> {
   try {
     const entry = toEntry(user);
-    const users = await getCachedReminderUsers() ?? [];
+    const users = await redis.get<CachedReminderUser[]>(CACHE_KEY) ?? [];
     const index = users.findIndex(u => u.id === entry.id);
     if (index >= 0) {
       users[index] = entry;
@@ -230,11 +232,11 @@ export async function syncReminderCacheEntry(
 }
 
 /**
- * Remove user from cache (if reminders disabled or no token)
+ * Remove user from cache (if reminders disabled or no token). A read that fails writes nothing, as in updateUserInCache.
  */
 export async function removeUserFromCache(userId: number): Promise<void> {
   try {
-    const users = await getCachedReminderUsers() ?? [];
+    const users = await redis.get<CachedReminderUser[]>(CACHE_KEY) ?? [];
     const filtered = users.filter(u => u.id !== userId);
     await redis.set(CACHE_KEY, filtered);
     console.log(`[Reminder Cache] Removed user ${userId} from cache`);

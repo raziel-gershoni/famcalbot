@@ -165,7 +165,8 @@ export async function deleteGoneDevice(id: string): Promise<void> {
 
 /**
  * Puts each account's event alert cache entry in line with its row (reminder-cache.ts syncReminderCacheEntry, the
- * hourly sync's rule). Never throws: a failure is logged and reported, and the hourly sync mends the entry.
+ * hourly sync's rule). Also after a suspension, a ban and their lifting (user-moderation.ts), whatever devices the account
+ * has. Never throws: a failure is logged and reported, and the hourly sync mends the entry.
  */
 export async function afterDevicesChanged(userIds: number[]): Promise<void> {
   for (const userId of [...new Set(userIds)]) {

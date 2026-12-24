@@ -3,8 +3,9 @@
  * - Suspend / unsuspend a user (soft, reversible)
  * - Hard delete a user and all related rows
  * - Ban / unban an account's identifiers: Telegram id, WhatsApp number, Google account id, sign-in address and the
- *   address of its Google way (a persistent blocklist; survives hard delete). No log line here holds an identifier: the
- *   user id and the kinds only.
+ *   address of its Google way (a persistent blocklist; survives hard delete). A ban suspends the account and an unban
+ *   lifts that suspension, never an admin's own (User.suspendedByBlock). No log line here holds an identifier: the user
+ *   id and the kinds only.
  */
 
 import type { BlockedIdentifier, Prisma } from '@prisma/client';
@@ -15,6 +16,7 @@ import { invalidateFeatureAccessCache } from '../services/subscription-service';
 import { removeUserFromCache } from '../services/reminder-cache';
 import { setupTrackKeys } from '../services/setup-tracks';
 import { emailKey, maskEmail, normalizeEmail } from '../services/web-signin/email-address';
+import { captureSignInFailure, safeErrorSummary } from '../services/web-signin/safe-error';
 import { captureError } from './error-capture';
 import { readStoredToken } from '../utils/encryption';
 
@@ -32,6 +34,7 @@ export function isUserSuspended(user: { suspendedAt: Date | null } | null | unde
  * Suspends the account and ends its web sessions (web sign-in spec §2.13): sessionsValidAfter moves to the suspension's
  * moment, so a cookie from before it stays refused after an unsuspend too (unsuspendUser leaves it). Its browser
  * devices are deleted in the same write (6c-2 spec §3.7); an unsuspend brings none back (the person turns them on again).
+ * The suspension is the admin's own from now on, also when a ban had suspended the account: an unban leaves it.
  * devices.ts is loaded here, not at the top: user-service imports this file and devices.ts imports user-service.
  */
 export async function suspendUser(userId: number, adminId: number, reason: string | null): Promise<void> {
@@ -44,6 +47,7 @@ export async function suspendUser(userId: number, adminId: number, reason: strin
         suspendedAt: now,
         suspendedBy: adminId,
         suspendedReason: reason,
+        suspendedByBlock: false,
         sessionsValidAfter: now,
       },
     });
@@ -51,23 +55,41 @@ export async function suspendUser(userId: number, adminId: number, reason: strin
   });
 
   await invalidateFeatureAccessCache(userId);
-  // An account with a chat has no device: nothing more runs for it
-  if (devices > 0) await afterDevicesChanged([userId]);
+  // With or without a device: a suspended account leaves the event alerts cache now, not at the next hourly sync
+  await afterDevicesChanged([userId]);
   console.log(`[Moderation] Admin ${adminId} suspended user ${userId}${devices > 0 ? `; ${devices} browser device(s) deleted` : ''}`);
 }
 
-export async function unsuspendUser(userId: number, adminId: number): Promise<void> {
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      suspendedAt: null,
-      suspendedBy: null,
-      suspendedReason: null,
-    },
-  });
+/** Thrown inside unsuspendUser's transaction to undo it; never leaves the function. */
+const STILL_BLOCKED = new Error('the account is blocked');
+
+/**
+ * Lifts the suspension and puts the account's event alerts back at once. False, with nothing changed, for an account
+ * that is blocked: a blocked account is always suspended, so it is unblocked instead (unbanIdentifier). The row is written
+ * before the blocklist is read, both in one transaction: a block running at the same moment either waits for the row and
+ * suspends afterwards, or has committed and is seen here.
+ */
+export async function unsuspendUser(userId: number, adminId: number): Promise<boolean> {
+  const identifiers = await identifiersOf(userId);
+  const { afterDevicesChanged } = await import('../services/web-push/devices');
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { suspendedAt: null, suspendedBy: null, suspendedReason: null, suspendedByBlock: false },
+      });
+      if (await tx.blockedIdentifier.findFirst({ where: { OR: blockFilters(identifiers) }, select: { id: true } })) throw STILL_BLOCKED;
+    });
+  } catch (error) {
+    if (error !== STILL_BLOCKED) throw error;
+    console.log(`[Moderation] Admin ${adminId} can't unsuspend user ${userId}: the account is blocked`);
+    return false;
+  }
 
   await invalidateFeatureAccessCache(userId);
+  await afterDevicesChanged([userId]);
   console.log(`[Moderation] Admin ${adminId} unsuspended user ${userId}`);
+  return true;
 }
 
 // ============================================
@@ -410,14 +432,35 @@ async function identifiersOf(userId: number): Promise<BlockArgs> {
 }
 
 /**
+ * The account's block, for the admin's profile: the oldest blocklist row that names one of its
+ * identifiers, or null. Read from the database, not the cache, which can hold a key for an hour.
+ */
+export async function accountBlock(userId: number): Promise<{ at: Date; reason: string | null } | null> {
+  const filters = blockFilters(await identifiersOf(userId));
+  if (filters.length === 0) return null;
+  const row = await prisma.blockedIdentifier.findFirst({ where: { OR: filters }, orderBy: { createdAt: 'asc' } });
+  return row ? { at: row.createdAt, reason: row.bannedReason } : null;
+}
+
+/** Whether the two name one identifier in common (an address counts wherever it comes from, as the list keeps it). */
+function shareIdentifier(a: BlockArgs, b: BlockArgs): boolean {
+  const named = (args: BlockArgs) => blockFilters(args).map(filter => Object.entries(filter).join());
+  const ofB = named(b);
+  return named(a).some(name => ofB.includes(name));
+}
+
+/**
  * Ban, so none of it can sign up or sign in again (web sign-up spec §2.8, §3.8).
  * - `{ userId }` (the admin panel, any account, a browser-only one included) reads the account's identifiers and records
  *   each one. A bare BlockArgs records what it names.
  * - One row per identifier, each column unique, so a second ban of the same one updates its reason.
  * - Every account that holds one of them is signed out on the web (web sign-in spec §2.13): sessionsValidAfter moves to
- *   now, in the row every request already reads, so a live cookie is refused at its next request; their browser
- *   devices are deleted in the same write (6c-2 spec §3.7), and each such account's alert entry is re-synced after it.
- * - The cache keys are primed for an hour.
+ *   now, in the row every request already reads, so a live cookie is refused at its next request, and their browser
+ *   devices are deleted (6c-2 spec §3.7).
+ * - The account named, or the accounts that hold a bare identifier, are suspended (spec 2026-12-24 block-suspends §2.1),
+ *   marked suspendedByBlock so an unban can lift it. A suspension an admin made stays theirs.
+ * All of it is one transaction. After it each of those accounts' alert entry is re-synced, and the cache keys are primed
+ * for an hour; a key that can't be primed fails nothing (the database answers a check that finds no key).
  * The log names the account (or "identifiers") and the kinds, never a value.
  */
 export async function banIdentifier(
@@ -430,8 +473,6 @@ export async function banIdentifier(
   const kinds = kindsOf(args);
   if (kinds.length === 0) throw new BanTargetError('NO_IDENTIFIER');
 
-  // Every read comes before the first write starts: a write that fails while another await is pending would have no
-  // handler yet (an unhandled rejection), so the writes are started together and awaited at once, below
   const owners: Prisma.UserWhereInput[] = [];
   if (accountId !== null) owners.push({ id: accountId });
   if (args.telegramId) owners.push({ telegramId: BigInt(args.telegramId) });
@@ -445,65 +486,67 @@ export async function banIdentifier(
     const holders = await accountsHoldingWays(holderWays);
     if (holders.length > 0) owners.push({ id: { in: holders } });
   }
-  // Loaded before the first write, as every read is (see above); not at the top: user-service imports this file
-  const devicesModule = owners.length > 0 ? await import('../services/web-push/devices') : null;
+  // Loaded here, not at the top: user-service imports this file
+  const { afterDevicesChanged, deleteDevicesOf } = await import('../services/web-push/devices');
   const record = { bannedBy: adminId, bannedReason: reason };
-  const ops: Promise<unknown>[] = [];
-  if (args.telegramId) {
-    const telegramId = BigInt(args.telegramId);
-    ops.push(prisma.blockedIdentifier.upsert({ where: { telegramId }, update: record, create: { telegramId, ...record } }));
-  }
-  if (args.whatsappPhone) {
-    const whatsappPhone = args.whatsappPhone;
-    ops.push(prisma.blockedIdentifier.upsert({ where: { whatsappPhone }, update: record, create: { whatsappPhone, ...record } }));
-  }
-  if (args.googleSub) {
-    const googleSub = args.googleSub;
-    ops.push(prisma.blockedIdentifier.upsert({ where: { googleSub }, update: record, create: { googleSub, ...record } }));
-  }
-  if (args.email) {
-    const email = args.email;
-    ops.push(prisma.blockedIdentifier.upsert({ where: { email }, update: record, create: { email, ...record } }));
-  }
-  if (args.googleAddress) {
-    const email = args.googleAddress;
-    ops.push(prisma.blockedIdentifier.upsert({ where: { email }, update: record, create: { email, ...record } }));
-  }
-  for (const key of blockCacheKeys(args)) ops.push(redis.set(key, '1', { ex: BLOCK_CACHE_TTL }));
 
-  // The accounts signed out, and how many of their devices went: the alert entries to re-sync after the writes
-  let signedOut: number[] = [];
-  let devicesGone = 0;
-  if (owners.length > 0 && devicesModule) {
-    const { deleteDevicesOf } = devicesModule;
-    // One write per ban: the accounts' sessions end and their browser devices go with them
-    ops.push(prisma.$transaction(async (tx) => {
-      const ids = (await tx.user.findMany({ where: { OR: owners }, select: { id: true } })).map(u => u.id);
-      const { count } = await tx.user.updateMany({ where: { id: { in: ids } }, data: { sessionsValidAfter: new Date() } });
-      const devices = ids.length > 0 ? await deleteDevicesOf(ids, { tx }) : 0;
-      return { ids, count, devices };
-    }).then(({ ids, count, devices }) => {
-      signedOut = ids;
-      devicesGone = devices;
-      console.log(`[Moderation] Ban by admin ${adminId}: ${count} account(s) signed out on the web${devices > 0 ? `, ${devices} browser device(s) deleted` : ''}`);
-    }));
-  }
+  // The accounts first, the blocklist last (why: unbanIdentifier). `named`: those the ban suspends. A ban by account names
+  // that account only: one signed out for the address of its Google way was not named.
+  const { signedOut, named, held, devices } = await prisma.$transaction(async (tx) => {
+    const now = new Date();
+    const signedOut = owners.length > 0 ? (await tx.user.findMany({ where: { OR: owners }, select: { id: true } })).map(u => u.id) : [];
+    await tx.user.updateMany({ where: { id: { in: signedOut } }, data: { sessionsValidAfter: now } });
+    const named = accountId !== null ? signedOut.filter(id => id === accountId) : signedOut;
+    const { count: held } = await tx.user.updateMany({
+      where: { id: { in: named }, OR: [{ suspendedAt: null }, { suspendedByBlock: true }] },
+      data: { suspendedAt: now, suspendedBy: adminId, suspendedReason: reason, suspendedByBlock: true },
+    });
+    const devices = await deleteDevicesOf(signedOut, { tx });
 
-  await Promise.all(ops);
-  if (devicesGone > 0 && devicesModule) await devicesModule.afterDevicesChanged(signedOut);
+    if (args.telegramId) {
+      const telegramId = BigInt(args.telegramId);
+      await tx.blockedIdentifier.upsert({ where: { telegramId }, update: record, create: { telegramId, ...record } });
+    }
+    if (args.whatsappPhone) {
+      const whatsappPhone = args.whatsappPhone;
+      await tx.blockedIdentifier.upsert({ where: { whatsappPhone }, update: record, create: { whatsappPhone, ...record } });
+    }
+    if (args.googleSub) {
+      const googleSub = args.googleSub;
+      await tx.blockedIdentifier.upsert({ where: { googleSub }, update: record, create: { googleSub, ...record } });
+    }
+    for (const email of [args.email, args.googleAddress]) {
+      if (email) await tx.blockedIdentifier.upsert({ where: { email }, update: record, create: { email, ...record } });
+    }
+    return { signedOut, named, held, devices };
+  });
+
+  // Neither step throws. The cache keys come last and on their own: the ban is done, and must not read as failed
+  for (const id of named) await invalidateFeatureAccessCache(id);
+  await afterDevicesChanged(signedOut);
+  try {
+    await Promise.all(blockCacheKeys(args).map(key => redis.set(key, '1', { ex: BLOCK_CACHE_TTL })));
+  } catch (error) {
+    // By its kind only: the error can print the key, which holds a Telegram id or a number
+    console.warn(`[Moderation] Priming the blocklist cache failed; the database answers (${safeErrorSummary(error)})`);
+    captureSignInFailure(error, 'moderation-block-cache');
+  }
+  console.log(`[Moderation] Ban by admin ${adminId}: ${signedOut.length} account(s) signed out on the web, ${held} suspended${devices > 0 ? `, ${devices} browser device(s) deleted` : ''}`);
   console.log(`[Moderation] Admin ${adminId} banned ${accountId !== null ? `user ${accountId}` : 'identifiers'}: ${kinds.join(', ')}`);
   return { kinds };
 }
 
 /**
  * Unban: one entry of the list by its id (the panel, which shows a Google account and an address masked), every
- * identifier an account has (`{ userId }`), or what a bare BlockArgs names. The rows and their cache keys go. The log
- * names the entry or the account and the kinds, never a value.
+ * identifier an account has (`{ userId }`), or what a bare BlockArgs names. The rows and their cache keys go, and in the
+ * rows' own transaction every account a ban suspended that has nothing left on the list is unsuspended. `stillBlocked`: an
+ * account that has one of the identifiers just unblocked stays suspended (by a ban or by an admin) and something else of
+ * it is on the list. The log names the entry or the account and the kinds, never a value.
  */
 export async function unbanIdentifier(
   target: BlockArgs | { userId: number } | { entryId: number },
   adminId: number
-): Promise<{ kinds: BlockKind[] }> {
+): Promise<{ kinds: BlockKind[]; stillBlocked: boolean }> {
   let args: BlockArgs;
   let who: string;
   if ('entryId' in target) {
@@ -521,14 +564,58 @@ export async function unbanIdentifier(
   const kinds = kindsOf(args);
   if (kinds.length === 0) throw new BanTargetError('NO_IDENTIFIER');
 
+  // The suspended accounts, and those that hold what is unblocked (a ban running now may be about to suspend them), with
+  // what each signs in with: few, and read before the transaction starts
+  const holders: Prisma.UserWhereInput[] = [{ suspendedAt: { not: null } }];
+  if (args.telegramId) holders.push({ telegramId: BigInt(args.telegramId) });
+  if (args.whatsappPhone) holders.push({ whatsappPhone: args.whatsappPhone });
+  const { accountsHoldingWays } = await import('../services/web-signin/identities');
+  const holding = await accountsHoldingWays(args);
+  if (holding.length > 0) holders.push({ id: { in: holding } });
+  const accounts: { id: number; identifiers: BlockArgs }[] = [];
+  for (const { id } of await prisma.user.findMany({ where: { OR: holders }, select: { id: true } })) {
+    accounts.push({ id, identifiers: await identifiersOf(id) });
+  }
+  const ids = accounts.map(a => a.id);
+  const { afterDevicesChanged } = await import('../services/web-push/devices');
+
   // The keys go before the rows (a failed Redis leaves the rows for a retry) and after them (a check that read a row
   // just before it went could prime its key again, and a working cache would keep the unbanned person out for the hour)
   const keys = blockCacheKeys(args);
   if (keys.length > 0) await redis.del(...keys);
-  await prisma.blockedIdentifier.deleteMany({ where: { OR: blockFilters(args) } });
+  const { lifted, stillBlocked } = await prisma.$transaction(async (tx) => {
+    // The accounts' rows before the blocklist's, here as in Block and Unsuspend: with one order no two of them deadlock,
+    // and the one that waits here goes on from what the other committed, so of two admins who take an account's last two
+    // entries off at once the second sees nothing left and lifts. This write is only that lock.
+    await tx.user.updateMany({ where: { id: { in: ids } }, data: { updatedAt: new Date() } });
+    const suspended = new Set((await tx.user.findMany({ where: { id: { in: ids }, suspendedAt: { not: null } }, select: { id: true } })).map(u => u.id));
+    await tx.blockedIdentifier.deleteMany({ where: { OR: blockFilters(args) } });
+    const lifted: number[] = [];
+    let stillBlocked = false;
+    for (const { id, identifiers } of accounts) {
+      if (!suspended.has(id)) continue;
+      if (await tx.blockedIdentifier.findFirst({ where: { OR: blockFilters(identifiers) }, select: { id: true } })) {
+        if (shareIdentifier(identifiers, args)) stillBlocked = true;
+        continue;
+      }
+      // Only a ban's suspension: an admin's own stays
+      const { count } = await tx.user.updateMany({
+        where: { id, suspendedByBlock: true },
+        data: { suspendedAt: null, suspendedBy: null, suspendedReason: null, suspendedByBlock: false },
+      });
+      if (count > 0) lifted.push(id);
+    }
+    return { lifted, stillBlocked };
+  });
+  // Neither step throws, so the accounts are in order also when the keys' second delete below fails
+  for (const id of lifted) {
+    await invalidateFeatureAccessCache(id);
+    console.log(`[Moderation] User ${id} unsuspended: nothing of theirs is blocked any more`);
+  }
+  await afterDevicesChanged(lifted);
   if (keys.length > 0) await redis.del(...keys);
   console.log(`[Moderation] Admin ${adminId} unbanned ${who}: ${kinds.join(', ')}`);
-  return { kinds };
+  return { kinds, stillBlocked };
 }
 
 /** One entry of the admin's blocked list. */

@@ -20,7 +20,7 @@ import {
   getBot
 } from './telegram';
 import { handleGuestMessage } from './ask-in-chat/handler';
-import { getUserByWhatsAppPhone, getOrCreateUserByWhatsApp, getUserByTelegramId } from './user-service';
+import { getUserByWhatsAppPhone, getUserByWhatsAppId, getUserByWhatsAppBsuid, getOrCreateUserByWhatsApp, getUserByTelegramId, updateWhatsAppBsuid, updateWhatsAppPhone } from './user-service';
 import { UserConfig } from '../types';
 import { guessLanguageFromText } from '../utils/locale';
 import { MessagingPlatform, MessageFormat, getWhatsAppService } from './messaging';
@@ -86,10 +86,15 @@ async function handleTelegramUpdate(
     || update.pre_checkout_query?.from?.id
     || update.guest_message?.from?.id;
 
-  // Moderation gate: drop everything from blocked or suspended Telegram users (a guest message's caller too).
+  // Moderation gate: drop everything from blocked or suspended Telegram users (a guest message's caller too), but for a
+  // payment: Telegram has taken the Stars, so it is credited, and nothing is sent. The pre-checkout question is dropped,
+  // so they can't start one.
+  const paid = Boolean(update.message?.successful_payment);
+  let refused = false;
   let existingUser: UserConfig | null = null;
   if (telegramId) {
-    if (await isIdentifierBlocked({ telegramId })) {
+    refused = await isIdentifierBlocked({ telegramId });
+    if (refused && !paid) {
       console.log(`[Moderation] Dropped Telegram update from blocked id ${callerForLog(telegramId, MessagingPlatform.TELEGRAM)}`);
       res.status(200).json({ ok: true });
       return;
@@ -108,9 +113,12 @@ async function handleTelegramUpdate(
     }
 
     if (existingUser && isUserSuspended(existingUser)) {
-      console.log(`[Moderation] Dropped Telegram update from suspended user ${existingUser.id}`);
-      res.status(200).json({ ok: true });
-      return;
+      refused = true;
+      if (!paid) {
+        console.log(`[Moderation] Dropped Telegram update from suspended user ${existingUser.id}`);
+        res.status(200).json({ ok: true });
+        return;
+      }
     }
   }
 
@@ -154,7 +162,7 @@ async function handleTelegramUpdate(
   // Handle successful payment (Telegram Stars)
   if (update.message?.successful_payment) {
     const chatId = update.message.chat.id;
-    await handleSuccessfulPayment(chatId, update.message.from.id, update.message.successful_payment);
+    await handleSuccessfulPayment(chatId, update.message.from.id, update.message.successful_payment, { quiet: refused });
     res.status(200).json({ ok: true });
     return;
   }
@@ -692,6 +700,45 @@ async function routeTypedReminderText(chatId: number, telegramUserId: number, te
   }
 }
 
+/**
+ * The account a WhatsApp message is from: by the id it came from, then by the BSUID and the phone number in its contact (the
+ * number only when the message came from a BSUID: otherwise it is the id already asked). Never makes one.
+ */
+async function findWhatsAppSender(fromId: string, bsuid: string | undefined, phone: string | null): Promise<UserConfig | null> {
+  return await getUserByWhatsAppId(fromId)
+    ?? (bsuid ? await getUserByWhatsAppBsuid(bsuid) : null)
+    ?? (phone && phone !== fromId ? await getUserByWhatsAppPhone(phone) : null);
+}
+
+/**
+ * Saves the WhatsApp id the account lacks, the BSUID or the phone number, when the message names it: a later message can
+ * carry only that one, and the commands look the person up again by the id the message came from. Both columns are unique,
+ * so an id another account has is refused (P2002): told by its kind only, and the message goes on.
+ */
+async function saveWhatsAppIds(user: UserConfig, bsuid: string | undefined, phone: string | null): Promise<void> {
+  const notSaved = (id: string, context: string, error: unknown) => {
+    const kind = errorKindForLog(error);
+    console.error(`[WhatsApp] Could not save the ${id} of user ${user.id} (${kind})`);
+    captureError(new Error(kind), context, { user_id: user.id }, 'warning');
+  };
+  if (bsuid && !user.whatsappBsuid) {
+    try {
+      await updateWhatsAppBsuid(user.id, bsuid);
+      user.whatsappBsuid = bsuid;
+    } catch (error) {
+      notSaved('BSUID', 'wa-bsuid-backfill', error);
+    }
+  }
+  if (phone && !user.whatsappPhone) {
+    try {
+      await updateWhatsAppPhone(user.id, phone);
+      user.whatsappPhone = phone;
+    } catch (error) {
+      notSaved('phone number', 'wa-phone-backfill', error);
+    }
+  }
+}
+
 /** A person's own message on WhatsApp: it opens the 24-hour window, ends a pause of undelivered summaries and lifts an unreachable flag. */
 async function heardOnWhatsApp(user: UserConfig, timestamp: unknown): Promise<void> {
   const { noteWhatsAppWindow } = await import('./messaging/whatsapp-window');
@@ -714,12 +761,11 @@ const WORDLESS_OPENS_WINDOW = new Set(['image', 'video', 'sticker', 'document', 
  * that may open no window records none, because a send in a window that isn't open is lost; it still ends the pause. Never
  * throws: there is nothing in it to do again, so Meta isn't asked for another delivery.
  */
-async function noteWordlessMessage(message: { type?: string; timestamp?: unknown }, fromId: string, bsuid: string | undefined): Promise<void> {
+async function noteWordlessMessage(message: { type?: string; timestamp?: unknown }, fromId: string, bsuid: string | undefined, phone: string | null): Promise<void> {
   // WhatsApp's own notice (the person's number changed), not their message
   if (message.type === 'system') return;
   try {
-    const { getUserByWhatsAppId, getUserByWhatsAppBsuid } = await import('./user-service');
-    const sender = await getUserByWhatsAppId(fromId) ?? (bsuid ? await getUserByWhatsAppBsuid(bsuid) : null);
+    const sender = await findWhatsAppSender(fromId, bsuid, phone);
     if (!sender) return;
     if (message.type && WORDLESS_OPENS_WINDOW.has(message.type)) {
       await heardOnWhatsApp(sender, message.timestamp);
@@ -777,7 +823,6 @@ export async function handleWhatsAppWebhook(
         // Who it was for, by their FamCal id: the recipient's number stays out of the logs and Sentry
         let failedUser: UserConfig | null = null;
         try {
-          const { getUserByWhatsAppId } = await import('./user-service');
           failedUser = await getUserByWhatsAppId(/^\d+$/.test(status.recipient_id) ? `+${status.recipient_id}` : status.recipient_id);
         } catch (lookupError) {
           console.error(`[WhatsApp Status] Could not read the recipient of msg=${waMessageForLog(status.id)}:`, lookupError);
@@ -882,58 +927,31 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
   const externalUserId = value?.contacts?.[0]?.user_id as string | undefined;  // BSUID
   const contactPhone = value?.contacts?.[0]?.wa_id as string | undefined;      // phone (may be absent)
 
-  // Moderation gate: drop incoming WhatsApp messages from blocked phones, voice notes included.
-  // (Done before lookup so a blocked-and-deleted phone never re-registers.)
   const candidatePhone = contactPhone
     ? (contactPhone.startsWith('+') ? contactPhone : `+${contactPhone}`)
     : (isBsuid ? null : fromId);
-  const droppedAsBlocked = async (): Promise<boolean> => {
-    if (!candidatePhone || !(await isIdentifierBlocked({ whatsappPhone: candidatePhone }))) return false;
-    console.log('[Moderation] Dropped a WhatsApp message from a blocked phone');
+  /** The BSUID to save on an account that has none. */
+  const bsuid = isBsuid ? fromId : externalUserId;
+  // The gate after every lookup: a suspended person, or a blocked one whose message carries no phone number (the gate
+  // before the lookups had nothing to check, and the blocklist holds no BSUID), told by the number on their account
+  const droppedAsRefused = async (account: UserConfig): Promise<boolean> => {
+    let refused: string | null = null;
+    if (isUserSuspended(account)) refused = 'suspended';
+    else if (!candidatePhone && account.whatsappPhone && await isIdentifierBlocked({ whatsappPhone: account.whatsappPhone })) refused = 'blocked';
+    if (!refused) return false;
+    console.log(`[Moderation] Dropped WhatsApp message from ${refused} user ${account.id}`);
     res.status(200).json({ ok: true });
     return true;
   };
 
-  // Handle audio/voice messages (event creation via voice)
-  if (message.type === 'audio') {
-    if (await droppedAsBlocked()) return;
-    const mediaId = message.audio?.id;
-    if (mediaId) {
-      // Duplicate-prevention lock keyed by mediaId. Meta retries delivery on
-      // non-2xx or slow responses; without this lock, a retry would re-run
-      // the all-HIGH bulk auto-create loop and produce N duplicate events.
-      const { acquireVoiceLock, keepVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
-      const lockAcquired = await acquireVoiceLock(mediaId);
-      if (!lockAcquired) {
-        console.log(`[WhatsApp Voice] Media ${mediaId} already being processed — skipping duplicate`);
-        res.status(200).json({ ok: true });
-        return;
-      }
-      const stopRenewing = keepVoiceLock(mediaId);
-      try {
-        const { getUserByWhatsAppId } = await import('./user-service');
-        const user = await getUserByWhatsAppId(fromId);
-        if (user && isUserSuspended(user)) {
-          console.log(`[Moderation] Dropped WhatsApp message from suspended user ${user.id}`);
-        } else if (user) {
-          await heardOnWhatsApp(user, message.timestamp);
-          const { metaInstant } = await import('./messaging/whatsapp-undelivered');
-          await handleWhatsAppVoice(fromId, user, mediaId, new Date(metaInstant(message.timestamp, Date.now())));
-        }
-      } finally {
-        stopRenewing();
-        await releaseVoiceLock(mediaId);
-      }
-    }
-    res.status(200).json({ ok: true });
-    return;
-  }
+  // A voice note goes the way of a text up to the account and the welcome; it has no words for the code that reads them
+  const isVoiceNote = message.type === 'audio';
 
   // Support text messages, template quick reply button taps, interactive button replies, and list selections
-  const text = message.text?.body || message.button?.payload || message.interactive?.button_reply?.id || message.interactive?.list_reply?.id;
+  const text = isVoiceNote ? '' : message.text?.body || message.button?.payload || message.interactive?.button_reply?.id || message.interactive?.list_reply?.id;
 
-  if (!text) {
-    await noteWordlessMessage(message, fromId, externalUserId);
+  if (!text && !isVoiceNote) {
+    await noteWordlessMessage(message, fromId, externalUserId, candidatePhone);
     res.status(200).json({ ok: true });
     return;
   }
@@ -943,7 +961,22 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
   // Extract contact name from webhook payload
   const contactName = value?.contacts?.[0]?.profile?.name;
 
-  if (await droppedAsBlocked()) return;
+  // Moderation gate: drop incoming WhatsApp messages from blocked phones, voice notes included.
+  // (Done before an account can be made, so a blocked-and-deleted phone never re-registers.)
+  if (candidatePhone && await isIdentifierBlocked({ whatsappPhone: candidatePhone })) {
+    // The blocklist holds no BSUID: saved on their account, it is what tells them when a later message carries only it
+    if (bsuid) {
+      try {
+        const blocked = await getUserByWhatsAppPhone(candidatePhone);
+        if (blocked) await saveWhatsAppIds(blocked, bsuid, candidatePhone);
+      } catch (error) {
+        captureError(error, 'wa-blocked-bsuid', undefined, 'warning');
+      }
+    }
+    console.log('[Moderation] Dropped a WhatsApp message from a blocked phone');
+    res.status(200).json({ ok: true });
+    return;
+  }
 
   // Google connect claim: a message with gc_<pendingId> from the OAuth finish page's
   // wa.me link. Before auto-registration: the sender is only looked up, never created, and
@@ -952,32 +985,23 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
     const { findGoogleConnectId, handleGoogleConnectWhatsApp } = await import('./google-connect');
     const pendingId = findGoogleConnectId(text);
     if (pendingId) {
-      const { getUserByWhatsAppId, getUserByWhatsAppBsuid } = await import('./user-service');
-      let sender = await getUserByWhatsAppId(from);
-      if (!sender && externalUserId) sender = await getUserByWhatsAppBsuid(externalUserId);
+      const sender = await findWhatsAppSender(from, externalUserId, candidatePhone);
       if (sender) {
+        await saveWhatsAppIds(sender, bsuid, candidatePhone);
+        if (await droppedAsRefused(sender)) return;
         const { noteWhatsAppWindow } = await import('./messaging/whatsapp-window');
         await noteWhatsAppWindow(sender.id, message.timestamp);
       }
-      if (sender && isUserSuspended(sender)) {
-        console.log(`[Moderation] Dropped WhatsApp message from suspended user ${sender.id}`);
-      } else {
-        await handleGoogleConnectWhatsApp(from, sender, pendingId, text);
-      }
+      await handleGoogleConnectWhatsApp(from, sender, pendingId, text);
       res.status(200).json({ ok: true });
       return;
     }
   }
 
   // Auto-register: get existing user or create new one (BSUID-aware)
-  const { getUserByWhatsAppId, updateWhatsAppBsuid } = await import('./user-service');
-  const { noteNewPerson, isNewPersonsMessage } = await import('./whatsapp-onboarding');
+  const { noteNewPerson, isNewPersonsMessage, newPersonWelcomed } = await import('./whatsapp-onboarding');
   let isNewUser = false;
-  let user = await getUserByWhatsAppId(from);
-  if (!user && externalUserId) {
-    const { getUserByWhatsAppBsuid } = await import('./user-service');
-    user = await getUserByWhatsAppBsuid(externalUserId);
-  }
+  let user = await findWhatsAppSender(from, externalUserId, candidatePhone);
   if (user) {
     // An account this same message made, in a run that was killed before the welcome was over
     isNewUser = await isNewPersonsMessage(waMessageId);
@@ -985,40 +1009,35 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
     await noteNewPerson(waMessageId);
     const normalizedPhone = contactPhone ? (contactPhone.startsWith('+') ? contactPhone : `+${contactPhone}`) : (isBsuid ? undefined : fromId);
     // A first message in Hebrew or Russian starts the person in that language, so the welcome is not English
-    // (the language buttons still follow it). A tap on a button or list row has no words to read.
+    // (the language buttons still follow it). A tap on a button or list row, or a voice note, has no words to read.
     const typed: string | undefined = message.text?.body;
-    user = await getOrCreateUserByWhatsApp(from, contactName, externalUserId, normalizedPhone, typed ? guessLanguageFromText(typed) : undefined);
-    isNewUser = true;
+    const made = await getOrCreateUserByWhatsApp(from, contactName, externalUserId, normalizedPhone, typed ? guessLanguageFromText(typed) : undefined);
+    user = made.user;
+    isNewUser = made.created;
+    // Another message made the account at the same moment and is the one welcomed: this one, delivered again, is no new person's
+    if (!isNewUser) await newPersonWelcomed(waMessageId);
   }
 
-  // Drop further activity from suspended users.
-  if (user && isUserSuspended(user)) {
-    console.log(`[Moderation] Dropped WhatsApp message from suspended user ${user.id}`);
-    res.status(200).json({ ok: true });
-    return;
-  }
+  // Before a refused person's message is dropped: a later one of theirs can carry only the id saved here
+  await saveWhatsAppIds(user, bsuid, candidatePhone);
+
+  // Drop further activity from suspended and blocked users.
+  if (await droppedAsRefused(user)) return;
 
   // Their message opens WhatsApp's 24-hour window: scheduled sends go directly while it is open (whatsapp-window.ts)
   if (user) await heardOnWhatsApp(user, message.timestamp);
 
-  // Backfill BSUID for existing phone-based users.
-  // Wrapped in try/catch because BSUID has a UNIQUE constraint — if Meta ever
-  // sends the same external_user_id for two different users, the second update
-  // would throw P2002 and break the entire webhook for that user.
-  if (user && externalUserId && !user.whatsappBsuid) {
-    try {
-      await updateWhatsAppBsuid(user.id, externalUserId);
-      user.whatsappBsuid = externalUserId;
-    } catch (err) {
-      console.error(`[WhatsApp] BSUID backfill failed for user ${user.id}:`, err);
-      captureError(err, 'wa-bsuid-backfill', { user_id: user.id }, 'warning');
-    }
-  }
-
   const lowerText = text.toLowerCase().trim();
   // A button's id is our own; a message the person typed is told by its length only
   const buttonId = message.text?.body ? null : text;
-  console.log(`[WhatsApp] Processing ${buttonId === null ? `a message of ${text.length} chars` : `button ${buttonId}`} from user ${user?.id ?? 'unknown'} (${isNewUser ? 'new' : 'existing'})`);
+  console.log(`[WhatsApp] Processing ${isVoiceNote ? 'a voice note' : buttonId === null ? `a message of ${text.length} chars` : `button ${buttonId}`} from user ${user?.id ?? 'unknown'} (${isNewUser ? 'new' : 'existing'})`);
+
+  // Outside the try below: what it throws is a 500, and Meta delivers the note again. A new person's goes on to the welcome
+  if (isVoiceNote && !isNewUser) {
+    await handleWhatsAppVoiceNote(from, user, message);
+    res.status(200).json({ ok: true });
+    return;
+  }
 
   try {
     const waService = getWhatsAppService();
@@ -1032,7 +1051,7 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
     if (isNewUser) {
       const { policyLinks } = await import('../lib/plan-disclosure');
       const welcomeMsg = `${(wa.welcome || 'Welcome to ZeHayom, {name}! 👋').replace('{name}', user.name)}\n\n${policyLinks(t.policy, locale, 'text')}`;
-      const { startOnboarding, askLanguageNextTime, newPersonWelcomed } = await import('./whatsapp-onboarding');
+      const { startOnboarding, askLanguageNextTime } = await import('./whatsapp-onboarding');
       try {
         await waService.sendMessage(from, welcomeMsg);
         await startOnboarding(from, user);
@@ -1214,7 +1233,7 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
                lowerText.startsWith('edit_confirm:') || lowerText.startsWith('edit_cancel:') ||
                lowerText.startsWith('delete_confirm:') || lowerText.startsWith('delete_cancel:')) {
       // Voice event callbacks from WhatsApp reply buttons
-      await handleWhatsAppVoiceCallback(from, text);
+      await handleWhatsAppVoiceCallback(from, user, text);
     } else if (!isNewUser && !lowerText.startsWith('link ')) {
       // Unknown command — show menu
       const sendMenu = () => waService.sendMessage(from, wa.menuPrompt || 'What would you like?', {
@@ -1253,6 +1272,28 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
   }
 
   res.status(200).json({ ok: true });
+}
+
+/** The voice note of a person who has an account, read under a lock on its file. One with no file has nothing to read. */
+async function handleWhatsAppVoiceNote(phone: string, user: UserConfig, message: { audio?: { id?: string }; timestamp?: unknown }): Promise<void> {
+  const mediaId = message.audio?.id;
+  if (!mediaId) return;
+  // Duplicate-prevention lock keyed by mediaId. Meta retries delivery on
+  // non-2xx or slow responses; without this lock, a retry would re-run
+  // the all-HIGH bulk auto-create loop and produce N duplicate events.
+  const { acquireVoiceLock, keepVoiceLock, releaseVoiceLock } = await import('../utils/redis-lock');
+  if (!(await acquireVoiceLock(mediaId))) {
+    console.log(`[WhatsApp Voice] Media ${mediaId} already being processed — skipping duplicate`);
+    return;
+  }
+  const stopRenewing = keepVoiceLock(mediaId);
+  try {
+    const { metaInstant } = await import('./messaging/whatsapp-undelivered');
+    await handleWhatsAppVoice(phone, user, mediaId, new Date(metaInstant(message.timestamp, Date.now())));
+  } finally {
+    stopRenewing();
+    await releaseVoiceLock(mediaId);
+  }
 }
 
 /**
@@ -1694,14 +1735,12 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
 }
 
 /**
- * Handle voice event callbacks from WhatsApp reply buttons
+ * Handle voice event callbacks from WhatsApp reply buttons, answered in the language of `user`, who tapped
  */
-async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, claimed?: import('./voice/confirmations').PendingEventData): Promise<void> {
+async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, callbackData: string, claimed?: import('./voice/confirmations').PendingEventData): Promise<void> {
   const waService = getWhatsAppService();
-  // Try to get user language for i18n — default to English
-  const userRecord = await getUserByWhatsAppPhone(phone);
   const { getBotMessages } = await import('../lib/bot-messages');
-  const t = await getBotMessages(userRecord?.language || 'en');
+  const t = await getBotMessages(user.language || 'en');
   const wa = t.whatsapp || {};
 
   try {
@@ -1726,7 +1765,7 @@ async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, 
       }
       // The tap has claimed the reminder; creating it is then the Create tap's own path. An expired one (or one another tap
       // took) is answered by the create below as expired
-      await handleWhatsAppVoiceCallback(phone, `event_create:${pendingId}`, chosen.ok ? chosen.pending : undefined);
+      await handleWhatsAppVoiceCallback(phone, user, `event_create:${pendingId}`, chosen.ok ? chosen.pending : undefined);
       return;
     }
 
@@ -1872,7 +1911,7 @@ async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, 
     }
   } catch (error) {
     console.error('[WhatsApp Voice Callback] Error:', error);
-    await waService.sendMessage(phone, wa.genericError || 'Something went wrong. Please try again.').catch(e => captureError(e, 'wa-callback-error-send', { user_id: userRecord?.id }, 'warning'));
+    await waService.sendMessage(phone, wa.genericError || 'Something went wrong. Please try again.').catch(e => captureError(e, 'wa-callback-error-send', { user_id: user.id }, 'warning'));
   }
 }
 

@@ -283,7 +283,7 @@ function baseUser(o: Row): Row {
   return {
     name: 'x', englishName: '', gender: 'male', language: 'en', location: '', culture: 'default',
     messagingPlatform: 'telegram', googleRefreshToken: '', calendarAssignments: null, calendarSource: 'NATIVE',
-    pairingId: null, suspendedAt: null, suspendedBy: null, suspendedReason: null, unreachableSince: null,
+    pairingId: null, suspendedAt: null, suspendedBy: null, suspendedReason: null, suspendedByBlock: false, unreachableSince: null,
     whatsappPhone: null, whatsappBsuid: null, telegramId: null, isAdmin: false, globalRules: [], defaultReminderMinutes: null,
     sessionsValidAfter: null, googleAccountKey: null, googleCalendarSignIn: true,
     createdAt: new Date(Date.now() - 30 * DAY), updatedAt: new Date(Date.now() - DAY),
@@ -601,7 +601,7 @@ async function main() {
     assert(after.type === 'TelegramDashboardRedirect', `after the clear: ${show(after)}`);
   });
 
-  await check('#9 a ban ends the web sessions of the accounts it names (by WhatsApp number or Telegram id) and refuses their next sign-in; an id nobody holds signs nobody out', async () => {
+  await check('#9 a ban ends the web sessions of the accounts it names (by WhatsApp number or Telegram id) and refuses their next sign-in (a ban suspends them too, so the session answers 403 and the sign-in goes to the suspended page); an id nobody holds signs nobody out', async () => {
     seed();
     const cookie = S.createSessionToken(42, 'wa', Date.now() - 1000);
     await moderation.banIdentifier({ whatsappPhone: PHONE }, 5, null);
@@ -609,9 +609,9 @@ async function main() {
     assert(ended instanceof Date && Date.now() - ended.getTime() < 5000, `42's sessionsValidAfter ${show(ended)}`);
     assert(userRow(9).sessionsValidAfter == null && userRow(5).sessionsValidAfter == null, 'another account was signed out');
     const r = await pageData(42, { cookie });
-    assert(r.status === 401 && isCleared(sessionSetCookie(r)), `the banned session: ${r.status}`);
+    assert(r.status === 403 && isCleared(sessionSetCookie(r)), `the banned session: ${r.status}`);
     const again = await finishSignIn(await getUserById(42), 'wa');
-    assert(again.headers.get('location') === `${BASE}/he/signin?status=blocked` && sessionSetCookie(again) === null,
+    assert(again.headers.get('location') === `${BASE}/he/signin?status=suspended` && sessionSetCookie(again) === null,
       `sign-in after the ban: ${again.headers.get('location')} ${show(sessionSetCookie(again))}`);
     await moderation.banIdentifier({ telegramId: 111111111 }, 5, null);
     assert(userRow(9).sessionsValidAfter instanceof Date, 'the Telegram ban did not sign out row 9');

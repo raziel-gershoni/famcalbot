@@ -144,6 +144,8 @@ function expectCall(call: Call | undefined, method: string, url: string, body?: 
 const DB: { user: Row[]; blockedIdentifier: Row[]; userFeatureOverride: Row[] } = { user: [], blockedIdentifier: [], userFeatureOverride: [] };
 const blocked = () => DB.blockedIdentifier;
 const sessionEnds: { where: Row; data: Row }[] = [];
+/** Of those writes, the ones that end web sessions (the ban's other one suspends the accounts it names). */
+const signOuts = () => sessionEnds.filter((w) => w.data.sessionsValidAfter !== undefined);
 /** The `where` of each read of the accounts a ban signs out (6c-2: the ban reads them, then ends their sessions by id in one transaction). */
 const ownerReads: Row[] = [];
 const same = (a: unknown, b: unknown) => a != null && b != null && String(a) === String(b);
@@ -151,10 +153,13 @@ const fakePrisma = {
   user: {
     findUnique: async ({ where }: Row) => DB.user.find((u) => Object.entries(where).every(([k, v]) => same(u[k], v))) ?? null,
     // A ban also ends the web sessions of the accounts it names (web sign-in 6b; 6c-2: in one transaction with their
-    // browser devices): one read of the accounts over the ban's identifiers, then one updateMany over their ids.
+    // browser devices): one read of the accounts over the ban's identifiers, then one updateMany over their ids. An
+    // unban reads the suspended accounts and the one it names, then which of them are suspended (by their ids).
     findMany: async ({ where }: Row) => {
+      const fits = (u: Row, c: Row) => Object.entries(c).every(([k, v]) => (k === 'suspendedAt' ? u[k] != null : Array.isArray(v?.in) ? v.in.some((x: unknown) => same(u[k], x)) : same(u[k], v)));
+      if (!where.OR) return DB.user.filter((u) => fits(u, where));
       ownerReads.push(where);
-      return DB.user.filter((u) => (where.OR as Row[]).some((c) => Object.entries(c).every(([k, v]) => same(u[k], v))));
+      return DB.user.filter((u) => (where.OR as Row[]).some((c) => fits(u, c)));
     },
     updateMany: async ({ where, data }: Row) => {
       sessionEnds.push({ where, data });
@@ -175,7 +180,7 @@ const fakePrisma = {
     },
     deleteMany: async () => ({ count: 0 }),
     findMany: async () => DB.blockedIdentifier,
-    findFirst: async () => null,
+    findFirst: async ({ where }: Row) => DB.blockedIdentifier.find((r) => (where.OR as Row[]).some((c) => Object.entries(c).every(([k, v]) => same(r[k], v)))) ?? null,
   },
   // A ban by user_id reads the account's web sign-in ways (accountWays): these accounts have none
   signInIdentity: { findMany: async () => [] },
@@ -298,6 +303,7 @@ async function main() {
     { name: 'unsuspend', run: (p) => p.unsuspend(), method: 'POST', url: '/api/admin/users/moderation', body: { action: 'unsuspend', user_id: TARGET, reason: null } },
     { name: 'ban', run: (p) => p.ban('abuse'), method: 'POST', url: '/api/admin/users/blocklist', body: { action: 'ban', user_id: TARGET, reason: 'abuse' } },
     { name: 'ban without a reason', run: (p) => p.ban(''), method: 'POST', url: '/api/admin/users/blocklist', body: { action: 'ban', user_id: TARGET, reason: null } },
+    { name: 'unban', run: (p) => p.unban(), method: 'POST', url: '/api/admin/users/blocklist', body: { action: 'unban', user_id: TARGET } },
     { name: 'hardDelete', run: (p) => p.hardDelete('DELETE'), method: 'POST', url: '/api/admin/users/moderation', body: { action: 'hard_delete', user_id: TARGET, reason: null, confirmation: 'DELETE' } },
   ];
   const openProfile = async (h: ReturnType<typeof hooked<ReturnType<typeof useBoth>>>, id = TARGET) => {
@@ -359,9 +365,14 @@ async function main() {
     await blocklist.run((x) => x.load());
     expectCall(calls[0], 'GET', '/api/admin/users/blocklist', undefined, 'blocklist');
     const entry = blocklist.latest().entries[0];
-    await blocklist.run((x) => x.unban(entry));
+    const unbanned = await blocklist.run((x) => x.unban(entry));
+    assert(canon(unbanned) === canon({ ok: true, stillBlocked: false }), `an unban answers ${canon(unbanned)}`);
     expectCall(calls[1], 'POST', '/api/admin/users/blocklist', { action: 'unban', entryId: 1 }, 'unban');
     expectCall(calls[2], 'GET', '/api/admin/users/blocklist', undefined, 'the blocklist reloads after an unban');
+    world.respond = (call) => (call.method === 'POST' ? ok({ stillBlocked: true }) : defaultRespond(call));
+    const still = await blocklist.run((x) => x.unban(entry));
+    world.respond = defaultRespond;
+    assert(canon(still) === canon({ ok: true, stillBlocked: true }), `an unban of an account still blocked answers ${canon(still)}`);
     blocklist.unmount();
 
     // The five switches
@@ -866,9 +877,10 @@ async function main() {
       const other = await post({ action: 'ban', telegramId: 222222222, whatsappPhone: '+972503334444', reason: 'spam' });
       assert(other.status === 200 && other.body.success === true, `someone else: ${other.status} ${canon(other.body)} ${captured.join(' | ')}`);
       assert(blocked().length === 2 && DB.blockedIdentifier.every((r) => r.bannedBy === 9 && r.bannedReason === 'spam'), `rows: ${canon(DB.blockedIdentifier)}`);
-      assert(sessionEnds.length === 1 && ownerReads.length === 1 && (ownerReads[0].OR as Row[]).length === 2 && sessionEnds[0].data.sessionsValidAfter instanceof Date, `session ends: ${canon(sessionEnds)}`);
+      assert(signOuts().length === 1 && ownerReads.length === 1 && (ownerReads[0].OR as Row[]).length === 2 && signOuts()[0].data.sessionsValidAfter instanceof Date, `session ends: ${canon(sessionEnds)}`);
       const unban = await post({ action: 'unban', telegramId: ADMIN_TELEGRAM });
-      assert(unban.status === 200, `an unban of one's own: ${unban.status}`);
+      assert(unban.status === 200, `an unban of one's own: ${unban.status} ${captured.join(' | ')}`);
+      assert(unban.body.stillBlocked === false && DB.user[1].suspendedAt instanceof Date, `it lifted another account's block: ${canon(unban.body)}`);
       const empty = await post({ action: 'ban' });
       assert(empty.status === 400 && empty.body.error !== 'SELF_BAN', `no identifier: ${empty.status} ${canon(empty.body)}`);
 

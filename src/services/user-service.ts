@@ -80,7 +80,7 @@ export async function getUserByWhatsAppId(identifier: string): Promise<UserConfi
 }
 
 /**
- * Update a user's WhatsApp BSUID (backfill for existing phone-based users)
+ * Save the WhatsApp BSUID of an account that has only the phone number. The column is unique: P2002 when another account has it
  */
 export async function updateWhatsAppBsuid(userId: number, bsuid: string): Promise<void> {
   await prisma.user.update({
@@ -88,6 +88,17 @@ export async function updateWhatsAppBsuid(userId: number, bsuid: string): Promis
     data: { whatsappBsuid: bsuid }
   });
   console.log(`[User] Backfilled BSUID for user ${userId}`);
+}
+
+/**
+ * Save the WhatsApp phone number of an account that has only the BSUID. The column is unique: P2002 when another account has it
+ */
+export async function updateWhatsAppPhone(userId: number, phone: string): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { whatsappPhone: phone }
+  });
+  console.log(`[User] Backfilled WhatsApp phone for user ${userId}`);
 }
 
 /**
@@ -380,7 +391,9 @@ export async function updateUserById(id: number, data: Partial<PrismaUser>): Pro
 /**
  * Get or create user by WhatsApp identifier (phone or BSUID)
  * Auto-registers new WhatsApp users with minimal defaults (createAccount). `initialLanguage` is the language a new
- * user starts in (English when unset); a user who already exists keeps theirs.
+ * user starts in (English when unset); a user who already exists keeps theirs. `created`: this call made the account, so
+ * its message is the one welcomed. Two first messages can arrive at once: the one whose create finds its id taken (P2002)
+ * gets the account the other just made.
  */
 export async function getOrCreateUserByWhatsApp(
   identifier: string,
@@ -388,27 +401,33 @@ export async function getOrCreateUserByWhatsApp(
   bsuid?: string,
   phone?: string,
   initialLanguage?: Locale
-): Promise<UserConfig> {
-  // Try lookup by BSUID first, then phone
-  if (bsuid) {
-    const byBsuid = await prisma.user.findUnique({ where: { whatsappBsuid: bsuid } });
-    if (byBsuid) return convertPrismaUserToConfig(byBsuid);
-  }
-  if (phone) {
-    const byPhone = await prisma.user.findUnique({ where: { whatsappPhone: phone } });
-    if (byPhone) return convertPrismaUserToConfig(byPhone);
-  }
-  // Also try the raw identifier
-  const isBsuid = !identifier.match(/^\+?\d+$/);
-  if (!isBsuid) {
-    const byPhone = await prisma.user.findUnique({ where: { whatsappPhone: identifier } });
-    if (byPhone) return convertPrismaUserToConfig(byPhone);
-  } else if (!bsuid) {
-    const byBsuid = await prisma.user.findUnique({ where: { whatsappBsuid: identifier } });
-    if (byBsuid) return convertPrismaUserToConfig(byBsuid);
-  }
+): Promise<{ user: UserConfig; created: boolean }> {
+  const existing = async (): Promise<PrismaUser | null> => {
+    // Try lookup by BSUID first, then phone
+    if (bsuid) {
+      const byBsuid = await prisma.user.findUnique({ where: { whatsappBsuid: bsuid } });
+      if (byBsuid) return byBsuid;
+    }
+    if (phone) {
+      const byPhone = await prisma.user.findUnique({ where: { whatsappPhone: phone } });
+      if (byPhone) return byPhone;
+    }
+    // Also try the raw identifier
+    const isBsuid = !identifier.match(/^\+?\d+$/);
+    if (!isBsuid) return prisma.user.findUnique({ where: { whatsappPhone: identifier } });
+    return bsuid ? null : prisma.user.findUnique({ where: { whatsappBsuid: identifier } });
+  };
 
-  return createAccount({ via: 'whatsapp', identifier, profileName, bsuid, phone, initialLanguage });
+  const found = await existing();
+  if (found) return { user: convertPrismaUserToConfig(found), created: false };
+  try {
+    return { user: await createAccount({ via: 'whatsapp', identifier, profileName, bsuid, phone, initialLanguage }), created: true };
+  } catch (error) {
+    const other = (error as { code?: unknown } | null)?.code === 'P2002' ? await existing() : null;
+    if (!other) throw error;
+    console.log(`[User] Another WhatsApp message made user ${other.id} at the same moment`);
+    return { user: convertPrismaUserToConfig(other), created: false };
+  }
 }
 
 // updateUserCalendars function removed - use /api/select-calendars endpoint instead

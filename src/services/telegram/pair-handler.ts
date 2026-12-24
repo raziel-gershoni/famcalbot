@@ -113,16 +113,21 @@ function pairingErrorMessage(code: PairingErrorCode, locale: string): string {
  *
  * An inviter with no chat (an account made on famcal.bot) hears it as a notification in their browsers, when at least one
  * has notifications on (web push spec §3.5); with none, nothing is sent and the line below says so. It is not paused: it
- * answers the partner's action, as the chat's notice does.
+ * answers the partner's action, as the chat's notice does. An inviter who is suspended (since the accept) is sent nothing.
  */
 export async function notifyInviterOfAccept(inviterUserId: number, acceptorName: string): Promise<void> {
   try {
     const inviter = await prisma.user.findUnique({
       where: { id: inviterUserId },
-      select: { telegramId: true, whatsappPhone: true, whatsappBsuid: true, language: true, messagingPlatform: true, ...PUSH_DEVICE_COUNT },
+      select: { telegramId: true, whatsappPhone: true, whatsappBsuid: true, language: true, messagingPlatform: true, suspendedAt: true, ...PUSH_DEVICE_COUNT },
     });
     if (!inviter) {
       console.warn(`[pair] inviter ${inviterUserId} not found; accept notice not sent`);
+      return;
+    }
+    // A suspended person is sent nothing (block-suspends spec §2.5), though the accept went through before they were
+    if (inviter.suspendedAt) {
+      console.log(`[pair] inviter ${inviterUserId} is suspended; accept notice not sent`);
       return;
     }
     if (!hasChat(inviter)) {

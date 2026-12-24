@@ -1520,6 +1520,23 @@ async function fix7() {
     assert(captured.some(c => c.startsWith('admin-refund-notify')), `not captured: ${show(captured)}`);
   });
 
+  await check('7: a suspended person is refunded and it is recorded as for anyone, but they are told nothing (spec 2026-12-24 block-suspends §2.4); one line says so by user id', async () => {
+    seedPayers();
+    DB.user.find(u => u.id === 2)!.suspendedAt = new Date();
+    for (const payment of ['p-dana-basic', 'p-dana']) {
+      const before = logs.length;
+      const answer = await refund(2, payment);
+      assertSame([answer.status, answer.body], [200, { success: true }], `${payment}: the answer`);
+      assert(paymentOf(payment).refundedAt instanceof Date, `${payment} is not marked refunded`);
+      const lines = logs.slice(before).filter(l => /suspended/.test(l));
+      assert(lines.length === 1 && lines[0].includes('[admin-refund]') && /user 2\b/i.test(lines[0]), `${payment}: lines ${show(lines)}`);
+    }
+    assertSame([subscriptionOf(2).plan, subscriptionOf(2).status], ['FREE', 'EXPIRED'], 'the plan after');
+    assertSame(refundedActivity().length, 2, 'the activity rows');
+    assertSame(toPerson(), [], 'a suspended person was sent a message');
+    assertSame(captured, [], 'something was captured');
+  });
+
   await check('7: the rule for a refund: a payment is refundable for 14 days, not a second longer (REFUND_WINDOW_DAYS, the one constant)', async () => {
     const { refundableNow, refundWindowStart, REFUND_WINDOW_DAYS } = await import('../src/lib/refund-eligibility');
     assertSame(REFUND_WINDOW_DAYS, 14, 'the window');

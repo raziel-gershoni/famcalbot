@@ -40,6 +40,8 @@ export function failureText(t: Translate, action: ProfileAction, failure: AdminF
   const { status, code } = failure;
   if (code === 'SELF_BAN') return t('errors.selfBan');
   if (action === 'ban' && code === 'NO_IDENTIFIER') return t('errors.noIdentifier');
+  if (action === 'unban') return t('errors.unban');
+  if (action === 'unsuspend' && code === 'BLOCKED') return t('errors.unsuspendBlocked');
   if (action === 'switchToWhatsApp' && status === 400) return t('errors.invalidPhone');
   if (action === 'switchToWhatsApp' && status === 409) return t('errors.phoneTaken');
   if (action === 'grantComp' && status === 409) return t('errors.compGrant');

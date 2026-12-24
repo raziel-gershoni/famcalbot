@@ -3,9 +3,12 @@
  * GET: every blocked identifier, as the list shows it: { id, kind, shown, bannedBy, bannedReason, createdAt } (a Google
  *   account by the last 4 of its id, an address masked; never the whole id or address).
  * POST { action: 'ban', user_id, reason? }: blocks everything that account signs in with (its Telegram id, WhatsApp
- *   number, Google account and sign-in address; a browser-only account included) → { success, kinds }.
- * POST { action: 'ban', telegramId?, whatsappPhone?, reason? }: a bare Telegram id or WhatsApp number, as before.
- * POST { action: 'unban', entryId } (one entry of the list), or { user_id }, or a bare telegramId / whatsappPhone.
+ *   number, Google account and sign-in address; a browser-only account included) and suspends it → { success, kinds }.
+ * POST { action: 'ban', telegramId?, whatsappPhone?, reason? }: a bare Telegram id or WhatsApp number, as before; the
+ *   account that holds it is suspended too.
+ * POST { action: 'unban', entryId } (one entry of the list), or { user_id }, or a bare telegramId / whatsappPhone →
+ *   { success, kinds, stillBlocked }. The block's suspension is lifted with the account's last blocked identifier;
+ *   until then stillBlocked is true (also for an account an admin suspended, whose suspension stays afterwards too).
  * A ban of the acting admin's own account, Telegram id or WhatsApp number answers 400 { error: 'SELF_BAN' }, as the
  * moderation route refuses an admin's own account. No such account or entry: 404 { error: 'NOT_FOUND' }; an account
  * with nothing to block: 400 { error: 'NO_IDENTIFIER' }.
@@ -101,8 +104,8 @@ export async function POST(request: NextRequest) {
       }
       case 'unban': {
         const target = entryId !== null ? { entryId } : userId !== null ? { userId } : { telegramId: tgId, whatsappPhone: phone };
-        const { kinds } = await unbanIdentifier(target, auth.adminId!);
-        return NextResponse.json({ success: true, message: 'Identifier unbanned', kinds });
+        const { kinds, stillBlocked } = await unbanIdentifier(target, auth.adminId!);
+        return NextResponse.json({ success: true, message: 'Identifier unbanned', kinds, stillBlocked });
       }
       default:
         return NextResponse.json({ error: 'action must be "ban" or "unban"' }, { status: 400 });
