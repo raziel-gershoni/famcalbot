@@ -108,6 +108,10 @@ let userWrites: { id: number; data: Record<string, unknown> }[] = [];
 let batchLines: string[] = [];
 /** The "[pause] skipped ..." lines the batch logged. */
 let pauseLines: string[] = [];
+/** The lines the batch logged for a person nothing would be sent to. */
+let unwantedLines: string[] = [];
+/** Whether the plan has voice summaries. */
+let voiceInPlan = true;
 /** What the next retry wait does besides moving the clock: wait for the housekeeping. */
 let onSleep: () => void | Promise<void> = () => {};
 
@@ -352,7 +356,7 @@ const stubs: Record<string, object> = {
   [`${SRC}/services/telegram/commands.ts`]: { sendSetupNudgeIfNeeded: async () => false },
   [`${SRC}/services/analytics-service.ts`]: { trackActivityAsync: () => {}, addBreadcrumb: () => {} },
   [`${SRC}/services/subscription-service.ts`]: {
-    checkFeatureAccess: async () => ({ allowed: true }),
+    checkFeatureAccess: async (_id: number, feature: string) => ({ allowed: feature !== 'voice_summary' || voiceInPlan }),
     incrementUsage: async () => {},
   },
   [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => IL },
@@ -475,6 +479,8 @@ function reset(users: UserConfig[], userPlans: [UserConfig, Outcome[]][], startA
   userWrites = [];
   batchLines = [];
   pauseLines = [];
+  unwantedLines = [];
+  voiceInPlan = true;
   onSleep = () => {};
   store.clear();
 }
@@ -518,6 +524,7 @@ async function main() {
     const line = args.map(String).join(' ');
     if (line.startsWith('[Batch Summary]') && line.includes(' done: ')) batchLines.push(line);
     else if (line.startsWith('[pause]')) pauseLines.push(line);
+    else if (line.endsWith('; none is written')) unwantedLines.push(line);
     else realLog(...args);
   };
 
@@ -1077,6 +1084,79 @@ async function main() {
     await summary.sendDailySummaryToAll({ filterByHour: true });
     assert(networkAttempts.length > 0 && captured.some(c => c.context === 'summary-weather-only'), `switch off: ${networkAttempts.length} requests, ${captured.map(c => c.context).join()}`);
     networkAttempts.length = 0;
+  });
+
+  // ---- A summary nobody would get is not written: text off, and voice off or not in the plan ----
+
+  const OFF = { textSummaryEnabled: false, voiceSummaryEnabled: false };
+  const VOICE_ONLY = { textSummaryEnabled: false, voiceSummaryEnabled: true };
+  const NONE_WRITTEN = (id: number) => `[Summary] user ${id}: the text summary is off and the voice summary is off or not in the plan; none is written`;
+  const without = (user: UserConfig, over: Record<string, unknown>) => ({ ...user, ...over }) as UserConfig;
+
+  /** What the run came to: summaries written, and what went out. */
+  const cameTo = () => `${prompts.length} written, ${sent.length} on Telegram, ${waSent.length} on WhatsApp, ${voices.length} voices, ${unwantedLines.length} skipped`;
+
+  await check('nothing wanted: with both switches off no summary is written or sent, today or tomorrow, and nothing is read for a person with no Google calendars; the next person gets theirs; it is logged, not counted as delivered, and marked for the day', async () => {
+    for (const evening of [false, true]) {
+      const dana = without(DANA, OFF);
+      reset([dana, NOA], [[dana, ['ok']], [NOA, ['ok']]], il(evening ? '2026-10-14 19:00:00' : '2026-10-14 07:00:00'));
+      const result = await (evening ? summary.sendTomorrowSummaryToAll({ filterByHour: true }) : summary.sendDailySummaryToAll({ filterByHour: true }));
+      const what = evening ? 'evening' : 'morning';
+      assertList(promptsOf('Dana'), [], `${what}: written for Dana`);
+      assert(textOf('Dana').length === 0 && voiceOf('Dana').length === 0 && readsOf('Dana').length === 0, `${what}: ${JSON.stringify(log)}`);
+      assert(promptsOf('Noa').length === 1 && textOf('Noa').length === 1 && voiceOf('Noa').length === 1, `${what}: Noa ${JSON.stringify(log)}`);
+      assertList(unwantedLines, [NONE_WRITTEN(dana.id)], `${what}: logged`);
+      assert(result.processed === 1, `${what}: processed ${result.processed}`);
+      assert(store.has(`summary:dedup:${evening ? 'tomorrow' : 'daily'}:${dana.id}:2026-10-14`), `${what}: marks ${[...store.keys()]}`);
+    }
+  });
+
+  await check('nothing wanted: voice alone with no voice summaries in the plan is the same; with them in the plan the voice note is made, and text alone still gets its text', async () => {
+    const voiceOnly = without(DANA, VOICE_ONLY);
+    reset([voiceOnly], [[voiceOnly, ['ok']]]);
+    voiceInPlan = false;
+    await summary.sendDailySummaryToAll({ filterByHour: true });
+    assertList([cameTo()], ['0 written, 0 on Telegram, 0 on WhatsApp, 0 voices, 1 skipped'], 'not in the plan');
+    assertList(unwantedLines, [NONE_WRITTEN(voiceOnly.id)], 'logged');
+
+    await pass([voiceOnly], [[voiceOnly, ['ok']]]);
+    // (the message is the date header that announces the note)
+    assertList([cameTo()], ['1 written, 1 on Telegram, 0 on WhatsApp, 1 voices, 0 skipped'], 'in the plan');
+
+    const textOnly = without(DANA, { voiceSummaryEnabled: false });
+    await pass([textOnly], [[textOnly, ['ok']]]);
+    assertList([cameTo()], ['1 written, 1 on Telegram, 0 on WhatsApp, 0 voices, 0 skipped'], 'text alone');
+  });
+
+  await check('nothing wanted, a dead Google connection: the reconnect notice still goes out (this pass is what tells the chat), whether the read failed or kept FamCal; nothing is written', async () => {
+    for (const [who, outcome, notice] of [[OMER, 'token', TOKEN_TEXT], [ZOE, 'token', TOKEN_TEXT], [ZOE, 'scopes', SCOPES_TEXT]] as [UserConfig, Outcome, string][]) {
+      const off = without(who, OFF);
+      await pass([off], [[off, [outcome]]]);
+      const what = `${who.name} ${outcome}`;
+      assertList([cameTo()], ['0 written, 1 on Telegram, 0 on WhatsApp, 0 voices, 1 skipped'], what);
+      assertList(textOf(who.name), [notice], `${what}: sent`);
+      assert(log.some(l => l.startsWith('admin ')), `${what}: the admin was not warned`);
+    }
+  });
+
+  await check('nothing wanted, Google is fine or down: nothing is sent and nothing is written, not in the outage run either', async () => {
+    const off = without(NOA, OFF);
+    for (const plan of [['ok'], ['fail', 'ok'], ['fail', 'fail']] as Outcome[][]) {
+      await pass([off], [[off, plan]]);
+      assert(cameTo().startsWith('0 written, 0 on Telegram, 0 on WhatsApp, 0 voices'), `${plan}: ${cameTo()}`);
+    }
+  });
+
+  await check('nothing wanted, a person on both apps: no text, no template and no voice on either, and a dead connection is told as before (Telegram every pass, WhatsApp once)', async () => {
+    const off = without(WANDA, { ...OFF, googleReconnectWaNotifiedAt: null });
+    await pass([off], [[off, ['ok']]]);
+    assertList([cameTo()], ['0 written, 0 on Telegram, 0 on WhatsApp, 0 voices, 1 skipped'], 'Google fine');
+    await pass([off], [[off, ['token']]]);
+    assertList([cameTo()], ['0 written, 1 on Telegram, 1 on WhatsApp, 0 voices, 1 skipped'], 'a dead connection, first pass');
+    assert(tgNotices('Wanda') === 1 && waNotices() === 1, `first: Telegram ${tgNotices('Wanda')}, WhatsApp ${JSON.stringify(waSent)}`);
+    await pass([off], [[off, ['token']]]);
+    assertList([cameTo()], ['0 written, 1 on Telegram, 0 on WhatsApp, 0 voices, 1 skipped'], 'a dead connection, second pass');
+    WANDA.googleReconnectWaNotifiedAt = null;
   });
 
   await check('nothing above reached the network or sent an admin error notice', () => {

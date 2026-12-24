@@ -679,7 +679,8 @@ async function sendSummaryToAll(
       const tUser = Date.now();
       const waButtonPayload = summaryDate ? 'summary tmrw' : 'summary';
       // Counted as processed, and given the dedup mark: every delivery, except that a browser briefing counts only when a
-      // device took it, and is left unmarked when none did and a push service said to try again (as a failed chat send is)
+      // device took it, and is left unmarked when none did and a push service said to try again (as a failed chat send is);
+      // a summary nobody would get is marked and not counted
       let delivered = true;
       let marked = true;
       if (platform === 'push') {
@@ -692,12 +693,23 @@ async function sendSummaryToAll(
         // and the tap makes the summary (and counts it): making it here as well would be paid for twice. The tap also
         // tells of a Google connection to renew.
         const waChatId = getWhatsAppChatId(user);
-        if (!(await wantsWhatsAppTemplate(user))) {
+        if (!(await wantsSummary(user))) {
           console.log(`[Summary] WA template skipped for user ${user.id}: the text summary is off and the voice summary is off or not in the plan`);
         } else if (waChatId && (await whatsAppDirect(user.id, waButtonPayload))) {
           delivered = await (summaryDate ? sendTomorrowSummaryToUser : sendDailySummaryToUser)(waChatId, MessagingPlatform.WHATSAPP, undefined, { scheduled: true });
         } else {
           await sendWhatsAppSummaryTemplate(user, waButtonPayload);
+        }
+      } else if (!(await wantsSummary(user))) {
+        // Nothing of it would go out, so the model writes none. A dead Google connection is still told: this pass is what
+        // tells it in the chat, so the day is read for a person with Google calendars (a failed read throws, as below).
+        console.log(`[Summary] user ${user.id}: the text summary is off and the voice summary is off or not in the plan; none is written`);
+        delivered = false;
+        if (liveGoogleChoices(user).length > 0) {
+          const { resolveUserTimezone } = await import('../../lib/timezone');
+          const assignments = await getCalendarAssignmentsForUser(user);
+          const { gap } = await readSummaryEvents(user, fetchFunction, summaryDate, runOptions, await resolveUserTimezone(user), assignments.map(a => a.calendarId));
+          if (gap === 'token' || gap === 'scopes') await sendReconnectNotice(user, platform, gap);
         }
       } else {
         const { summary, dateHeader, otherEvents, googleReconnect } = await prepareSummaryForUser(
@@ -1106,11 +1118,11 @@ function isWhatsAppOnlyDelivery(user: UserConfig, platform: DeliveryPlatform): b
 }
 
 /**
- * Whether a WhatsApp-only person gets the template, by the rules deliverSummary applies to the same delivery: with the
- * text summary on, it is the text's template; with it off, the voice summary's (the date header goes out as the
- * template) when the plan has voice summaries; with both off, nothing goes out.
+ * Whether anything of a scheduled summary would go out to a person in a chat, by the rules deliverSummary applies: with
+ * the text summary on, the text (on WhatsApp alone, its template); with it off, the voice summary (there, the date header
+ * as the template) when the plan has voice summaries; with both off, nothing. Asked before the model writes one.
  */
-async function wantsWhatsAppTemplate(user: UserConfig): Promise<boolean> {
+async function wantsSummary(user: UserConfig): Promise<boolean> {
   if (user.textSummaryEnabled !== false) return true;
   if (user.voiceSummaryEnabled === false) return false;
   return (await checkFeatureAccess(user.id, 'voice_summary')).allowed;
