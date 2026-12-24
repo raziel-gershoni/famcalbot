@@ -29,6 +29,7 @@ import {
   sendDailySummaryToUser,
   sendTomorrowSummaryToUser,
   routeTextMessage,
+  logNoVoiceForRefusedChat,
 } from './summary';
 import { answerGoogleReadError } from './google-read-errors';
 import { sendWelcome } from './welcome';
@@ -540,7 +541,7 @@ export async function handleLookaheadCommand(
     },
     onSuccess: async ({ text: formattedLookahead, googleGap }) => {
       const deliveryPlatform = platform === MessagingPlatform.TELEGRAM ? 'telegram' : 'whatsapp';
-      await routeTextMessage(chatId, formattedLookahead, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
+      const refused = await routeTextMessage(chatId, formattedLookahead, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
       // The week kept FamCal's events without Google's: say why, as a failed read would
       if (googleGap) {
         try {
@@ -554,7 +555,9 @@ export async function handleLookaheadCommand(
       }
 
       // Generate voice message if enabled
-      if (user.voiceSummaryEnabled) {
+      if (user.voiceSummaryEnabled && refused) {
+        logNoVoiceForRefusedChat(user.id);
+      } else if (user.voiceSummaryEnabled) {
         sendWeeklyVoiceMessage(chatId, formattedLookahead, user, false, undefined, platform).catch(err =>
           console.error(`[Lookahead] Voice generation failed for user ${user.id}:`, err)
         );
@@ -655,7 +658,7 @@ export async function handleNextWeekCommand(
     },
     onSuccess: async ({ text: formattedSummary, googleGap }) => {
       const deliveryPlatform = platform === MessagingPlatform.TELEGRAM ? 'telegram' : 'whatsapp';
-      await routeTextMessage(chatId, formattedSummary, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
+      const refused = await routeTextMessage(chatId, formattedSummary, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
       // Next week kept FamCal's events without Google's: say why, as a failed read would
       if (googleGap) {
         try {
@@ -669,7 +672,9 @@ export async function handleNextWeekCommand(
       }
 
       // Generate voice message if enabled
-      if (user.voiceSummaryEnabled) {
+      if (user.voiceSummaryEnabled && refused) {
+        logNoVoiceForRefusedChat(user.id);
+      } else if (user.voiceSummaryEnabled) {
         sendWeeklyVoiceMessage(chatId, formattedSummary, user, true, undefined, platform).catch(err =>
           console.error(`[NextWeek] Voice generation failed for user ${user.id}:`, err)
         );

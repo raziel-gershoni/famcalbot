@@ -112,6 +112,8 @@ let pauseLines: string[] = [];
 let unwantedLines: string[] = [];
 /** Whether the plan has voice summaries. */
 let voiceInPlan = true;
+/** How many of the next voice plan checks fail (a database that is away). */
+let planFailures = 0;
 /** What the next retry wait does besides moving the clock: wait for the housekeeping. */
 let onSleep: () => void | Promise<void> = () => {};
 
@@ -356,7 +358,13 @@ const stubs: Record<string, object> = {
   [`${SRC}/services/telegram/commands.ts`]: { sendSetupNudgeIfNeeded: async () => false },
   [`${SRC}/services/analytics-service.ts`]: { trackActivityAsync: () => {}, addBreadcrumb: () => {} },
   [`${SRC}/services/subscription-service.ts`]: {
-    checkFeatureAccess: async (_id: number, feature: string) => ({ allowed: feature !== 'voice_summary' || voiceInPlan }),
+    checkFeatureAccess: async (_id: number, feature: string) => {
+      if (feature === 'voice_summary' && planFailures > 0) {
+        planFailures--;
+        throw new Error('the plan could not be read (smoke)');
+      }
+      return { allowed: feature !== 'voice_summary' || voiceInPlan };
+    },
     incrementUsage: async () => {},
   },
   [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => IL },
@@ -481,6 +489,7 @@ function reset(users: UserConfig[], userPlans: [UserConfig, Outcome[]][], startA
   pauseLines = [];
   unwantedLines = [];
   voiceInPlan = true;
+  planFailures = 0;
   onSleep = () => {};
   store.clear();
 }
@@ -1145,6 +1154,25 @@ async function main() {
       await pass([off], [[off, plan]]);
       assert(cameTo().startsWith('0 written, 0 on Telegram, 0 on WhatsApp, 0 voices'), `${plan}: ${cameTo()}`);
     }
+  });
+
+  await check('voice alone, the plan could not be read before the summary: it goes on as before the question was asked, so a dead Google connection is told, an outage is retried, and a plan read the second time gives the voice note; a plan that fails again fails the summary', async () => {
+    const failing = async (who: UserConfig, plan: Outcome[], times: number) => {
+      const voiceOnly = without(who, VOICE_ONLY);
+      reset([voiceOnly], [[voiceOnly, plan]]);
+      planFailures = times;
+      return summary.sendDailySummaryToAll({ filterByHour: true });
+    };
+    await failing(OMER, ['token'], 1);
+    assertList(textOf('Omer'), [TOKEN_TEXT], 'a dead connection');
+    assertList(reported(), ['summary-batch-user error GOOGLE_TOKEN_EXPIRED'], 'a dead connection, reported');
+    await failing(OMER, ['fail', 'ok'], 1);
+    assert(sleeps.length === 1 && voiceOf('Omer').length === 1 && prompts.length === 1, `an outage: ${sleeps.length} waits, ${cameTo()}`);
+    await failing(OMER, ['ok'], 1);
+    assert(voiceOf('Omer').length === 1 && prompts.length === 1, `read the second time: ${cameTo()}`);
+    const result = await failing(OMER, ['ok'], 9);
+    assert(sent.length === 0 && voices.length === 0 && result.processed === 0 && ![...store.keys()].some(k => k.startsWith('summary:dedup:')), `fails again: ${cameTo()}, processed ${result.processed}`);
+    assertList(reported(), ['summary-batch-user error the plan could not be read (smoke)'], 'fails again, reported once');
   });
 
   await check('nothing wanted, a person on both apps: no text, no template and no voice on either, and a dead connection is told as before (Telegram every pass, WhatsApp once)', async () => {

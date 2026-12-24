@@ -695,12 +695,13 @@ async function sendSummaryToAll(
         const waChatId = getWhatsAppChatId(user);
         if (!(await wantsSummary(user))) {
           console.log(`[Summary] WA template skipped for user ${user.id}: the text summary is off and the voice summary is off or not in the plan`);
+          delivered = false;
         } else if (waChatId && (await whatsAppDirect(user.id, waButtonPayload))) {
           delivered = await (summaryDate ? sendTomorrowSummaryToUser : sendDailySummaryToUser)(waChatId, MessagingPlatform.WHATSAPP, undefined, { scheduled: true });
         } else {
           await sendWhatsAppSummaryTemplate(user, waButtonPayload);
         }
-      } else if (!(await wantsSummary(user))) {
+      } else if (!(await mayWantSummary(user))) {
         // Nothing of it would go out, so the model writes none. A dead Google connection is still told: this pass is what
         // tells it in the chat, so the day is read for a person with Google calendars (a failed read throws, as below).
         console.log(`[Summary] user ${user.id}: the text summary is off and the voice summary is off or not in the plan; none is written`);
@@ -1129,14 +1130,28 @@ async function wantsSummary(user: UserConfig): Promise<boolean> {
 }
 
 /**
+ * wantsSummary for a delivery made here, where a plan that could not be read counts as wanted: the day is still read, so
+ * a dead Google connection is told and an outage retried, and deliverSummary asks the plan again (and reports a failure).
+ */
+async function mayWantSummary(user: UserConfig): Promise<boolean> {
+  try {
+    return await wantsSummary(user);
+  } catch (error) {
+    console.error(`[Summary] user ${user.id}: the voice plan check failed before the summary; it is asked again at delivery:`, error);
+    return true;
+  }
+}
+
+/**
  * A WhatsApp send that failed: logged, sent to Sentry, and when Meta says this recipient can never receive, the
  * person is flagged unreachable so the scheduled passes stop retrying them (as for a blocked Telegram chat).
+ * True when they were flagged.
  */
-async function failedWhatsAppSend(user: UserConfig, what: string, error: unknown): Promise<void> {
+async function failedWhatsAppSend(user: UserConfig, what: string, error: unknown): Promise<boolean> {
   console.error(`[Delivery] WA ${what} failed for user ${user.id} (${whatsAppAddressKind(user)}):`, error);
   captureError(error, 'whatsapp-delivery', { user_id: user.id, service: 'sendMessage' });
   const { markUnreachableAfterSendFailure } = await import('../../lib/user-reachability');
-  await markUnreachableAfterSendFailure(user, error);
+  return markUnreachableAfterSendFailure(user, error);
 }
 
 /**
@@ -1168,9 +1183,15 @@ async function sendWhatsAppSummaryTemplate(user: UserConfig, payload: string): P
   }
 }
 
+/** The voice note left out because routeTextMessage said the chat refused the text for good. */
+export function logNoVoiceForRefusedChat(userId: number): void {
+  console.log(`[Delivery] user ${userId}: the chat refused the message for good; no voice note is made`);
+}
+
 /**
  * Route text message to appropriate platform(s). `scheduledSummary`: a WhatsApp text here is a scheduled summary's, sent
  * in an open window, and is counted until it is delivered (whatsapp-undelivered.ts), as the template always is.
+ * True when the chat refused the text for good and the person was flagged unreachable: the caller makes no voice note.
  */
 export async function routeTextMessage(
   chatId: number | string,
@@ -1181,16 +1202,17 @@ export async function routeTextMessage(
   waButtonPayload?: string,
   streamHandle?: StreamMessageHandle,
   scheduledSummary = false
-): Promise<void> {
+): Promise<boolean> {
   if (!text || text.trim() === '') {
     captureError(
       new Error('Attempted to send empty message'),
       'telegram-delivery',
       { user_id: user.id, service: 'routeTextMessage' }
     );
-    return;
+    return false;
   }
 
+  let refused = false;
   const targetPlatform = platform || deliveryPlatformFor(user) || 'telegram';
   const msgService = getMessagingService();
 
@@ -1233,11 +1255,10 @@ export async function routeTextMessage(
       captureError(e, 'telegram-delivery', { user_id: user.id, service: 'sendMessage' });
 
       // This is where a blocked user first shows up - the text send 403s before the
-      // voice one does. Marking here is what actually stops the retries; the voice
-      // path only ever saw it because this catch swallowed the error and let
-      // execution continue as if delivery had succeeded.
+      // voice one would. Marking here is what stops the retries, and the answer below
+      // is what keeps a voice note from being made for a chat that takes nothing.
       const { markUnreachableAfterSendFailure } = await import('../../lib/user-reachability');
-      await markUnreachableAfterSendFailure(user, e);
+      refused = await markUnreachableAfterSendFailure(user, e);
     }
   }
 
@@ -1258,10 +1279,11 @@ export async function routeTextMessage(
         const messageId = await whatsappService.sendMessage(waChatId, text, { format: MessageFormat.HTML, telegramCta });
         if (scheduledSummary) await noteWhatsAppSummarySent(user.id, messageId);
       } catch (e) {
-        await failedWhatsAppSend(user, 'text', e);
+        refused = (await failedWhatsAppSend(user, 'text', e)) || refused;
       }
     }
   }
+  return refused;
 }
 
 /**
@@ -1361,8 +1383,9 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
 
   // Handle text delivery
   const tTextDelivery = Date.now();
+  let refused = false;
   if (sendText) {
-    await routeTextMessage(chatId, summaryWithWarning, user, platform, !!waButtonPayload, waButtonPayload, streamHandle, scheduled);
+    refused = await routeTextMessage(chatId, summaryWithWarning, user, platform, !!waButtonPayload, waButtonPayload, streamHandle, scheduled);
 
     trackActivityAsync(user.id, 'text_summary_generated', {
       word_count: summary.split(/\s+/).length,
@@ -1376,7 +1399,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
 
   // Handle voice delivery
   let voiceDispatchMs = 0;
-  if (sendVoiceEnabled) {
+  if (sendVoiceEnabled && !refused) {
     let voiceAllowed = false;
     try {
       voiceAllowed = (await checkFeatureAccess(user.id, 'voice_summary')).allowed;
@@ -1397,20 +1420,20 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
 
     if (!sendText && dateHeader) {
       // The header announces the voice note: on Telegram only when the voice stays there (waDirect)
-      await routeTextMessage(chatId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload, waButtonPayload, undefined, scheduled);
+      refused = await routeTextMessage(chatId, dateHeader, user, waDirect ? 'telegram' : platform, !!waButtonPayload, waButtonPayload, undefined, scheduled);
     }
 
     const tVoice = Date.now();
     const voiceKind = summaryDate ? 'tomorrow' : 'daily';
     // Send voice to Telegram if applicable
-    if ((targetPlatform === 'telegram' || targetPlatform === 'all') && user.telegramId) {
+    if (!refused && (targetPlatform === 'telegram' || targetPlatform === 'all') && user.telegramId) {
       sendVoiceMessage(user.telegramId, summary, user, undefined, true, MessagingPlatform.TELEGRAM, undefined, voiceKind).catch(err => {
         console.error(`[Delivery] Voice generation failed for TG user ${user.id}:`, err);
         captureError(err, 'summary-voice-telegram', { user_id: user.id }, 'warning');
       });
     }
     // Send voice to WhatsApp only for user-invoked sends (within 24h window), never a second copy of Telegram's (waDirect)
-    if (!waButtonPayload && !waDirect && (targetPlatform === 'whatsapp' || targetPlatform === 'all') && getWhatsAppChatId(user)) {
+    if (!refused && !waButtonPayload && !waDirect && (targetPlatform === 'whatsapp' || targetPlatform === 'all') && getWhatsAppChatId(user)) {
       sendVoiceMessage(getWhatsAppChatId(user)!, summary, user, undefined, true, MessagingPlatform.WHATSAPP, undefined, voiceKind).catch(err => {
         console.error(`[Delivery] Voice generation failed for WA user ${user.id}:`, err);
         captureError(err, 'summary-voice-whatsapp', { user_id: user.id }, 'warning');
@@ -1418,6 +1441,7 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
     }
     voiceDispatchMs = Date.now() - tVoice;
   }
+  if (sendVoiceEnabled && refused) logNoVoiceForRefusedChat(user.id);
 
   console.log(`[Delivery Timing] user=${user.id} total=${Date.now() - t0}ms featureCheck=${featureCheckMs}ms textDelivery=${textDeliveryMs}ms voiceDispatch=${voiceDispatchMs}ms`);
 

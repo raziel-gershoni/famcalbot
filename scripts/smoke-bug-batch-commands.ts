@@ -897,7 +897,7 @@ async function fix5() {
     const result = await runBatch(false);
     assertSame(sent.length, 0, 'sends when the plan has no voice summaries');
     assertSame(marks, [{ userId: 4, type: 'daily' }], 'the dedup mark');
-    assert(result.processed === 1, `processed ${result.processed}`);
+    assert(result.processed === 0, `processed ${result.processed}`);
   });
 
   await check('5: a person on Telegram only is unchanged: generated once, counted once, sent once', async () => {
@@ -909,7 +909,7 @@ async function fix5() {
     assertSame(sentTo('whatsapp').length, 0, 'WhatsApp sends');
   });
 
-  await check('5: a WhatsApp-only person with text and voice summaries off gets nothing, as before, but is marked', async () => {
+  await check('5: a WhatsApp-only person with text and voice summaries off gets nothing, is not counted, and is marked', async () => {
     DB.user.find(u => u.id === 4)!.textSummaryEnabled = false;
     DB.user.find(u => u.id === 4)!.voiceSummaryEnabled = false;
     scheduled = [4];
@@ -917,7 +917,7 @@ async function fix5() {
     assertSame(sent.length, 0, 'sends');
     assertSame(generated, [], 'generated');
     assertSame(marks, [{ userId: 4, type: 'daily' }], 'the dedup mark');
-    assert(result.processed === 1, `processed ${result.processed}`);
+    assert(result.processed === 0, `processed ${result.processed}`);
   });
 
   await check('5: a failed template send is logged, flags the person unreachable (as before) and the dedup mark is still written', async () => {

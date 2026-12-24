@@ -413,6 +413,44 @@ async function main() {
     await morning();
     assert(show(unreachable) === show([51]) && show(contexts()) === show(['telegram-delivery:error']) && edits === 0, show({ unreachable, c: contexts(), edits }));
   });
+  await check('a chat that refused the text for good gets no voice note made: Telegram blocked, with the text or with the date header alone, and an open WhatsApp window Meta says can never receive', async () => {
+    const REFUSED = () => new Error('WhatsApp API error: {"error":{"code":131026}}');
+    const cases: [string, UserConfig, () => Error, boolean][] = [
+      ['Telegram, text and voice', dana({ voiceSummaryEnabled: true }), BLOCKED, false],
+      ['Telegram, voice alone', dana({ voiceSummaryEnabled: true, textSummaryEnabled: false }), BLOCKED, false],
+      ['WhatsApp alone, window open', raziel({ voiceSummaryEnabled: true }), REFUSED, true],
+    ];
+    for (const [what, who, refusal, open] of cases) {
+      reset(who);
+      windowOpen = open;
+      failSend = refusal;
+      await morning();
+      assert(show(unreachable) === show([who.id]), `${what}: not flagged ${show(unreachable)}`);
+      assert(voices.length === 0, `${what}: ${show(voices)}`);
+      if (who.textSummaryEnabled) assert(!tracked.includes('voice_summary_requested'), `${what}: a voice note counted as asked for: ${show(tracked)}`);
+      assert(logs.filter(l => l === `[Delivery] user ${who.id}: the chat refused the message for good; no voice note is made`).length === 1, `${what}: ${show(logs)}`);
+    }
+  });
+  await check('/lookahead and /nextweek: the same, a chat that refused the week\'s text for good gets no voice note made, and one that failed for any other reason does', async () => {
+    for (const run of [commands.handleLookaheadCommand, commands.handleNextWeekCommand]) for (const blocked of [true, false]) {
+      reset(dana({ voiceSummaryEnabled: true }));
+      failSend = m => (m.text.includes('in short') ? (blocked ? BLOCKED() : new Error('Telegram is away')) : null);
+      await run(DANA_TG, DANA_TG, TG);
+      const what = `${run.name}, ${blocked ? 'blocked' : 'away'}`;
+      assert(show(unreachable) === show(blocked ? [51] : []) && show(voices) === show(blocked ? [] : ['weekly 51']), `${what}: ${show({ unreachable, voices, tried: tried.map(m => m.text) })}`);
+      assert(logs.includes('[Delivery] user 51: the chat refused the message for good; no voice note is made') === blocked, `${what}: ${show(logs)}`);
+    }
+  });
+  await check('the other side: a text that failed for any other reason, and a person on both apps whom only WhatsApp refuses, still get the voice note', async () => {
+    reset(dana({ voiceSummaryEnabled: true }));
+    failSend = () => new Error('Telegram is away');
+    await morning();
+    assert(show(voices) === show(['daily 51']) && unreachable.length === 0, show({ voices, unreachable }));
+    reset(noa({ voiceSummaryEnabled: true }));
+    failSend = m => (m.platform === 'whatsapp' ? new Error('WhatsApp API error: {"error":{"code":131026}}') : null);
+    await morning();
+    assert(show(voices) === show(['daily 52']) && unreachable.length === 0, show({ voices, unreachable }));
+  });
   await check('26 as before: the button is added to a delivered text', async () => {
     reset(dana());
     await morning();
