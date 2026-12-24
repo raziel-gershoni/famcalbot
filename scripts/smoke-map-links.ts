@@ -44,6 +44,8 @@ async function main() {
       ['הרצל 5, חיפה', { text: 'הרצל 5, חיפה', link: null }],
       ['ул. Ленина, 5', { text: 'ул. Ленина, 5', link: null }],
       ['Room (5)', { text: 'Room (5)', link: null }],
+      ['\u200Fהרצל 5\u200F, חיפה\u2069', { text: 'הרצל 5, חיפה', link: null }],
+      ['Clinic 👩‍⚕️ 5', { text: 'Clinic 👩‍⚕️ 5', link: null }],
       ['', null],
       ['  \n ', null],
       ['-', null],
@@ -62,6 +64,17 @@ async function main() {
       ['Zoom: https://zoom.us/j/123', { text: 'Zoom', link: 'https://zoom.us/j/123' }],
       ['Cafe, Herzl 5 - https://maps.app.goo.gl/x', { text: 'Cafe, Herzl 5', link: 'https://maps.app.goo.gl/x' }],
       ['https://a.example/1 https://b.example/2', { text: null, link: 'https://a.example/1' }],
+      // A mark no one sees after the link (a paste from a Hebrew chat) ends it, and the Hebrew signs of a sentence do not join it
+      ['https://zoom.us/j/123\u200F', { text: null, link: 'https://zoom.us/j/123' }],
+      ['\u2068https://zoom.us/j/123.\u2069', { text: null, link: 'https://zoom.us/j/123' }],
+      ['https://zoom.us/j/123\u200B', { text: null, link: 'https://zoom.us/j/123' }],
+      ['https://zoom.us/j/123״', { text: null, link: 'https://zoom.us/j/123' }],
+      ['https://zoom.us/j/123…', { text: null, link: 'https://zoom.us/j/123' }],
+      // A bracket of the link's own stays; the sentence's goes, with its pair among the words
+      ['https://en.wikipedia.org/wiki/Mercury_(planet)', { text: null, link: 'https://en.wikipedia.org/wiki/Mercury_(planet)' }],
+      ['(https://en.wikipedia.org/wiki/Mercury_(planet)).', { text: null, link: 'https://en.wikipedia.org/wiki/Mercury_(planet)' }],
+      ['Cafe (https://x.example/a) upstairs', { text: 'Cafe upstairs', link: 'https://x.example/a' }],
+      ['Zoom <https://zoom.us/j/1>', { text: 'Zoom', link: 'https://zoom.us/j/1' }],
       ['javascript:alert(1)', { text: 'javascript:alert(1)', link: null }],
       ['ftp://files.example/x', { text: 'ftp://files.example/x', link: null }],
       ['https://', { text: 'https://', link: null }],
@@ -119,7 +132,7 @@ async function main() {
     const want = {
       en: 'When you tap an event’s location and choose a map app, it opens with that location’s text.',
       he: 'כשמקישים על המיקום של אירוע ובוחרים אפליקציית מפות, היא נפתחת עם הטקסט של המיקום הזה.',
-      ru: 'Когда вы нажимаете на место события и выбираете приложение с картами, оно открывается с текстом этого места.',
+      ru: 'Когда вы нажимаете на место события и\u00A0выбираете приложение с\u00A0картами, оно открывается с\u00A0текстом этого места.',
     };
     const at: number[] = [];
     for (const lang of ['en', 'he', 'ru'] as const) {

@@ -58,9 +58,9 @@
 //   shows its note and refetches. The open sheet's row is re-derived from the store by
 //   key on every render (the tapped row is only the fallback), and a sheet whose item has
 //   left the store closes a moment after its note;
-// - Telegram's one BackButton (spec §7.6; AppScreen's onBack, set while it should show): shown while the item sheet, the Send sheet or
-//   the ⋯ menu is open (the split's collapsed and grown are no back step, spec §3). A tap closes the sheet on top,
-//   else the item sheet (Android's back gesture too). Telegram's swipe-down is off on every screen,
+// - Telegram's one BackButton (spec §7.6; AppScreen's onBack, set while it should show): shown while the item sheet (or the map sheet
+//   over it, PlaceSheet), the Send sheet or the ⋯ menu is open (the split's collapsed and grown are no back step, spec §3).
+//   A tap closes the sheet on top, else the item sheet (Android's back gesture too). Telegram's swipe-down is off on every screen,
 //   set once at the page's start (startTelegramView; owner 2026-12-21), so the home never touches it.
 //   Before a reload (a chunk-load error) the BackButton is let go, since a reload runs no cleanup and
 //   the client keeps it;

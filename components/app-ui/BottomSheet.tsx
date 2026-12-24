@@ -15,13 +15,18 @@
 // - Escape (wherever focus is), a tap on the scrim and the Close button all call onClose,
 //   unless `closeDisabled` (a sheet that must not close while it works: a disconnect in
 //   flight): then the Close button is disabled and the other two do nothing.
+// - Two sheets can be open (the map sheet over an item's details): the one later on the page is on top, whichever was
+//   drawn last. Only it traps focus and answers Escape.
+// - A double tap's second tap lands on whatever a sheet put under the finger, or left there: a tap within 300 ms of a
+//   sheet opening or closing does nothing in a sheet, so it never picks a choice, confirms a Delete or closes the sheet
+//   it has just opened.
 // - `variant="full"` (the editor): the panel fills the screen, with no grab bar and no Close
 //   button of its own, since its content brings a Cancel in a header and a Save bar. The
 //   rest (the dialog, the focus, Escape, the scrim) is the same.
 // - Rendered in place, not in a portal, so it inherits the app's tokens (.ch-app) and direction.
 //   It is position: fixed: no ancestor of a screen may set transform or filter.
 
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 export interface BottomSheetProps {
   /** The dialog's accessible name. */
@@ -60,8 +65,25 @@ function controlsIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE));
 }
 
-/** The mounted sheets, oldest first: only the last one owns the focus trap and Escape. */
-const openSheets: object[] = [];
+/** The open sheets' panels in the page's order: only the last one, the one on top, owns the focus trap and Escape. */
+const openSheets: HTMLElement[] = [];
+/** When a sheet last opened or closed, on the clock taps are stamped with (Event.timeStamp's, performance.now()). */
+let sheetsChangedAt = Number.NEGATIVE_INFINITY;
+/** The longest gap between a double tap's two taps. */
+const DOUBLE_TAP_MS = 300;
+
+/** Puts a panel among the open ones, before the first that comes after it on the page (one drawn again goes back to its place). */
+function addSheet(panel: HTMLElement) {
+  const isAfter = (other: HTMLElement) => {
+    const order = panel.compareDocumentPosition(other);
+    return (order & 1) === 0 && (order & 4) !== 0; // DOCUMENT_POSITION_DISCONNECTED, DOCUMENT_POSITION_FOLLOWING
+  };
+  const at = openSheets.findIndex(isAfter);
+  openSheets.splice(at === -1 ? openSheets.length : at, 0, panel);
+}
+
+/** The second tap of a double tap: it was meant for what was there before the sheets changed. */
+const isSecondTap = (e: { timeStamp: number }) => e.timeStamp - sheetsChangedAt < DOUBLE_TAP_MS;
 
 export function BottomSheet({ label, closeLabel, onClose, variant = 'sheet', closeDisabled = false, card = false, children }: BottomSheetProps) {
   const panel = useRef<HTMLDivElement>(null);
@@ -79,26 +101,34 @@ export function BottomSheet({ label, closeLabel, onClose, variant = 'sheet', clo
   useEffect(() => {
     const previous = document.activeElement as Focusable | null;
     const el = panel.current;
-    const token = {};
-    openSheets.push(token);
-    const onTop = () => openSheets[openSheets.length - 1] === token;
-    el?.focus({ preventScroll: true });
+    if (!el) return;
+    addSheet(el);
+    sheetsChangedAt = performance.now();
+    const onTop = () => openSheets[openSheets.length - 1] === el;
+    if (onTop()) el.focus({ preventScroll: true });
     const onFocusIn = (e: Event) => {
-      if (el && onTop() && !inside(el as unknown as TreeNode, e.target)) el.focus({ preventScroll: true });
+      if (onTop() && !inside(el as unknown as TreeNode, e.target)) el.focus({ preventScroll: true });
     };
     const onDocumentKey = (e: Event) => {
       const key = (e as unknown as { key?: string }).key;
-      if (key === 'Escape' && el && onTop() && !inside(el as unknown as TreeNode, e.target)) close.current();
+      if (key === 'Escape' && onTop() && !inside(el as unknown as TreeNode, e.target)) close.current();
     };
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('keydown', onDocumentKey);
     return () => {
-      openSheets.splice(openSheets.indexOf(token), 1);
+      openSheets.splice(openSheets.indexOf(el), 1);
+      sheetsChangedAt = performance.now();
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('keydown', onDocumentKey);
       if (previous && typeof previous.focus === 'function') previous.focus({ preventScroll: true });
     };
   }, []);
+
+  const onClickCapture = (e: MouseEvent<HTMLDivElement>) => {
+    if (!isSecondTap(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
@@ -126,7 +156,7 @@ export function BottomSheet({ label, closeLabel, onClose, variant = 'sheet', clo
   };
 
   return (
-    <div className={card ? (variant === 'full' ? 'ch-sheet-layer ch-sheet-card is-full' : 'ch-sheet-layer ch-sheet-card') : 'ch-sheet-layer'}>
+    <div className={card ? (variant === 'full' ? 'ch-sheet-layer ch-sheet-card is-full' : 'ch-sheet-layer ch-sheet-card') : 'ch-sheet-layer'} onClickCapture={onClickCapture}>
       <div className="ch-sheet-backdrop" aria-hidden="true" onClick={requestClose} />
       <div ref={panel} className={variant === 'full' ? 'ch-sheet ch-sheet-full' : 'ch-sheet'} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onKeyDown={onKeyDown}>
         {variant === 'full' ? null : <div className="ch-sheet-grab" aria-hidden="true" />}

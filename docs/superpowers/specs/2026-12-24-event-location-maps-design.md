@@ -30,6 +30,9 @@ Approved by the owner on 2026-12-24 ("yes please", to the plan with 1a and 1b).
   neither the log nor Sentry gets them.
 - Never logged: the location, the link, the address built from them.
 
+- Every sheet of the app: a tap within 300 ms of a sheet opening or closing does nothing in a sheet (`BottomSheet`), because a
+  double tap on the place would pick the app that came up under the finger, and one on Delete would confirm it.
+
 ## Not in this
 
 Coordinates, a saved choice of app, buttons in the agenda row, summaries or WhatsApp.

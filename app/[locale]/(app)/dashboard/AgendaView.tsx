@@ -650,12 +650,14 @@ export const AGENDA_CSS = `
   min-inline-size: 0;
   min-height: 44px;
   margin-block: -8px;
-  padding: 0;
+  padding-block: 8px;
+  padding-inline: 0;
   border: 0;
   background: transparent;
   color: var(--ch-accent);
   font-family: inherit;
   font-size: 15px;
+  line-height: inherit;
   text-align: start;
   overflow-wrap: anywhere;
   cursor: pointer;

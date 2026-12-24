@@ -521,6 +521,19 @@ class FakeNode {
     const capture = typeof options === 'boolean' ? options : !!options?.capture;
     this.listeners.push({ type, capture, fn });
   }
+  /** The order of two nodes, as the DOM gives it: 4 when the other follows, 2 when it comes before, 1 when they share no tree. */
+  compareDocumentPosition(other: FakeNode): number {
+    const path = (n: FakeNode): FakeNode[] => (n.parentNode ? [...path(n.parentNode), n] : [n]);
+    const a = path(this);
+    const b = path(other);
+    if (a[0] !== b[0]) return 1;
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    if (i === a.length) return i === b.length ? 0 : 20;
+    if (i === b.length) return 10;
+    const siblings = a[i - 1].childNodes;
+    return siblings.indexOf(a[i]) < siblings.indexOf(b[i]) ? 4 : 2;
+  }
   removeEventListener(type: string, fn: (event: Row) => void) {
     this.listeners = this.listeners.filter((l) => l.type !== type || l.fn !== fn);
   }
@@ -871,6 +884,7 @@ function mount(el: ReactElement, rootOptions?: Row): Mounted {
   const root = createRoot(container, rootOptions);
   React.act(() => root.render(el));
   const dispatch = (target: FakeNode, type: string, extra: Row) => {
+    let stopped = false;
     const event: Row = {
       type,
       target,
@@ -887,12 +901,16 @@ function mount(el: ReactElement, rootOptions?: Row): Mounted {
       preventDefault() {
         event.defaultPrevented = true;
       },
-      stopPropagation: noop,
+      // Stopped on the way down, it never comes back up (as in a browser: React listens on the root for both)
+      stopPropagation() {
+        stopped = true;
+      },
       stopImmediatePropagation: noop,
     };
     React.act(() => {
       fakeWindow.event = event;
       for (const capture of [true, false]) {
+        if (stopped) break;
         for (const l of container.listeners.filter((x) => x.type === type && x.capture === capture)) l.fn(event);
       }
       fakeWindow.event = undefined;
@@ -1619,11 +1637,14 @@ async function main() {
       assert(m, `no rule ${selector}`);
       return m[1];
     };
-    for (const selector of ['.ch-btn', '.ch-row', '.ch-more', '.ch-sheet-close', '.ch-sheet-action']) {
+    for (const selector of ['.ch-btn', '.ch-row', '.ch-more', '.ch-sheet-close', '.ch-sheet-action', '.ch-place']) {
       const min = /min-height:\s*(\d+)px/.exec(rule(selector));
       assert(min && Number(min[1]) >= 44, `${selector} min-height ${min?.[1]}`);
     }
     assert(/min-width:\s*44px/.test(rule('.ch-btn')), '.ch-btn min-width 44px');
+    // The place's tap area reaches into the row's own padding by exactly its padding, so an address of two lines stays where plain text was.
+    const reach = /padding-block:\s*(\d+)px/.exec(rule('.ch-place'))?.[1];
+    assert(reach !== undefined && rule('.ch-place').includes(`margin-block: -${reach}px`) && rule('.ch-place').includes('line-height: inherit'), `.ch-place: ${rule('.ch-place')}`);
     const physical = css.match(/(?:margin|padding|border)-(?:left|right)|(?:^|[\s;{])(?:left|right)\s*:|text-align:\s*(?:left|right)|float:/g);
     assert(!physical, `physical properties: ${show(physical)}`);
     assert(/@media \(prefers-reduced-motion: reduce\)/.test(css), 'a reduced-motion rule');
@@ -3399,6 +3420,17 @@ async function main() {
       }
       assert(choices().includes('Copy address') && !choices().includes('Copied') && textOf(htmlOf(top())).includes('Press and hold the address'), `no clipboard: ${textOf(htmlOf(top()))}`);
       assert(warned.length === 1 && !warned[0].includes('Herzl'), `the log: ${show(warned)}`);
+      const lines = textOf(htmlOf(top()));
+      assert(lines.indexOf('Press and hold') < lines.indexOf('Waze'), `the line is by the address, over the choices: ${lines}`);
+      // The next try that works says Copied, and the old refusal does not come back after it.
+      setNavigator({ userAgent: '', clipboard: { writeText: async (text: string) => void written.push(text) } });
+      await React.act(async () => {
+        m.click(button(top(), 'Copy address'));
+        for (let i = 0; i < 4; i++) await Promise.resolve();
+      });
+      assert(choices().includes('Copied'), 'the second try');
+      await React.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 2100))));
+      assert(choices().includes('Copy address') && !textOf(htmlOf(top())).includes('Press and hold'), `after Copied: ${textOf(htmlOf(top()))}`);
       await back();
       await back();
       // A web link opens at once; one with other words is the first choice, the maps get the words.
@@ -4582,6 +4614,57 @@ async function main() {
       assert(show(found.map((e) => e.textContent)) === show(['Zero', 'Link', 'Close']), `tabbables: ${show(found.map((e) => e.textContent))}`);
     } finally {
       m.unmount();
+    }
+  });
+
+  await check('#59d which sheet is on top is their order on the page: the lower one drawn again (the phone turned: the list\'s layout changes) takes neither the focus nor Escape from the upper one', () => {
+    resetHome();
+    const closed: string[] = [];
+    const sheet = (label: string, key: string) => createElement(SheetProbe, { key, label, closeLabel: 'Close', onClose: () => void closed.push(label) }, createElement('button', { type: 'button' }, `In ${label}`));
+    const both = (lowerKey: string) => createElement('div', null, sheet('lower', lowerKey), sheet('upper', 'upper'));
+    const m = mount(both('a'));
+    try {
+      const panelOf = (label: string) => elements(m.container).find((e) => e.getAttribute('role') === 'dialog' && e.getAttribute('aria-label') === label) as FakeElement;
+      assert(fakeDocument.activeElement === panelOf('upper'), 'the upper sheet has the focus');
+      const before = panelOf('lower');
+      m.render(both('b'));
+      assert(panelOf('lower') !== before, 'the lower sheet was drawn again');
+      React.act(() => docListeners.filter((l) => l.type === 'focusin').forEach((l) => l.fn({ type: 'focusin', target: fakeDocument.activeElement })));
+      assert(fakeDocument.activeElement === panelOf('upper'), `the focus went to ${fakeDocument.activeElement?.getAttribute?.('aria-label')}`);
+      React.act(() => docListeners.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ type: 'keydown', key: 'Escape', target: fakeDocument.body, preventDefault: noop })));
+      assert(show(closed) === show(['upper']), `Escape closed ${show(closed)}`);
+    } finally {
+      m.unmount();
+    }
+  });
+
+  await check('#59e the second tap of a double tap never presses what a sheet put under the finger: a tap within 300 ms of a sheet opening, or of one closing over it, does nothing; a later one works', async () => {
+    resetHome();
+    const tg = fakeTelegramHome();
+    fakeWindow.Telegram = { WebApp: tg.webApp };
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    const m = await mountHome('en', {}, fakeClock('2026-10-15T11:00:00Z'));
+    const dialogs = () => byRole(m.container, 'dialog');
+    const top = () => dialogs()[dialogs().length - 1];
+    const opened = () => tg.calls.filter((c) => c.startsWith('openLink('));
+    // A tap as a browser stamps it: on performance.now()'s clock
+    const tapAfter = (el: FakeNode, ms: number) => m.fire(el, 'click', { timeStamp: performance.now() + ms });
+    try {
+      m.click(button(m.container, 'Dentist'));
+      tapAfter(byClass(m.container, 'ch-sheet-backdrop')[0], 120);
+      assert(dialogs().length === 1, 'the second tap closed the sheet it opened');
+      m.click(button(top(), 'Clinic on Herzl St'));
+      tapAfter(button(top(), 'Waze'), 120);
+      assert(dialogs().length === 2 && opened().length === 0, `the second tap chose an app: ${show(opened())}`);
+      tapAfter(button(top(), 'Waze'), 400);
+      assert(dialogs().length === 1 && opened().length === 1, `a later tap: ${show(opened())}`);
+      tapAfter(button(top(), 'Close'), 120);
+      assert(dialogs().length === 1, 'the second tap on an app pressed the details under it');
+      tapAfter(button(top(), 'Close'), 400);
+      assert(dialogs().length === 0, 'a later tap on Close');
+    } finally {
+      m.unmount();
+      fakeWindow.Telegram = undefined;
     }
   });
 

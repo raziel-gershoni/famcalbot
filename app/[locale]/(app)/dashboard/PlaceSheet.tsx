@@ -32,6 +32,10 @@ export function PlaceSheet({ location, onClose }: { location: string; onClose: (
     // openExternalLink logs a throw of Telegram's; a refusal has no line of its own, and the address holds the place
     else console.warn('[place] nothing could be opened');
   };
+  const tryCopy = () => {
+    setBlocked(false);
+    void copy();
+  };
   return (
     <BottomSheet label={t('place.label')} closeLabel={t('actions.close')} onClose={onClose} card>
       <style>{FORM_CSS}</style>
@@ -40,24 +44,24 @@ export function PlaceSheet({ location, onClose }: { location: string; onClose: (
         <h2 className="ch-scope-title ch-place-title" dir="auto">
           {location}
         </h2>
+        {blocked ? (
+          <p className="ch-form-error" role="alert">
+            {t('place.copyFailed')}
+          </p>
+        ) : null}
         <p className="ch-scope-body">{t('place.ask')}</p>
         {choices.map((choice) => (
           <button key={choice.key} type="button" className="ch-btn ch-scope-choice" onClick={() => open(choice.url)}>
             {choice.label}
           </button>
         ))}
-        <button type="button" className="ch-btn ch-scope-choice ch-place-copy" onClick={() => void copy()}>
+        <button type="button" className="ch-btn ch-scope-choice ch-place-copy" onClick={tryCopy}>
           {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
           {copied ? t('place.copied') : t('place.copy')}
         </button>
         <span className="ch-visually-hidden" role="status">
           {copied ? t('place.copied') : ''}
         </span>
-        {blocked && !copied ? (
-          <p className="ch-form-error" role="alert">
-            {t('place.copyFailed')}
-          </p>
-        ) : null}
       </div>
     </BottomSheet>
   );

@@ -76,6 +76,19 @@ export class FakeNode {
     const capture = typeof options === 'boolean' ? options : !!options?.capture;
     this.listeners.push({ type, capture, fn, options });
   }
+  /** The order of two nodes, as the DOM gives it: 4 when the other follows, 2 when it comes before, 1 when they share no tree. */
+  compareDocumentPosition(other: FakeNode): number {
+    const path = (n: FakeNode): FakeNode[] => (n.parentNode ? [...path(n.parentNode), n] : [n]);
+    const a = path(this);
+    const b = path(other);
+    if (a[0] !== b[0]) return 1;
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    if (i === a.length) return i === b.length ? 0 : 20;
+    if (i === b.length) return 10;
+    const siblings = a[i - 1].childNodes;
+    return siblings.indexOf(a[i]) < siblings.indexOf(b[i]) ? 4 : 2;
+  }
   removeEventListener(type: string, fn: (event: Row) => void) {
     this.listeners = this.listeners.filter((l) => l.type !== type || l.fn !== fn);
   }

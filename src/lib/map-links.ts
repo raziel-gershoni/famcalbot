@@ -20,10 +20,14 @@ export const MAP_URL_MAX = 1500;
 
 /** Half of a character on its own (text cut by another program): encodeURIComponent throws on it. */
 const BROKEN = /[\uD800-\uDFFF]/gu;
-const WEB_LINK = /https?:\/\/[^\s<>"]+/gi;
-/** What a sentence puts after a link, and round the words beside one. */
-const AFTER_LINK = /[.,;:!?)\]}'»”’]+$/;
-const AROUND_WORDS = /^[\s.,;:|()[\]–—-]+|[\s.,;:|([–—-]+$/g;
+/** Marks no one sees (a direction, a zero-width space), which come along with text pasted from a Hebrew chat. Not the joiners emoji are made with. */
+const UNSEEN = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+const WEB_LINK = /https?:\/\/[^\s<>"\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]+/gi;
+/** What a sentence puts after a link. A closing bracket is the sentence's only when the link did not open it. */
+const AFTER_LINK = /[.,;:!?}'»”’…׳״־]/;
+const OPENS: Record<string, string> = { ')': '(', ']': '[' };
+const EMPTY_BRACKETS = /\(\s*\)|\[\s*\]|<\s*>/g;
+const AROUND_WORDS = /^[\s.,;:|–—-]+|[\s.,;:|–—-]+$/g;
 
 export interface EventPlace {
   /** The words to look for on a map, on one line; null when the location is only a link. */
@@ -35,10 +39,23 @@ export interface EventPlace {
 /** What a location gives a tap: a place's words, a web link, or both; null when it has neither (blank, a dash). */
 export function placeOf(location: string | null | undefined): EventPlace | null {
   const line = (location ?? '').replace(BROKEN, '').replace(/\s+/g, ' ').trim();
-  const link = (line.match(WEB_LINK) ?? []).map((found) => webLink(found.replace(AFTER_LINK, ''))).find((url) => url !== null) ?? null;
-  const words = link === null ? line : line.replace(WEB_LINK, ' ').replace(/\s+/g, ' ').replace(AROUND_WORDS, '');
+  const link = (line.match(WEB_LINK) ?? []).map((found) => webLink(withoutSentence(found))).find((url) => url !== null) ?? null;
+  const seen = (link === null ? line : line.replace(WEB_LINK, (found) => ` ${found.slice(withoutSentence(found).length)}`).replace(EMPTY_BRACKETS, ' ')).replace(UNSEEN, '');
+  const words = link === null ? seen.trim() : seen.replace(/\s+/g, ' ').replace(AROUND_WORDS, '');
   const text = /[\p{L}\p{N}]/u.test(words) ? words : null;
   return text === null && link === null ? null : { text, link };
+}
+
+/** A link as found in a sentence, without the marks the sentence put after it. */
+function withoutSentence(found: string): string {
+  let end = found.length;
+  for (; end > 0; end--) {
+    const last = found[end - 1];
+    const opens = OPENS[last];
+    const link = found.slice(0, end);
+    if (opens ? link.split(opens).length >= link.split(last).length : !AFTER_LINK.test(last)) return link;
+  }
+  return '';
 }
 
 function webLink(text: string): string | null {
