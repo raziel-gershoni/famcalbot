@@ -83,6 +83,7 @@ let usageUpserts: Row[] = [];
 const overrides = new Map<number, Row>();
 
 const fakePrisma = {
+  $transaction: async (run: (tx: unknown) => Promise<unknown>): Promise<unknown> => run(fakePrisma),
   subscription: {
     findUnique: async ({ where }: { where: { userId: number } }) => {
       const row = subscriptions.get(where.userId);

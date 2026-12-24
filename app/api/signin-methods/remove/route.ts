@@ -11,7 +11,8 @@
 //     (reissueSessionToken): a removal is no sign-in, so it never restarts Connect Telegram's hour (web sign-up spec
 //     §2.9). A WhatsApp link's cookie keeps its own expiry (spec §2.4: never renewed); a web session gets a full new
 //     life. A removal that found nothing changes nothing and sets no cookie (the device's own still works). Any Google
-//     removal turns the calendar's Google account off (googleCalendarSignIn).
+//     removal turns the calendar's Google account off (googleCalendarSignIn). `methods` is null when the list can't be
+//     read after a finished removal: Settings reads it again.
 //   → 409 last-way: the account's only durable way to sign in (web sign-up spec 2026-11-03 §2.12; removeSignInMethod
 //     counts with the account's row locked), nothing removed and no cookie set.
 //   → 400 invalid for anything else (Telegram and WhatsApp can't be removed here), 500 failed.
@@ -22,11 +23,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyUserAuth } from '@/src/lib/api-auth';
 import { requestInitData } from '@/src/lib/request-init-data';
 import { settingsRateLimiter } from '@/src/lib/rate-limit';
-import { captureSignInFailure } from '@/src/services/web-signin/safe-error';
+import { captureSignInFailure, SafeSignInError, safeErrorSummary } from '@/src/services/web-signin/safe-error';
+import { captureError } from '@/src/lib/error-capture';
 import { refuseCrossSite } from '@/src/lib/same-origin';
 import { reissueSessionToken, setSessionCookie } from '@/src/lib/session-auth';
 import { getUserById } from '@/src/services/user-service';
-import { listSignInMethods, removeSignInMethod, type RemovableWay } from '@/src/services/web-signin/identities';
+import { listSignInMethods, removeSignInMethod, type RemovableWay, type SignInMethodsView } from '@/src/services/web-signin/identities';
 import { isValidEndpoint } from '@/src/services/web-push/devices';
 
 export const dynamic = 'force-dynamic';
@@ -64,16 +66,23 @@ export async function POST(request: NextRequest) {
     if (outcome === 'last-way') {
       return NextResponse.json({ ok: false, error: 'last-way' }, { status: 409 });
     }
-    const fresh = (await getUserById(userId)) ?? auth.user;
-    const response = NextResponse.json({ ok: true, methods: await listSignInMethods(fresh) });
+    let session: { token: string; maxAgeSec?: number } | null = null;
     if (auth.via === 'session' && outcome === 'removed') {
       // Signed in now, so after the new sessionsValidAfter: this device stays signed in, every other one is out. The
       // proved-at is the session's own. A WhatsApp link is never renewed: its cookie keeps the link's own expiry and
       // only the seconds left.
       const keep = auth.session.method === 'wa' ? auth.session.exp : null;
       const token = reissueSessionToken(auth.session, { signedInAt: Date.now(), ...(keep === null ? {} : { exp: keep }) });
-      setSessionCookie(response, token, keep === null ? undefined : { maxAgeSec: Math.max(1, keep - Math.floor(Date.now() / 1000)) });
+      session = { token, ...(keep === null ? {} : { maxAgeSec: Math.max(1, keep - Math.floor(Date.now() / 1000)) }) };
     }
+    let methods: SignInMethodsView | null = null;
+    try {
+      methods = await listSignInMethods((await getUserById(userId)) ?? auth.user);
+    } catch (error) {
+      captureError(new SafeSignInError(`signin-methods-list: ${safeErrorSummary(error)}`), 'signin-methods-list', { user_id: userId }, 'warning');
+    }
+    const response = NextResponse.json({ ok: true, methods });
+    if (session) setSessionCookie(response, session.token, session.maxAgeSec === undefined ? undefined : { maxAgeSec: session.maxAgeSec });
     return response;
   } catch (error) {
     captureSignInFailure(error, 'signin-methods-remove', { user_id: userId });

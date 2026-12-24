@@ -15,7 +15,9 @@ import { isFamcalId } from '../utils/calendar-helpers';
 import { decodeCalendarId } from './native-calendar/event-store';
 import { fillHtml } from '../utils/html';
 import { liveGoogleChoices } from '../lib/google-state';
-import { calendarIdForLog } from '../lib/log-safe';
+import { calendarIdForLog, callerForLog, errorKindForLog } from '../lib/log-safe';
+import { captureError } from '../lib/error-capture';
+import { MessagingPlatform } from './messaging/types';
 
 interface KidNamePending {
   name: string;
@@ -30,8 +32,13 @@ const RULE_TEMPLATES: Record<string, string> = {
   en: '{name} is my child',
 };
 
+/** What a question put back after a failed write keeps: its own 10 minutes (kid-name-detection.ts). */
+const PENDING_TTL_S = 600;
+
 /**
- * Handle kid name callback (yes/no button click)
+ * Handle kid name callback (yes/no button click). The tap takes the question (GETDEL) before anything is written, so a
+ * second tap or a second delivery of this one finds it gone. A failure up to and including the write puts it back and
+ * throws, so the next delivery tries again; after the write nothing throws, since the toast and the card only tell of it.
  */
 export async function handleKidNameCallback(
   chatId: number,
@@ -42,72 +49,82 @@ export async function handleKidNameCallback(
 ): Promise<void> {
   const bot = getBot();
 
-  // Get pending data from Redis
-  const raw = await redis.get(REDIS_KEYS.kidNamePending(pendingId));
+  // Take the pending data from Redis
+  const raw = await redis.getdel(REDIS_KEYS.kidNamePending(pendingId));
   if (!raw) {
     // Expired: the question is answered in the language of the person who tapped it (the chat is theirs)
     const t = await getBotMessagesForTelegramUser(chatId);
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.kidNameDetection.expired });
-    await bot.editMessageText({
-      chat_id: chatId,
-      message_id: messageId,
-      text: t.kidNameDetection.expired,
-      parse_mode: 'HTML',
-    });
+    const caller = callerForLog(chatId, MessagingPlatform.TELEGRAM);
+    try {
+      await bot.answerCallbackQuery({ callback_query_id: queryId, text: t.kidNameDetection.expired });
+    } catch (error) {
+      captureError(error, 'kid-name-toast', { caller }, 'warning');
+    }
+    try {
+      await bot.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: t.kidNameDetection.expired,
+        parse_mode: 'HTML',
+      });
+    } catch (error) {
+      captureError(error, 'kid-name-card', { caller }, 'warning');
+    }
     return;
   }
 
   const pending: KidNamePending = typeof raw === 'string' ? JSON.parse(raw) : raw as KidNamePending;
-  const user = await getUserById(pending.userId);
-  if (!user) {
-    await redis.del(REDIS_KEYS.kidNamePending(pendingId));
-    return;
+  let toast: string;
+  let card: string;
+  let settings: { text: string; url: string } | undefined;
+  try {
+    const user = await getUserById(pending.userId);
+    if (!user) return;
+
+    const lang = user.language || 'en';
+    const t = await getBotMessages(lang);
+    const kd = t.kidNameDetection || {};
+
+    if (action === 'kidname_yes') {
+      const ruleTemplate = RULE_TEMPLATES[lang] || RULE_TEMPLATES.en;
+      const ruleText = ruleTemplate.replace('{name}', () => pending.name);
+      const { text: answer, written } = isFamcalId(pending.calendarId)
+        ? await confirmOnFamcal(user.id, pending, ruleText, kd)
+        : await confirmOnGoogle(user.id, liveGoogleChoices(user), pending, ruleText, kd);
+
+      const settingsPage = isFamcalId(pending.calendarId) ? 'calendars' : 'select-calendars';
+      settings = { text: kd.openSettings || 'Open Settings', url: buildUrl(`/${lang}/${settingsPage}?user_id=${user.telegramId ?? user.id}`) };
+      // The toast repeats the rule only when it was written; otherwise it says what the card says
+      toast = written ? ruleText : answer;
+      card = answer;
+    } else {
+      toast = card = kd.declined || 'Got it, thanks!';
+    }
+  } catch (error) {
+    try {
+      await redis.set(REDIS_KEYS.kidNamePending(pendingId), JSON.stringify(pending), { ex: PENDING_TTL_S });
+    } catch (putBack) {
+      // By its kind only: Upstash's message quotes the command, which holds the child's name
+      captureError(new Error(errorKindForLog(putBack)), 'kid-name-put-back', { user_id: pending.userId }, 'warning');
+    }
+    throw error;
   }
 
-  const lang = user.language || 'en';
-  const t = await getBotMessages(lang);
-  const kd = t.kidNameDetection || {};
-
-  if (action === 'kidname_yes') {
-    const ruleTemplate = RULE_TEMPLATES[lang] || RULE_TEMPLATES.en;
-    const ruleText = ruleTemplate.replace('{name}', () => pending.name);
-    const { text: answer, written } = isFamcalId(pending.calendarId)
-      ? await confirmOnFamcal(user.id, pending, ruleText, kd)
-      : await confirmOnGoogle(user.id, liveGoogleChoices(user), pending, ruleText, kd);
-
-    const settingsPage = isFamcalId(pending.calendarId) ? 'calendars' : 'select-calendars';
-    const settingsUrl = buildUrl(`/${lang}/${settingsPage}?user_id=${user.telegramId ?? user.id}`);
-    const openSettingsText = kd.openSettings || 'Open Settings';
-
-    // The toast repeats the rule only when it was written; otherwise it says what the card says
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: written ? ruleText : answer });
+  try {
+    await bot.answerCallbackQuery({ callback_query_id: queryId, text: toast });
+  } catch (error) {
+    captureError(error, 'kid-name-toast', { user_id: pending.userId }, 'warning');
+  }
+  try {
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
-      text: answer,
+      text: card,
       parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [[
-          { text: openSettingsText, web_app: { url: settingsUrl } },
-        ]],
-      },
+      ...(settings ? { reply_markup: { inline_keyboard: [[{ text: settings.text, web_app: { url: settings.url } }]] } } : {}),
     });
-
-    // Delete pending from Redis
-    await redis.del(REDIS_KEYS.kidNamePending(pendingId));
-  } else if (action === 'kidname_no') {
-    const declinedText = kd.declined || 'Got it, thanks!';
-
-    await bot.answerCallbackQuery({ callback_query_id: queryId, text: declinedText });
-    await bot.editMessageText({
-      chat_id: chatId,
-      message_id: messageId,
-      text: declinedText,
-      parse_mode: 'HTML',
-    });
-
-    // Delete pending from Redis
-    await redis.del(REDIS_KEYS.kidNamePending(pendingId));
+  } catch (error) {
+    captureError(error, 'kid-name-card', { user_id: pending.userId }, 'warning');
   }
 }
 

@@ -49,6 +49,9 @@ export function isMethodsView(value: unknown): value is SignInMethodsView {
     && typeof v.chat === 'boolean' && (v.lastWay === null || LAST_WAYS.includes(String(v.lastWay)));
 }
 
+/** The list in a change's answer; null when it has none (the change took, and the list could not be read): the page reads it again. */
+const listOf = (value: unknown): SignInMethodsView | null => (isMethodsView(value) ? value : null);
+
 /** Whether a POST was refused for a sign-in over an hour old. */
 const isStale = (r: { status: number; body: Record<string, unknown> | null } | null): boolean => r?.status === 403 && r.body?.error === 'stale-sign-in';
 
@@ -106,10 +109,10 @@ const noticeRoute = (value: unknown): SignInNoticeRoute => (value === 'telegram'
 export async function confirmEmail(
   userId: number,
   code: string,
-): Promise<{ kind: 'ok'; methods: SignInMethodsView; notice: SignInNoticeRoute } | { kind: 'join'; joinId: string; summary: JoinSummary } | { kind: 'error'; code: ConfirmEmailError }> {
+): Promise<{ kind: 'ok'; methods: SignInMethodsView | null; notice: SignInNoticeRoute } | { kind: 'join'; joinId: string; summary: JoinSummary } | { kind: 'error'; code: ConfirmEmailError }> {
   const r = await post('/api/signin-methods/email/confirm', userId, { code });
   if (!r) return { kind: 'error', code: 'failed' };
-  if (r.ok && r.body?.ok === true && isMethodsView(r.body.methods)) return { kind: 'ok', methods: r.body.methods, notice: noticeRoute(r.body.notice) };
+  if (r.ok && r.body?.ok === true) return { kind: 'ok', methods: listOf(r.body.methods), notice: noticeRoute(r.body.notice) };
   if (isStale(r)) return { kind: 'error', code: 'stale' };
   const error = r.body?.error;
   if (error === 'join' && typeof r.body?.joinId === 'string' && isJoinSummary(r.body.summary)) return { kind: 'join', joinId: r.body.joinId, summary: r.body.summary };
@@ -119,10 +122,10 @@ export async function confirmEmail(
 }
 
 /** Join: the answer to the question an Add email ended on. The question's id goes as `token` (the scrubber drops it). */
-export async function joinAccount(userId: number, joinId: string): Promise<{ kind: 'ok'; methods: SignInMethodsView } | { kind: 'error'; code: JoinError }> {
+export async function joinAccount(userId: number, joinId: string): Promise<{ kind: 'ok'; methods: SignInMethodsView | null } | { kind: 'error'; code: JoinError }> {
   const r = await post('/api/signin-methods/join', userId, { token: joinId });
   if (!r) return { kind: 'error', code: 'failed' };
-  if (r.ok && r.body?.ok === true && isMethodsView(r.body.methods)) return { kind: 'ok', methods: r.body.methods };
+  if (r.ok && r.body?.ok === true) return { kind: 'ok', methods: listOf(r.body.methods) };
   if (isStale(r)) return { kind: 'error', code: 'stale' };
   const error = r.body?.error;
   if (error === 'expired' || error === 'refused') return { kind: 'error', code: error };
@@ -133,17 +136,17 @@ export async function joinAccount(userId: number, joinId: string): Promise<{ kin
  * Remove a way. Every other browser's session ends with it, and with them their notification devices; this browser's
  * subscription goes along (6c-2 spec §2.4), so its device stays. None in this browser: the body is { which } alone.
  */
-export async function removeMethod(userId: number, which: RemoveWhich): Promise<{ kind: 'ok'; methods: SignInMethodsView } | { kind: 'error'; code: RemoveError }> {
+export async function removeMethod(userId: number, which: RemoveWhich): Promise<{ kind: 'ok'; methods: SignInMethodsView | null } | { kind: 'error'; code: RemoveError }> {
   const endpoint = await currentPushEndpoint();
   const r = await post('/api/signin-methods/remove', userId, endpoint ? { which, endpoint } : { which });
-  if (r?.ok && r.body?.ok === true && isMethodsView(r.body.methods)) return { kind: 'ok', methods: r.body.methods };
+  if (r?.ok && r.body?.ok === true) return { kind: 'ok', methods: listOf(r.body.methods) };
   if (r?.body?.error === 'last-way') return { kind: 'error', code: 'last-way' };
   return { kind: 'error', code: r ? statusError(r.status) : 'failed' };
 }
 
-export async function turnOnCalendar(userId: number): Promise<{ kind: 'ok'; methods: SignInMethodsView } | { kind: 'error'; code: TurnOnError }> {
+export async function turnOnCalendar(userId: number): Promise<{ kind: 'ok'; methods: SignInMethodsView | null } | { kind: 'error'; code: TurnOnError }> {
   const r = await post('/api/signin-methods/calendar-on', userId, {});
-  if (r?.ok && r.body?.ok === true && isMethodsView(r.body.methods)) return { kind: 'ok', methods: r.body.methods };
+  if (r?.ok && r.body?.ok === true) return { kind: 'ok', methods: listOf(r.body.methods) };
   if (isStale(r)) return { kind: 'error', code: 'stale' };
   const error = r?.body?.error;
   if (error === 'shared' || error === 'reconnect') return { kind: 'error', code: error };

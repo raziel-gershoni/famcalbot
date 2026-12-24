@@ -31,6 +31,8 @@ import { setUserMenuButton } from './telegram/bot';
 import { clearOtherPrimaries } from './calendar-provider/primary';
 import { hasGoogleChoices } from './native-calendar/onboarding';
 import { liveGoogleChoices } from '../lib/google-state';
+import { captureError } from '../lib/error-capture';
+import { errorKindForLog } from '../lib/log-safe';
 import type { CalendarAssignment } from '../types';
 import type { IdentityKind } from './web-signin/identities';
 import { hasChat, hasWhatsApp } from '../lib/has-chat';
@@ -741,6 +743,7 @@ export async function redeemLinkCode(code: string, whatsappPhone: string): Promi
     return { success: false, error: 'already_linked' };
   }
 
+  let reconnectGoogle = false;
   try {
     // Check if a WA-only user exists with this phone, or with this BSUID when
     // WhatsApp sends one instead (a user known by username only)
@@ -754,7 +757,6 @@ export async function redeemLinkCode(code: string, whatsappPhone: string): Promi
       return { success: false, error: 'phone_in_use' };
     }
 
-    let reconnectGoogle = false;
     if (waOnlyUser && waOnlyUser.id !== telegramUser.id) {
       const merged = await mergeAccounts(waOnlyUser.id, telegramUser.id);
       reconnectGoogle = merged.reconnectGoogle;
@@ -773,23 +775,29 @@ export async function redeemLinkCode(code: string, whatsappPhone: string): Promi
       console.log(`[AccountLink] Linked WhatsApp (${isBsuid ? 'BSUID' : 'phone'}) to TG user ${telegramUser.id}`);
     }
     // If waOnlyUser.id === telegramUser.id, the user is already linked (shouldn't happen)
-
-    // Clean up Redis
-    await redis.del(REDIS_KEYS.linkCode(code));
-    await redis.del(REDIS_KEYS.linkUser(data.telegramId));
-
-    // Invalidate feature access cache
-    await invalidateFeatureAccessCache(telegramUser.id);
-
-    // Return updated user
-    const updatedUser = await prisma.user.findUnique({ where: { id: telegramUser.id } });
-    return {
-      success: true,
-      user: updatedUser ? convertPrismaUserToConfig(updatedUser) : undefined,
-      ...(reconnectGoogle ? { reconnectGoogle } : {}),
-    };
   } catch (error) {
     console.error('[AccountLink] Error redeeming link code:', error);
     return { success: false, error: 'unknown' };
   }
+
+  // The accounts are linked: whatever fails from here on, the answer is success
+  try {
+    // Reports its own failure
+    await invalidateFeatureAccessCache(telegramUser.id);
+    await redis.del(REDIS_KEYS.linkCode(code));
+    await redis.del(REDIS_KEYS.linkUser(data.telegramId));
+  } catch (error) {
+    // By its kind only: Upstash's message quotes the command, and the keys hold the code and the Telegram id
+    captureError(new Error(errorKindForLog(error)), 'account-link-cleanup', { user_id: telegramUser.id }, 'warning');
+  }
+
+  // The user as they are now; as they were read above when that fails, so their Telegram chat is still told
+  let user: UserConfig | undefined = telegramUser;
+  try {
+    const updatedUser = await prisma.user.findUnique({ where: { id: telegramUser.id } });
+    user = updatedUser ? convertPrismaUserToConfig(updatedUser) : undefined;
+  } catch (error) {
+    captureError(error, 'account-link-reread', { user_id: telegramUser.id }, 'warning');
+  }
+  return { success: true, user, ...(reconnectGoogle ? { reconnectGoogle } : {}) };
 }

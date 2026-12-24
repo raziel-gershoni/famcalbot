@@ -166,7 +166,7 @@ async function runAudit(): Promise<void> {
     }
     const patch = functionBody(text.get('app/api/native-calendars/[id]/route.ts')!, 'PATCH');
     const opened = patch.indexOf('openEventAlertsGate()');
-    assert(opened > patch.lastIndexOf('nativeCalendar.update(') && opened < patch.indexOf('clearOtherPrimaries('), 'the PATCH does not open the gate right after its update, before clearOtherPrimaries');
+    assert(opened > patch.lastIndexOf('nativeCalendar.update(') && opened > patch.lastIndexOf('clearOtherPrimaries('), 'the PATCH does not open the gate after its write commits (the update, with the other primaries cleared in it)');
     for (const name of ['acceptInvite', 'unlink']) {
       const body = functionBody(text.get('src/services/pairing-service.ts')!, name);
       assert(body.indexOf('openEventAlertsGate()') > body.lastIndexOf('});'), `${name} opens the gate before its transaction commits`);

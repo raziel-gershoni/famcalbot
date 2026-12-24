@@ -131,13 +131,17 @@ export default function SignInMethods({ userId, onSheet }: { userId: number; onS
   useEffect(() => () => latest.current?.(null), []);
 
   const view = phase.kind === 'ready' ? phase.view : null;
-  /** New rows from a change: the session this page was opened with stays (a removal gives this device a fresh cookie of the same kind). */
-  const showMethods = (methods: SignInMethodsView) => setPhase((p) => ({ kind: 'ready', view: { ...methods, session: p.kind === 'ready' ? p.view.session : null } }));
   const editEmail = (patch: Partial<EmailSheet>) => setSheet((s) => (s && s.kind === 'email' ? { ...s, ...patch } : s));
   const retry = () => {
     setPhase({ kind: 'loading' });
     setAttempt((n) => n + 1);
   };
+  /**
+   * New rows from a change: the session this page was opened with stays (a removal gives this device a fresh cookie of
+   * the same kind). None in the answer (null): the change took, so the list is read again.
+   */
+  const showMethods = (methods: SignInMethodsView | null) =>
+    methods === null ? retry() : setPhase((p) => ({ kind: 'ready', view: { ...methods, session: p.kind === 'ready' ? p.view.session : null } }));
 
   // A browser's session can sign in again; a WhatsApp-link one asks for a new link in the chat instead
   const asksSignIn = stale && view?.session != null && view.session !== 'wa';

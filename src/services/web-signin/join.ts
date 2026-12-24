@@ -26,7 +26,9 @@ import type { UserConfig } from '../../types';
 import type { MergePlan } from '../account-linking';
 import { getUserById } from '../user-service';
 import { invalidateFeatureAccessCache } from '../subscription-service';
-import { identityHolder, listSignInMethods, type IdentityKind, type SignInMethodsView } from './identities';
+import { captureError } from '../../lib/error-capture';
+import { SafeSignInError, safeErrorSummary } from './safe-error';
+import { identitiesOf, identityHolder, listSignInMethods, type IdentityKind, type SignInMethodsView } from './identities';
 import { sendSignInNotice } from './notice';
 
 const JOIN_TTL_SEC = 10 * 60;
@@ -97,9 +99,10 @@ export async function peekJoin(tUserId: number, joinId: unknown): Promise<JoinSu
  * The answer Join: the question is used up (GETDEL) whoever answers. 'expired' for a late, used or bad id; 'refused'
  * for another account's id, or when a check fails now (W got a chat, the two paired, a way moved, a suspension, a ban,
  * or the merge refused). Then W merges into T, T's feature access is read again, T gets the notice naming every way it
- * gained (the merge's plan.ways, their addresses as T now holds them), and the answer is T's ways now.
+ * gained (the merge's plan.ways, their addresses read from W before it), and the answer is T's ways now: null when they
+ * can't be read, since the two are joined all the same (Settings reads the list again).
  */
-export async function runJoin(tUserId: number, joinId: unknown): Promise<{ ok: true; methods: SignInMethodsView } | { ok: false; error: 'expired' | 'refused' }> {
+export async function runJoin(tUserId: number, joinId: unknown): Promise<{ ok: true; methods: SignInMethodsView | null } | { ok: false; error: 'expired' | 'refused' }> {
   if (typeof joinId !== 'string' || !JOIN_ID.test(joinId)) {
     console.warn(`[join] user ${tUserId}: a Join answer with no valid question id`);
     return { ok: false, error: 'expired' };
@@ -119,6 +122,8 @@ export async function runJoin(tUserId: number, joinId: unknown): Promise<{ ok: t
     console.warn(`[join] user ${tUserId}: Join of user ${record.wUserId} refused (${refusal})`);
     return { ok: false, error: 'refused' };
   }
+  // Read before the merge, so that the notice can name every way whatever a read after it does
+  const waysOfW = await identitiesOf(record.wUserId);
   const { mergeAccounts, MergeRefusedError } = await import('../account-linking');
   let moved: IdentityKind[];
   try {
@@ -130,12 +135,18 @@ export async function runJoin(tUserId: number, joinId: unknown): Promise<{ ok: t
   }
   console.log(`[join] user ${record.wUserId} joined into user ${tUserId}`);
   await invalidateFeatureAccessCache(tUserId);
-  const after = (await getUserById(tUserId)) ?? t;
-  const methods = await listSignInMethods(after);
-  // The other ways the merge moved, with the address T now holds for each
+  let after = t;
+  let methods: SignInMethodsView | null = null;
+  try {
+    after = (await getUserById(tUserId)) ?? t;
+    methods = await listSignInMethods(after);
+  } catch (error) {
+    captureError(new SafeSignInError(`signin-methods-list: ${safeErrorSummary(error)}`), 'signin-methods-list', { user_id: tUserId }, 'warning');
+  }
+  // The other ways the merge moved, with the address of each
   const also = moved.filter(kind => kind !== record.way.kind).flatMap(kind => {
-    const way = methods[kind];
-    if (!way) console.warn(`[join] user ${tUserId}: the ${kind} way the merge moved is not on the account; the notice can't name it`);
+    const way = waysOfW.find(w => w.kind === kind);
+    if (!way) console.warn(`[join] user ${tUserId}: the ${kind} way the merge moved was not on user ${record.wUserId} before it; the notice can't name it`);
     return way ? [{ kind, address: way.address }] : [];
   });
   await sendSignInNotice(after, { kind: record.way.kind, address: record.way.address, via: 'joined', also });

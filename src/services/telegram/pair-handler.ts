@@ -7,7 +7,7 @@
 // the same underlying pairing-service.acceptInvite — this file is the
 // chat-side adapter.
 
-import { acceptInvite, PairingError, type PairingErrorCode } from '../pairing-service';
+import { acceptInvite, PairingError, type AcceptResult, type PairingErrorCode } from '../pairing-service';
 import { prisma } from '../../utils/prisma';
 import { getMessagingService as getMessagingServiceByPlatform, MessagingPlatform, MessageFormat, type IMessagingService } from '../messaging';
 import { sendWhatsAppSettingsNotice } from '../whatsapp-settings-link';
@@ -208,25 +208,9 @@ export async function handlePairAccept(
     return;
   }
 
+  let result: AcceptResult;
   try {
-    const result = await acceptInvite(token, acceptingUserId);
-
-    // Pull names for both sides — the success messages are personalized.
-    const [inviter, acceptor] = await Promise.all([
-      prisma.user.findUnique({ where: { id: result.inviterUserId }, select: { name: true, englishName: true } }),
-      prisma.user.findUnique({ where: { id: result.inviteeUserId }, select: { name: true, englishName: true } }),
-    ]);
-
-    const successMessage = pairCopy(locale).accepted(escapeHtml(inviter?.name));
-
-    await reply(successMessage);
-
-    // Best-effort notification — does not block the success message above. It catches its own errors; anything that
-    // still escapes is logged, never dropped.
-    notifyInviterOfAccept(result.inviterUserId, acceptor?.name ?? '').catch((err) => {
-      console.error(`[pair] the accept notice to inviter ${result.inviterUserId} failed`, err);
-      captureError(err, 'pair-notify-inviter', { user_id: result.inviterUserId }, 'warning');
-    });
+    result = await acceptInvite(token, acceptingUserId);
   } catch (err) {
     if (err instanceof PairingError) {
       await reply(pairingErrorMessage(err.code, locale));
@@ -234,7 +218,35 @@ export async function handlePairAccept(
     }
     captureError(err, 'pair-accept-handler', { acceptingUserId });
     await reply(pairingErrorMessage('UNKNOWN_ERROR', locale));
+    return;
   }
+
+  // They are paired: whatever fails from here on, nobody is told that it did not work, and the inviter is told.
+  // The names for both sides: the messages have a form with none.
+  let inviterName = '';
+  let acceptorName = '';
+  try {
+    const [inviter, acceptor] = await Promise.all([
+      prisma.user.findUnique({ where: { id: result.inviterUserId }, select: { name: true, englishName: true } }),
+      prisma.user.findUnique({ where: { id: result.inviteeUserId }, select: { name: true, englishName: true } }),
+    ]);
+    inviterName = inviter?.name ?? '';
+    acceptorName = acceptor?.name ?? '';
+  } catch (err) {
+    captureError(err, 'pair-accept-names', { user_id: acceptingUserId }, 'warning');
+  }
+
+  try {
+    await reply(pairCopy(locale).accepted(escapeHtml(inviterName)));
+  } catch (err) {
+    captureError(err, 'pair-accept-reply', { user_id: acceptingUserId }, 'warning');
+  }
+
+  // Best-effort notification. It catches its own errors; anything that still escapes is logged, never dropped.
+  notifyInviterOfAccept(result.inviterUserId, acceptorName).catch((err) => {
+    console.error(`[pair] the accept notice to inviter ${result.inviterUserId} failed`, err);
+    captureError(err, 'pair-notify-inviter', { user_id: result.inviterUserId }, 'warning');
+  });
 }
 
 /**

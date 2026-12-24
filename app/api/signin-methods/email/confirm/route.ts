@@ -2,7 +2,8 @@
 //
 // POST /api/signin-methods/email/confirm?user_id=…  body { code }
 //   → { ok: true, methods, notice }: the email way is made and the notice sent (§2.10); `notice` is where it went, telegram,
-//     whatsapp, email or none, and Settings says no more than that.
+//     whatsapp, email or none, and Settings says no more than that. `methods` is null when the list can't be read: the way
+//     is made all the same, and Settings reads the list again.
 //   → { ok: false, error: 'stale-sign-in' } (403) for a browser session signed in over an hour ago (src/lib/recent-sign-in.ts):
 //     the code and the waiting Add email are left as they are.
 //   → { ok: false, error }: wrong (400), limit (429: too many wrong codes for this address or from this IP),
@@ -22,14 +23,15 @@ import { verifyUserAuth } from '@/src/lib/api-auth';
 import { requestInitData } from '@/src/lib/request-init-data';
 import { refuseStaleSignIn } from '@/src/lib/recent-sign-in';
 import { settingsRateLimiter } from '@/src/lib/rate-limit';
-import { captureSignInFailure } from '@/src/services/web-signin/safe-error';
+import { captureSignInFailure, SafeSignInError, safeErrorSummary } from '@/src/services/web-signin/safe-error';
+import { captureError } from '@/src/lib/error-capture';
 import { refuseCrossSite } from '@/src/lib/same-origin';
 import { REDIS_KEYS } from '@/src/config/redis-keys';
 import { redis } from '@/src/utils/redis';
 import { clientAddress } from '@/src/services/web-signin/client-address';
 import { codeChecksBlocked, recordWrongCode } from '@/src/services/web-signin/limits';
 import { checkCode } from '@/src/services/web-signin/email-code';
-import { addIdentity, identityHolder, listSignInMethods } from '@/src/services/web-signin/identities';
+import { addIdentity, identityHolder, listSignInMethods, type SignInMethodsView } from '@/src/services/web-signin/identities';
 import { isIdentifierBlocked } from '@/src/lib/user-moderation';
 import { sendSignInNotice } from '@/src/services/web-signin/notice';
 import { offerJoin } from '@/src/services/web-signin/join';
@@ -110,7 +112,13 @@ export async function POST(request: NextRequest) {
     }
     // 'kept': this account already holds the address (a second tap on the same code), whose notice went out when the way was made
     const notice = added === 'added' ? await sendSignInNotice(user, { kind: 'email', address: result.address, via: 'added' }) : 'none';
-    return answer({ ok: true, methods: await listSignInMethods(user), notice });
+    let methods: SignInMethodsView | null = null;
+    try {
+      methods = await listSignInMethods(user);
+    } catch (error) {
+      captureError(new SafeSignInError(`signin-methods-list: ${safeErrorSummary(error)}`), 'signin-methods-list', { user_id: user.id }, 'warning');
+    }
+    return answer({ ok: true, methods, notice });
   } catch (error) {
     captureSignInFailure(error, 'signin-methods-email-confirm', { user_id: userId });
     return answer({ ok: false, error: 'failed' }, 500);

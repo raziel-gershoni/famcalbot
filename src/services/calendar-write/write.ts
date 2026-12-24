@@ -55,6 +55,7 @@ import { alertChoiceOf } from '../../lib/calendar-view/alert-leads';
 import { readZmanSpec, sameZmanSpec, type ZmanSpecValue } from '../../lib/calendar-view/zman-spec';
 import { communityOfUser, offeredIn } from '../zmanim/spec';
 import { calendarIdForLog } from '../../lib/log-safe';
+import { captureError } from '../../lib/error-capture';
 
 export type WriteResult =
   // leftIn: a cross-source move made its copy, but the original is still in that calendar
@@ -106,18 +107,28 @@ export function refusalOf(err: unknown): WriteResult | null {
  * Forget the recurrence rules kept for everyone who reads these calendars: the user, and
  * the partner when one of them is shared or the partner's, or the item is (or was) a
  * reminder for them. A calendar move passes both calendars, a recipient change both
- * recipients (3b spec §3.3).
+ * recipients (3b spec §3.3). A calendar whose row the caller doesn't hold comes as its id in
+ * `reread` and is read here.
+ *
+ * It follows a write that is done, so it never throws: a failure is reported, and the partner's
+ * kept rules run out by themselves (recurrence-cache.ts).
  */
 export async function clearCaches(
   user: UserConfig,
   calendars: Array<Pick<NativeCalendar, 'ownerUserId' | 'privacy'>>,
-  forUserIds: Array<number | null>
+  forUserIds: Array<number | null>,
+  reread?: string
 ): Promise<void> {
-  clearRecurrenceCacheForUser(user.id);
-  const partnerId = await getPartnerUserId(user.id, user.pairingId ?? null);
-  if (partnerId === null) return;
-  if (calendars.some((c) => c.ownerUserId !== user.id || c.privacy !== 'PRIVATE') || forUserIds.includes(partnerId)) {
-    clearRecurrenceCacheForUser(partnerId);
+  try {
+    clearRecurrenceCacheForUser(user.id);
+    const partnerId = await getPartnerUserId(user.id, user.pairingId ?? null);
+    if (partnerId === null) return;
+    const read = reread === undefined ? null : await prisma.nativeCalendar.findUnique({ where: { id: reread } });
+    if ([...calendars, ...(read ? [read] : [])].some((c) => c.ownerUserId !== user.id || c.privacy !== 'PRIVATE') || forUserIds.includes(partnerId)) {
+      clearRecurrenceCacheForUser(partnerId);
+    }
+  } catch (err) {
+    captureError(scrubbed(err), 'calendar-write-caches', { user_id: user.id }, 'warning');
   }
 }
 
@@ -162,8 +173,7 @@ export async function createItem(user: UserConfig, cmd: CreateCommand, tz: strin
       if (!calendarCuid) return { status: 'invalid', field: 'calendarId' };
       const times = createTimes(cmd, tz);
       const event = await createNativeEvent({ ...base, ...times, calendarCuid, ...(cmd.alert !== undefined ? { alert: cmd.alert } : {}), ...(cmd.birthday ? { birthday: true } : {}) });
-      const calendar = await prisma.nativeCalendar.findUnique({ where: { id: event.calendarId } });
-      if (calendar) await clearCaches(user, [calendar], [null]);
+      await clearCaches(user, [], [null], event.calendarId);
       trackActivityAsync(user.id, 'voice_event_created', { calendar_id: calendarIdForLog(placed ?? `native:${calendarCuid}`), source: 'app' });
       return { status: 'ok', key: itemKeyOf(event.id, rrule ? event.startsAt : undefined) };
     }
@@ -202,8 +212,7 @@ export async function createItem(user: UserConfig, cmd: CreateCommand, tz: strin
       eachMarksDone: cmd.eachMarksDone === true && resolved.forBoth,
       ...(cmd.zmanSpec ? { zmanSpec: cmd.zmanSpec } : {}),
     });
-    const calendar = await prisma.nativeCalendar.findUnique({ where: { id: reminder.calendarId } });
-    if (calendar) await clearCaches(user, [calendar], [resolved.forUserId]);
+    await clearCaches(user, [], [resolved.forUserId], reminder.calendarId);
     trackActivityAsync(user.id, 'voice_event_created', { calendar_id: calendarIdForLog(resolved.calendarId), source: 'app' });
     trackActivityAsync(user.id, 'native_reminder_created', {
       for_partner: resolved.forUserId !== null,
@@ -474,8 +483,7 @@ export async function updateItem(user: UserConfig, cmd: UpdateCommand, userTz: s
         changedPings.length + reassignedPings.length > 0 ? { changed: changedPings, reassigned: { pings: reassignedPings, name, both, staying } } : undefined
       );
     }
-    const destination = moveTo !== undefined ? await prisma.nativeCalendar.findUnique({ where: { id: moveTo } }) : null;
-    await clearCaches(user, destination ? [item.calendar, destination] : [item.calendar], [series.forUserId, ...(forUserId !== undefined ? [forUserId] : [])]);
+    await clearCaches(user, [item.calendar], [series.forUserId, ...(forUserId !== undefined ? [forUserId] : [])], moveTo);
     const changedFields = [
       ...(text.title !== undefined ? ['title'] : []),
       ...(text.location !== undefined ? ['location'] : []),

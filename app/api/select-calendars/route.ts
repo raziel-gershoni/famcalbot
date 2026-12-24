@@ -124,15 +124,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Update user with new calendarAssignments and globalRules
-    await prisma.user.update({
-      where: { id: currentUser.id },
-      data: {
-        calendarAssignments: syncedAssignments as unknown as Prisma.InputJsonValue,
-        ...(globalRules !== undefined && { globalRules }),
-      }
-    });
-
     // One primary across both lists: a Google calendar that gains primary here takes it
     // from the user's FamCal calendars. A save that leaves it where it was touches nothing.
     // Compared with the choices as they counted before this save (liveGoogleChoices).
@@ -140,13 +131,25 @@ export async function POST(request: NextRequest) {
     const newPrimary = syncedAssignments.find((a) =>
       addsPrimary(storedChoices.find((s) => s.calendarId === a.calendarId)?.labels, a.labels)
     );
-    if (newPrimary) await clearOtherPrimaries(currentUser.id, { googleCalendarId: newPrimary.calendarId });
     // The first Google choices, with no Google primary: a fresh, empty FamCal main made before
     // them gives up primary, so unplaced events go to the first Google "yours" (spec §2, §3).
     const firstChoices = storedChoices.length === 0;
-    if (firstChoices && syncedAssignments.length > 0 && !syncedAssignments.some((a) => a.labels.includes('primary'))) {
-      await dropFreshFamcalPrimary(currentUser);
-    }
+
+    // The new calendarAssignments and globalRules, and the primary taken with them: all or none. A save repeated after
+    // half of it was kept would find primary where it was, and take it from no one.
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: currentUser.id },
+        data: {
+          calendarAssignments: syncedAssignments as unknown as Prisma.InputJsonValue,
+          ...(globalRules !== undefined && { globalRules }),
+        }
+      });
+      if (newPrimary) await clearOtherPrimaries(currentUser.id, { googleCalendarId: newPrimary.calendarId }, tx);
+      if (firstChoices && syncedAssignments.length > 0 && !syncedAssignments.some((a) => a.labels.includes('primary'))) {
+        await dropFreshFamcalPrimary(currentUser, tx);
+      }
+    });
 
     // Reminder cache (no extra DB query): the hourly sync's rule, with the choices just saved.
     // (A user with no stored token has nothing to cache from a calendar save.)

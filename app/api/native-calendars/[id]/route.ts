@@ -110,20 +110,20 @@ export async function PATCH(request: NextRequest, { params }: PathProps) {
 
     // A new name reaches the calendar's Google copy: the mark commits with the rename.
     const renamed = update.name !== undefined && update.name !== calendar.name;
-    const updated = renamed
+    // One primary across both lists, only when this save adds it (spec §3): a rename or a
+    // label toggle that resends primary as it was touches nothing else. It commits with the
+    // update: a save repeated after half of it was kept would add no primary, and clear none.
+    const newPrimary = update.labels && addsPrimary(calendar.labels, update.labels);
+    const updated = renamed || newPrimary
       ? await markedTransaction(async (tx) => {
           const row = await tx.nativeCalendar.update({ where: { id: calendar.id }, data: update });
-          await markSyncDirty(tx, { calendarId: calendar.id });
+          if (renamed) await markSyncDirty(tx, { calendarId: calendar.id });
+          if (newPrimary) await clearOtherPrimaries(user.id, { famcalId: calendar.id }, tx);
           return row;
         })
       : await prisma.nativeCalendar.update({ where: { id: calendar.id }, data: update });
-    // The update has committed: the next 5-minute pass reads FamCal again (before anything below can fail).
+    // The update has committed: the next 5-minute pass reads FamCal again.
     openEventAlertsGate();
-    // One primary across both lists, only when this save adds it (spec §3): a rename or a
-    // label toggle that resends primary as it was touches nothing else.
-    if (update.labels && addsPrimary(calendar.labels, update.labels)) {
-      await clearOtherPrimaries(user.id, { famcalId: calendar.id });
-    }
     return NextResponse.json({ success: true, calendar: updated });
   } catch (error) {
     captureError(error, 'native-calendar-patch', { calendarId: calendarIdForLog(calendarId) });

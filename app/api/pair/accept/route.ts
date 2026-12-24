@@ -44,11 +44,17 @@ export async function POST(request: NextRequest) {
     await notifyInviterOfAccept(result.inviterUserId, user.name);
 
     // Inviter side: pull their name for the success response so the UI can
-    // confirm "paired with X" without an extra round-trip.
-    const inviter = await prisma.user.findUnique({
-      where: { id: result.inviterUserId },
-      select: { name: true, englishName: true },
-    });
+    // confirm "paired with X" without an extra round-trip. They are paired already, so a name
+    // that can't be read is an answer with none.
+    let inviter: { name: string; englishName: string } | null = null;
+    try {
+      inviter = await prisma.user.findUnique({
+        where: { id: result.inviterUserId },
+        select: { name: true, englishName: true },
+      });
+    } catch (error) {
+      captureError(error, 'pair-accept-name', { user_id: user.id }, 'warning');
+    }
 
     return NextResponse.json({
       success: true,

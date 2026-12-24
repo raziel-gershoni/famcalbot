@@ -362,25 +362,17 @@ export async function grantCompedSubscription(
     compReason: reason ?? null,
   };
 
-  const subscription = existing
-    ? await prisma.subscription.update({ where: { userId }, data: compFields })
-    : await prisma.subscription.create({
-        // trialEndsAt has no default in the schema and must be supplied. There is
-        // no trial to give - this user is going straight to PRO.
-        data: { userId, trialStartedAt: now, trialEndsAt: now, ...compFields },
-      });
-
-  // Match creditPayment: a new period starts with a clean slate.
-  await prisma.usageCounter.upsert({
-    where: { userId },
-    update: {
-      textSummariesUsed: 0,
-      voiceSummariesUsed: 0,
-      voiceEventsCreated: 0,
-      remindersTriggered: 0,
-      cycleStartDate: now,
-    },
-    create: { userId, cycleStartDate: now },
+  const subscription = await prisma.$transaction(async (tx) => {
+    const given = existing
+      ? await tx.subscription.update({ where: { userId }, data: compFields })
+      : await tx.subscription.create({
+          // trialEndsAt has no default in the schema and must be supplied. There is
+          // no trial to give - this user is going straight to PRO.
+          data: { userId, trialStartedAt: now, trialEndsAt: now, ...compFields },
+        });
+    // Match creditPayment: a new period starts with a clean slate, or nothing is given.
+    await resetUsage(tx, userId, now);
+    return given;
   });
 
   await trackActivity(userId, 'admin_granted_premium', {
@@ -547,8 +539,9 @@ async function expireTrialSubscription(userId: number): Promise<Subscription> {
 
   // The trial-ended notice (non-blocking, skipped for early adopters): in Telegram, or, for an account with no chat (made on
   // famcal.bot), as a browser notification on each device with notifications on (spec 2026-11-07-b-features §B1).
-  if (!await checkEarlyAdopterAccess(userId)) {
-    try {
+  // The trial has ended by now, so a failure in any of this is the notice's own.
+  try {
+    if (!await checkEarlyAdopterAccess(userId)) {
       const user = await prisma.user.findUnique({
         where: { id: userId },
         select: {
@@ -575,10 +568,10 @@ async function expireTrialSubscription(userId: number): Promise<Subscription> {
       } else {
         console.log(`[trial-expired notice] skipped user ${userId}: no Telegram and no device with notifications on`);
       }
-    } catch (error) {
-      console.error(`[Subscription] Failed to send trial expired notification for user ${userId}:`, error);
-      captureError(error, 'subscription-trial-expired-notify', { user_id: userId }, 'warning');
     }
+  } catch (error) {
+    console.error(`[Subscription] Failed to send trial expired notification for user ${userId}:`, error);
+    captureError(error, 'subscription-trial-expired-notify', { user_id: userId }, 'warning');
   }
 
   console.log(`[Subscription] Trial expired for user ${userId}`);

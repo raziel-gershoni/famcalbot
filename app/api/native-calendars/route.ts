@@ -94,21 +94,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const created = await prisma.nativeCalendar.create({
-      data: {
-        ownerUserId: user.id,
-        name,
-        // Unless the caller names one: the palette colour farthest from everything the user sees.
-        color: color ?? (await autoCalendarColour(user)),
-        labels,
-        personName,
-        personGender,
-        // New calendars default to PRIVATE; user can flip in PATCH.
-        privacy: 'PRIVATE',
-      },
+    // Unless the caller names one: the palette colour farthest from everything the user sees.
+    const drawn = color ?? (await autoCalendarColour(user));
+    const created = await prisma.$transaction(async (tx) => {
+      const made = await tx.nativeCalendar.create({
+        data: {
+          ownerUserId: user.id,
+          name,
+          color: drawn,
+          labels,
+          personName,
+          personGender,
+          // New calendars default to PRIVATE; user can flip in PATCH.
+          privacy: 'PRIVATE',
+        },
+      });
+      // A calendar created primary is the user's only primary, across both lists (spec §3): made with the others
+      // cleared, or not at all, so a failure answered as one leaves no calendar behind.
+      if (addsPrimary(null, labels)) await clearOtherPrimaries(user.id, { famcalId: made.id }, tx);
+      return made;
     });
-    // A calendar created primary is the user's only primary, across both lists (spec §3).
-    if (addsPrimary(null, labels)) await clearOtherPrimaries(user.id, { famcalId: created.id });
 
     return NextResponse.json({
       success: true,
