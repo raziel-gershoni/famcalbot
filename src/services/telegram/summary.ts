@@ -415,9 +415,14 @@ export async function sendSummaryToUser(
         summaryDate,
         scheduled: options.scheduled,
       });
-      // The summary kept FamCal while Google needs reconnecting: then the reconnect text
+      // The summary kept FamCal while Google needs reconnecting: then the reconnect text. On its own: the summary is out
       if (result.googleReconnect) {
-        await answerGoogleError(googleGapError(result.googleReconnect));
+        try {
+          await answerGoogleError(googleGapError(result.googleReconnect));
+        } catch (error) {
+          console.error(`[Summary] user ${user.id}: the reconnect text after the summary failed:`, error);
+          captureError(error, 'summary-reconnect-text', { user_id: user.id }, 'warning');
+        }
       }
     },
     onError: error => answerGoogleError(error, streamHandle),
@@ -722,12 +727,17 @@ async function sendSummaryToAll(
       console.log(`[Batch Summary] user=${user.id} platform=${platform} total=${Date.now() - tUser}ms`);
       if (delivered) result.processed++;
 
-      // Mark as sent for dedup
+      // Mark as sent for dedup. On its own: a mark that failed is not a summary that failed
       if (marked && options?.filterByHour) {
-        const { markSummarySent } = await import('../../lib/summary-scheduling');
-        const { resolveUserTimezone } = await import('../../lib/timezone');
-        const tz = await resolveUserTimezone(user);
-        await markSummarySent(user.id, summaryDate ? 'tomorrow' : 'daily', tz, markedFor);
+        try {
+          const { markSummarySent } = await import('../../lib/summary-scheduling');
+          const { resolveUserTimezone } = await import('../../lib/timezone');
+          const tz = await resolveUserTimezone(user);
+          await markSummarySent(user.id, summaryDate ? 'tomorrow' : 'daily', tz, markedFor);
+        } catch (error) {
+          console.error(`[Summary] user ${user.id}: the "sent today" mark could not be written; the summary itself did not fail:`, error);
+          captureError(error, 'summary-sent-mark', { user_id: user.id }, 'warning');
+        }
       }
     };
 
@@ -810,15 +820,21 @@ async function sendSummaryToAll(
         try {
           await sendWeatherOnlyToUser(user, summaryDate, platform);
           result.processed++;
-          if (options?.filterByHour) {
+        } catch (error) {
+          console.error(`[Summary] Failed to send weather-only to user ${user.id}:`, error);
+          captureError(error, 'summary-weather-only', { user_id: user.id }, 'warning');
+          return;
+        }
+        if (options?.filterByHour) {
+          try {
             const { markSummarySent } = await import('../../lib/summary-scheduling');
             const { resolveUserTimezone } = await import('../../lib/timezone');
             const tz = await resolveUserTimezone(user);
             await markSummarySent(user.id, summaryDate ? 'tomorrow' : 'daily', tz);
+          } catch (error) {
+            console.error(`[Summary] user ${user.id}: the "sent today" mark could not be written; the weather-only message itself did not fail:`, error);
+            captureError(error, 'summary-sent-mark', { user_id: user.id }, 'warning');
           }
-        } catch (error) {
-          console.error(`[Summary] Failed to send weather-only to user ${user.id}:`, error);
-          captureError(error, 'summary-weather-only', { user_id: user.id }, 'warning');
         }
         return;
       }
@@ -995,10 +1011,12 @@ async function sendWeatherOnlyToUser(
 <b>${t.weatherOnly?.today || 'Today'}:</b> ${t.weatherOnly?.high || 'High'} ${weatherData.today.tempMax}°C, ${t.weatherOnly?.low || 'Low'} ${weatherData.today.tempMin}°C, ${rainPhrase(weatherData.today, t, user.language || 'en')}
 ${weatherData.tomorrow ? `<b>${t.weatherOnly?.tomorrow || 'Tomorrow'}:</b> ${t.weatherOnly?.high || 'High'} ${weatherData.tomorrow.tempMax}°C, ${t.weatherOnly?.low || 'Low'} ${weatherData.tomorrow.tempMin}°C, ${rainPhrase(weatherData.tomorrow, t, user.language || 'en')}` : ''}${sharavLine}${dustLine}`;
 
+  let telegramTookIt = false;
   if ((platform === 'telegram' || platform === 'all') && user.telegramId) {
     await messagingService.sendMessage(user.telegramId, weatherMessage, {
       format: MessageFormat.HTML
     });
+    telegramTookIt = true;
   }
 
   if ((platform === 'whatsapp' || platform === 'all') && !getWhatsAppChatId(user)) {
@@ -1016,10 +1034,16 @@ ${weatherData.tomorrow ? `<b>${t.weatherOnly?.tomorrow || 'Tomorrow'}:</b> ${t.w
         await handleWeatherCommand(waChatId, waChatId, MessagingPlatform.WHATSAPP, undefined, (messageId) => noteWhatsAppSummarySent(user.id, messageId));
       }
     } else {
-      const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
-      const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
-      const template = buildWhatsAppTemplate(user.language || 'en', 'weather');
-      await noteWhatsAppSummarySent(user.id, await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template }));
+      try {
+        const whatsappService = getMessagingServiceByPlatform(MessagingPlatform.WHATSAPP);
+        const { buildWhatsAppTemplate } = await import('../messaging/whatsapp-template');
+        const template = buildWhatsAppTemplate(user.language || 'en', 'weather');
+        await noteWhatsAppSummarySent(user.id, await whatsappService.sendMessage(waChatId, '', { whatsappTemplate: template }));
+      } catch (error) {
+        // On WhatsApp alone nothing was delivered: the caller's failure. After Telegram's copy it is WhatsApp's own
+        if (!telegramTookIt) throw error;
+        await failedWhatsAppSend(user, 'weather template', error);
+      }
     }
   }
 
@@ -1177,16 +1201,21 @@ export async function routeTextMessage(
       // Stash text keyed by message ID for per-message story sharing
       redis.set(REDIS_KEYS.storyText(user.id, msgId), text, { ex: 86400 }).catch(() => {});
 
-      // Edit message to add share button with message-specific URL
-      const shareUrl = buildUrl(`/${lang}/share-story?user_id=${user.id}&source=summary&msg=${msgId}`);
-      await msgService.updateMessage(user.telegramId, msgId, text, {
-        format: MessageFormat.HTML,
-        replyMarkup: {
-          inline_keyboard: [[
-            { text: shareLabel, web_app: { url: shareUrl } }
-          ]]
-        }
-      });
+      // Edit message to add share button with message-specific URL. On its own: the text is delivered already
+      try {
+        const shareUrl = buildUrl(`/${lang}/share-story?user_id=${user.id}&source=summary&msg=${msgId}`);
+        await msgService.updateMessage(user.telegramId, msgId, text, {
+          format: MessageFormat.HTML,
+          replyMarkup: {
+            inline_keyboard: [[
+              { text: shareLabel, web_app: { url: shareUrl } }
+            ]]
+          }
+        });
+      } catch (editError) {
+        console.error(`[Delivery] user ${user.id}: the text went out, its Share button could not be added:`, editError);
+        captureError(editError, 'summary-share-button', { user_id: user.id }, 'warning');
+      }
     } catch (e) {
       console.error(`[Delivery] TG text failed for user ${user.id}:`, e);
       captureError(e, 'telegram-delivery', { user_id: user.id, service: 'sendMessage' });
@@ -1336,8 +1365,16 @@ async function deliverSummary(options: DeliveryOptions): Promise<boolean> {
   // Handle voice delivery
   let voiceDispatchMs = 0;
   if (sendVoiceEnabled) {
-    const voiceAccess = await checkFeatureAccess(user.id, 'voice_summary');
-    if (!voiceAccess.allowed) {
+    let voiceAllowed = false;
+    try {
+      voiceAllowed = (await checkFeatureAccess(user.id, 'voice_summary')).allowed;
+    } catch (error) {
+      // With the text off nothing has gone out yet, so the summary did fail
+      if (!sendText) throw error;
+      console.error(`[Delivery] user ${user.id}: the voice plan check failed after the text; no voice this time:`, error);
+      captureError(error, 'summary-voice-access', { user_id: user.id }, 'warning');
+    }
+    if (!voiceAllowed) {
       console.log(`[Delivery Timing] user=${user.id} total=${Date.now() - t0}ms featureCheck=${featureCheckMs}ms textDelivery=${textDeliveryMs}ms voiceDispatch=0ms`);
       return true;
     }

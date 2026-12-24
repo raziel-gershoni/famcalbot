@@ -17,6 +17,7 @@ import {
   StreamMessageOptions,
 } from './types';
 import { captureError } from '../../lib/error-capture';
+import { errorKindForLog } from '../../lib/log-safe';
 import { fetchAndReadWithRetry, fetchWithRetry, HttpStatusError } from '../../utils/fetch-retry';
 import { wholeJson } from '../../utils/whole-json';
 
@@ -170,8 +171,7 @@ export class WhatsAppAdapter implements IMessagingService {
         const error = await response.json();
         throw new Error(`WhatsApp API error: ${JSON.stringify(error)}`);
       }
-      const data = await response.json() as { messages?: Array<{ id: string }> };
-      return data.messages?.[0]?.id || '';
+      return await this.sentMessageId(response);
     } catch (error) {
       console.error('[WhatsApp] Failed to send a message:', error);
       captureError(error, 'whatsapp-adapter');
@@ -267,8 +267,7 @@ export class WhatsAppAdapter implements IMessagingService {
         const error = await response.json();
         throw new Error(`WhatsApp API error: ${JSON.stringify(error)}`);
       }
-      const data = await response.json() as { messages?: Array<{ id: string }> };
-      return data.messages?.[0]?.id || '';
+      return await this.sentMessageId(response);
     } catch (error) {
       console.error('[WhatsApp] Failed to send a photo:', error);
       captureError(error, 'whatsapp-adapter');
@@ -414,6 +413,20 @@ export class WhatsAppAdapter implements IMessagingService {
   /** A message to the Cloud API (JSON). */
   private makeRequest(url: string, body: unknown): Promise<Response> {
     return this.post(url, JSON.stringify(body), 'send');
+  }
+
+  /**
+   * The id in the answer to a message Meta took (a 2xx): '' when the answer cannot be read, because the message is sent all
+   * the same. Only the error's kind is reported: a JSON error quotes the answer, which holds the recipient's number.
+   */
+  private async sentMessageId(response: Response): Promise<string> {
+    try {
+      const data = await response.json() as { messages?: Array<{ id: string }> };
+      return data.messages?.[0]?.id || '';
+    } catch (error) {
+      captureError(new Error(`WhatsApp took a message, but its answer could not be read (${errorKindForLog(error)})`), 'whatsapp-send-answer', undefined, 'warning');
+      return '';
+    }
   }
 
   /**

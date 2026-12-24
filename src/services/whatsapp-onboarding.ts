@@ -19,6 +19,8 @@ import { sendAddressQuestionWhatsApp } from './address-choice';
 const ONBOARD_TTL = 3600; // 1 hour
 /** As long as Meta delivers again a message it got no 200 for. */
 const NEW_PERSON_SECONDS = 7 * 24 * 60 * 60;
+/** How long a person whose language question failed has to write again and be asked. */
+const ASK_NEXT_TIME_SECONDS = 7 * 24 * 60 * 60;
 
 type OnboardStep = 'language' | 'done';
 
@@ -86,6 +88,19 @@ export async function startOnboarding(phone: string, user: UserConfig): Promise<
 }
 
 /**
+ * The welcome or the language question failed, and the message it answered is not handled again: the person's next one asks
+ * for the language, within the week. Never throws.
+ */
+export async function askLanguageNextTime(phone: string, user: UserConfig): Promise<void> {
+  const state: OnboardState = { step: 'language', userId: user.id };
+  try {
+    await redis.set(REDIS_KEYS.waOnboard(phone), JSON.stringify(state), { ex: ASK_NEXT_TIME_SECONDS });
+  } catch (error) {
+    newPersonFailed('keep the onboarding of a new person; they are not asked for their language', error);
+  }
+}
+
+/**
  * Check if user is in onboarding flow. When Redis cannot say, no: their message is then read as anyone's, not dropped.
  */
 export async function isInOnboarding(phone: string): Promise<boolean> {
@@ -144,29 +159,40 @@ export async function handleOnboardingMessage(phone: string, text: string): Prom
       return true;
     }
 
-    // Update user language
-    await updateUserById(state.userId, { language });
-
-    // Complete onboarding
-    await redis.del(REDIS_KEYS.waOnboard(phone));
-
-    // Send value prop + sample summary, then setup link
-    const link = await generateMagicLink(state.userId, language);
-
     // Load localized onboarding messages from i18n
     const { default: messages } = await import(`@/messages/${language}.json`);
     const t = messages.bot.onboarding;
 
+    // Update user language
+    await updateUserById(state.userId, { language });
+
+    // The language is saved: each step from here on is on its own, so the last question is asked whatever the others did
+    try {
+      // Complete onboarding
+      await redis.del(REDIS_KEYS.waOnboard(phone));
+    } catch (error) {
+      captureError(error, 'wa-onboarding-state', { user_id: state.userId }, 'warning');
+    }
+
     // Message 1: Language confirmed + value prop
-    await waService.sendMessage(phone, `${t.langConfirm}\n\n${t.valueProp}`);
+    try {
+      await waService.sendMessage(phone, `${t.langConfirm}\n\n${t.valueProp}`);
+    } catch (error) {
+      captureError(error, 'wa-onboarding-confirm', { user_id: state.userId }, 'warning');
+    }
 
     // Message 2: Sample summary + CTA with setup link
-    await waService.sendMessage(phone, `${t.sampleSummary}\n\n${t.ctaSetup}`, {
-      whatsappUrlButton: {
-        text: t.ctaButton,
-        url: link,
-      },
-    });
+    try {
+      const link = await generateMagicLink(state.userId, language);
+      await waService.sendMessage(phone, `${t.sampleSummary}\n\n${t.ctaSetup}`, {
+        whatsappUrlButton: {
+          text: t.ctaButton,
+          url: link,
+        },
+      });
+    } catch (error) {
+      captureError(error, 'wa-onboarding-setup', { user_id: state.userId }, 'warning');
+    }
 
     // Message 3: "Address me as", the last one (address-choice.ts; the webhook reads the two buttons whenever they come)
     await sendAddressQuestionWhatsApp(phone, state.userId, language);

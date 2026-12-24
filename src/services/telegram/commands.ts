@@ -17,6 +17,7 @@ import { escapeHtml } from '../../utils/html';
 import { SOURCE_LINKS } from '../../site/data-sources';
 import { policyLinks, withPolicy } from '../../lib/plan-disclosure';
 import { trackActivityAsync, addBreadcrumb } from '../analytics-service';
+import { askNewTelegramPerson, noteNewTelegramPerson } from '../address-choice';
 
 import { incrementUsage } from '../subscription-service';
 import { captureError } from '../../lib/error-capture';
@@ -134,6 +135,9 @@ export async function handleStartCommand(
   const callerIdNum = typeof callerId === 'number' ? callerId : parseInt(String(callerId));
   const { user, created } = await getOrCreateUser(callerIdNum, telegramUser);
 
+  // Written down until they are asked "Address me as" (askAddress below). /start connect never asks.
+  const noted = created && platform === MessagingPlatform.TELEGRAM && args !== 'connect' && (await noteNewTelegramPerson(user.id));
+
   trackActivityAsync(user.id, 'bot_start', {
     language: user.language,
     platform: platform,
@@ -155,12 +159,11 @@ export async function handleStartCommand(
   // someone's first message (feedback, connect, a partner's invite). gc_ is answered above: it never creates an account.
   const links = policyLinks(t.policy, locale, 'html');
 
-  // "Address me as" (address-choice.ts): an account this /start made is asked once, after its first reply. Never on
-  // /start connect, whose new account merges into a WhatsApp account that was asked already.
+  // "Address me as" (address-choice.ts): an account this /start made, or an earlier delivery of it that failed, is asked
+  // once, after its first reply. Never on /start connect, whose new account merges into a WhatsApp account that was asked
+  // already.
   const askAddress = async () => {
-    if (!created || platform !== MessagingPlatform.TELEGRAM) return;
-    const { sendAddressQuestion } = await import('../address-choice');
-    await sendAddressQuestion(chatId, user.id, locale);
+    if (platform === MessagingPlatform.TELEGRAM) await askNewTelegramPerson(chatId, user.id, locale, { created, noted });
   };
 
   // Handle deep link parameters (e.g., t.me/BotName?start=feedback)
@@ -540,8 +543,14 @@ export async function handleLookaheadCommand(
       await routeTextMessage(chatId, formattedLookahead, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
       // The week kept FamCal's events without Google's: say why, as a failed read would
       if (googleGap) {
-        const { googleGapError } = await import('../calendar-read/digest');
-        await answerGoogleReadError(googleGapError(googleGap), { chatId, user, userLanguage, messagingService });
+        try {
+          const { googleGapError } = await import('../calendar-read/digest');
+          await answerGoogleReadError(googleGapError(googleGap), { chatId, user, userLanguage, messagingService });
+        } catch (error) {
+          // The week's text is out: only this line failed, and the voice note goes on
+          console.error(`[GoogleRead] user ${user.id}: the line after the week's text failed:`, error);
+          captureError(error, 'week-reconnect-text', { user_id: user.id }, 'warning');
+        }
       }
 
       // Generate voice message if enabled
@@ -649,8 +658,14 @@ export async function handleNextWeekCommand(
       await routeTextMessage(chatId, formattedSummary, user, deliveryPlatform as 'telegram' | 'whatsapp', false, undefined, streamHandle);
       // Next week kept FamCal's events without Google's: say why, as a failed read would
       if (googleGap) {
-        const { googleGapError } = await import('../calendar-read/digest');
-        await answerGoogleReadError(googleGapError(googleGap), { chatId, user, userLanguage, messagingService });
+        try {
+          const { googleGapError } = await import('../calendar-read/digest');
+          await answerGoogleReadError(googleGapError(googleGap), { chatId, user, userLanguage, messagingService });
+        } catch (error) {
+          // The week's text is out: only this line failed, and the voice note goes on
+          console.error(`[GoogleRead] user ${user.id}: the line after the week's text failed:`, error);
+          captureError(error, 'week-reconnect-text', { user_id: user.id }, 'warning');
+        }
       }
 
       // Generate voice message if enabled
@@ -781,9 +796,6 @@ export async function handleFeedbackCommand(
       text_length: trimmedText.length
     });
 
-    const successMessage = source === 'paysupport' ? t.support.paySent : t.feedback?.success || 'Thank you for your feedback!';
-    await messagingService.sendMessage(chatId, successMessage);
-
     console.log(`[Feedback] User ${user.id} submitted ${source} feedback (${trimmedText.length} chars)`);
   } catch (error) {
     console.error('[Feedback] Error handling feedback command:', error);
@@ -791,6 +803,16 @@ export async function handleFeedbackCommand(
 
     const errorMessage = t.feedback?.error || 'Failed to send feedback. Please try again.';
     await messagingService.sendMessage(chatId, errorMessage);
+    return;
+  }
+
+  // On its own: the feedback is stored and the admins have it, so a lost thank-you is not a failed feedback
+  try {
+    const successMessage = source === 'paysupport' ? t.support.paySent : t.feedback?.success || 'Thank you for your feedback!';
+    await messagingService.sendMessage(chatId, successMessage);
+  } catch (error) {
+    console.error(`[Feedback] user ${user.id}: the ${source} feedback is stored, its thank-you could not be sent:`, error);
+    captureError(error, 'feedback-thanks', { user_id: user.id, source }, 'warning');
   }
 }
 

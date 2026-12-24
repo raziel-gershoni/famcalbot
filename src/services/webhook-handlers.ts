@@ -647,16 +647,15 @@ async function handleTelegramUpdate(
     if (token) {
       const { getOrCreateUser } = await import('./user-service');
       const { user, created } = await getOrCreateUser(textUserId, update.message.from);
+      // A first message that made the account: "Address me as" once, after its reply, as /start does (address-choice.ts)
+      const { askNewTelegramPerson, noteNewTelegramPerson } = await import('./address-choice');
+      const noted = created && (await noteNewTelegramPerson(user.id));
       // It can be someone's first message (it creates the account): every reply ends with the Privacy Policy and the Terms, as /start's do
       const locale = user.language || 'en';
       const [{ getBotMessages }, { policyLinks }] = await Promise.all([import('../lib/bot-messages'), import('../lib/plan-disclosure')]);
       const links = policyLinks((await getBotMessages(locale)).policy, locale, 'html');
       await handlePairAccept(chatId, user.id, token, locale, MessagingPlatform.TELEGRAM, links);
-      if (created) {
-        // A first message that made the account: "Address me as" once, after its reply (address-choice.ts)
-        const { sendAddressQuestion } = await import('./address-choice');
-        await sendAddressQuestion(chatId, user.id, locale);
-      }
+      await askNewTelegramPerson(chatId, user.id, locale, { created, noted });
     } else {
       // A question about one's own calendar first (private chats, ask_in_chat plans); otherwise the reminder route as before
       const { routeTypedTelegramText } = await import('./calendar-questions/answer');
@@ -1027,25 +1026,46 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
     if (isNewUser) {
       const { policyLinks } = await import('../lib/plan-disclosure');
       const welcomeMsg = `${(wa.welcome || 'Welcome to ZeHayom, {name}! 👋').replace('{name}', user.name)}\n\n${policyLinks(t.policy, locale, 'text')}`;
-      await waService.sendMessage(from, welcomeMsg);
-
-      const { startOnboarding, newPersonWelcomed } = await import('./whatsapp-onboarding');
-      await startOnboarding(from, user);
+      const { startOnboarding, askLanguageNextTime, newPersonWelcomed } = await import('./whatsapp-onboarding');
+      try {
+        await waService.sendMessage(from, welcomeMsg);
+        await startOnboarding(from, user);
+      } catch (error) {
+        // This message is not handled again, and to the next one they are no longer new
+        await askLanguageNextTime(from, user);
+        throw error;
+      }
       await newPersonWelcomed(waMessageId);
 
       // Prompt to link Telegram account
       const botUsername = process.env.TELEGRAM_BOT_USERNAME;
       if (botUsername) {
-        await waService.sendMessage(from, wa.linkTelegramPrompt || 'Already on Telegram? Link your account in one tap:', {
-          whatsappUrlButton: {
-            text: wa.linkTelegramButton || 'Link Telegram',
-            url: `https://t.me/${botUsername}?start=connect`
-          }
-        });
+        try {
+          await waService.sendMessage(from, wa.linkTelegramPrompt || 'Already on Telegram? Link your account in one tap:', {
+            whatsappUrlButton: {
+              text: wa.linkTelegramButton || 'Link Telegram',
+              url: `https://t.me/${botUsername}?start=connect`
+            }
+          });
+        } catch (error) {
+          captureError(error, 'wa-link-telegram-prompt', { user_id: user.id }, 'warning');
+        }
       }
 
       res.status(200).json({ ok: true });
       return;
+    }
+
+    // "Address me as" (address-choice.ts): the two buttons that end onboarding, read whenever they are tapped, so
+    // before the onboarding: its state can outlive the question (a delete that failed), and it takes any text for a language
+    {
+      const { genderOfWhatsAppButton, answerAddressWhatsApp } = await import('./address-choice');
+      const chosen = genderOfWhatsAppButton(text);
+      if (chosen) {
+        await answerAddressWhatsApp(from, user.id, chosen, locale);
+        res.status(200).json({ ok: true });
+        return;
+      }
     }
 
     // Check if user is in onboarding flow
@@ -1053,17 +1073,6 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
     if (await isInOnboarding(from)) {
       const handled = await handleOnboardingMessage(from, text);
       if (handled) {
-        res.status(200).json({ ok: true });
-        return;
-      }
-    }
-
-    // "Address me as" (address-choice.ts): the two buttons that end onboarding, read whenever they are tapped
-    {
-      const { genderOfWhatsAppButton, answerAddressWhatsApp } = await import('./address-choice');
-      const chosen = genderOfWhatsAppButton(text);
-      if (chosen) {
-        await answerAddressWhatsApp(from, user.id, chosen, locale);
         res.status(200).json({ ok: true });
         return;
       }
@@ -1361,11 +1370,18 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
       intentResult = primaryIntent(resolved) ?? intentResult;
       reminderFailures = resolved.failures;
     }
-    const askAboutReminders = async () => {
-      if (reminderFailures.length === 0) return;
-      const { anchorQuestion } = await import('./voice/confirmations');
+    // `answered`: the note already has an answer or its event. Without one the first question is all the person gets, so
+    // its failure is the note's; after one, a question that fails is only itself.
+    const askAboutReminders = async (answered: boolean) => {
       for (const failure of reminderFailures) {
-        await waService.sendMessage(phone, await anchorQuestion(failure, user.language || 'en', false));
+        try {
+          const { anchorQuestion } = await import('./voice/confirmations');
+          await waService.sendMessage(phone, await anchorQuestion(failure, user.language || 'en', false));
+          answered = true;
+        } catch (error) {
+          if (!answered) throw error;
+          captureError(error, 'wa-reminder-question', { user_id: user.id }, 'warning');
+        }
       }
     };
 
@@ -1410,19 +1426,29 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
       await withPartnerNoteBatch(async () => {
         for (let i = 0; i < validBulkWa.length; i++) {
           const ev = validBulkWa[i].event!;
-          // Each to its own calendar's provider; an unplaced one to the default (spec §3)
-          const calId = await createCalendarFor(user, ev);
-          const provider = providerForCalendar(calId);
-          const result = await provider.createEvent(user, calId, {
-            title: ev.title,
-            startTime: ev.startTime,
-            endTime: ev.endTime,
-            location: ev.location,
-            description: ev.description,
-            allDay: ev.allDay,
-            ...repeatInput(await recurrenceFields(user, provider.name, ev)),
-            ...reminderCreateFields(ev),
-          });
+          let calId: string;
+          let provider: ReturnType<typeof providerForCalendar>;
+          let result: Awaited<ReturnType<typeof provider.createEvent>>;
+          try {
+            // Each to its own calendar's provider; an unplaced one to the default (spec §3)
+            calId = await createCalendarFor(user, ev);
+            provider = providerForCalendar(calId);
+            result = await provider.createEvent(user, calId, {
+              title: ev.title,
+              startTime: ev.startTime,
+              endTime: ev.endTime,
+              location: ev.location,
+              description: ev.description,
+              allDay: ev.allDay,
+              ...repeatInput(await recurrenceFields(user, provider.name, ev)),
+              ...reminderCreateFields(ev),
+            });
+          } catch (error) {
+            // Only this event's failure: the others are made, or were
+            captureError(error, 'wa-bulk-item', { user_id: user.id }, 'warning');
+            failures.push(`#${i + 1}: ${ev.title} — ${writeFailureReason({}, t, 'create', { userId: user.id })}`);
+            continue;
+          }
           if (result.success && result.eventId) {
             successCount++;
             successTitles.push(ev.title);
@@ -1447,12 +1473,15 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
         }
       });
 
-      trackActivityAsync(user.id, 'voice_event_created', {
-        platform: 'whatsapp',
-        auto: true,
-        bulk: true,
-        count: successCount,
-      });
+      // A row is a creation in the admin's usage, whatever its count
+      if (successCount > 0) {
+        trackActivityAsync(user.id, 'voice_event_created', {
+          platform: 'whatsapp',
+          auto: true,
+          bulk: true,
+          count: successCount,
+        });
+      }
 
       let summary: string;
       if (failures.length === 0) {
@@ -1467,8 +1496,14 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
           .replace('{total}', String(validBulkWa.length))
           .replace('{errors}', failures.map((e) => `• ${e}`).join('\n'));
       }
-      await waService.sendMessage(phone, summary);
-      await askAboutReminders();
+      try {
+        await waService.sendMessage(phone, summary);
+      } catch (error) {
+        // With nothing made, the note itself failed
+        if (successCount === 0) throw error;
+        captureError(error, 'wa-bulk-summary', { user_id: user.id }, 'warning');
+      }
+      await askAboutReminders(true);
       return;
     }
 
@@ -1485,7 +1520,7 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
           phone,
           wa.voiceLowConf || `🤔 I'm not confident I understood. Could you try again?`
         );
-        await askAboutReminders();
+        await askAboutReminders(true);
         return;
       }
 
@@ -1535,16 +1570,26 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
           incrementUsage(user.id, 'voiceEvents').catch((e) =>
             captureError(e, 'usage-increment', { user_id: user.id }, 'warning')
           );
-          const { reminderCreatedLine } = await import('./voice/confirmations');
-          const createdLine = reminder
-            ? await reminderCreatedLine(intentResult.event, user.language || 'en', timezone, false, user)
-            : t.voice?.created || '✅ Event created!';
-          // The created line is HTML (<b>): the adapter turns it into WhatsApp's bold; the *title* is WhatsApp's own
-          await waService.sendMessage(phone, `${createdLine}\n\n*${intentResult.event.title}*`, { format: MessageFormat.HTML });
+          // The event exists: from here on a failure is not the note's
+          let createdLine = t.voice?.created || '✅ Event created!';
+          if (reminder) {
+            try {
+              const { reminderCreatedLine } = await import('./voice/confirmations');
+              createdLine = await reminderCreatedLine(intentResult.event, user.language || 'en', timezone, false, user);
+            } catch (error) {
+              captureError(error, 'wa-created-line', { user_id: user.id, step: 'words' }, 'warning');
+            }
+          }
+          try {
+            // The created line is HTML (<b>): the adapter turns it into WhatsApp's bold; the *title* is WhatsApp's own
+            await waService.sendMessage(phone, `${createdLine}\n\n*${intentResult.event.title}*`, { format: MessageFormat.HTML });
+          } catch (error) {
+            captureError(error, 'wa-created-line', { user_id: user.id, step: 'send' }, 'warning');
+          }
         } else {
           await waService.sendMessage(phone, writeFailureText(result, t, 'create', { userId: user.id, calendarId: calId }), { format: MessageFormat.HTML });
         }
-        await askAboutReminders();
+        await askAboutReminders(true);
         return;
       }
 
@@ -1607,10 +1652,10 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
           : [{ id: `event_create:${pendingId}`, title: createTitle }, cancel];
         await waService.sendMessage(phone, cardText, { whatsappButtons: buttons });
       }
-      await askAboutReminders();
+      await askAboutReminders(true);
     } else if (reminderFailures.length > 0) {
       // A reminder anchored to an event that couldn't be found asks for a time instead
-      await askAboutReminders();
+      await askAboutReminders(false);
     } else if (intentResult.error === NO_SPEECH) {
       // Silence or noise - there is no transcript to quote back.
       await waService.sendMessage(phone, t.voice?.noSpeech || "🎤 I didn't hear anything in that voice message. Please try again.");
@@ -1710,18 +1755,6 @@ async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, 
 
       if (result.success) {
         const reminder = pending.event.kind === 'reminder';
-        let createdLine = t.voice?.created || '✅ Event created!';
-        let pausedLine = '';
-        if (reminder) {
-          const { reminderCreatedLine, reminderPausedNote } = await import('./voice/confirmations');
-          const { resolveUserTimezone } = await import('../lib/timezone');
-          const timezone = await resolveUserTimezone(pending.user);
-          createdLine = await reminderCreatedLine(pending.event, pending.user.language || 'en', timezone, false, pending.user);
-          const pausedNote = await reminderPausedNote(pending.event, pending.user.language || 'en');
-          if (pausedNote) pausedLine = `\n\n_${pausedNote}_`;
-        }
-        await waService.sendMessage(phone, `${createdLine}\n\n*${pending.event.title}*${pausedLine}`, { format: MessageFormat.HTML });
-
         const { incrementUsage } = await import('./subscription-service');
         const { trackActivityAsync } = await import('./analytics-service');
         trackActivityAsync(pending.user.id, 'voice_event_created', { platform: 'whatsapp' });
@@ -1740,6 +1773,27 @@ async function handleWhatsAppVoiceCallback(phone: string, callbackData: string, 
             endsAt: new Date(pending.event.endTime).toISOString(),
             action: 'create',
           });
+        }
+
+        // The event exists: from here on a failure is not the tap's
+        let createdLine = t.voice?.created || '✅ Event created!';
+        let pausedLine = '';
+        if (reminder) {
+          try {
+            const { reminderCreatedLine, reminderPausedNote } = await import('./voice/confirmations');
+            const { resolveUserTimezone } = await import('../lib/timezone');
+            const timezone = await resolveUserTimezone(pending.user);
+            createdLine = await reminderCreatedLine(pending.event, pending.user.language || 'en', timezone, false, pending.user);
+            const pausedNote = await reminderPausedNote(pending.event, pending.user.language || 'en');
+            if (pausedNote) pausedLine = `\n\n_${pausedNote}_`;
+          } catch (error) {
+            captureError(error, 'wa-created-line', { user_id: pending.user.id, step: 'words' }, 'warning');
+          }
+        }
+        try {
+          await waService.sendMessage(phone, `${createdLine}\n\n*${pending.event.title}*${pausedLine}`, { format: MessageFormat.HTML });
+        } catch (error) {
+          captureError(error, 'wa-created-line', { user_id: pending.user.id, step: 'send' }, 'warning');
         }
       } else {
         await waService.sendMessage(phone, writeFailureText(result, t, 'create', { userId: pending.user.id, calendarId: calId }), { format: MessageFormat.HTML });

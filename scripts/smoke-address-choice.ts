@@ -131,7 +131,7 @@ async function main() {
     assert(/data\.startsWith\('gd:'\)[\s\S]{0,400}handleAddressPress\(/.test(source), 'no gd: branch');
     const wa = source.indexOf('genderOfWhatsAppButton(text)');
     assert(wa > 0 && wa < source.indexOf('const acceptToken = parseAcceptCommand(text)'), 'the WhatsApp buttons are not read before the accept handler');
-    assert(/const \{ user, created \} = await getOrCreateUser\(textUserId/.test(source) && /if \(created\)[\s\S]{0,200}sendAddressQuestion\(/.test(source), 'accept <token> does not ask a new account');
+    assert(/const \{ user, created \} = await getOrCreateUser\(textUserId/.test(source) && /noteNewTelegramPerson\(user\.id\)[\s\S]{0,700}await handlePairAccept\([\s\S]{0,200}askNewTelegramPerson\(/.test(source), 'accept <token> does not ask a new account');
     assert(choice.genderOfCallback('gd:m') === 'male' && choice.genderOfCallback('gd:f') === 'female' && choice.genderOfCallback('gd:x') === null, 'genderOfCallback');
   });
 
