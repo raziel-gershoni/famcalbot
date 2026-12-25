@@ -21,6 +21,7 @@ import { requestInitData } from '@/src/lib/request-init-data';
 import { refuseStaleSignIn } from '@/src/lib/recent-sign-in';
 import { settingsRateLimiter } from '@/src/lib/rate-limit';
 import { captureError } from '@/src/lib/error-capture';
+import { loggable } from '@/src/lib/oauth-state';
 import { createGoogleConsent, parseConsentRequest } from '@/src/services/google-connect';
 
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
 
     const asked = parseConsentRequest(body);
     if (!asked) {
-      console.warn(`[oauth-start] user ${auth.user.id}: refused a consent request (purpose ${typeof body.purpose === 'string' ? body.purpose.slice(0, 20) : typeof body.purpose}, calendar ${typeof body.nativeCalendarId})`);
+      console.warn(`[oauth-start] user ${auth.user.id}: refused a consent request (purpose ${typeof body.purpose === 'string' ? loggable(body.purpose) : typeof body.purpose}, calendar ${typeof body.nativeCalendarId})`);
       return NextResponse.json({ error: 'invalid_purpose' }, { status: 400 });
     }
     const consent = await createGoogleConsent(auth.user.id, asked);

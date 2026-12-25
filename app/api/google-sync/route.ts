@@ -28,6 +28,7 @@ import { requestInitData } from '@/src/lib/request-init-data';
 import { refuseStaleSignIn } from '@/src/lib/recent-sign-in';
 import { generalRateLimiter, settingsRateLimiter } from '@/src/lib/rate-limit';
 import { captureError } from '@/src/lib/error-capture';
+import { loggable } from '@/src/lib/oauth-state';
 import { prisma } from '@/src/utils/prisma';
 import { createGoogleConsent } from '@/src/services/google-connect';
 import { syncAllowed } from '@/src/services/google-sync/access';
@@ -75,7 +76,7 @@ export async function POST(request: NextRequest) {
     const action = body?.action;
     const wanted = action === 'enable' ? body.nativeCalendarId : action === 'recreate' ? body.linkId : undefined;
     if (!isId(wanted)) {
-      console.warn(`[google-sync] user ${user.id}: refused a copy request (action ${typeof action === 'string' ? action.slice(0, 20) : typeof action})`);
+      console.warn(`[google-sync] user ${user.id}: refused a copy request (action ${typeof action === 'string' ? loggable(action) : typeof action})`);
       return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
     }
     if (!(await syncAllowed(user.id))) {
