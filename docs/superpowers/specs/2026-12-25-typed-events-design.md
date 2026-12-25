@@ -34,4 +34,4 @@ No extra model call: the same read as today. No change to groups, forwarded mess
 
 ## 4. Not in this release
 
-WhatsApp: typed text there that is no question still gets the menu. Explained to the owner 2026-12-25; its own decision.
+WhatsApp: typed text there that is no question still gets the menu. Explained to the owner 2026-12-25; its own decision. Made the same day: `2026-12-25-whatsapp-typed-events-design.md`.

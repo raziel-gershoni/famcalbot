@@ -545,6 +545,7 @@ const KEYS: Record<string, readonly string[]> = {
   'empty.hintEvents': [],
   'empty.hintReminders': [],
   'empty.hintBrowser': [],
+  'empty.hintWhatsApp': [],
   // The tab bar (E4), spec §7.1 and §7.7
   'tabs.label': [],
   'tabs.agenda': [],

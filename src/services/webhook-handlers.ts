@@ -22,6 +22,7 @@ import {
 import { handleGuestMessage } from './ask-in-chat/handler';
 import { getUserByWhatsAppPhone, getUserByWhatsAppId, getUserByWhatsAppBsuid, getOrCreateUserByWhatsApp, getUserByTelegramId, updateWhatsAppBsuid, updateWhatsAppPhone } from './user-service';
 import { UserConfig } from '../types';
+import { escapeHtml } from '../utils/html';
 import { guessLanguageFromText } from '../utils/locale';
 import { MessagingPlatform, MessageFormat, getWhatsAppService } from './messaging';
 import type { WhatsAppAdapter } from './messaging/whatsapp-adapter';
@@ -29,7 +30,7 @@ import { handleVoiceMessage, handleEventCallback, handleEditCallback, handleDele
 import { handlePreCheckoutQuery, handleSuccessfulPayment } from './payment-handler';
 import { setUserContext, addBreadcrumb } from './analytics-service';
 import { captureError } from '../lib/error-capture';
-import { callerForLog, errorKindForLog, waMessageForLog } from '../lib/log-safe';
+import { callerForLog, errorKindForLog, keyForLog, waMessageForLog } from '../lib/log-safe';
 import { isIdentifierBlocked, isUserSuspended } from '../lib/user-moderation';
 import type { ReminderFailure } from './native-reminders/resolve';
 import { writeFailureText, writeFailureReason } from './voice/write-failure';
@@ -757,9 +758,10 @@ async function liftUnreachable(user: UserConfig): Promise<void> {
 const WORDLESS_OPENS_WINDOW = new Set(['image', 'video', 'sticker', 'document', 'location', 'contacts']);
 
 /**
- * A message with nothing to answer: it only shows that WhatsApp reaches the person, who is looked up, never created. One
- * that may open no window records none, because a send in a window that isn't open is lost; it still ends the pause. Never
- * throws: there is nothing in it to do again, so Meta isn't asked for another delivery.
+ * A message with no words: it shows that WhatsApp reaches the person, who is looked up, never created. A photo or a
+ * document gets one line (whatsapp-photo-line.ts), the rest no answer. One that may open no window records none, because a
+ * send in a window that isn't open is lost; it still ends the pause. Never throws: there is nothing in it to do again, so
+ * Meta isn't asked for another delivery.
  */
 async function noteWordlessMessage(message: { type?: string; timestamp?: unknown }, fromId: string, bsuid: string | undefined, phone: string | null): Promise<void> {
   // WhatsApp's own notice (the person's number changed), not their message
@@ -769,6 +771,10 @@ async function noteWordlessMessage(message: { type?: string; timestamp?: unknown
     if (!sender) return;
     if (message.type && WORDLESS_OPENS_WINDOW.has(message.type)) {
       await heardOnWhatsApp(sender, message.timestamp);
+      if (message.type === 'image' || message.type === 'document') {
+        const { answerPhotoOnWhatsApp } = await import('./whatsapp-photo-line');
+        await answerPhotoOnWhatsApp(sender, fromId, phone);
+      }
       return;
     }
     const { metaInstant, noteWhatsAppHeardFrom } = await import('./messaging/whatsapp-undelivered');
@@ -1027,10 +1033,14 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
   // Their message opens WhatsApp's 24-hour window: scheduled sends go directly while it is open (whatsapp-window.ts)
   if (user) await heardOnWhatsApp(user, message.timestamp);
 
-  const lowerText = text.toLowerCase().trim();
-  // A button's id is our own; a message the person typed is told by its length only
+  // A message WhatsApp marks as forwarded is someone else's words, so neither a command nor a question, whatever word it
+  // starts with: it has no command text, and goes to what is new in it, as on Telegram
+  const forwarded = !!(message.context?.forwarded || message.context?.frequently_forwarded);
+  const commandText = forwarded ? '' : text.toLowerCase().trim();
+  // A button's id is our own, told by its kind: the rest can be a pending card's id, which holds the number. A message the
+  // person typed is told by its length only
   const buttonId = message.text?.body ? null : text;
-  console.log(`[WhatsApp] Processing ${isVoiceNote ? 'a voice note' : buttonId === null ? `a message of ${text.length} chars` : `button ${buttonId}`} from user ${user?.id ?? 'unknown'} (${isNewUser ? 'new' : 'existing'})`);
+  console.log(`[WhatsApp] Processing ${isVoiceNote ? 'a voice note' : buttonId === null ? `a message of ${text.length} chars` : `button ${buttonId.split(':')[0]}`} from user ${user?.id ?? 'unknown'} (${isNewUser ? 'new' : 'existing'})`);
 
   // Outside the try below: what it throws is a 500, and Meta delivers the note again. A new person's goes on to the welcome
   if (isVoiceNote && !isNewUser) {
@@ -1115,7 +1125,7 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
     }
 
     // Handle link code: "link ABC123"
-    if (lowerText.startsWith('link ')) {
+    if (commandText.startsWith('link ')) {
       const code = text.replace(/^link\s+/i, '').trim().toUpperCase();
       if (code.length >= 4) {
         const { redeemLinkCode } = await import('./account-linking');
@@ -1150,7 +1160,7 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
     }
 
     // Handle settings/setup command — send magic link
-    if (lowerText === 'settings' || lowerText === 'setup') {
+    if (commandText === 'settings' || commandText === 'setup') {
       const { sendWhatsAppSettingsLink } = await import('./whatsapp-settings-link');
       await sendWhatsAppSettingsLink(from, user);
       res.status(200).json({ ok: true });
@@ -1187,7 +1197,7 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
         .finally(() => { if (clearWaTyping) clearWaTyping(); });
     };
 
-    if (lowerText === 'start' || lowerText === 'help' || lowerText === 'menu') {
+    if (commandText === 'start' || commandText === 'help' || commandText === 'menu') {
       await waService.sendMessage(from, wa.menuPrompt || 'What would you like?', {
         whatsappList: {
           buttonText: wa.menuButton || 'View Options',
@@ -1209,32 +1219,36 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
         },
       });
       if (tgId) await notifyTelegramAboutWhatsApp(tgId, 'start');
-    } else if (lowerText.startsWith('summary')) {
-      const args = lowerText.replace('summary', '').trim();
+    } else if (commandText.startsWith('summary')) {
+      const args = commandText.replace('summary', '').trim();
       runAsync(() => handleSummaryCommand(from, commandUserId, MessagingPlatform.WHATSAPP, args || undefined), 'summary');
       return;
-    } else if (lowerText.startsWith('weather')) {
-      const args = lowerText.replace('weather', '').trim();
+    } else if (commandText.startsWith('weather')) {
+      const args = commandText.replace('weather', '').trim();
       runAsync(() => handleWeatherCommand(from, commandUserId, MessagingPlatform.WHATSAPP, args || undefined), 'weather');
       return;
-    } else if (lowerText === 'lookahead' || lowerText === 'week') {
+    } else if (commandText === 'lookahead' || commandText === 'week') {
       const { handleLookaheadCommand } = await import('./telegram');
       runAsync(() => handleLookaheadCommand(from, commandUserId, MessagingPlatform.WHATSAPP), 'lookahead');
       return;
-    } else if (lowerText === 'nextweek') {
+    } else if (commandText === 'nextweek') {
       const { handleNextWeekCommand } = await import('./telegram');
       runAsync(() => handleNextWeekCommand(from, commandUserId, MessagingPlatform.WHATSAPP), 'nextweek');
       return;
-    } else if (lowerText.startsWith('feedback ')) {
+    } else if (commandText.startsWith('feedback ')) {
       const feedbackText = text.replace(/^feedback\s+/i, '').trim();
       runAsync(() => handleFeedbackCommand(from, commandUserId, feedbackText, { platform: MessagingPlatform.WHATSAPP }), 'feedback');
       return;
-    } else if (lowerText.startsWith('event_create:') || lowerText.startsWith('event_cancel:') || lowerText.startsWith('event_pick:') ||
-               lowerText.startsWith('edit_confirm:') || lowerText.startsWith('edit_cancel:') ||
-               lowerText.startsWith('delete_confirm:') || lowerText.startsWith('delete_cancel:')) {
-      // Voice event callbacks from WhatsApp reply buttons
+    } else if (commandText.startsWith('event_create:') || commandText.startsWith('event_cancel:') || commandText.startsWith('event_pick:') ||
+               commandText.startsWith('edit_confirm:') || commandText.startsWith('edit_cancel:') ||
+               commandText.startsWith('delete_confirm:') || commandText.startsWith('delete_cancel:')) {
+      // Card callbacks from WhatsApp reply buttons
       await handleWhatsAppVoiceCallback(from, user, text);
-    } else if (!isNewUser && !lowerText.startsWith('link ')) {
+    } else if (commandText.startsWith('bulk_confirm:') || commandText.startsWith('bulk_cancel:')) {
+      // The list card of several typed events
+      const { handleWhatsAppBatchTap } = await import('./whatsapp-cards');
+      await handleWhatsAppBatchTap(from, user, text);
+    } else if (!isNewUser && !commandText.startsWith('link ')) {
       // Unknown command — show menu
       const sendMenu = () => waService.sendMessage(from, wa.menuPrompt || 'What would you like?', {
         whatsappList: {
@@ -1257,11 +1271,16 @@ async function handleWhatsAppMessage(value: any, message: any, res: WebhookRespo
         },
       });
       if (buttonId === null) {
-        // Typed text: a question about one's own calendar first (spec 2026-12-17 §6.2); otherwise the menu as before
+        // Typed text: a question about one's own calendar first (spec 2026-12-17 §6.2), then what is new in it (spec
+        // 2026-12-25), then the menu. A forwarded message is never asked as a question
+        const [{ answerWhatsAppText }, { metaInstant }] = await Promise.all([import('./whatsapp-typed'), import('./messaging/whatsapp-undelivered')]);
+        const sentAt = new Date(metaInstant(message.timestamp, Date.now()));
         runAsync(async () => {
           const { answerCalendarQuestion } = await import('./calendar-questions/answer');
-          const outcome = await answerCalendarQuestion({ user, text, platform: MessagingPlatform.WHATSAPP, chatId: from, source: 'typed' });
-          if (outcome !== 'answered') await sendMenu();
+          const outcome = forwarded ? 'notQuestion' : await answerCalendarQuestion({ user, text, platform: MessagingPlatform.WHATSAPP, chatId: from, source: 'typed' });
+          if (outcome === 'answered') return;
+          if (outcome === 'notQuestion' && await answerWhatsAppText(user, from, text, { forwarded, sentAt })) return;
+          await sendMenu();
         }, 'question', { notifyTelegram: false });
         return;
       }
@@ -1309,16 +1328,6 @@ async function whatsAppCommandFailed(to: string, user: UserConfig, command: stri
   } catch (sendError) {
     captureError(sendError, 'wa-command-error-send', { user_id: user.id }, 'warning');
   }
-}
-
-/** WhatsApp's limits on a list row: its title and its description, in characters. */
-const WHATSAPP_ROW_TITLE_MAX = 24;
-const WHATSAPP_ROW_DESCRIPTION_MAX = 72;
-
-/** Text cut to fit WhatsApp's limit, ending in "…" where it was cut. */
-function clipForWhatsApp(text: string, max: number): string {
-  const characters = [...text];
-  return characters.length <= max ? text : `${characters.slice(0, max - 1).join('')}…`;
 }
 
 /**
@@ -1380,7 +1389,7 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
     const recentBlock = formatRecentEventsBlock(recentEvents, timezone);
     // Native reminders (spec R3): only users linked to Telegram, where the ping goes
     const { getReminderSupport } = await import('./native-reminders/support');
-    const { reminderPromptContext, resolveReminderIntents, reminderCreateFields, refreshReminderNotice, primaryIntent, zmanAnalytics, isByZman } =
+    const { reminderPromptContext, resolveReminderIntents, reminderCreateFields, primaryIntent, zmanAnalytics, isByZman } =
       await import('./native-reminders/resolve');
     const support = await getReminderSupport(user);
     const extraction = await processVoiceWithGemini(
@@ -1436,9 +1445,8 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
 
     // Multi-event flow on WhatsApp: only auto-create when EVERY entry is
     // HIGH confidence and non-recurring. Mixed-confidence (any LOW or
-    // MEDIUM) or any recurring event in the batch routes to a "use TG"
-    // hint — bulk medium-card UX would be too noisy on WhatsApp's button
-    // surface, and recurring events need scope decisions per event.
+    // MEDIUM) or any recurring event in the batch gets a line that asks for
+    // them typed in one message (the list card), one at a time, or on Telegram.
     const validBulkWa = (intentResults || []).filter((r) => r.intent === 'create' && r.event && !r.error);
     if (validBulkWa.length > 1) {
       // A reminder with a notice (partner not on Telegram, time passed, no time set) needs its card first,
@@ -1448,11 +1456,7 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
         (r) => r.confidence === 'high' && !r.event!.recurrence && !r.event!.reminderNotice && !r.notAddressed && !isByZman(r.event!)
       );
       if (!allHigh) {
-        await waService.sendMessage(
-          phone,
-          wa.bulkUseTelegram ||
-            `📋 I heard ${validBulkWa.length} events at once. For mixed-confidence batches please dictate them on Telegram, or one at a time here.`
-        );
+        await waService.sendMessage(phone, wa.bulkUseTelegram);
         return;
       }
 
@@ -1629,7 +1633,7 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
           }
           try {
             // The created line is HTML (<b>): the adapter turns it into WhatsApp's bold; the *title* is WhatsApp's own
-            await waService.sendMessage(phone, `${createdLine}\n\n*${intentResult.event.title}*`, { format: MessageFormat.HTML });
+            await waService.sendMessage(phone, `${createdLine}\n\n*${escapeHtml(intentResult.event.title)}*`, { format: MessageFormat.HTML });
           } catch (error) {
             captureError(error, 'wa-created-line', { user_id: user.id, step: 'send' }, 'warning');
           }
@@ -1640,65 +1644,9 @@ async function handleWhatsAppVoice(phone: string, user: UserConfig, mediaId: str
         return;
       }
 
-      // MEDIUM confidence — fall through to the existing confirmation card.
-      const { setPendingEvent, formatEventDateTime, formatReminderCard, hebrewCardParts } = await import('./voice/confirmations');
-
-      const pendingId = `wa:${phone}:${Date.now()}`;
-      const pendingEvent = reminder ? await refreshReminderNotice(intentResult.event, timezone, new Date(), user) : intentResult.event;
-      // The shared setter, as on Telegram: the user's Google token is stored sealed
-      await setPendingEvent(pendingId, { event: pendingEvent, user, transcription });
-      let card: string;
-      if (reminder) {
-        card = await formatReminderCard(pendingEvent, user.language || 'en', timezone, 'whatsapp', user);
-      } else {
-        const hebrew = await hebrewCardParts(intentResult.event, user, user.language || 'en', timezone);
-        const dateTimeStr = formatEventDateTime(intentResult.event, user.language || 'en', t.voice?.allDay || 'All day', timezone)
-          + (hebrew.line ? `\n${hebrew.line}` : '');
-        const locationStr = intentResult.event.location ? `\n📍 ${intentResult.event.location}` : '';
-        const noticeStr = hebrew.notices.map(notice => `\n\n_${notice}_`).join('');
-        card = `*${wa.createEvent || 'Create event?'}*\n\n*${intentResult.event.title}*\n${dateTimeStr}${locationStr}${noticeStr}`;
-      }
-      // A partner who can't be pinged: confirming keeps the reminder as the creator's
-      const createTitle = pendingEvent.reminderNotice === 'partner_not_on_telegram'
-        ? t.nativeReminders.card.keepAsMine
-        : wa.createButton || '✅ Create';
-
-      // A reminder by zman whose opinion was unsaid: one reply button per opinion (named alone, WhatsApp's 20
-      // characters; the card body has each one's time) in place of Create. WhatsApp has at most 3 reply buttons, so with
-      // 3 or more opinions the same card goes as a list: a row per opinion (its name, and its time as the description),
-      // then Cancel. A tap on a row arrives as its id, like a button's.
-      const { reminderZman } = await import('./native-reminders/zman-view');
-      const choiceView = reminder && pendingEvent.allDay && pendingEvent.zmanChoices?.length
-        ? await reminderZman(pendingEvent, user, user.language || 'en', timezone)
-        : null;
-      const cancel = { id: `event_cancel:${pendingId}`, title: wa.cancelButton || '❌ Cancel' };
-      const cardText = `${card}\n\n_"${transcription}"_`;
-
-      if (choiceView?.choices && choiceView.choices.length > 2) {
-        const { zmanChoiceWhens } = await import('./voice/confirmations');
-        const whens = await zmanChoiceWhens(pendingEvent, choiceView, user.language || 'en', timezone);
-        await waService.sendMessage(phone, cardText, {
-          whatsappList: {
-            buttonText: wa.zmanChoose,
-            sections: [{
-              title: t.nativeReminders.zman.whichOpinion,
-              rows: [
-                ...choiceView.choices.map((c, i) => ({
-                  id: `event_pick:${c.index}:${pendingId}`,
-                  title: clipForWhatsApp(c.name, WHATSAPP_ROW_TITLE_MAX),
-                  ...(whens[i] ? { description: clipForWhatsApp(whens[i], WHATSAPP_ROW_DESCRIPTION_MAX) } : {}),
-                })),
-                { id: cancel.id, title: clipForWhatsApp(cancel.title, WHATSAPP_ROW_TITLE_MAX) },
-              ],
-            }],
-          },
-        });
-      } else {
-        const buttons = choiceView?.choices
-          ? [...choiceView.choices.map((c) => ({ id: `event_pick:${c.index}:${pendingId}`, title: c.name })), cancel]
-          : [{ id: `event_create:${pendingId}`, title: createTitle }, cancel];
-        await waService.sendMessage(phone, cardText, { whatsappButtons: buttons });
-      }
+      // MEDIUM confidence: the confirmation card, which typed text shares (whatsapp-cards.ts)
+      const { sendWhatsAppEventCard } = await import('./whatsapp-cards');
+      await sendWhatsAppEventCard(phone, user, intentResult.event, transcription, timezone);
       await askAboutReminders(true);
     } else if (reminderFailures.length > 0) {
       // A reminder anchored to an event that couldn't be found asks for a time instead
@@ -1754,7 +1702,7 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
       const { chooseZmanOpinion } = await import('./voice/confirmations');
       const chosen = pickedIndex !== null && Number.isInteger(pickedIndex) ? await chooseZmanOpinion(pendingId, pickedIndex) : null;
       if (!chosen) {
-        console.error(`[zman-voice] a WhatsApp opinion button with data ${JSON.stringify(callbackData)} is malformed`);
+        console.error(`[zman-voice] user ${user.id}: a WhatsApp opinion button (${pickedIndex ?? 'no index'}) of ${keyForLog(pendingId)} is malformed`);
         await waService.sendMessage(phone, wa.genericError || 'Something went wrong. Please try again.');
         return;
       }
@@ -1792,6 +1740,8 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
           startTime: new Date(pending.event.startTime),
           endTime: new Date(pending.event.endTime),
           location: pending.event.location,
+          // What a typed or forwarded message says beside the title (a link, a code), as on Telegram; a voice note's was never kept
+          ...(pending.inputModality === 'text' ? { description: pending.event.description } : {}),
           allDay: pending.event.allDay,
           ...repeatInput(await recurrenceFields(pending.user, provider.name, pending.event)),
           ...reminderCreateFields(pending.event),
@@ -1836,7 +1786,7 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
           }
         }
         try {
-          await waService.sendMessage(phone, `${createdLine}\n\n*${pending.event.title}*${pausedLine}`, { format: MessageFormat.HTML });
+          await waService.sendMessage(phone, `${createdLine}\n\n*${escapeHtml(pending.event.title)}*${pausedLine}`, { format: MessageFormat.HTML });
         } catch (error) {
           captureError(error, 'wa-created-line', { user_id: pending.user.id, step: 'send' }, 'warning');
         }
@@ -1844,9 +1794,10 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
         await waService.sendMessage(phone, writeFailureText(result, t, 'create', { userId: pending.user.id, calendarId: calId }), { format: MessageFormat.HTML });
       }
     } else if (action === 'event_cancel') {
-      const { removePendingEvent } = await import('./voice/confirmations');
-      await removePendingEvent(pendingId);
-      await waService.sendMessage(phone, `❌ ${wa.eventCancelled || 'Event creation cancelled.'}`);
+      // The buttons stay on the screen, so after Create a Cancel finds the card gone: the event is saved, and not cancelled
+      const { takePendingEvent } = await import('./voice/confirmations');
+      const pending = await takePendingEvent(pendingId);
+      await waService.sendMessage(phone, pending ? `❌ ${wa.eventCancelled || 'Event creation cancelled.'}` : wa.eventExpired);
     } else if (action === 'edit_confirm') {
       const { takePendingEdit } = await import('./voice/confirmations');
       const pending = await takePendingEdit(pendingId);

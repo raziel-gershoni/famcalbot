@@ -17,7 +17,7 @@ import type { CreateEventResult } from '../calendar-provider';
 import { recurrenceFields, recurrenceNotice, repeatInput, targetOf } from '../recurrence-fields';
 import { hebrewRepeatCard } from './hebrew-repeat-card';
 import { pushRecentEvent } from './recent-events-store';
-import { claimPending, escapeHtml, formatEventDateTime, formatReminderWhenWithRule, showEventConfirmation } from './confirmations';
+import { claimPending, escapeHtml, formatEventDateTime, formatReminderWhenWithRule, newPendingId, showEventConfirmation } from './confirmations';
 import { reminderCreateFields, zmanAnalytics } from '../native-reminders/resolve';
 import { reminderZman } from '../native-reminders/zman-view';
 import { trackActivityAsync } from '../analytics-service';
@@ -85,10 +85,22 @@ async function takePendingBatch(pendingId: string): Promise<BulkPendingPayload |
   return pending && (await claimPending(REDIS_KEYS.pendingBatch(pendingId), 'batch', pendingId)) ? pending : null;
 }
 
+/** How a batch reaches a chat: Telegram's cards (showBulkConfirmation) or WhatsApp's (whatsapp-cards.ts). */
+export interface BatchCards {
+  /** The list with its two buttons, for two or more items that can be created as they are; returns its pendingId. */
+  list: (creates: VoiceIntentResult[]) => Promise<string>;
+  /** One item's own card. */
+  card: (event: ParsedEvent) => Promise<void>;
+  /** One message, in Telegram's HTML. */
+  note: (html: string) => Promise<unknown>;
+  /** Whether a card that failed to go out reached nobody for sure. */
+  nothingArrived: (error: unknown) => boolean;
+}
+
 /**
- * Render and send the bulk confirmation message. Returns the pendingId that
- * the bulk callback handler will receive on confirm/cancel, or null when the
- * list is left with fewer than two once the opinions to choose are out (each is then its own card).
+ * Shows several new items. Returns the pendingId that the list's buttons hand to handleBulkConfirmAll and
+ * handleBulkCancel, or null when the list is left with fewer than two once the opinions to choose are out (each is then
+ * its own card).
  *
  * A reminder by zman whose opinion is still to be chosen (zmanChoices) never goes in the list: "Confirm all" cannot
  * choose for the person. It is sent as its own card, with its opinion buttons, right after the list.
@@ -96,16 +108,12 @@ async function takePendingBatch(pendingId: string): Promise<BulkPendingPayload |
  * Throws only while nothing was shown: under a working list or card, "could not process" would make the person send it
  * all again. A later card that fails is named in one message at the end.
  */
-export async function showBulkConfirmation(
-  chatId: number,
+export async function showBatch(
   intents: VoiceIntentResult[],
   user: UserConfig,
-  transcription: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   t: any,
-  service: IMessagingService,
-  timezone: string,
-  inputModality: 'voice' | 'text' | 'image' = 'voice'
+  show: BatchCards
 ): Promise<string | null> {
   // Filter to CREATE intents with valid event payloads. Edit/Delete in batches
   // is far rarer and harder to render compactly; we drop those (the user can
@@ -119,7 +127,7 @@ export async function showBulkConfirmation(
   let pendingId: string | null = null;
   let cards = choosing;
   if (creates.length >= 2 || choosing.length === 0) {
-    pendingId = await showBulkList(chatId, creates, user, transcription, t, service, timezone, inputModality);
+    pendingId = await show.list(creates);
   } else {
     // What is left once the opinions to choose are out is one or none: not a batch any more, so a card of its own
     cards = [...creates, ...choosing];
@@ -132,18 +140,18 @@ export async function showBulkConfirmation(
       console.log(`[zman-voice] user ${user.id}: a reminder with ${it.event!.zmanChoices.length} opinions to choose from is sent as its own card, not in the bulk list`);
     }
     try {
-      await showEventConfirmation(chatId, undefined, it.event!, transcription, user, undefined, inputModality);
+      await show.card(it.event!);
       shown = true;
     } catch (error) {
       if (!shown) throw error;
       captureError(error, 'voice-bulk-card', { user_id: user.id }, 'warning');
       // With the answer lost the card may be on the screen, so it is not called missing
-      if (nothingArrived(error)) notShown.push(`${escapeHtml(it.event!.title)} — ${t.voice.unknownError}`);
+      if (show.nothingArrived(error)) notShown.push(`${escapeHtml(it.event!.title)} — ${t.voice.unknownError}`);
     }
   }
   if (notShown.length > 0) {
     try {
-      await service.sendMessage(chatId, notShown.join('\n'), { format: MessageFormat.HTML });
+      await show.note(notShown.join('\n'));
     } catch (error) {
       captureError(error, 'voice-bulk-card-note', { user_id: user.id }, 'warning');
     }
@@ -151,19 +159,34 @@ export async function showBulkConfirmation(
   return pendingId;
 }
 
-/** The numbered list with Confirm all / Cancel all, for two or more intents that can be created as they are. */
-async function showBulkList(
+/** Several new items on Telegram (showBatch): the list with Confirm all and Cancel all, and the cards beside it. */
+export async function showBulkConfirmation(
   chatId: number,
-  creates: VoiceIntentResult[],
+  intents: VoiceIntentResult[],
   user: UserConfig,
   transcription: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   t: any,
   service: IMessagingService,
   timezone: string,
+  inputModality: 'voice' | 'text' | 'image' = 'voice'
+): Promise<string | null> {
+  return showBatch(intents, user, t, {
+    list: (creates) => showBulkList(chatId, creates, user, transcription, t, service, timezone, inputModality),
+    card: (event) => showEventConfirmation(chatId, undefined, event, transcription, user, undefined, inputModality),
+    note: (html) => service.sendMessage(chatId, html, { format: MessageFormat.HTML }),
+    nothingArrived,
+  });
+}
+
+/** Keeps a list's items for the tap on it (10 minutes); returns the pendingId its buttons carry. */
+export async function keepBatch(
+  creates: VoiceIntentResult[],
+  user: UserConfig,
+  transcription: string,
   inputModality: 'voice' | 'text' | 'image'
 ): Promise<string> {
-  const pendingId = `bulk:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+  const pendingId = newPendingId('bulk');
 
   // Persist the *full* original intent shape so we can iterate uniformly on
   // confirm. Drop heavy fields by re-serializing through JSON.
@@ -180,7 +203,17 @@ async function showBulkList(
     transcription,
     inputModality,
   });
+  return pendingId;
+}
 
+/** What a list says, in Telegram's HTML: its heading, a numbered line per item, and the notes under them. */
+export async function batchListWords(
+  creates: VoiceIntentResult[],
+  user: UserConfig,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  t: any,
+  timezone: string
+): Promise<{ heading: string; lines: string[]; notices: string[] }> {
   const language = user.language || 'en';
   // A reminder by zman: its time at its recipient's place and its rule (null for the rest)
   const views = await Promise.all(creates.map((it) => (it.event?.kind === 'reminder' ? reminderZman(it.event, user, language, timezone) : null)));
@@ -233,6 +266,23 @@ async function showBulkList(
   const notices = [...new Set([...unreachable, ...hebrewNotice, ...zoneNotes.filter((n): n is string => n !== null)])].map((notice) => `<i>${notice}</i>`);
 
   const heading = (t.voice?.bulkFound || '📋 Found {count} events. Confirm all?').replace('{count}', String(creates.length));
+  return { heading, lines, notices };
+}
+
+/** The numbered list with Confirm all / Cancel all, for two or more intents that can be created as they are. */
+async function showBulkList(
+  chatId: number,
+  creates: VoiceIntentResult[],
+  user: UserConfig,
+  transcription: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  t: any,
+  service: IMessagingService,
+  timezone: string,
+  inputModality: 'voice' | 'text' | 'image'
+): Promise<string> {
+  const pendingId = await keepBatch(creates, user, transcription, inputModality);
+  const { heading, lines, notices } = await batchListWords(creates, user, t, timezone);
   const body = `${heading}\n\n${lines.join('\n')}${notices.length > 0 ? `\n\n${notices.join('\n')}` : ''}`;
 
   const confirmLabel = t.voice?.bulkConfirmAll || '✅ Confirm all';
@@ -368,6 +418,23 @@ export async function handleBulkConfirmAll(pendingId: string): Promise<{
   });
 
   return { user: pending.user, successCount: success, failureCount: failed, failureMessages: errors };
+}
+
+/** What a confirmed list says, in Telegram's HTML: how many were created, and each one that was not with its reason. */
+export function batchSummary(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  t: any,
+  result: { successCount: number; failureCount: number; failureMessages: string[] }
+): string {
+  if (result.failureCount === 0) {
+    return (t.voice?.bulkAllCreated || '✅ Created {count} events.').replace('{count}', String(result.successCount));
+  }
+  if (result.successCount === 0) return t.voice?.bulkAllFailed || '❌ Could not create the events. Please try again.';
+  const errors = result.failureMessages.map((e) => `• ${e}`).join('\n');
+  return (t.voice?.bulkPartial || '⚠️ Created {ok} of {total}. Failures:\n{errors}')
+    .replace('{ok}', String(result.successCount))
+    .replace('{total}', String(result.successCount + result.failureCount))
+    .replace('{errors}', () => errors);
 }
 
 export async function handleBulkCancel(pendingId: string): Promise<UserConfig | null> {

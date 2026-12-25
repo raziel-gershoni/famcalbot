@@ -14,8 +14,9 @@
  * a reminder that can't be placed, one line for a zman the parser refused, then the first edit or delete, with the
  * calendar list. Something new whose time couldn't be read gets one line, when nothing else was answered. Most such text
  * is ordinary chat, so there is no "On it…" note and nothing found gets no reply; a failure with nothing sent gets the
- * short try-again line (owner 2026-12-20). Both modes give the reader the person's next days (calendar-list.ts), and
- * share the cards (showNew) and the change (routeChange).
+ * short try-again line (owner 2026-12-20). What to do with what was found is decided in typed-answer.ts, which WhatsApp's
+ * typed text shares. Both modes give the reader the person's next days (calendar-list.ts), and share the cards (showNew)
+ * and the change (routeChange).
  */
 
 import { getMessagingService } from '../telegram';
@@ -32,9 +33,10 @@ import { processTextWithGemini } from '../forward-event/gemini-text';
 import { handleEditIntent, handleDeleteIntent } from '../voice';
 import { sendAnchorQuestions, showEventConfirmation, zmanParseQuestion } from '../voice/confirmations';
 import { showBulkConfirmation } from '../voice/bulk-confirmations';
-import type { ParsedEvent, VoiceIntentResult } from '../event-parser';
+import type { VoiceIntentResult } from '../event-parser';
 import type { UserConfig } from '../../types';
-import { reminderPromptContext, resolveReminderIntents, type ReminderFailure } from './resolve';
+import { reminderPromptContext, resolveReminderIntents } from './resolve';
+import { answerTyped, readForLog, settleTyped, type CreateResult } from './typed-answer';
 import { getReminderSupport } from './support';
 import { readCalendarList, type CalendarList } from '../voice/calendar-list';
 
@@ -65,8 +67,6 @@ export function asTypedReminder(result: VoiceIntentResult): VoiceIntentResult {
   const event = result.event;
   return { ...result, event: { ...event, kind: 'reminder', endTime: new Date(event.startTime.getTime()) } };
 }
-
-type CreateResult = VoiceIntentResult & { event: ParsedEvent };
 
 /** What every reply to one typed message needs. */
 interface TypedContext {
@@ -144,79 +144,13 @@ async function voiceEventsAllowed(user: UserConfig): Promise<boolean> {
   return (await checkFeatureAccess(user.id, 'voice_events')).allowed;
 }
 
-/** What the reader found, by kind, for the log: counts only. A zman the parser refused is one of the unreadable. */
-function countRead(results: VoiceIntentResult[]) {
-  const is = (test: (r: VoiceIntentResult) => boolean) => results.filter(test).length;
-  return {
-    event: is(r => r.intent === 'create' && !!r.event && r.event.kind !== 'reminder'),
-    reminder: is(r => r.intent === 'create' && r.event?.kind === 'reminder'),
-    edit: is(r => r.intent === 'edit'),
-    delete: is(r => r.intent === 'delete'),
-    unreadable: is(r => r.intent === 'create' && !r.event && !r.nothingFound),
-  };
-}
-
-interface TypedAnswer {
-  /** The parts that reached the person, in order: card, bulk, question, zman, edit, delete, unclear. */
-  sent: string[];
-  failed: Array<{ part: string; error: unknown }>;
-}
-
-/**
- * The 'change' mode's answer to what the reader found: the cards for what is new, a question for each reminder that
- * couldn't be placed, the line for a refused zman, then the first edit or delete. Each part is on its own, so one that
- * fails leaves the others. `results` are as read: an event stays an event. Never throws; the caller reports the failures.
- */
-async function answerTyped(ctx: TypedContext, results: VoiceIntentResult[]): Promise<TypedAnswer> {
-  const answer: TypedAnswer = { sent: [], failed: [] };
-  /** Runs one part, which says whether it sent anything. */
-  const part = async (name: string, run: () => Promise<boolean>) => {
-    try {
-      if (await run()) answer.sent.push(name);
-    } catch (error) {
-      answer.failed.push({ part: name, error });
-    }
-  };
-  const language = ctx.user.language || 'en';
-
-  // Reminders that can't be resolved are left out, so the events beside them still get their card
-  let intents = results.filter(r => r.event?.kind !== 'reminder');
-  let failures: ReminderFailure[] = [];
-  if (intents.length < results.length) {
-    await part('resolve', async () => {
-      // No selfOnly, as in the reminder mode: these are the person's own words
-      ({ intents, failures } = await resolveReminderIntents(ctx.user, results, ctx.timezone));
-      return false;
-    });
-  }
-
-  // An event with a remark in `error` still gets its card, as a single one does in voice: nothing is saved before a tap
-  const creates = intents.filter((r): r is CreateResult => r.intent === 'create' && !!r.event);
-  if (creates.length > 0) await part(creates.length > 1 ? 'bulk' : 'card', async () => (await showNew(ctx, creates), true));
-  if (failures.length > 0) {
-    await part('question', async () => (await sendAnchorQuestions(ctx.chatId, failures, language, ctx.service, ctx.user.id, answer.sent.length > 0), true));
-  }
-  await part('zman', async () => {
-    const line = await zmanParseQuestion(results, language);
-    if (line) await ctx.service.sendMessage(ctx.chatId, line, { format: MessageFormat.PLAIN });
-    return !!line;
-  });
-  const change = results.find(isChange);
-  if (change) await part(change.intent, async () => (await routeChange(ctx, change), true));
-
-  // Something new with no day or time that could be read: said only when the message got no other answer
-  if (answer.sent.length === 0 && answer.failed.length === 0 && countRead(results).unreadable > 0) {
-    await part('unclear', async () => (await ctx.service.sendMessage(ctx.chatId, ctx.t.nativeReminders.typed.eventUnclear, { format: MessageFormat.PLAIN }), true));
-  }
-  return answer;
-}
-
 /**
  * Typed text that is no question and names no reminder: everything the reader finds is answered (answerTyped), and
  * ordinary chat is left alone. A failure after the plan check, with nothing sent, is answered with the try-again line;
  * one in the plan check is not (whether the step runs for this person is not known, as the question step's own plan
  * check falls back to the reminder route). Once a part reached the person, another part's failure is a warning only,
- * and they are not told anything failed. The lines say counts, parts and the failure's kind, never the text. Never throws.
+ * and they are not told anything failed (settleTyped). The lines say counts, parts and the failure's kind, never the text.
+ * Never throws.
  */
 async function handleTypedChange(user: UserConfig, chatId: number, text: string, deps: TypedDeps): Promise<void> {
   const tag = `[typed-change] user ${user.id}:`;
@@ -247,26 +181,29 @@ async function handleTypedChange(user: UserConfig, chatId: number, text: string,
     const { intentResults, metrics } = await processTextWithGemini(text, user.language || 'en', calendars, timezone, reminders, 'typed', list);
     stopTyping();
     stopTyping = null;
-    const counts = Object.entries(countRead(intentResults));
-    if (counts.every(([, n]) => n === 0)) {
+    const found = readForLog({ results: intentResults });
+    if (!found) {
       console.log(`${tag} read nothing; no reply`);
       return;
     }
-    console.log(`${tag} read ${counts.map(([kind, n]) => `${kind}=${n}`).join(' ')}`);
+    console.log(`${tag} read ${found}`);
     stage = 'words';
     const t = await getBotMessages(user.language || 'en');
     const adminFooter = user.isAdmin
       ? `\n\n<i>📊 ${metrics.model} | ${metrics.inputTokens}→${metrics.outputTokens} tok | ${(metrics.durationMs / 1000).toFixed(1)}s</i>`
       : undefined;
-    const { sent, failed } = await answerTyped({ chatId, user, text, timezone, service, t, adminFooter, list }, intentResults);
-    const nothingSent = sent.length === 0 && failed.length > 0;
-    for (const { part, error } of nothingSent ? failed.slice(1) : failed) captureError(error, 'typed-change-part', { user_id: user.id, part }, 'warning');
-    if (nothingSent) {
-      stage = failed[0].part;
-      throw failed[0].error;
+    const ctx: TypedContext = { chatId, user, text, timezone, service, t, adminFooter, list };
+    const answer = await answerTyped(user, timezone, { results: intentResults }, {
+      showNew: creates => showNew(ctx, creates),
+      ask: (failures, answered) => sendAnchorQuestions(chatId, failures, user.language || 'en', service, user.id, answered),
+      say: async line => void (await service.sendMessage(chatId, line, { format: MessageFormat.PLAIN })),
+      change: change => routeChange(ctx, change),
+    });
+    const lost = settleTyped(answer, tag, 'typed-change-part', user.id);
+    if (lost) {
+      stage = lost.part;
+      throw lost.error;
     }
-    const lost = failed.map(({ part, error }) => `${part} (${errorKindForLog(error)})`).join(', ');
-    console.log(`${tag} sent ${sent.join(',')}${lost ? `; failed ${lost}` : ''}`);
   } catch (error) {
     stopTyping?.();
     stopTyping = null;

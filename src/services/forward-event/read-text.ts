@@ -1,6 +1,6 @@
 /**
- * A forwarded message read for items: the one sequence the bot's forwarded-text handler and the calendar home's Fill
- * from text share (docs/superpowers/specs/2026-12-09-fill-from-text-design.md). In forwarded text "me" is whoever wrote
+ * A forwarded message read for items: the one sequence the bot's forwarded-text handlers (Telegram's, and WhatsApp's
+ * whatsapp-typed.ts) and the calendar home's Fill from text share (docs/superpowers/specs/2026-12-09-fill-from-text-design.md). In forwarded text "me" is whoever wrote
  * it, so the prompt names no partner and every reminder is the reader's own (spec §3.1 of native reminders); reminders
  * are resolved only for a plan that has them. The caller decides what to show.
  */
@@ -21,14 +21,18 @@ export interface ForwardedRead {
   metrics: TextProcessingMetrics;
 }
 
-export async function readForwardedText(user: UserConfig, text: string, calendars: CalendarAssignment[], timezone: string): Promise<ForwardedRead> {
+/** `now` is when the message was sent, for one that can be read hours later (WhatsApp's). */
+export async function readForwardedText(user: UserConfig, text: string, calendars: CalendarAssignment[], timezone: string, now: Date = new Date()): Promise<ForwardedRead> {
   const support = await getReminderSupport(user);
   const extraction = await processTextWithGemini(
     text,
     user.language || 'en',
     calendars,
     timezone,
-    support.supported ? await reminderPromptContext(user, { withPartner: false }) : undefined
+    support.supported ? await reminderPromptContext(user, { withPartner: false }) : undefined,
+    'forwarded',
+    null,
+    now
   );
   const read: ForwardedRead = {
     intentResult: extraction.intentResult,

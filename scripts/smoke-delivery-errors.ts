@@ -130,7 +130,7 @@ async function main() {
     // path, and a photo's
     const heard = wa.indexOf('await heardOnWhatsApp(user, message.timestamp)');
     const voice = wa.indexOf('await handleWhatsAppVoiceNote(from, user, message)');
-    const words = wa.indexOf("lowerText.startsWith('summary')");
+    const words = wa.indexOf("commandText.startsWith('summary')");
     assert(heard > 0 && voice > heard && words > heard, 'handleWhatsAppWebhook does not clear on both the text and the voice path');
     assert(wa.includes('markUnreachableAfterWhatsAppFailure'), 'the failed-status callback does not flag');
     const summary = fs.readFileSync(path.join(SRC, 'services/telegram/summary.ts'), 'utf8');

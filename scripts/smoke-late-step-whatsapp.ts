@@ -369,7 +369,7 @@ async function main() {
     placeFails = () => true;
     for (const [id, words] of [
       ['event_create:wa:smoke:gone', he.whatsapp.eventExpired],
-      ['event_cancel:wa:smoke:gone', `❌ ${he.whatsapp.eventCancelled}`],
+      ['event_cancel:wa:smoke:gone', he.whatsapp.eventExpired],
       ['event_pick:0:wa:smoke:pick', he.whatsapp.genericError],
     ]) {
       sent = [];

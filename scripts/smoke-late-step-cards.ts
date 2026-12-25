@@ -512,6 +512,29 @@ async function main() {
     }
   });
 
+  // ---- Two cards at once ----
+
+  await check('cards made in the same millisecond have their own ids (new, edit and delete), so a tap acts on the card it is on', async () => {
+    const { showEventConfirmation, showEditConfirmation, showDeleteConfirmation } = await import('../src/services/voice/confirmations');
+    const realDateNow = Date.now;
+    const stopped = Date.now();
+    Date.now = () => stopped;
+    try {
+      for (const showCard of [
+        () => showEventConfirmation(555, undefined, event(), 'x', NOA, undefined, 'text'),
+        () => showEditConfirmation(555, undefined, calendarEvent as never, 'native:home1', { title: 'Dentist 2' }, 'x', NOA),
+        () => showDeleteConfirmation(555, undefined, calendarEvent as never, 'native:home1', 'x', NOA),
+      ]) {
+        reset();
+        await Promise.all([showCard(), showCard(), showCard()]);
+        const taps = calls.filter(c => c.method === 'sendMessage').map(c => show(c.params.reply_markup).match(/(?:event_create|edit_confirm|delete_confirm):[^"]+/)?.[0]);
+        assert(taps.length === 3 && taps.every(Boolean) && new Set(taps).size === 3, `the cards' buttons: ${show(taps)}`);
+      }
+    } finally {
+      Date.now = realDateNow;
+    }
+  });
+
   // ---- A spinner that can't be answered ----
 
   await check('a late tap on "Confirm all": the events are created and counted', async () => {

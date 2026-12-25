@@ -761,14 +761,14 @@ export async function handleBulkCallback(
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
-      text: t.voice?.bulkCancelled || '❌ Batch cancelled.',
+      text: t.voice?.bulkCancelled || '❌ List cancelled.',
       parse_mode: 'HTML',
     });
     return;
   }
 
   // confirm
-  const { handleBulkConfirmAll } = await import('./bulk-confirmations');
+  const { handleBulkConfirmAll, batchSummary } = await import('./bulk-confirmations');
   let result: Awaited<ReturnType<typeof handleBulkConfirmAll>>;
   try {
     result = await handleBulkConfirmAll(pendingId);
@@ -795,18 +795,7 @@ export async function handleBulkCallback(
 
   // The batch is done: its summary failing is not the batch failing
   const t = await getBotMessages(result.user.language || 'en');
-  let summary: string;
-  if (result.failureCount === 0) {
-    summary = (t.voice?.bulkAllCreated || '✅ Created {count} events.').replace('{count}', String(result.successCount));
-  } else if (result.successCount === 0) {
-    summary = (t.voice?.bulkAllFailed || '❌ Could not create the events. Please try again.');
-  } else {
-    const partialMsg = t.voice?.bulkPartial || '⚠️ Created {ok} of {total}. Failures:\n{errors}';
-    summary = partialMsg
-      .replace('{ok}', String(result.successCount))
-      .replace('{total}', String(result.successCount + result.failureCount))
-      .replace('{errors}', result.failureMessages.map((e) => `• ${e}`).join('\n'));
-  }
+  const summary = batchSummary(t, result);
   try {
     await bot.editMessageText({
       chat_id: chatId,

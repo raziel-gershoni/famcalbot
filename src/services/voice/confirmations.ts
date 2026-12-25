@@ -61,6 +61,15 @@ export interface PendingEventData {
 }
 
 /**
+ * A new id for a card waiting for a tap, which its buttons carry. `owner` is the chat, or the list's 'bulk'. The random part
+ * keeps two cards made in the same millisecond apart (several messages forwarded at once are read side by side): with one
+ * id, a tap on one card would save what the other shows.
+ */
+export function newPendingId(owner: string | number): string {
+  return `${owner}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
  * Store a pending event for its card's Create tap (10 minutes). The one writer of
  * voice:pending:event:*, for the Telegram card and the WhatsApp one: the user's Google
  * token is stored sealed (pending-seal.ts).
@@ -717,7 +726,7 @@ export async function showEventConfirmation(
   const t = await getBotMessages(user.language || 'en');
   const timezone = await resolveUserTimezone(user);
 
-  const pendingId = `${chatId}:${Date.now()}`;
+  const pendingId = newPendingId(chatId);
 
   // A reminder's notice is worked out again on every showing: a quick fix or a reply may
   // have given it a time since it was resolved.
@@ -831,7 +840,7 @@ export async function showEditConfirmation(
   const t = await getBotMessages(user.language || 'en');
   const timezone = await resolveUserTimezone(user);
 
-  const pendingId = `${chatId}:${Date.now()}`;
+  const pendingId = newPendingId(chatId);
 
   // The user's Google token is stored sealed (pending-seal.ts); getPendingEdit opens it
   await redis.set(REDIS_KEYS.pendingEdit(pendingId), { originalEvent, calendarId, updates, user: sealUser(user), transcription, scope }, { ex: PENDING_TTL_SECONDS });
@@ -916,7 +925,7 @@ export async function showDeleteConfirmation(
   const t = await getBotMessages(user.language || 'en');
   const timezone = await resolveUserTimezone(user);
 
-  const pendingId = `${chatId}:${Date.now()}`;
+  const pendingId = newPendingId(chatId);
 
   // The user's Google token is stored sealed (pending-seal.ts); getPendingDelete opens it
   await redis.set(REDIS_KEYS.pendingDelete(pendingId), { event, calendarId, user: sealUser(user), transcription, scope }, { ex: PENDING_TTL_SECONDS });

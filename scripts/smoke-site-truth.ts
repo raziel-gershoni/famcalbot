@@ -2,7 +2,7 @@
 // (plan docs/superpowers/plans/2026-10-29-public-website.md, Task 7; spec 2026-10-28-public-website §4).
 //
 //  - T1 the truth list (UNTRUE in scripts/lib/site-harness.ts: "never stored", feature parity, early access, OpenAI,
-//    OpenWeatherMap, Google as a step, two-way sync, events by zman, typed events on WhatsApp, WhatsApp photo capture, WhatsApp
+//    OpenWeatherMap, Google as a step, two-way sync, events by zman, typed or forwarded events on Telegram only, WhatsApp photo capture, WhatsApp
 //    reminders, auto-renewal, a scheduled weekly summary, the Hebrew date in letters outside Hebrew, the browser doing
 //    what the bots do; and OFF_SITE, event
 //    alerts, which only the legal texts may name) over every public
@@ -70,7 +70,7 @@ async function main() {
       'Weather from OpenWeatherMap',
       'Connect your Google Calendars, pick which ones to track',
       'two-way sync with Google',
-      'Type an event to the bot on Telegram or WhatsApp',
+      'Typing an event to the bot works only on Telegram',
       'Send photos on WhatsApp too',
       'Add events by zman',
       'Get reminders on WhatsApp',

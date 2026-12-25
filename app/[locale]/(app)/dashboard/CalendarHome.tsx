@@ -1671,9 +1671,12 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   }
 
   const zone = facts && zoneDiffers(deviceZone, facts.tz) ? facts.tz : null;
-  // No Telegram (no chat at all, 6c-1, or WhatsApp only, where a typed, forwarded or photographed event does not work):
-  // the bot's ways of adding are not this account's; it adds with "+", and the empty state says so.
-  const shownHints: HomeHints = hasChat === false || hasTelegram === false ? { ...hints, voiceEvents: false, addByTap: true } : hints;
+  // No Telegram: the bot's hint, which names photos, is not this account's. WhatsApp only (hasChat is not false): typing an
+  // event and saying it work there, and the hint names them with the "+". No chat at all (6c-1): the "+" alone.
+  const onWhatsApp = hasTelegram === false && hasChat !== false && hints.voiceEvents;
+  const shownHints: HomeHints = hasChat === false || hasTelegram === false
+    ? { ...hints, voiceEvents: false, whatsAppEvents: onWhatsApp, addByTap: !onWhatsApp }
+    : hints;
   const agendaView = (
     <AgendaView
       agenda={agenda}

@@ -65,8 +65,9 @@ export const UNTRUE: [string, RegExp][] = [
   ['Google as a step', /connect your google calendars?|מחברים את יומני Google|חברו את Google Calendar|подключаете google календари|подключите google calendar/i],
   ['two-way Google sync', /two-way|דו[- ]כיווני|двусторонн/i],
   ['events by zman', /events? by zman|אירועים לפי זמני היום|событи\S* по зманим/i],
-  // Typed events work in the Telegram chat since 2026-12-25, not on WhatsApp
-  ['typed events on WhatsApp', /\btyped? [^.]*\bevents?\b[^.]*whatsapp|(?:מקלידים|כותבים) [^.]*אירוע[^.]*וואטסאפ|(?:набира|пиш)\S* [^.]*событи[^.]*whatsapp/i],
+  // Typed and forwarded events work on WhatsApp too (spec 2026-12-25-whatsapp-typed-events-design.md); a photo or a PDF does
+  // not (the next one). What the Terms and the Privacy Policy say of it changes on the owner's word only (its §4)
+  ['typed or forwarded events on Telegram only', /\b(?:type|typed|typing|forward|forwarded|forwarding) [^.]*\bevents?\b[^.]*\bonly (?:on|in) telegram|(?:מקלידים|כותבים|מעבירים|מוקלד\S*|מועבר\S*) [^.]*אירוע[^.]*(?:רק בטלגרם|בטלגרם בלבד)|(?:набира|пиш|пересыла|пересланн)\S* [^.]*событи[^.]*только в telegram/i],
   ['WhatsApp photo capture', /(?:photos?|pdfs?) (?:on|in|via|through) whatsapp|whatsapp (?:photos?|pdfs?)\b|תמונ\S* בוואטסאפ|фото в whatsapp/i],
   ['WhatsApp reminders', /reminders? (?:on|in|via) whatsapp|תזכורות בוואטסאפ|напоминания в whatsapp/i],
   ['auto-renewal', /auto-?renew|renews? automatically|מתחדש(?:ים)? אוטומטית|автоматически продлева|автопродлен/i],

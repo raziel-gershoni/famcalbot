@@ -314,7 +314,7 @@ async function main() {
     reminderFailures = [];
     assertSame([answer.kind, answer.items.map((i: Row) => i.title), answer.unplaced], ['create', ['A', 'B'], 1], 'several');
     const call = textCalls[textCalls.length - 1];
-    assertSame([call.text, call.timezone, call.reminders, call.source], ['Two things this week', TZ, true, undefined], 'the forwarded reading');
+    assertSame([call.text, call.timezone, call.reminders, call.source], ['Two things this week', TZ, true, 'forwarded'], 'the forwarded reading');
   });
 
   await check('#9 text: one item, nothing found, and only an unplaced reminder', async () => {

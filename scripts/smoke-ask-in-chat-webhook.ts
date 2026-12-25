@@ -818,8 +818,12 @@ async function main() {
     for (const [kind, content] of [...WA_KINDS, ['photo', { type: 'image', image: {} }]] as Array<[string, Row]>) {
       reset();
       assert(await waPost({ ...waMessage('by-phone', content), from: 'XX.fresh' }, { contacts }) === 200, `${kind}: not 200`);
-      assert(!handlerCalls.includes('getOrCreateUserByWhatsApp') && show(windows()) === show(['wa:window:25']) && handled() === (kind === 'photo' ? 0 : 1), `${kind}: ${show([handlerCalls, windows()])}`);
-      if (kind === 'photo') continue; // nothing to answer, and nothing is saved for it
+      assert(!handlerCalls.includes('getOrCreateUserByWhatsApp') && show(windows()) === show(['wa:window:25']) && handled() === 1, `${kind}: ${show([handlerCalls, windows()])}`);
+      if (kind === 'photo') {
+        // One line, that photos work on Telegram; its sender's id is not saved for it
+        assert(waTexts.length === 1 && /Telegram/.test(waTexts[0]) && savedIds.length === 0, `${kind}: ${show([waTexts, savedIds])}`);
+        continue;
+      }
       assert(show(savedIds) === show([[25, 'XX.fresh']]), `${kind}: saved ${show(savedIds)}`);
       assert(await waPost({ ...waMessage('by-bsuid', content), from: 'XX.fresh' }) === 200 && handled() === 2 && savedIds.length === 1, `${kind}, the next: ${show([handlerCalls, savedIds])}`);
     }

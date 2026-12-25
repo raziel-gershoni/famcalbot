@@ -112,6 +112,9 @@ export const REDIS_KEYS = {
   waUndelivered: (userId: number) => `wa:undelivered:${userId}`,
   waUndeliveredRetry: (userId: number) => `wa:undelivered-retry:${userId}`,
 
+  // The line a photo or a PDF gets on WhatsApp (src/services/whatsapp-photo-line.ts), once in 10 minutes an account
+  waPhotoLine: (userId: number) => `wa:photo-line:${userId}`,
+
   // Setup reminder tracking (multi-attempt, prevents duplicate sends)
   setupReminder: (userId: number, type: string, attempt: number) =>
     `setup:reminder:${userId}:${type}:${attempt}`,

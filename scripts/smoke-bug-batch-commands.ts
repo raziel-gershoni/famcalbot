@@ -1119,13 +1119,15 @@ async function windowRecording() {
     assertSame(redisStore.get('wa:window:6'), String(ts * 1000 + DAY_MS), 'the window');
   });
 
-  await check('window: a photo, sticker, video, document, location or contact stores it too, for a person known by their number or by their WhatsApp user id only; nobody is answered', async () => {
+  await check('window: a photo, sticker, video, document, location or contact stores it too, for a person known by their number or by their WhatsApp user id only; only a photo and a document are answered, with the line that they work on Telegram', async () => {
     DB.user.find(u => u.id === 4)!.whatsappBsuid = 'IL.44';
     for (const type of ['image', 'sticker', 'video', 'document', 'location', 'contacts']) for (const [from, id, contact] of [[WA_HE, 5, {}], ['+972500000098', 4, { user_id: 'IL.44' }]] as const) {
       redisStore.clear();
+      sent.length = 0;
       const ts = sentSeconds();
       const out = await whatsappMessage(from, { type, [type]: { id: 'x' }, timestamp: String(ts) }, undefined, contact);
-      assertSame([redisStore.get(`wa:window:${id}`), out, sent.length], [String(ts * 1000 + DAY_MS), [{ status: 200, body: { ok: true } }], 0], `${type}: the window, the answer, sends`);
+      const answered = type === 'image' || type === 'document' ? 1 : 0;
+      assertSame([redisStore.get(`wa:window:${id}`), out, sent.length], [String(ts * 1000 + DAY_MS), [{ status: 200, body: { ok: true } }], answered], `${type}: the window, the answer, sends`);
     }
   });
 

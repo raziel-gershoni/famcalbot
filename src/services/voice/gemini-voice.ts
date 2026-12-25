@@ -768,7 +768,7 @@ function parseReminderCreate(
   }
   // A zman is the reminder's time, so it takes no other: not an anchor, and not a clock time
   if (zman && anchor) {
-    console.warn(`[zman-voice] reminder has both a zman and an anchor; refused: ${JSON.stringify({ zman: eventData.zman, anchor: eventData.anchor })}`);
+    console.warn(`[zman-voice] reminder has both a zman and an anchor; refused: ${JSON.stringify({ zman: eventData.zman })}`);
     return { intent: 'create', confidence: 'low', error: 'A zman cannot go with an anchor', zmanParseError: 'with_anchor' };
   }
   if (zman && typeof eventData.startTime === 'string' && eventData.startTime.trim()) {

@@ -468,7 +468,7 @@ async function main() {
     // One words path in the services: only the view helper builds a rule's words
     const view = readFileSync(path.join(ROOT, 'src/services/native-reminders/zman-view.ts'), 'utf8');
     assert(view.includes('zmanRuleWords('), 'zman-view.ts does not word the rule');
-    for (const file of ['src/services/voice/confirmations.ts', 'src/services/voice/bulk-confirmations.ts', 'src/services/voice/tts-outcome.ts', 'src/services/webhook-handlers.ts']) {
+    for (const file of ['src/services/voice/confirmations.ts', 'src/services/voice/bulk-confirmations.ts', 'src/services/voice/tts-outcome.ts', 'src/services/webhook-handlers.ts', 'src/services/whatsapp-cards.ts']) {
       assert(!readFileSync(path.join(ROOT, file), 'utf8').includes('zmanRuleWords('), `${file} words a rule on its own`);
     }
   });

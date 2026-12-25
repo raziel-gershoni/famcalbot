@@ -12,10 +12,10 @@ import type { PushProps } from '../web-push-client';
  * Which ways of adding things this user can use, for the empty Agenda's hint (Ruling
  * R10). page-data computes them: `reminders` from getReminderSupport (a FamCal calendar,
  * Telegram and the native-reminders switch), `voiceEvents` from the voice_events feature.
- * `addByTap` is the home's own (never on the wire): an account with no chat adds in the app
- * only, so the hint says to tap "+" and names no bot (6c-1).
+ * `addByTap` and `whatsAppEvents` are the home's own (never on the wire): an account with no chat adds in the app only,
+ * so the hint says to tap "+" and names no bot (6c-1), and one with WhatsApp and no Telegram is told what works there.
  */
-export type HomeHints = { reminders: boolean; voiceEvents: boolean; addByTap?: boolean };
+export type HomeHints = { reminders: boolean; voiceEvents: boolean; addByTap?: boolean; whatsAppEvents?: boolean };
 
 export type CalendarHomeProps = {
   user: { id: number; name: string; isAdmin: boolean };

@@ -12446,7 +12446,7 @@ async function main() {
     }
   });
 
-  await check('#139 the empty home with no chat says "To add an event, tap +" and names no bot (en, he, ru), in the Agenda and in the mounted home; with a chat (or not told) the home is as before: Send to chat, no Connect banner, Open FamCal in Telegram for WhatsApp-only; the bot\'s hint, which starts with typing an event, needs Telegram, so a WhatsApp-only account gets the "+" one', async () => {
+  await check('#139 the empty home with no chat says "To add an event, tap +" and names no bot (en, he, ru), in the Agenda and in the mounted home; with a chat (or not told) the home is as before: Send to chat, no Connect banner, Open FamCal in Telegram for WhatsApp-only; the bot\'s hint, which names photos, needs Telegram, so a WhatsApp-only account gets its own: type it, send a voice message, or tap + (en, he, ru), and the "+" one alone on a plan with no voice events', async () => {
     const empty = model([ok(answer())]);
     for (const locale of LOCALES) {
       const t = messages[locale].calendarHome;
@@ -12464,16 +12464,19 @@ async function main() {
     } finally {
       m.unmount();
     }
-    for (const hasChat of [true, undefined]) {
+    for (const [locale, hasChat, voiceEvents] of [['en', true, true], ['he', true, true], ['ru', true, true], ['en', undefined, true], ['en', true, false]] as const) {
       resetHome();
       answerFetch = (call) => answerFor(call);
-      const w = await mountHome('en', { hasTelegram: false, hasChat });
+      const what = `${locale}, hasChat ${hasChat}, voice events ${voiceEvents}`;
+      const { header, empty: words } = messages[locale].calendarHome;
+      const w = await mountHome(locale, { hasTelegram: false, hasChat, hints: { reminders: false, voiceEvents } });
       try {
-        assert(byLabel(w.container, messages.en.calendarHome.header.send).localName === 'button', `hasChat ${hasChat}: Send to chat`);
-        assertLacks(w.html(), ['data-banner="connectTelegram"'], `hasChat ${hasChat}: no Connect banner`);
-        assert(w.html().includes('data-banner="openInTelegram"'), `hasChat ${hasChat}: a WhatsApp-only account keeps Open FamCal in Telegram`);
-        assertHas(w.text(), [messages.en.calendarHome.empty.hintBrowser], `hasChat ${hasChat}: the browser hint`);
-        assertLacks(w.text(), [messages.en.calendarHome.empty.hintEvents], `hasChat ${hasChat}: a typed event does not work on WhatsApp`);
+        assert(byLabel(w.container, header.send).localName === 'button', `${what}: Send to chat`);
+        assertLacks(w.html(), ['data-banner="connectTelegram"'], `${what}: no Connect banner`);
+        assert(w.html().includes('data-banner="openInTelegram"'), `${what}: a WhatsApp-only account keeps Open FamCal in Telegram`);
+        assertHas(w.text(), [voiceEvents ? words.hintWhatsApp : words.hintBrowser], `${what}: what works on WhatsApp`);
+        // A photo does not work on WhatsApp, and the "+" hint is not said beside the one that names it
+        assertLacks(w.text(), [words.hintEvents, voiceEvents ? words.hintBrowser : words.hintWhatsApp], `${what}: only its own hint`);
       } finally {
         w.unmount();
       }

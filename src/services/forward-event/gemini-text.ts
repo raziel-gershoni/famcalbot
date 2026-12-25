@@ -44,7 +44,9 @@ export async function processTextWithGemini(
   reminders?: ReminderPromptContext,
   source: TextSource = 'forwarded',
   /** The person's next days (calendar-list.ts): the typed route only. */
-  itemList?: CalendarList | null
+  itemList?: CalendarList | null,
+  /** When the text was sent, for one that can be read hours later (WhatsApp's): "tomorrow" is counted from it. */
+  now: Date = new Date()
 ): Promise<{ intentResult: VoiceIntentResult; intentResults: VoiceIntentResult[]; metrics: TextProcessingMetrics }> {
   const startTime = Date.now();
   let attempt = 0;
@@ -53,7 +55,7 @@ export async function processTextWithGemini(
   try {
     return await withGeminiRetry('[Forward Gemini]', async () => {
       attempt++;
-      const promptText = buildEventExtractionPrompt(language, calendars, timezone, 'text', undefined, reminders, itemList);
+      const promptText = buildEventExtractionPrompt(language, calendars, timezone, 'text', undefined, reminders, itemList, now);
 
       const response = await getGemini().models.generateContent({
         model: AI_MODEL_ID,
@@ -98,7 +100,7 @@ export async function processTextWithGemini(
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const parsed: any = JSON.parse(jsonMatch[0]);
-      const intentResults = extractIntents(parsed, calendars, timezone, !!reminders);
+      const intentResults = extractIntents(parsed, calendars, timezone, !!reminders, now);
       const intentResult = intentResults[0];
 
       return {
