@@ -1,33 +1,39 @@
-// Smoke test for the home's sun sheet (the zmanim list): the header's zmanim button (HomeHeader, a clock), the sheet
-// (app/[locale]/(app)/dashboard/ZmanimSheet.tsx, its rows drawn by components/app-ui/ZmanimRows.tsx and its CSS in
-// src/lib/calendar-view/zmanim-sheet-css.ts) and its request (src/lib/calendar-view/zmanim-list.ts), with the real
-// messages in en, he (RTL) and ru, in real React (react-dom/client with act on scripts/lib/fake-dom.ts). The route behind
-// it is smoke-zmanim-api.ts's; the container's gate (the button only for the Jewish calendar, the sheet opened from it) is
-// smoke-calendar-home-render.ts's #126-#128.
+// Smoke test for the home's zmanim: the header's zmanim button (HomeHeader, a clock) and its two lines, the screen the
+// button opens (app/[locale]/(app)/dashboard/ZmanimSheet.tsx, with the real drawing, src/lib/zman-levels), the single day's
+// request (src/lib/calendar-view/zmanim-list.ts) and the rows of the public city pages (components/app-ui/ZmanimRows.tsx, their CSS
+// src/lib/calendar-view/zmanim-sheet-css.ts), with the real messages in en, he (RTL) and ru, in real React (react-dom/client with
+// act on scripts/lib/fake-dom.ts; scripts/lib/zman-stage.ts lets the drawing run there). The route behind them is
+// smoke-zmanim-api.ts's, the range's request smoke-zmanim-range.ts's; how the drawing stands is smoke-zman-levels-*.ts's; the
+// container (the button only for the Jewish calendar, the link, Telegram's Back, midnight) is smoke-calendar-home-render.ts's
+// #126-#128.
 //
 // What it pins:
 //   - the button: only when the home gives it a handler, beside Send and before the menu, with the dialog's aria
 //     attributes, the clock icon hidden from readers, and its label in each language;
-//   - the sheet in each language: the title (today's, else the plain one), the place and the set ("חריש · ספרדי"), the
-//     Gregorian and the Hebrew date (gematriya in Hebrew), every row named with its opinion, its time in 24 hours in the
-//     person's zone (not the device's) and left to right inside Hebrew, the candle lighting, the candle lighting "not
-//     before" and the three ends (of Shabbat, of Yom Tov, of both) in the accent, a dash and a reader's text where the
-//     sun makes no such zman, and the halachic hour line (worded by the editor's own "name (opinion)" message);
-//   - the arrows: the sheet opens on the home's today, each tap asks the server for that day (previous and next, the
-//     title following), the date follows at once, the list shows a loading state meanwhile, an older answer that lands
-//     after a newer tap is dropped, and the arrows flip in RTL; the arrows and the spinner are the kit's icon library's
-//     (lucide), not copies of an inline drawing;
-//   - the states: a request that fails (an answer, a network error, a thrown error) says so with Retry, which asks again;
-//     no saved place shows the editor's note with its way to Settings; no place at all shows the other note and no rows;
+//   - the rows in each language, of the public pages and of the screen: every row named with its opinion, its time in 24 hours in
+//     the person's zone (not the device's), the candle lighting, the candle lighting "not before" and the three ends (of Shabbat, of
+//     Yom Tov, of both) in the accent, a dash and a reader's text where the sun makes no such zman, a fast on its row; the public
+//     pages' times left to right inside Hebrew and their halachic hour line (the editor's own "name (opinion)" message);
+//   - the screen: the dialog's name, the title (today's, else the plain one), the place and the set ("חריש · ספרדי"), the Gregorian
+//     and the Hebrew date (gematriya in Hebrew); the first request is 14 days from 4 before the home's today; the list, the wheel and
+//     the circle by the two arrows; the arrows are the kit's icon library's (lucide);
+//   - the days: more on both sides as the list is scrolled, a picked day (the home's date sheet, its week, its Hebrew dates, its
+//     years) and "Back to now", an older window that lands after a newer one dropped, a slow window and a failed one said over the days
+//     there are, a failed edge with Retry in the list, days counted by another place never mixed in;
+//   - the states: a first request that is slow shows a status, one that fails (an answer, a thrown error) says so with Retry, a
+//     browser that cannot draw says the same; no saved place shows the editor's note with its way to Settings; no place at all shows
+//     the other note and no drawing;
+//   - closing: Escape, a tap on the home over the sheet, Close (only where Telegram has no Back button), what Telegram's Back does;
+//     nothing runs or is listened to afterwards;
+//   - the clock: once a minute, not while hidden, at once when shown again, over midnight and days later; the theme; the circle's view
+//     remembered on the device (a device that keeps nothing too); Telegram's header in the circle's colour and back, not in a card;
 //   - the request: the URL, the init data in the header only, and every way it can fail read as `failed` and logged;
-//   - the rows are one plain component (no 'use client', no hook), shared with the public city pages: rendered with a
-//     server's translator it gives the sheet's own markup, and the sheet re-exports the CSS module's string;
 //   - the header's two zman lines (zmanWindowOf and its button): the zman that passed last (yesterday's last before today's
 //     first) over the earliest still ahead (tomorrow's first after today's last), a time the sun does not make skipped, a
 //     day's list asked only when needed, nothing without a saved place; each line names it with the sheet's own words, its
 //     time in the list's zone, "Yesterday:" or "Tomorrow:" for the other day's, the accent for a window row; the button
-//     opens the sun sheet (no lines without the zmanim button);
-//   - the sheet's CSS: nothing under 11 px, logical properties only, no hover, no colour literal, and only the contrast
+//     opens the zmanim (no lines without the zmanim button);
+//   - the CSS of both: nothing under 11 px, logical properties only, no hover, no colour literal, and only the contrast
 //     pairs the app's design smoke already holds; the header's room: the usual three buttons beside the day from 320 px.
 // React must log no warning. No network, no DB. Run under three process zones (this file re-runs itself as child
 // processes, so one command covers UTC, Asia/Jerusalem and America/New_York): the times are the person's zone's, never the
@@ -42,9 +48,15 @@ import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider, createTranslator } from 'next-intl';
 import { HomeHeader } from '../app/[locale]/(app)/dashboard/HomeHeader';
 import { HOME_SHELL_CSS } from '../app/[locale]/(app)/dashboard/home-shell';
-import { ZMANIM_SHEET_CSS, ZmanimSheet } from '../app/[locale]/(app)/dashboard/ZmanimSheet';
+import { ZmanimSheet, type ZmanimSheetProps } from '../app/[locale]/(app)/dashboard/ZmanimSheet';
+import { AppScreen } from '../components/app-ui/AppScreen';
 import { ZmanimRows } from '../components/app-ui/ZmanimRows';
-import { ZMANIM_SHEET_CSS as PLAIN_SHEET_CSS } from '../src/lib/calendar-view/zmanim-sheet-css';
+import { ZMANIM_SHEET_CSS } from '../src/lib/calendar-view/zmanim-sheet-css';
+import { ZMAN_SCREEN_CSS } from '../src/lib/calendar-view/zman-screen-css';
+import { ZMAN_CIRCLE_KEY } from '../src/lib/calendar-view/home-storage';
+import { LIST_SHEET_TOP, TOP_INSET } from '../src/lib/zman-levels/css';
+import { measureLevels } from '../src/lib/zman-levels/metrics';
+import { addDaysToKey } from '../src/lib/calendar-view/store';
 import { fastName, zmanLineName, zmanRowName, type ZmanWordsT } from '../src/lib/calendar-view/zman-words';
 import { APP_THEME_CSS } from '../components/app-ui/theme';
 import { APP_SCREEN_CSS } from '../components/app-ui/screen';
@@ -52,8 +64,11 @@ import { formatDayLong } from '../src/lib/calendar-view/format';
 import { hebrewFullDate } from '../src/lib/calendar-view/hebrew-date';
 import { zoneLabel } from '../src/lib/calendar-view/home-client';
 import type { ZmanOpinion } from '../src/lib/calendar-view/zman-spec';
-import { fetchZmanimList, formatHalachicHour, isZmanimList, zmanWindowOf, type ZmanAt, type ZmanimListOutcome, type ZmanimListResponse } from '../src/lib/calendar-view/zmanim-list';
-import { elements, fakeWindow, installWindow, mount, type FakeElement, type FakeNode, type Mounted } from './lib/fake-dom';
+import { fetchZmanimList, formatHalachicHour, isZmanimList, zmanWindowOf, type ZmanAt, type ZmanimCountedDay, type ZmanimListResponse, type ZmanimRangeOutcome } from '../src/lib/calendar-view/zmanim-list';
+import { elements, fakeDocument, FakeElement, fakeTelegram, fakeWindow, installWindow, memoryStorage, mount, type FakeNode } from './lib/fake-dom';
+import { openStage } from './lib/zman-stage';
+import { ChevronLeft, ChevronRight, LoaderCircle } from 'lucide-react';
+import { pacedColour } from '../src/lib/sky/paced-colour';
 import { lintCss } from './lib/css-lint';
 import { cssBlocks, customProps, TEXT_PAIRS } from './lib/css-resolve';
 
@@ -123,7 +138,7 @@ for (const level of ['error', 'warn'] as const) {
   console[level] = (...args: unknown[]) => {
     const text = args.map(String).join(' ');
     if (text.startsWith('(node:')) return original(...args);
-    if (text.startsWith('[zmanim-list]') || text.startsWith('[zmanim-sheet]')) {
+    if (text.startsWith('[zmanim-list]') || text.startsWith('[zmanim-sheet]') || text.startsWith('[zman-levels]') || text.startsWith('[sky-times]')) {
       appLogs.push(text.slice(0, 300));
       return;
     }
@@ -190,42 +205,170 @@ function harish(day = TODAY, o: Partial<ZmanimListResponse> = {}): ZmanimListRes
     ...o,
   };
 }
-const ok = (list: ZmanimListResponse): ZmanimListOutcome => ({ kind: 'ok', list });
-
-/** A load function that records its calls and answers from `answer`. */
-function loader(answer: (day: string) => ZmanimListOutcome | Promise<ZmanimListOutcome>) {
-  const calls: Array<[number, string]> = [];
-  // A throw inside the answer is a rejected promise, as the real request's async function makes it.
-  return { calls, load: (userId: number, day: string) => { calls.push([userId, day]); return Promise.resolve().then(() => answer(day)); } };
-}
-
-type Sheet = Mounted & { closed: number[]; settings: number[] };
-async function openSheet(locale: Locale, answer: (day: string) => ZmanimListOutcome | Promise<ZmanimListOutcome>, today = TODAY) {
-  installWindow();
-  const l = loader(answer);
-  const closed: number[] = [];
-  const settings: number[] = [];
-  const m = mount(inIntl(locale, createElement(ZmanimSheet, { userId: 5550001, locale, today, load: l.load, onOpenSettings: () => settings.push(1), onClose: () => closed.push(1) })));
-  await settle();
-  return { m: Object.assign(m, { closed, settings }) as Sheet, ...l };
-}
-const rowsOf = (m: Mounted) => byClass(m.container, 'ch-zl-row');
-/** React's escaping in renderToString, for text and attribute values. */
-const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
-/** A mounted node as markup, in the form renderToString writes it (attributes in the order React set them). */
-const markupOfNode = (node: FakeNode): string => {
-  if (node.nodeType === 3) return escapeHtml(node.textContent);
-  const e = node as FakeElement;
-  const attributes = [...e.attributes].map(([name, value]) => ` ${name}="${escapeHtml(value)}"`).join('');
-  return `<${e.localName}${attributes}>${e.childNodes.map(markupOfNode).join('')}</${e.localName}>`;
+/** That list as a day of a range: with what the drawing counts it by (nothing with no place). */
+const counted = (list: ZmanimListResponse): ZmanimCountedDay => {
+  const at = (key: string, hhmm: string) => list.rows.find((r) => r.key === key)?.at ?? il(list.day, hhmm);
+  const hour = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 12;
+  const [start, end, dawn, night] = [at('NETZ', '05:54'), at('SHKIA', '16:55'), at('ALOT', '04:44'), at('TZEIT', '17:59')];
+  const mga = list.community === 'chabad' ? null : { start: dawn, end: night, hourMs: hour(dawn, night) };
+  return { ...list, counts: list.place === null ? null : { start, end, hourMs: hour(start, end), mga, midday: il(list.day, '11:24'), midnight: il(list.day, '23:24'), heightCounted: list.community === 'sephardi', inIsrael: true } };
 };
-const rowKeys = (m: Mounted) => rowsOf(m).map((r) => r.getAttribute('data-zman'));
-const dateLine = (m: Mounted) => textOf(byClass(m.container, 'ch-zl-date')[0]);
-const titleOf = (m: Mounted) => textOf(elements(m.container).filter((e) => e.localName === 'h2')[0]);
-const timeOfRow = (m: Mounted, key: string) => textOf(byClass(rowsOf(m).filter((r) => r.getAttribute('data-zman') === key)[0], 'ch-zl-time')[0]);
+type DayAnswer = (day: string) => ZmanimListResponse;
+type RangeAnswer = (from: string, days: number) => ZmanimRangeOutcome | Promise<ZmanimRangeOutcome>;
+/** The days asked for, each made by `day`. */
+const rangeOf = (day: DayAnswer): RangeAnswer => (from, days) => ({ kind: 'ok', days: Array.from({ length: days }, (_, i) => counted(day(addDaysToKey(from, i)))) });
+
+/** What listens on the document (its own listeners, which the shared fake DOM drops). */
+const onDocument: Array<{ type: string; fn: (e: Row) => void }> = [];
+const fireDocument = (type: string) => React.act(async () => {
+  for (const l of [...onDocument]) if (l.type === type) l.fn({ type });
+});
+function listenToTheDocument() {
+  fakeDocument.addEventListener = (type: string, fn: (e: Row) => void) => void onDocument.push({ type, fn });
+  fakeDocument.removeEventListener = (type: string, fn: (e: Row) => void) => {
+    const i = onDocument.findIndex((l) => l.type === type && l.fn === fn);
+    if (i >= 0) onDocument.splice(i, 1);
+  };
+}
+
+/** The screen's clock: it stands still, and its timers run when a check says so. */
+function fakeClock(at: number) {
+  const clock = { at, timers: new Map<number, { at: number; run: () => void }>() };
+  let id = 0;
+  return Object.assign(clock, {
+    now: () => clock.at,
+    setTimer: (run: () => void, ms: number) => {
+      const n = ++id;
+      clock.timers.set(n, { at: clock.at + ms, run });
+      return () => void clock.timers.delete(n);
+    },
+    /** Time passes, with the timers that fall due on the way. */
+    pass: async (ms: number) => {
+      const end = clock.at + ms;
+      for (;;) {
+        const due = [...clock.timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        clock.timers.delete(due[0]);
+        clock.at = due[1].at;
+        await React.act(async () => due[1].run());
+      }
+      clock.at = end;
+      await settle();
+    },
+  });
+}
+
+listenToTheDocument();
+const stage = openStage({ FakeElement, document: fakeDocument, window: fakeWindow });
+
+interface OpenOptions {
+  today?: string;
+  /** The wall time it is there. */
+  time?: string;
+  props?: Partial<ZmanimSheetProps>;
+  messages?: Row;
+  /** In Telegram: the Bot API's version. */
+  telegram?: string;
+  /** The device keeps what it kept. */
+  keep?: boolean;
+}
+
+/** The screen on a phone, open, with its answers in and its frames run. */
+async function openScreen(locale: Locale, answer: RangeAnswer, o: OpenOptions = {}) {
+  const today = o.today ?? TODAY;
+  if (!o.keep) fakeWindow.localStorage = memoryStorage();
+  const calls: string[] = [];
+  const tg = o.telegram ? fakeTelegram(calls, o.telegram) : null;
+  fakeWindow.Telegram = tg ? { WebApp: tg } : undefined;
+  const asked: Array<[userId: number, from: string, days: number]> = [];
+  const events: string[] = [];
+  const clock = fakeClock(Date.parse(il(today, o.time ?? '12:00')));
+  const cancelRef: { current: (() => void) | null } = { current: null };
+  const load: ZmanimSheetProps['load'] = (userId, from, days) => {
+    asked.push([userId, from, days]);
+    return Promise.resolve().then(() => answer(from, days));
+  };
+  const props: ZmanimSheetProps = {
+    userId: 5550001, locale, today, weekStart: 0, hebrewDates: true, pickerMode: 'gregorian', load, clock,
+    onOpenSettings: () => events.push('settings'), onClose: () => events.push('close'), onBroken: (error) => events.push(`broken: ${error instanceof Error ? error.message : String(error)}`), cancelRef, ...o.props,
+  };
+  const el = (over: Partial<ZmanimSheetProps> = {}) => {
+    const provider = { locale, messages: o.messages ?? messages[locale], timeZone: TZ } as ComponentProps<typeof NextIntlClientProvider>;
+    return createElement(NextIntlClientProvider, provider, createElement(AppScreen, null, createElement(ZmanimSheet, { ...props, ...over })));
+  };
+  const m = mount(el());
+  const calm = async () => {
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      await stage.frames();
+    }
+  };
+  await calm();
+  await stage.resized(); // the screen's own Close and note are in the drawing now
+  await calm();
+  const one = (cls: string): FakeElement => {
+    const found = byClass(m.container, cls);
+    assert(found.length === 1, `${found.length} elements .${cls}`);
+    return found[0];
+  };
+  return {
+    m, asked, events, clock, cancelRef, calls, tg, calm, one,
+    draw: (over: Partial<ZmanimSheetProps>) => m.render(el(over)),
+    press: async (target: FakeElement) => {
+      await stage.click(target);
+      await calm();
+    },
+    /** The arrow over the line that opens further (or goes back). */
+    arrow: (way: 'open' | 'back') => byClass(m.container, 'zl-arrow')[way === 'open' ? 1 : 0],
+    /** A finger down the list, let go standing: `by` px up the screen shows what is under. */
+    scroll: async (by: number) => {
+      const root = one('zl');
+      const at = { pointerId: 7, clientX: 200 };
+      const t = Date.now() - 5000; // over by the next press
+      await stage.fire(root, 'pointerdown', { ...at, clientY: 700, timeStamp: t });
+      for (let i = 1; i <= 10; i++) await stage.fire(root, 'pointermove', { ...at, clientY: 700 - (by * i) / 10, timeStamp: t + i * 16 });
+      await stage.fire(root, 'pointerup', { ...at, clientY: 700 - by, timeStamp: t + 600 });
+      await calm();
+    },
+    /** The date over the rows, from the button that opens the picker. */
+    date: () => one('zl-date').getAttribute('aria-label') ?? '',
+    title: () => textOf(one('zl-title')),
+  };
+}
+type Screen = Awaited<ReturnType<typeof openScreen>>;
+
+/** A row of the list as it is drawn and as it is read out. */
+interface DrawnRow { said: string; time: string; name: string; under: string; accent: boolean; day: boolean }
+const rowsOn = (s: Screen): DrawnRow[] =>
+  elements(byClass(s.m.container, 'zl-rows')[0]).filter((e) => e.localName === 'li').map((li) => {
+    const words = (cls: string) => byClass(li, cls).map((e) => textOf(e)).filter(Boolean).join(' ');
+    const classes = li.className.split(' ');
+    return { said: textOf(byClass(li, 'zl-said')[0]), time: words('zl-t'), name: words('zl-n'), under: words('zl-f') + words('zl-l'), accent: classes.includes('zl-w'), day: classes.includes('zl-day') };
+  });
+const drawn = (s: Screen, name: string): DrawnRow => {
+  const found = rowsOn(s).filter((r) => !r.day && r.said.startsWith(`${name},`));
+  assert(found.length > 0, `no row ${show(name)} in ${show(rowsOn(s).map((r) => r.said))}`);
+  return found[0];
+};
+const dialogOf = (s: Screen) => elements(s.m.container).filter((e) => e.getAttribute('role') === 'dialog')[0];
+const buttonNamed = (node: FakeNode, name: string) => elements(node).filter((e) => e.localName === 'button' && (e.getAttribute('aria-label') === name || textOf(e) === name));
+
+/** The public pages' rows, as their server draws them. */
+const publicRows = (locale: Locale, list: ZmanimListResponse, from: Row = messages[locale]): FakeElement => {
+  const t = createTranslator({ locale, messages: from, namespace: 'calendarHome' }) as unknown as ZmanWordsT;
+  const m = mount(createElement('div', null, createElement(ZmanimRows, { list, locale, t })));
+  const found = m.container;
+  return found;
+};
+const rowsIn = (node: FakeNode) => byClass(node, 'ch-zl-row');
+const rowIn = (node: FakeNode, key: string) => rowsIn(node).filter((r) => r.getAttribute('data-zman') === key)[0];
+const nameIn = (row: FakeElement) => textOf(byClass(row, 'ch-zl-name')[0]);
+const timeIn = (row: FakeElement) => textOf(byClass(row, 'ch-zl-time')[0]);
+const hoursIn = (node: FakeNode) => textOf(byClass(node, 'ch-zl-hours')[0]);
 
 async function runChecks(): Promise<void> {
   console.log(`process TZ=${process.env.TZ} (Intl: ${Intl.DateTimeFormat().resolvedOptions().timeZone})`);
+  installWindow();
 
   // ================= The button =================
 
@@ -267,90 +410,79 @@ async function runChecks(): Promise<void> {
     assert(!/ch-head-hdate/.test(HOME_SHELL_CSS), 'the tile\'s CSS is gone');
   });
 
-  // ================= The sheet in each language =================
+  // ================= The rows: the public pages' and the screen's =================
 
-  await check('English: "Today\'s zmanim" under a dialog of that name, "Harish..." place line with the set, the day in Gregorian and Hebrew, every row named with its opinion, times in 24 hours in the person\'s zone inside <bdi dir="ltr">, the hour line "Halachic hour: 55:24 (GRA) · 66:29 (MGA)", and no key left bare', async () => {
-    const { m, calls } = await openSheet('en', (day) => ok(harish(day, { place: { source: 'saved', name: 'Harish' } })));
-    try {
-      assert(calls.length === 1 && calls[0][0] === 5550001 && calls[0][1] === TODAY, `the request ${show(calls)}`);
-      const dialog = elements(m.container).filter((e) => e.getAttribute('role') === 'dialog')[0];
-      assert(dialog.getAttribute('aria-label') === 'Today’s zmanim' && titleOf(m) === 'Today’s zmanim', `title ${titleOf(m)}`);
-      assert(textOf(byClass(m.container, 'ch-zl-place')[0]) === 'Harish · Sephardi', textOf(byClass(m.container, 'ch-zl-place')[0]));
-      const day = textOf(byClass(m.container, 'ch-zl-day')[0]);
-      const hebrewDate = textOf(byClass(m.container, 'ch-zl-hebrew')[0]);
-      assert(day === formatDayLong(TODAY, 'en') && day === 'Wednesday, 28 October' && hebrewDate === hebrewFullDate(TODAY, 'en') && hebrewDate === '17 Cheshvan 5787', `date ${day} | ${hebrewDate}`);
-      const names = rowsOf(m).map((r) => textOf(byClass(r, 'ch-zl-name')[0]));
-      assert(show(names) === show(['Dawn (alot hashachar)', 'Sunrise', 'Latest time for Shema (MGA)', 'Latest time for Shema (GRA)', 'Plag hamincha (Yalkut Yosef)', 'Sunset', 'Nightfall (tzeit hakochavim)', 'Midnight (chatzot halayla)']), `names ${show(names)}`);
-      assert(show(rowsOf(m).map((r) => textOf(byClass(r, 'ch-zl-time')[0]))) === show(['04:44', '05:54', '08:03', '08:37', '15:59', '16:55', '17:09', '23:24']), 'times');
-      for (const r of rowsOf(m)) {
+  const NAMES: Record<Locale, string[]> = {
+    en: ['Dawn (alot hashachar)', 'Sunrise', 'Latest time for Shema (MGA)', 'Latest time for Shema (GRA)', 'Plag hamincha (Yalkut Yosef)', 'Sunset', 'Nightfall (tzeit hakochavim)', 'Midnight (chatzot halayla)'],
+    he: ['עלות השחר', 'הנץ החמה', 'סוף זמן קריאת שמע (מג״א)', 'סוף זמן קריאת שמע (גר״א)', 'פלג המנחה (ילקוט יוסף)', 'שקיעה', 'צאת הכוכבים', 'חצות הלילה'],
+    ru: [],
+  };
+  const TIMES = ['04:44', '05:54', '08:03', '08:37', '15:59', '16:55', '17:09', '23:24'];
+  const HOURS: Record<Locale, string> = {
+    en: 'Halachic hour: 55:24 (GRA) · 66:29 (MGA)',
+    he: 'שעה זמנית: 55:24 (גר״א) · 66:29 (מג״א)',
+    ru: 'Галахический час: 55:24 (ГРА) · 66:29 (Маген Авраам)',
+  };
+
+  await check('the public pages\' rows in each language: every one named with its opinion, its time in 24 hours inside <bdi dir="ltr">, the hour line with each opinion, and no key left bare', () => {
+    for (const locale of LOCALES) {
+      const list = publicRows(locale, harish());
+      const names = rowsIn(list).map(nameIn);
+      if (locale !== 'ru') assert(show(names) === show(NAMES[locale]), `${locale}: ${show(names)}`);
+      else assert(names[3] === 'Конец времени Шма (ГРА)' && names[2] === 'Конец времени Шма (Маген Авраам)', `names ${show(names)}`);
+      assert(show(rowsIn(list).map(timeIn)) === show(TIMES), `${locale}: times`);
+      for (const r of rowsIn(list)) {
         const bdi = elements(r).filter((e) => e.localName === 'bdi');
-        assert(bdi.length === 1 && bdi[0].getAttribute('dir') === 'ltr', 'a time in <bdi dir="ltr">');
+        assert(bdi.length === 1 && bdi[0].getAttribute('dir') === 'ltr', `${locale}: a time in <bdi dir="ltr">`);
       }
-      const hours = byClass(m.container, 'ch-zl-hours')[0];
-      assert(textOf(hours) === 'Halachic hour: 55:24 (GRA) · 66:29 (MGA)', textOf(hours));
-      assert(!/zmanimList\.|calendarHome\./.test(textOf(m.container)), 'a key left bare');
-    } finally {
-      m.unmount();
+      assert(hoursIn(list) === HOURS[locale], `${locale}: ${hoursIn(list)}`);
+      assert(!/zmanimList\.|calendarHome\./.test(textOf(list)), 'a key left bare');
+      assert(rowsIn(list).every((r) => elements(r).every((e) => e.localName !== 'button' && e.localName !== 'a')), 'a control inside a row');
     }
   });
 
-  await check('Hebrew (RTL): "זמני היום", the place line "חריש · ספרדי", the date with the Hebrew year in gematriya, the names of the editor, the times left to right, the hour line "שעה זמנית: 55:24 (גר״א) · 66:29 (מג״א)"', async () => {
-    const { m } = await openSheet('he', (day) => ok(harish(day)));
-    try {
-      assert(titleOf(m) === 'זמני היום', titleOf(m));
-      assert(textOf(byClass(m.container, 'ch-zl-place')[0]) === 'חריש · ספרדי', textOf(byClass(m.container, 'ch-zl-place')[0]));
-      const hebrew = textOf(byClass(m.container, 'ch-zl-hebrew')[0]);
-      assert(hebrew === hebrewFullDate(TODAY, 'he') && /תשפ״ז$/.test(hebrew) && /^י״ז בחשון/.test(hebrew), `Hebrew date ${hebrew}`);
-      assert(textOf(byClass(m.container, 'ch-zl-day')[0]) === formatDayLong(TODAY, 'he'), 'the Gregorian day in Hebrew');
-      const names = rowsOf(m).map((r) => textOf(byClass(r, 'ch-zl-name')[0]));
-      assert(names[2] === 'סוף זמן קריאת שמע (מג״א)' && names[3] === 'סוף זמן קריאת שמע (גר״א)' && names[4] === 'פלג המנחה (ילקוט יוסף)' && names[6] === 'צאת הכוכבים', `names ${show(names)}`);
-      for (const r of rowsOf(m)) {
-        const t = byClass(r, 'ch-zl-time')[0];
-        assert(/^\d\d:\d\d$/.test(textOf(t)) && elements(t).some((e) => e.localName === 'bdi' && e.getAttribute('dir') === 'ltr'), 'a time left to right');
+  await check('the screen in each language: a dialog named "Today\'s zmanim" with that title, the place and the set under it, the day in Gregorian and Hebrew (the year in gematriya; in Russian the month in the genitive), and today\'s rows in the server\'s order, each drawn and read out with its opinion and its time in 24 hours; no key left bare; Hebrew is drawn from the right', async () => {
+    const WANT = {
+      en: { place: 'Harish', title: 'Today’s zmanim', under: 'Harish · Sephardi', day: 'Wednesday, 28 October', hebrew: '17 Cheshvan 5787' },
+      he: { place: 'חריש', title: 'זמני היום', under: 'חריש · ספרדי', day: formatDayLong(TODAY, 'he'), hebrew: hebrewFullDate(TODAY, 'he') },
+      ru: { place: 'Хариш', title: 'Зманим на сегодня', under: 'Хариш · Сефардский', day: formatDayLong(TODAY, 'ru'), hebrew: hebrewFullDate(TODAY, 'ru', messages.ru.calendarHome.hebrewMonthGenitive as string[]) },
+    };
+    assert(/^י״ז בחשון.*תשפ״ז$/.test(WANT.he.hebrew) && /хешвана 5787$/.test(WANT.ru.hebrew), 'the Hebrew dates themselves');
+    for (const locale of LOCALES) {
+      const want = WANT[locale];
+      const s = await openScreen(locale, rangeOf((day) => harish(day, { place: { source: 'saved', name: want.place } })));
+      try {
+        assert(dialogOf(s).getAttribute('aria-label') === want.title && s.title() === want.title, `${locale}: title ${s.title()}`);
+        assert(textOf(s.one('zl-place')) === want.under, `${locale}: ${textOf(s.one('zl-place'))}`);
+        const list = publicRows(locale, harish());
+        const today = rowsOn(s).findIndex((r) => r.day && r.said === flat(`${want.day}, ${want.hebrew}`));
+        assert(today >= 0, `${locale}: no ${want.day}, ${want.hebrew} in ${show(rowsOn(s).filter((r) => r.day))}`);
+        const rows = rowsOn(s).slice(today + 1, today + 9);
+        // The same words as the public pages': one place names a zman
+        assert(show(rows.map((r) => r.said)) === show(rowsIn(list).map((r) => `${nameIn(r)}, ${timeIn(r)}`)), `${locale}: ${show(rows.map((r) => r.said))}`);
+        assert(rows.every((r) => r.said.startsWith(r.name.slice(0, 5)) && r.said.endsWith(r.time)), `${locale}: what is drawn is what is read`);
+        assert(!/zmanimList\.|calendarHome\.|zmanim\.levels/.test(textOf(s.m.container)), 'a key left bare');
+        assert(s.one('zl').getAttribute('dir') === (locale === 'he' ? 'rtl' : 'ltr'), `${locale}: the direction`);
+      } finally {
+        s.m.unmount();
       }
-      assert(textOf(byClass(m.container, 'ch-zl-hours')[0]) === 'שעה זמנית: 55:24 (גר״א) · 66:29 (מג״א)', textOf(byClass(m.container, 'ch-zl-hours')[0]));
-      // The arrows flip in RTL: the previous day's points the way the reading goes back
-      const arrows = byClass(m.container, 'ch-icon-btn').map((b) => elements(b).filter((e) => e.localName === 'svg')[0].className.split(' '));
-      assert(arrows.length === 2 && arrows.every((classes) => classes.includes('ch-flip')), `arrows ${show(arrows)}`);
-      assert(byLabel(m.container, 'היום הקודם') && byLabel(m.container, 'היום הבא'), 'the arrows\' labels');
-    } finally {
-      m.unmount();
-    }
-  });
-
-  await check('Russian: "Зманим на сегодня", the place line with "Сефардский", the day with the Hebrew date in the genitive, the names of the editor, the hour line with "ГРА" and "Маген Авраам"', async () => {
-    const { m } = await openSheet('ru', (day) => ok(harish(day, { place: { source: 'saved', name: 'Хариш' } })));
-    try {
-      assert(titleOf(m) === 'Зманим на сегодня', titleOf(m));
-      assert(textOf(byClass(m.container, 'ch-zl-place')[0]) === 'Хариш · Сефардский', textOf(byClass(m.container, 'ch-zl-place')[0]));
-      const genitive = messages.ru.calendarHome.hebrewMonthGenitive as string[];
-      assert(textOf(byClass(m.container, 'ch-zl-hebrew')[0]) === hebrewFullDate(TODAY, 'ru', genitive) && /хешвана 5787$/.test(textOf(byClass(m.container, 'ch-zl-hebrew')[0])), `Hebrew date ${textOf(byClass(m.container, 'ch-zl-hebrew')[0])}`);
-      const names = rowsOf(m).map((r) => textOf(byClass(r, 'ch-zl-name')[0]));
-      assert(names[3] === 'Конец времени Шма (ГРА)' && names[2] === 'Конец времени Шма (Маген Авраам)', `names ${show(names)}`);
-      assert(textOf(byClass(m.container, 'ch-zl-hours')[0]) === 'Галахический час: 55:24 (ГРА) · 66:29 (Маген Авраам)', textOf(byClass(m.container, 'ch-zl-hours')[0]));
-      assert(!/zmanimList\.|calendarHome\./.test(textOf(m.container)), 'a key left bare');
-    } finally {
-      m.unmount();
     }
   });
 
   await check('the times are the person\'s zone\'s, not the device\'s: 20:56Z is 16:56 in New York and 22:56 in Israel, whatever zone this process runs in', async () => {
-    const answer = (zone: string) => (day: string) => ok(harish(day, { tz: zone, rows: [{ key: 'SHKIA', opinion: null, at: '2026-10-28T20:56:00.000Z' }] }));
-    const ny = await openSheet('en', answer('America/New_York'));
-    try {
-      assert(timeOfRow(ny.m, 'SHKIA') === '16:56', timeOfRow(ny.m, 'SHKIA'));
-    } finally {
-      ny.m.unmount();
-    }
-    const il2 = await openSheet('en', answer('Asia/Jerusalem'));
-    try {
-      assert(timeOfRow(il2.m, 'SHKIA') === '22:56', timeOfRow(il2.m, 'SHKIA'));
-    } finally {
-      il2.m.unmount();
+    for (const [zone, want] of [['America/New_York', '16:56'], ['Asia/Jerusalem', '22:56']] as const) {
+      const list = (day: string) => harish(day, { tz: zone, rows: [{ key: 'NETZ', opinion: null, at: `${day}T11:00:00.000Z` }, { key: 'SHKIA', opinion: null, at: `${day}T20:56:00.000Z` }] });
+      assert(timeIn(rowIn(publicRows('en', list(TODAY)), 'SHKIA')) === want, `${zone}: the public rows`);
+      const s = await openScreen('en', rangeOf(list));
+      try {
+        assert(drawn(s, 'Sunset').time === want, `${zone}: ${show(drawn(s, 'Sunset'))}`);
+      } finally {
+        s.m.unmount();
+      }
     }
   });
 
-  await check('a Friday and a Saturday: the candle lighting, the candle lighting "not before" and the three ends (Shabbat, Yom Tov, Shabbat and Yom Tov) are rows in the accent (is-key), named in each language; a plain row is not in the accent', async () => {
+  await check('a Friday and a Saturday: the candle lighting, the candle lighting "not before" and the three ends (Shabbat, Yom Tov, Shabbat and Yom Tov) are in the accent, named in each language, on the public pages and on the screen; a plain row is not in the accent', async () => {
     const friday = '2026-10-30';
     const saturday = '2026-10-31';
     const expected = {
@@ -358,256 +490,774 @@ async function runChecks(): Promise<void> {
       he: ['הדלקת נרות', 'צאת השבת', 'צאת החג', 'צאת השבת והחג', 'הדלקת נרות אחרי'],
       ru: ['Зажигание свечей', 'Исход Шаббата', 'Исход праздника', 'Исход Шаббата и праздника', 'Зажигание свечей после'],
     };
+    const keys = ['SHABBAT_ENDS', 'YOM_TOV_ENDS', 'SHABBAT_YOM_TOV_ENDS', 'CANDLE_LIGHTING_NOT_BEFORE'];
+    const list = (day: string) =>
+      day === friday ? harish(day, { rows: [row(day, 'NETZ', '05:55'), row(day, 'CANDLE_LIGHTING', '16:33'), row(day, 'SHKIA', '16:53')] })
+      : day === saturday ? harish(day, { rows: [row(day, 'NETZ', '05:56'), row(day, 'SHKIA', '16:52'), row(day, 'TZEIT', '17:07'), ...keys.map((k, i) => row(day, k, `17:2${i + 5}`))] })
+      : harish(day);
     for (const locale of LOCALES) {
-      const fri = await openSheet(locale, (day) => ok(harish(day, { rows: [row(day, 'SHKIA', '16:53'), row(day, 'CANDLE_LIGHTING', '16:33')] })), friday);
+      const fri = publicRows(locale, list(friday));
+      const isKey = (r: FakeElement) => r.className.split(' ').includes('is-key');
+      assert(isKey(rowIn(fri, 'CANDLE_LIGHTING')) && nameIn(rowIn(fri, 'CANDLE_LIGHTING')) === expected[locale][0] && !isKey(rowIn(fri, 'SHKIA')), `${locale}: the public Friday`);
+      const sat = publicRows(locale, list(saturday));
+      assert(show(keys.map((k) => nameIn(rowIn(sat, k)))) === show(expected[locale].slice(1)) && keys.every((k) => isKey(rowIn(sat, k))) && !isKey(rowIn(sat, 'TZEIT')), `${locale}: the public Saturday`);
+      const s = await openScreen(locale, rangeOf(list), { today: friday });
       try {
-        const candle = rowsOf(fri.m).filter((r) => r.getAttribute('data-zman') === 'CANDLE_LIGHTING')[0];
-        assert(candle.className.split(' ').includes('is-key') && textOf(byClass(candle, 'ch-zl-name')[0]) === expected[locale][0], `${locale}: ${candle.className} ${textOf(candle)}`);
-        const sunset = rowsOf(fri.m).filter((r) => r.getAttribute('data-zman') === 'SHKIA')[0];
-        assert(!sunset.className.split(' ').includes('is-key'), 'a plain row in the accent');
+        for (const name of expected[locale]) assert(drawn(s, name).accent, `${locale}: ${name} is not in the accent`);
+        const plain = rowsOn(s).filter((r) => !r.day && !expected[locale].some((name) => r.said.startsWith(`${name},`)));
+        // The next zman is bold too, in the plain colour: the only plain row with the accent's class
+        assert(plain.filter((r) => r.accent).length <= 1, `${locale}: ${show(plain.filter((r) => r.accent).map((r) => r.said))}`);
       } finally {
-        fri.m.unmount();
-      }
-      const keys = ['SHABBAT_ENDS', 'YOM_TOV_ENDS', 'SHABBAT_YOM_TOV_ENDS', 'CANDLE_LIGHTING_NOT_BEFORE'];
-      const sat = await openSheet(locale, (day) => ok(harish(day, { rows: [row(day, 'TZEIT', '17:07'), ...keys.map((k, i) => row(day, k, `17:2${i + 5}`))] })), saturday);
-      try {
-        const named = keys.map((k) => rowsOf(sat.m).filter((r) => r.getAttribute('data-zman') === k)[0]);
-        assert(show(named.map((r) => textOf(byClass(r, 'ch-zl-name')[0]))) === show(expected[locale].slice(1)), `${locale}: ${show(named.map(textOf))}`);
-        assert(named.every((r) => r.className.includes('is-key')), `${locale}: the window rows are in the accent`);
-        const tzeit = rowsOf(sat.m).filter((r) => r.getAttribute('data-zman') === 'TZEIT')[0];
-        assert(!tzeit.className.includes('is-key'), `${locale}: a plain row in the accent`);
-      } finally {
-        sat.m.unmount();
+        s.m.unmount();
       }
     }
   });
 
-  await check('no time that day (the sun does not make it): a dash for the eye, "No time this day" for a reader, no crash, and a hidden hour is a dash too; the rest of the rows keep their times', async () => {
-    const polar = (day: string) => ok(harish(day, { rows: [row(day, 'ALOT', null), row(day, 'NETZ', '02:51'), row(day, 'TZEIT', null)], hours: [{ opinion: 'gra', ms: 6344500 }, { opinion: 'mga', ms: null }] }));
+  await check('no time that day (the sun does not make it): a dash for the eye, "No time this day" for a reader, no crash, and a hidden hour is a dash too; the rest of the rows keep their times; the screen keeps the row in its place and says it to the eye as well', async () => {
+    const polar = (day: string) => harish(day, { rows: [row(day, 'ALOT', null), row(day, 'NETZ', '02:51'), row(day, 'SHKIA', '21:10'), row(day, 'TZEIT', null)], hours: [{ opinion: 'gra', ms: 6344500 }, { opinion: 'mga', ms: null }] });
     for (const locale of LOCALES) {
-      const { m } = await openSheet(locale, polar);
+      const noTime = flat(messages[locale].calendarHome.zmanimList.noTime);
+      const list = publicRows(locale, polar(TODAY));
+      const alot = rowIn(list, 'ALOT');
+      const time = byClass(alot, 'ch-zl-time')[0];
+      const dash = elements(time).filter((e) => e.getAttribute('aria-hidden') === 'true')[0];
+      assert(alot.className.includes('is-none') && dash.textContent === '—' && textOf(byClass(time, 'ch-visually-hidden')[0]) === noTime, `${locale}: ${textOf(alot)}`);
+      assert(timeIn(rowIn(list, 'NETZ')).startsWith('02:51'), 'the rest keep their times');
+      assert(hoursIn(list).includes('105:45') && hoursIn(list).includes('—'), `${locale}: the hour line ${hoursIn(list)}`);
+      const s = await openScreen(locale, rangeOf((day) => ({ ...polar(day) })));
       try {
-        const alot = rowsOf(m).filter((r) => r.getAttribute('data-zman') === 'ALOT')[0];
-        const time = byClass(alot, 'ch-zl-time')[0];
-        const dash = elements(time).filter((e) => e.getAttribute('aria-hidden') === 'true')[0];
-        const spoken = byClass(time, 'ch-visually-hidden')[0];
-        assert(alot.className.includes('is-none') && dash.textContent === '—' && textOf(spoken) === flat(messages[locale].calendarHome.zmanimList.noTime), `${locale}: ${textOf(alot)}`);
-        assert(timeOfRow(m, 'NETZ').startsWith('02:51'), 'the rest keep their times');
-        const hours = textOf(byClass(m.container, 'ch-zl-hours')[0]);
-        assert(hours.includes('105:45') && hours.includes('—'), `${locale}: the hour line ${hours}`);
+        const dawn = nameIn(alot);
+        const drawnDawn = drawn(s, dawn);
+        assert(drawnDawn.said === `${dawn}, ${noTime}` && drawnDawn.time === '–' && flat(drawnDawn.under).includes(noTime), `${locale}: ${show(drawnDawn)}`);
+        const at = rowsOn(s).findIndex((r) => r.said === drawnDawn.said);
+        assert(rowsOn(s)[at + 1].time === '02:51', `${locale}: the server's order`);
       } finally {
-        m.unmount();
+        s.m.unmount();
       }
     }
   });
 
-  await check('Chabad names one hour, the Baal HaTanya\'s, and no Magen Avraham (en, he, ru)', async () => {
-    const chabad = (day: string) => ok(harish(day, { community: 'chabad', hours: [{ opinion: 'baalHatanya', ms: (56 * 60 + 2) * 1000 }] }));
+  await check('Chabad names one hour, the Baal HaTanya\'s, and no Magen Avraham (en, he, ru); the screen names the set', async () => {
+    const chabad = (day: string) => harish(day, { community: 'chabad', hours: [{ opinion: 'baalHatanya', ms: (56 * 60 + 2) * 1000 }] });
     const want = { en: 'Halachic hour: 56:02 (Baal HaTanya)', he: 'שעה זמנית: 56:02 (אדמו״ר הזקן)', ru: 'Галахический час: 56:02 (Баал а-Тания)' };
     for (const locale of LOCALES) {
-      const { m } = await openSheet(locale, chabad);
+      assert(hoursIn(publicRows(locale, chabad(TODAY))) === want[locale], hoursIn(publicRows(locale, chabad(TODAY))));
+      const s = await openScreen(locale, rangeOf(chabad));
       try {
-        assert(textOf(byClass(m.container, 'ch-zl-hours')[0]) === want[locale], textOf(byClass(m.container, 'ch-zl-hours')[0]));
-        assert(textOf(byClass(m.container, 'ch-zl-place')[0]).endsWith(messages[locale].calendarHome.zmanimList.community.chabad), 'the set');
+        assert(textOf(s.one('zl-place')).endsWith(messages[locale].calendarHome.zmanimList.community.chabad), 'the set');
       } finally {
-        m.unmount();
+        s.m.unmount();
       }
     }
   });
 
-  await check('the hour line is worded by the editor\'s own "name (opinion)" message (calendarHome.zmanim.withOpinion), not by a format of its own: with that message changed, the line follows it in each language', async () => {
+  await check('a zman and its opinion are worded by the editor\'s own message (calendarHome.zmanim.withOpinion), not by a format of its own, in the public hour line, the public rows and the screen: with that message changed, all three follow it in each language', async () => {
     for (const locale of LOCALES) {
       const changed = JSON.parse(JSON.stringify(messages[locale])) as Row;
       changed.calendarHome.zmanim.withOpinion = '{opinion} => {name}';
-      installWindow();
-      const l = loader((day) => ok(harish(day)));
-      const provider = { locale, messages: changed, timeZone: TZ } as ComponentProps<typeof NextIntlClientProvider>;
-      const m = mount(createElement(NextIntlClientProvider, provider, createElement(ZmanimSheet, { userId: 5550001, locale, today: TODAY, load: l.load, onOpenSettings: noop, onClose: noop })));
-      await settle();
+      const o = changed.calendarHome.zmanim.opinions;
+      const want = `${changed.calendarHome.zmanimList.hourLabel} ${o.gra} => 55:24 · ${o.mga} => 66:29`;
+      const list = publicRows(locale, harish(), changed);
+      assert(hoursIn(list) === want, `${locale}: ${hoursIn(list)} (want ${want})`);
+      assert(nameIn(rowsIn(list)[3]).includes('=>'), `${locale}: the rows follow it too`);
+      const s = await openScreen(locale, rangeOf((day) => harish(day)), { messages: changed });
       try {
-        const o = changed.calendarHome.zmanim.opinions;
-        const want = `${changed.calendarHome.zmanimList.hourLabel} ${o.gra} => 55:24 · ${o.mga} => 66:29`;
-        assert(textOf(byClass(m.container, 'ch-zl-hours')[0]) === want, `${locale}: ${textOf(byClass(m.container, 'ch-zl-hours')[0])} (want ${want})`);
-        // The rows' names are worded by the same message, as before
-        assert(textOf(byClass(rowsOf(m)[3], 'ch-zl-name')[0]).includes('=>'), `${locale}: the rows follow it too`);
+        assert(rowsOn(s).some((r) => r.said.includes(`${o.gra} =>`)), `${locale}: and the screen`);
       } finally {
-        m.unmount();
+        s.m.unmount();
       }
     }
   });
 
-  await check('the sheet draws no icon of its own: the arrows are the kit\'s icon library\'s chevrons (lucide) flipped in RTL, the spinner is its Loader with the kit\'s .ch-spin', async () => {
-    const { m } = await openSheet('en', (day) => ok(harish(day)));
-    try {
-      const arrows = byClass(m.container, 'ch-icon-btn').map((b) => elements(b).filter((e) => e.localName === 'svg')[0].className.split(' '));
-      assert(arrows[0].includes('lucide-chevron-left') && arrows[1].includes('lucide-chevron-right') && arrows.every((c) => c.includes('ch-flip')), `arrows ${show(arrows)}`);
-    } finally {
-      m.unmount();
+  await check('the icons are the kit\'s icon library\'s (lucide): the drawing\'s arrows are its chevrons and its loader line for line, Close its X, the spinner its Loader with the kit\'s .ch-spin', async () => {
+    const pathOf = (html: string) => [...html.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join('|');
+    const stageSource = fs.readFileSync(path.join(ROOT, 'src/lib/zman-levels/stage.ts'), 'utf8');
+    for (const icon of [ChevronLeft, ChevronRight, LoaderCircle]) {
+      const d = pathOf(renderToString(createElement(icon)));
+      assert(d.length > 5 && stageSource.includes(`'${d}'`), `the drawing's icon is not lucide's: ${d}`);
     }
-    const loading = await openSheet('en', () => new Promise<ZmanimListOutcome>(() => undefined));
+    const s = await openScreen('en', () => new Promise<ZmanimRangeOutcome>(() => undefined));
     try {
-      const status = elements(loading.m.container).filter((e) => e.getAttribute('role') === 'status')[0];
+      const status = elements(s.m.container).filter((e) => e.getAttribute('role') === 'status')[0];
       const spinner = elements(status).filter((e) => e.localName === 'svg')[0];
       assert(spinner && spinner.className.split(' ').includes('ch-spin') && spinner.className.includes('lucide') && spinner.getAttribute('aria-hidden') === 'true', `spinner ${spinner ? spinner.className : 'none'}`);
+      assert(elements(s.one('ch-zs-close')).some((e) => e.className.includes('lucide-x')), 'Close');
     } finally {
-      loading.m.unmount();
+      s.m.unmount();
     }
   });
 
-  // ================= The arrows =================
+  // ================= The days =================
 
-  await check('the arrows: the sheet opens on the home\'s today; Next asks for the next day, Previous for the one before, the date and the title follow ("Zmanim" on another day, "Today\'s zmanim" on today), the places stay on the sheet, and each day shows its own rows', async () => {
-    const { m, calls } = await openSheet('en', (day) => ok(harish(day, { rows: [row(day, 'NETZ', day === TODAY ? '05:54' : '05:55')] })));
+  await check('the days: one request for 14 days from 4 before the home\'s today, with the page\'s own user_id; the answer brings more on the side the list is near; scrolled down, days ahead are asked 14 at a time and the title is no more "Today\'s"; the years\' end asks fewer and none past it', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)));
     try {
-      const next = byLabel(m.container, 'Next day');
-      const previous = byLabel(m.container, 'Previous day');
-      m.click(next);
-      await settle();
-      assert(show(calls.map((c) => c[1])) === show([TODAY, '2026-10-29']), `calls ${show(calls)}`);
-      assert(dateLine(m).startsWith('Thursday, 29 October') && titleOf(m) === 'Zmanim' && timeOfRow(m, 'NETZ') === '05:55', `${dateLine(m)} | ${titleOf(m)} | ${timeOfRow(m, 'NETZ')}`);
-      assert(textOf(byClass(m.container, 'ch-zl-place')[0]) === 'חריש · Sephardi', 'the place stays');
-      m.click(previous);
-      await settle();
-      assert(calls[calls.length - 1][1] === TODAY && titleOf(m) === 'Today’s zmanim' && timeOfRow(m, 'NETZ') === '05:54', `back on today: ${show(calls)} ${titleOf(m)}`);
-      m.click(previous);
-      await settle();
-      assert(calls[calls.length - 1][1] === '2026-10-27' && dateLine(m).startsWith('Tuesday, 27 October') && titleOf(m) === 'Zmanim', `yesterday: ${dateLine(m)}`);
-      // The month and year boundaries: the day arithmetic is the calendar's
-      const edge = await openSheet('en', (day) => ok(harish(day)), '2026-12-31');
+      assert(show(s.asked[0]) === show([5550001, '2026-10-24', 14]), `the first request ${show(s.asked)}`);
+      assert(s.asked.slice(1).every(([, , n]) => n === 14) && s.asked.some(([, from]) => from === '2026-10-10'), `the days before, 4 of which are not enough: ${show(s.asked)}`);
+      for (let i = 0; i < 16; i++) await s.scroll(560);
+      assert(/^Pick a date: \w+, \d+ November$/.test(s.date()) && s.title() === 'Zmanim', `${s.date()} | ${s.title()}`);
+      assert(s.asked.some(([, from]) => from === '2026-11-07') && s.asked.some(([, from]) => from === '2026-11-21'), `days ahead: ${show(s.asked)}`);
+      // Across the year, as the calendar counts
+      const edge = await openScreen('en', rangeOf((day) => harish(day)), { today: '2026-12-31' });
+      assert(edge.asked[0][1] === '2026-12-27' && rowsOn(edge).some((r) => r.day && r.said.includes('1 January')), `${show(edge.asked[0])}`);
+      edge.m.unmount();
+      const last = await openScreen('en', rangeOf((day) => harish(day)), { today: '2100-12-30' });
+      assert(show(last.asked[0].slice(1)) === show(['2100-12-18', 14]) && last.asked.every(([, from, n]) => addDaysToKey(from, n - 1) <= '2100-12-31'), `the end of the years: ${show(last.asked)}`);
+      last.m.unmount();
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('the date opens the home\'s date sheet over the screen (its label, the week from the home\'s first day, Hebrew dates, both calendars); a picked day is asked for and shown, "Back to now" stands and comes back; Escape and what Telegram\'s Back does close the date sheet first and the screen after', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)), { props: { weekStart: 1, pickerMode: 'hebrew' } });
+    const dialogs = () => elements(s.m.container).filter((e) => e.getAttribute('role') === 'dialog');
+    try {
+      await s.press(s.one('zl-date'));
+      assert(dialogs().length === 2 && dialogs()[1].getAttribute('aria-label') === 'Pick a date', `dialogs ${show(dialogs().map((d) => d.getAttribute('aria-label')))}`);
+      const heads = byClass(dialogs()[1], 'ch-picker-weekday').map((e) => textOf(e));
+      assert(/^M/.test(heads[0] ?? ''), `the week starts on Monday: ${show(heads)}`);
+      assert(/Cheshvan/.test(textOf(dialogs()[1])), 'it opens in the Month\'s calendar');
+      // Back closes the picker, then the screen; so does Escape
+      await React.act(async () => s.cancelRef.current?.());
+      assert(dialogs().length === 1 && s.events.length === 0, 'Back closed the picker alone');
+      await s.press(s.one('zl-date'));
+      s.m.key(dialogs()[1], 'Escape');
+      assert(dialogs().length === 1 && s.events.length === 0, 'Escape closed the picker alone');
+      await s.press(s.one('zl-date'));
+      const cell = elements(dialogs()[1]).filter((e) => e.getAttribute('data-day') === '2026-11-09')[0];
+      assert(cell, 'no 9 November in the grid');
+      s.m.click(cell);
+      await s.calm();
+      assert(dialogs().length === 1 && s.date() === 'Pick a date: Monday, 9 November' && s.title() === 'Zmanim', `${s.date()} ${s.title()}`);
+      const back = s.one('zl-back');
+      assert(!back.hasAttribute('hidden') && textOf(back) === 'Back to now', 'Back to now');
+      await s.press(back);
+      assert(s.date() === 'Pick a date: Wednesday, 28 October' && s.title() === 'Today’s zmanim' && s.one('zl-back').hasAttribute('hidden'), `now: ${s.date()}`);
+      await React.act(async () => s.cancelRef.current?.());
+      assert(show(s.events) === show(['close']), `Back closes the screen: ${show(s.events)}`);
+    } finally {
+      s.m.unmount();
+    }
+    assert(s.cancelRef.current === null, 'Back is let go with the screen');
+  });
+
+  await check('a far day on a slow server: the days there are stay with a status over them until it comes; a day picked after it wins though its answer lands first; one that fails says so with Retry, which asks for the same days; a touch on the drawing puts that away and the list goes on', async () => {
+    const held = new Map<string, (o: ZmanimRangeOutcome) => void>();
+    const good = rangeOf((day) => harish(day));
+    let hold = false;
+    const s = await openScreen('en', (from, days) => (hold ? new Promise<ZmanimRangeOutcome>((resolve) => held.set(from, resolve)) : good(from, days)));
+    const next = async () => { // the next month's page, and its last cell but two
+      await s.press(s.one('zl-date'));
+      const sheet = elements(s.m.container).filter((e) => e.getAttribute('role') === 'dialog')[1];
+      const forward = elements(sheet).filter((e) => e.localName === 'button' && /next/i.test(e.getAttribute('aria-label') ?? ''))[0];
+      assert(forward, 'the page\'s arrow');
+      for (let i = 0; i < 3; i++) s.m.click(forward);
+      const cells = elements(sheet).filter((e) => e.getAttribute('data-day') !== null);
+      return { cell: (n: number) => cells[n], day: (n: number) => cells[n].getAttribute('data-day') as string };
+    };
+    try {
+      hold = true;
+      const a = await next();
+      const first = a.day(10);
+      s.m.click(a.cell(10));
+      await s.calm();
+      assert(s.asked[s.asked.length - 1][1] === addDaysToKey(first, -4), `asked ${show(s.asked[s.asked.length - 1])} for ${first}`);
+      const status = () => byClass(s.m.container, 'ch-zs-jump');
+      assert(status().length === 1 && status()[0].getAttribute('role') === 'status' && textOf(status()[0]) === 'Loading zmanim…' && /28 October/.test(s.date()), `on its way: ${status().map(textOf)} ${s.date()}`);
+      const b = await next();
+      const second = b.day(20);
+      s.m.click(b.cell(20));
+      await s.calm();
+      held.get(addDaysToKey(second, -4))?.(await good(addDaysToKey(second, -4), 14));
+      hold = false;
+      await s.calm();
+      const shown = s.date();
+      assert(shown === `Pick a date: ${formatDayLong(second, 'en')}` && status().length === 0, `the newest: ${shown}`);
+      held.get(addDaysToKey(first, -4))?.(await good(addDaysToKey(first, -4), 14));
+      await s.calm();
+      assert(s.date() === shown, `an older window took its place: ${s.date()}`);
+      // now a failure
+      hold = true;
+      const c = await next();
+      const third = c.day(15);
+      s.m.click(c.cell(15));
+      await s.calm();
+      const asked = s.asked.length;
+      held.get(addDaysToKey(third, -4))?.({ kind: 'failed', status: 500 });
+      await s.calm();
+      const alert = () => status().filter((e) => e.getAttribute('role') === 'alert');
+      assert(alert().length === 1 && textOf(alert()[0]).startsWith('Couldn’t load the zmanim') && s.date() === shown, 'the failure over the days there are');
+      hold = false;
+      await s.press(buttonNamed(alert()[0], 'Try again')[0] ?? elements(alert()[0]).filter((e) => e.localName === 'button')[0]);
+      assert(show(s.asked[asked]?.slice(1)) === show([addDaysToKey(third, -4), 14]) && s.date() === `Pick a date: ${formatDayLong(third, 'en')}` && status().length === 0, `Retry: ${show(s.asked.slice(asked))} ${s.date()}`);
+      // and one that is let go
+      hold = true;
+      const d = await next();
+      const fourth = d.day(12);
+      s.m.click(d.cell(12));
+      await s.calm();
+      held.get(addDaysToKey(fourth, -4))?.({ kind: 'failed', status: null });
+      await s.calm();
+      hold = false;
+      await s.scroll(200);
+      assert(status().length === 0, 'a touch puts the failure away');
+      for (let i = 0; i < 3; i++) await s.scroll(560);
+      assert(s.date() < 'Pick a dates' && !s.date().includes(formatDayLong(fourth, 'en')), `the list went to the day that was given up: ${s.date()}`);
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('a far day on its way gives way to what is asked after it and is there already: "Back to now", and a day of the list, at each level; its answer, when it lands, moves nothing; the days before and after go on loading', async () => {
+    const good = rangeOf((day) => harish(day));
+    for (const level of [0, 1, 2]) for (const then of ['now', '2026-10-30'] as const) {
+      let hold = false;
+      const held: Array<() => void> = [];
+      const s = await openScreen('en', (from, days) => (hold ? new Promise<ZmanimRangeOutcome>((resolve) => held.push(() => void Promise.resolve(good(from, days)).then(resolve))) : good(from, days)));
+      const pick = async (months: number, day: string) => {
+        await s.press(s.one('zl-date'));
+        const sheet = elements(s.m.container).filter((e) => e.getAttribute('role') === 'dialog')[1];
+        for (let i = 0; i < months; i++) s.m.click(elements(sheet).filter((e) => e.localName === 'button' && /next/i.test(e.getAttribute('aria-label') ?? ''))[0]);
+        s.m.click(elements(sheet).filter((e) => e.getAttribute('data-day') === day)[0]);
+        await s.calm();
+      };
+      const what = `level ${level}, then ${then}`;
       try {
-        edge.m.click(byLabel(edge.m.container, 'Next day'));
-        await settle();
-        assert(edge.calls[1][1] === '2027-01-01', `across the year ${show(edge.calls)}`);
+        for (let i = 0; i < level; i++) await s.press(s.arrow('open'));
+        await pick(0, '2026-10-26');
+        hold = true;
+        await pick(3, '2027-01-18');
+        assert(byClass(s.m.container, 'ch-zs-jump').length === 1 && /26 October/.test(s.date()), `${what}: on its way: ${s.date()}`);
+        if (then === 'now') await s.press(s.one('zl-back'));
+        else await pick(0, then);
+        const want = then === 'now' ? /28 October/ : /30 October/;
+        assert(want.test(s.date()) && byClass(s.m.container, 'ch-zs-jump').length === 0, `${what}: ${s.date()}, ${byClass(s.m.container, 'ch-zs-jump').length} still on its way`);
+        hold = false;
+        for (const land of held) land();
+        await s.calm();
+        assert(want.test(s.date()), `${what}: the far day took the screen when it landed: ${s.date()}`);
+        if (level === 0) {
+          for (let i = 0; i < 16; i++) await s.scroll(560);
+          assert(/November/.test(s.date()), `${what}: no more days came: ${s.date()}`);
+        }
       } finally {
-        edge.m.unmount();
+        s.m.unmount();
       }
-    } finally {
-      m.unmount();
     }
   });
 
-  await check('a tap shows the new date at once and a loading state until the day arrives (a status with the hidden "Loading zmanim…", no rows, no stale day\'s times under the new date), and the arrows still work meanwhile', async () => {
-    const held: Array<(o: ZmanimListOutcome) => void> = [];
-    const { m, calls } = await openSheet('en', (day) => (day === TODAY ? ok(harish(day)) : new Promise<ZmanimListOutcome>((resolve) => held.push(resolve))));
+  await check('in the circle, a swipe into days that are on their way or did not load says so over the circle (a status, or the failure with Retry); pushed again a failed side asks again; a touch puts the failure away; the days there, it is gone, and the swipe goes on; the list says it in its own line', async () => {
+    let how: 'good' | 'slow' | 'bad' = 'slow';
+    const good = rangeOf((day) => harish(day));
+    let release: (o: ZmanimRangeOutcome) => void = () => undefined;
+    const s = await openScreen('en', (from, days) => (from < '2026-11-07' || how === 'good' ? good(from, days) : how === 'slow' ? new Promise<ZmanimRangeOutcome>((resolve) => { release = resolve; }) : { kind: 'failed', status: 502 }));
+    const pill = () => byClass(s.m.container, 'ch-zs-jump');
+    let at = Date.now() - 1e6;
+    const swipe = async (by = 120) => {
+      const root = s.one('zl');
+      at += 2000;
+      await stage.fire(root, 'pointerdown', { pointerId: 9, clientX: 300, clientY: 700, timeStamp: at });
+      for (let i = 1; i <= 5; i++) await stage.fire(root, 'pointermove', { pointerId: 9, clientX: 300 - (by * i) / 5, clientY: 700, timeStamp: at + i * 16 });
+      await stage.fire(root, 'pointerup', { pointerId: 9, clientX: 300 - by, clientY: 700, timeStamp: at + 500 });
+      await s.calm();
+    };
     try {
-      m.click(byLabel(m.container, 'Next day'));
-      await settle();
-      assert(dateLine(m).startsWith('Thursday, 29 October'), `the date at once: ${dateLine(m)}`);
-      assert(rowsOf(m).length === 0 && byClass(m.container, 'ch-zl-hours').length === 0, 'the old rows are gone');
-      const status = elements(m.container).filter((e) => e.getAttribute('role') === 'status');
-      assert(status.length === 1 && textOf(status[0]) === 'Loading zmanim…' && byClass(status[0], 'ch-visually-hidden').length === 1, `loading: ${status.map(textOf)}`);
-      // Another tap while it loads: the first answer, landing late, is dropped.
-      m.click(byLabel(m.container, 'Next day'));
-      await settle();
-      assert(calls.length === 3 && calls[2][1] === '2026-10-30', `calls ${show(calls)}`);
-      held[0](ok(harish('2026-10-29', { rows: [{ key: 'NETZ', opinion: null, at: il('2026-10-29', '05:55') }] })));
-      await settle();
-      assert(rowsOf(m).length === 0 && dateLine(m).startsWith('Friday, 30 October'), `a late answer for an older day was shown: ${rowKeys(m)} ${dateLine(m)}`);
-      held[1](ok(harish('2026-10-30', { rows: [{ key: 'NETZ', opinion: null, at: il('2026-10-30', '05:56') }] })));
-      await settle();
-      assert(rowsOf(m).length === 1 && timeOfRow(m, 'NETZ') === '05:56', 'the newest day shows');
-      // The other order: the newest day's answer lands first, the older one after it, and must not take the sheet's place
-      m.click(byLabel(m.container, 'Next day'));
-      m.click(byLabel(m.container, 'Next day'));
-      await settle();
-      assert(calls.length > 4 && calls[4][1] === '2026-11-01' && calls[3][1] === '2026-10-31', `calls ${show(calls)}`);
-      held[3](ok(harish('2026-11-01', { rows: [{ key: 'NETZ', opinion: null, at: il('2026-11-01', '05:58') }] })));
-      await settle();
-      assert(timeOfRow(m, 'NETZ') === '05:58', 'the newest day shows first');
-      held[2](ok(harish('2026-10-31', { rows: [{ key: 'NETZ', opinion: null, at: il('2026-10-31', '05:57') }] })));
-      await settle();
-      assert(rowsOf(m).length === 1 && timeOfRow(m, 'NETZ') === '05:58' && dateLine(m).includes('Sunday, 1 November'), `an older answer landing after the newest took its place: ${rowKeys(m)} ${dateLine(m)}`);
+      await s.press(s.arrow('open'));
+      await s.press(s.arrow('open'));
+      for (let i = 0; i < 9; i++) await swipe();
+      assert(/6 November/.test(s.date()) && pill().length === 0, `at the last day there is: ${s.date()}, ${pill().length}`);
+      await swipe();
+      assert(pill().length === 1 && pill()[0].getAttribute('role') === 'status' && textOf(pill()[0]) === 'Loading zmanim…' && /6 November/.test(s.date()), `pushed on: ${pill().map(textOf)} ${s.date()}`);
+      how = 'bad';
+      await React.act(async () => release({ kind: 'failed', status: 502 }));
+      await s.calm();
+      assert(pill().length === 1 && pill()[0].getAttribute('role') === 'alert' && textOf(pill()[0]).startsWith('Couldn’t load the zmanim'), `failed: ${pill().map(textOf)}`);
+      const retry = async () => s.press(elements(pill()[0]).filter((e) => e.localName === 'button')[0]);
+      const asked = s.asked.length;
+      await retry();
+      assert(s.asked.length === asked + 1 && show(s.asked[asked].slice(1)) === show(['2026-11-07', 14]) && pill().length === 1, `Retry asked ${show(s.asked.slice(asked))}`);
+      // A touch on the drawing puts it away; a push asks again
+      await stage.fire(s.one('zl'), 'pointerdown', { pointerId: 9, clientX: 300, clientY: 700, timeStamp: at + 1000 });
+      await stage.fire(s.one('zl'), 'pointerup', { pointerId: 9, clientX: 300, clientY: 700, timeStamp: at + 1040 });
+      await s.calm();
+      assert(pill().length === 0 && s.asked.length === asked + 1, 'a touch did not put it away');
+      how = 'slow';
+      await swipe();
+      assert(s.asked.length === asked + 2 && pill()[0]?.getAttribute('role') === 'status', `pushed again: ${show(s.asked.slice(asked))} ${pill().map(textOf)}`);
+      // Back on the wheel the line of the list says it, not this
+      await s.press(s.arrow('back'));
+      assert(pill().length === 0, 'over the wheel');
+      await s.press(s.arrow('open'));
+      await swipe();
+      how = 'good';
+      await React.act(async () => release(await good('2026-11-07', 14)));
+      await s.calm();
+      assert(pill().length === 0, 'the days are there');
+      await swipe();
+      assert(/7 November/.test(s.date()), `the swipe goes on: ${s.date()}`);
     } finally {
-      m.unmount();
+      s.m.unmount();
+    }
+  });
+
+  await check('a picked day whose window failed and was let go: when the list is scrolled near it and its days come, the list stays where it is', async () => {
+    let bad = false;
+    const good = rangeOf((day) => harish(day));
+    const s = await openScreen('en', (from, days) => (bad ? { kind: 'failed', status: 500 } : good(from, days)));
+    try {
+      await s.press(s.one('zl-date'));
+      const sheet = elements(s.m.container).filter((e) => e.getAttribute('role') === 'dialog')[1];
+      s.m.click(elements(sheet).filter((e) => e.localName === 'button' && /next/i.test(e.getAttribute('aria-label') ?? ''))[0]);
+      bad = true;
+      s.m.click(elements(sheet).filter((e) => e.getAttribute('data-day') === '2026-11-28')[0]);
+      await s.calm();
+      assert(byClass(s.m.container, 'ch-zs-jump').length === 1, 'the failure');
+      bad = false;
+      for (let i = 0; i < 20 && !s.asked.some(([, from]) => from === '2026-11-21'); i++) await s.scroll(560);
+      assert(s.asked.some(([, from]) => from === '2026-11-21') && /1\d November/.test(s.date()), `the list went to ${s.date()}`);
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('an edge of the list: days on their way say so there, days that fail say so with Retry, which asks for those days again and nothing else; the rest of the list stays', async () => {
+    let how: 'good' | 'slow' | 'bad' = 'good';
+    const good = rangeOf((day) => harish(day));
+    let release: (o: ZmanimRangeOutcome) => void = () => undefined;
+    const s = await openScreen('en', (from, days) => (from < '2026-11-07' ? good(from, days) : how === 'slow' ? new Promise<ZmanimRangeOutcome>((resolve) => { release = resolve; }) : how === 'bad' ? { kind: 'failed', status: 502 } : good(from, days)));
+    const after = () => byClass(s.m.container, 'zl-edge')[1];
+    try {
+      how = 'slow';
+      for (let i = 0; i < 9; i++) await s.scroll(560);
+      assert(!after().hasAttribute('hidden') && textOf(after()).startsWith('Loading zmanim…') && byClass(after(), 'zl-retry')[0].hasAttribute('hidden'), `slow: ${textOf(after())}`);
+      const asked = s.asked.length;
+      how = 'bad';
+      await React.act(async () => release({ kind: 'failed', status: 502 }));
+      await s.calm();
+      assert(textOf(after()).startsWith('Couldn’t load the zmanim') && !byClass(after(), 'zl-retry')[0].hasAttribute('hidden') && rowsOn(s).length > 5, `failed: ${textOf(after())}`);
+      await s.scroll(200);
+      assert(s.asked.length === asked, 'scrolling asked the dead server again');
+      how = 'good';
+      await s.press(byClass(after(), 'zl-retry')[0]);
+      assert(show(s.asked[asked].slice(1)) === show(['2026-11-07', 14]), `Retry asked ${show(s.asked.slice(asked))}`);
+      assert(after().hasAttribute('hidden'), 'the line is gone');
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('the place changed on the server while the screen was open: days counted by the new place never join the old ones; the list opens again on the day it was on, all by the new place, and goes on following now where it did', async () => {
+    let name = 'Harish';
+    const by = rangeOf((day) => harish(day, { place: { source: 'saved', name } }));
+    let release: () => void = () => undefined;
+    const s = await openScreen('en', (from, days) => (from === '2026-11-07' ? new Promise<ZmanimRangeOutcome>((resolve) => { release = () => void Promise.resolve(by(from, days)).then(resolve); }) : by(from, days)));
+    try {
+      for (let i = 0; i < 4; i++) await s.scroll(560);
+      const was = s.date();
+      assert(/\b[1-5] November/.test(was), `it is on ${was}`);
+      name = 'Kyiv';
+      release();
+      await s.calm();
+      assert(textOf(s.one('zl-place')) === 'Kyiv · Sephardi' && byClass(s.m.container, 'zl').length === 1, textOf(s.one('zl-place')));
+      assert(s.date() === was, `it was on ${was}, and is on ${s.date()}`);
+    } finally {
+      s.m.unmount();
+    }
+    // The first answer's other side comes by another place while now is followed
+    name = 'Harish';
+    let calls = 0;
+    const still = await openScreen('en', (from, days) => {
+      if (++calls === 2) name = 'Kyiv';
+      return rangeOf((day) => harish(day, { place: { source: 'saved', name } }))(from, days);
+    });
+    try {
+      assert(textOf(still.one('zl-place')) === 'Kyiv · Sephardi' && /28 October/.test(still.date()) && still.one('zl-back').hasAttribute('hidden'), `${still.date()}`);
+    } finally {
+      still.m.unmount();
     }
   });
 
   // ================= The states =================
 
-  await check('a failed request says so and offers Retry (en, he, ru): an answer that is not 200, then Retry asks for the same day again and shows it; the date stays', async () => {
+  await check('the first request on its way: the screen is there at once with its title and a status with the hidden "Loading zmanim…", no rows; and a tap on the home over it closes', async () => {
+    const s = await openScreen('en', () => new Promise<ZmanimRangeOutcome>(() => undefined));
+    try {
+      const status = elements(s.m.container).filter((e) => e.getAttribute('role') === 'status');
+      assert(status.length === 1 && textOf(status[0]) === 'Loading zmanim…' && byClass(status[0], 'ch-visually-hidden').length === 1, `loading: ${status.map(textOf)}`);
+      assert(textOf(s.one('ch-zs-title')) === 'Today’s zmanim' && byClass(s.m.container, 'zl').length === 0, 'the title alone');
+      s.m.click(s.one('ch-sheet-backdrop'));
+      assert(show(s.events) === show(['close']), `the scrim: ${show(s.events)}`);
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('a first request that fails says so and offers Retry (en, he, ru): an answer that is not 200, or a request that throws (logged with its days, without a place), then Retry asks for the same days again and draws them', async () => {
     for (const locale of LOCALES) {
-      let fail = true;
-      const { m, calls } = await openSheet(locale, (day) => (fail ? { kind: 'failed', status: 500 } : ok(harish(day))));
-      try {
-        const copy = messages[locale].calendarHome;
-        const card = byClass(m.container, 'ch-home-card')[0];
-        assert(card && textOf(card).includes(flat(copy.zmanimList.failedTitle)) && textOf(card).includes(flat(copy.zmanimList.failedBody)), `${locale}: ${card ? textOf(card) : 'no card'}`);
-        assert(rowsOf(m).length === 0, 'rows with a failure');
-        const retry = elements(card).filter((e) => e.localName === 'button' && textOf(e) === copy.actions.retry)[0];
-        assert(retry, 'no Retry');
-        fail = false;
-        m.click(retry);
-        await settle();
-        assert(show(calls.map((c) => c[1])) === show([TODAY, TODAY]) && rowsOf(m).length === 8 && byClass(m.container, 'ch-home-card').length === 0, `after Retry: ${show(calls)} ${rowsOf(m).length}`);
-      } finally {
-        m.unmount();
+      for (const way of ['answer', 'throw'] as const) {
+        let fail = true;
+        appLogs.length = 0;
+        const good = rangeOf((day) => harish(day));
+        const s = await openScreen(locale, (from, days) => {
+          if (!fail) return good(from, days);
+          if (way === 'throw') throw new Error('the request blew up');
+          return { kind: 'failed', status: 500 };
+        });
+        try {
+          const copy = messages[locale].calendarHome;
+          const card = byClass(s.m.container, 'ch-home-card')[0];
+          assert(card && textOf(card).includes(flat(copy.zmanimList.failedTitle)) && textOf(card).includes(flat(copy.zmanimList.failedBody)), `${locale}: ${card ? textOf(card) : 'no card'}`);
+          assert(byClass(s.m.container, 'zl').length === 0, 'a drawing with a failure');
+          assert(way === 'answer' || appLogs.some((l) => l.startsWith('[zman-levels] 14 days from 2026-10-24 could not be read')), `logged: ${show(appLogs)}`);
+          fail = false;
+          await s.press(buttonNamed(card, copy.actions.retry)[0]);
+          assert(show(s.asked[1]) === show(s.asked[0]) && rowsOn(s).length > 8 && byClass(s.m.container, 'ch-home-card').length === 0, `after Retry: ${show(s.asked)}`);
+        } finally {
+          s.m.unmount();
+        }
       }
     }
   });
 
-  await check('a request that throws is a failure too (logged by the sheet), and a failure on the next day leaves the arrows working: the day before shows again', async () => {
+  await check('a browser that cannot draw (no 2d canvas) says the zmanim could not be loaded, with Retry and Close, and reports why once; Retry tries again', async () => {
+    const real = Object.getOwnPropertyDescriptor(FakeElement.prototype, 'getContext') as PropertyDescriptor;
+    Object.defineProperty(FakeElement.prototype, 'getContext', { configurable: true, value: () => null });
     appLogs.length = 0;
-    const { m } = await openSheet('en', (day) => {
-      if (day === TODAY) return ok(harish(day));
-      throw new Error('the request blew up');
-    });
+    const s = await openScreen('en', rangeOf((day) => harish(day)));
     try {
-      m.click(byLabel(m.container, 'Next day'));
-      await settle();
-      assert(byClass(m.container, 'ch-home-card').length === 1 && dateLine(m).startsWith('Thursday, 29 October'), 'the failure card for the new day');
-      assert(appLogs.some((l) => l.startsWith('[zmanim-sheet] the list for 2026-10-29 could not be read')), `logged: ${show(appLogs)}`);
-      m.click(byLabel(m.container, 'Previous day'));
-      await settle();
-      assert(byClass(m.container, 'ch-home-card').length === 0 && rowsOf(m).length === 8, 'today again');
+      const card = byClass(s.m.container, 'ch-home-card')[0];
+      assert(card && buttonNamed(s.m.container, 'Close').length === 1 && byClass(s.m.container, 'zl').length === 0, 'the card');
+      assert(show(s.events) === show(['broken: zman-levels: this browser gives no 2d canvas']), show(s.events));
+      Object.defineProperty(FakeElement.prototype, 'getContext', real);
+      await s.press(elements(card).filter((e) => e.localName === 'button')[0]);
+      assert(rowsOn(s).length > 8, 'drawn after Retry');
     } finally {
-      m.unmount();
+      Object.defineProperty(FakeElement.prototype, 'getContext', real);
+      s.m.unmount();
     }
   });
 
-  await check('no saved place: the sheet names the zone and the set, shows the editor\'s own note ("No location is saved…") with the way to Settings, still lists the rows; a saved place shows no note; no place at all shows the other note, no rows', async () => {
-    const zoneOnly = await openSheet('en', (day) => ok(harish(day, { place: { source: 'zone' } })));
+  await check('no saved place: the screen names the zone and the set, shows the editor\'s own note ("No location is saved…") with the way to Settings over the date, still lists the rows; a saved place shows no note; no place at all shows the other note, and no drawing', async () => {
+    let dateTop = 0;
+    const zoneOnly = await openScreen('en', rangeOf((day) => harish(day, { place: { source: 'zone' } })));
     try {
-      assert(textOf(byClass(zoneOnly.m.container, 'ch-zl-place')[0]) === `${zoneLabel(TZ, 'en')} · Sephardi` && zoneLabel(TZ, 'en') !== TZ, textOf(byClass(zoneOnly.m.container, 'ch-zl-place')[0]));
-      const note = byClass(zoneOnly.m.container, 'ch-notice')[0];
+      assert(textOf(zoneOnly.one('zl-place')) === `${zoneLabel(TZ, 'en')} · Sephardi` && zoneLabel(TZ, 'en') !== TZ, textOf(zoneOnly.one('zl-place')));
+      const note = byClass(zoneOnly.one('zl-head-note'), 'ch-notice')[0];
       assert(note && textOf(note).startsWith(messages.en.calendarHome.editor.zmanZoneOnly) && textOf(note).includes('Open Settings'), `note ${note ? textOf(note) : 'none'}`);
-      assert(rowsOf(zoneOnly.m).length === 8, 'the rows still show');
-      const link = elements(note).filter((e) => e.localName === 'button')[0];
-      zoneOnly.m.click(link);
-      assert(zoneOnly.m.settings.length === 1, 'Open Settings did not call onOpenSettings');
+      assert(rowsOn(zoneOnly).length >= 8, 'the rows still show');
+      dateTop = parseFloat(String(zoneOnly.one('zl-date').style.top));
+      await zoneOnly.press(buttonNamed(note, 'Open Settings')[0]);
+      assert(show(zoneOnly.events) === show(['settings']), 'Open Settings did not call onOpenSettings');
+      // The wheel has no room for it: it goes, for the eye and for the keyboard
+      await zoneOnly.press(zoneOnly.arrow('open'));
+      assert(zoneOnly.one('zl-head-note').style.visibility === 'hidden', 'the note over the wheel');
     } finally {
       zoneOnly.m.unmount();
     }
-    const saved = await openSheet('en', (day) => ok(harish(day)));
+    const saved = await openScreen('en', rangeOf((day) => harish(day)));
     try {
       assert(byClass(saved.m.container, 'ch-notice').length === 0, 'a note for a saved place');
+      // The note is 90 px tall here: the date goes under it, and the rows under the date
+      assert(Math.abs(dateTop - parseFloat(String(saved.one('zl-date').style.top)) - 96) < 0.01, `the date is ${dateTop} px down with the note`);
     } finally {
       saved.m.unmount();
     }
     for (const locale of LOCALES) {
-      const none = await openSheet(locale, (day) => ok(harish(day, { place: null, rows: [], hours: [] })));
+      const none = await openScreen(locale, rangeOf((day) => harish(day, { place: null, rows: [], hours: [] })));
       try {
         const note = byClass(none.m.container, 'ch-notice')[0];
         assert(note && textOf(note).startsWith(messages[locale].calendarHome.editor.zmanNoPlace), `${locale}: ${note ? textOf(note) : 'none'}`);
-        assert(rowsOf(none.m).length === 0 && byClass(none.m.container, 'ch-zl-hours').length === 0 && byClass(none.m.container, 'ch-zl-place').length === 0, 'rows or hours without a place');
+        assert(byClass(none.m.container, 'zl').length === 0 && none.asked.length === 1, 'a drawing or more requests without a place');
+        assert(none.one('ch-zs-sheet').className.split(' ').includes('is-note') && /\.ch-zs-sheet\.is-note \{[^}]*inset-block-start: auto;/.test(ZMAN_SCREEN_CSS), 'a whole empty sheet for one note');
       } finally {
         none.m.unmount();
       }
     }
   });
 
-  await check('the sheet closes like every sheet of the kit: the Close button and Escape call onClose; a list is a plain list (no button in a row creates anything)', async () => {
-    const { m } = await openSheet('en', (day) => ok(harish(day)));
+  // ================= Levels, closing, the clock, the device =================
+
+  await check('the two arrows open the wheel and the circle and go back, one level a press; from every level Escape, Close and what Telegram\'s Back does close the screen (never a level); a tap on the home over the list closes too, and one inside the sheet does not', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)));
+    const labels = () => byClass(s.m.container, 'zl-arrow').map((b) => `${b.getAttribute('aria-label')}${b.getAttribute('aria-disabled') === 'true' ? ' (dim)' : ''}`);
     try {
-      assert(rowsOf(m).every((r) => elements(r).every((e) => e.localName !== 'button' && e.localName !== 'a')), 'a control inside a row');
-      m.click(elements(m.container).filter((e) => e.localName === 'button' && textOf(e) === 'Close')[0]);
-      const closes = () => m.closed.length;
-      assert(closes() === 1, 'Close');
-      const dialog = elements(m.container).filter((e) => e.getAttribute('role') === 'dialog')[0];
-      m.key(dialog, 'Escape');
-      assert(closes() === 2, 'Escape');
+      const steps: Array<[string, string]> = [['Back to the list (dim)', 'Open the wheel'], ['Back to the list', 'Open the full day'], ['Back to the wheel', 'Open the full day (dim)']];
+      for (const [i, want] of steps.entries()) {
+        assert(show(labels()) === show(want), `level ${i}: ${show(labels())}`);
+        s.events.length = 0;
+        s.m.key(s.one('zl-rows'), 'Escape');
+        await s.press(buttonNamed(s.one('zl-head-end'), 'Close')[0]);
+        await React.act(async () => s.cancelRef.current?.());
+        assert(show(s.events) === show(['close', 'close', 'close']) && show(labels()) === show(want), `level ${i}: ${show(s.events)}`);
+        if (i < 2) await s.press(s.arrow('open'));
+      }
+      assert(byClass(s.m.container, 'zl-rows').length === 1 && elements(s.one('zl-rows')).some((e) => e.localName === 'button' && !e.hasAttribute('hidden')), 'a zman is a button in the circle');
+      await s.press(s.arrow('back'));
+      await s.press(s.arrow('back'));
+      assert(show(labels()) === show(steps[0]), 'back on the list');
+      /** A tap as the browser tells it: the pointer, then (a finger's) touchend, then the click, unless the touchend was kept from it. */
+      const tapAt = async (y: number, how: 'finger' | 'mouse') => {
+        const at = { pointerId: 3, clientX: 200, clientY: y };
+        const told: number[] = [];
+        await stage.fire(s.one('zl'), 'pointerdown', at);
+        await stage.fire(s.one('zl'), 'pointerup', at);
+        told.push(s.events.length);
+        const end = how === 'finger' ? await stage.fire(s.one('zl'), 'touchend') : null;
+        told.push(s.events.length);
+        const click = end?.defaultPrevented ? null : await stage.fire(s.one('zl'), 'click', at);
+        return { told, end, click };
+      };
+      s.events.length = 0;
+      for (const how of ['finger', 'mouse'] as const) {
+        const inside = await tapAt(400, how);
+        assert(s.events.length === 0 && !inside.end?.defaultPrevented, 'a tap in the list closed it');
+      }
+      // Closed as the pointer lifts, the drawing is gone when the click comes, and the click presses the home's button under the finger
+      const mouse = await tapAt(20, 'mouse');
+      assert(show(s.events) === show(['close']) && mouse.told[0] === 0 && mouse.click?.defaultPrevented && mouse.click.stopped, `a click on the home: ${show(s.events)}, before its click ${mouse.told[0]}`);
+      s.events.length = 0;
+      const finger = await tapAt(20, 'finger');
+      assert(show(s.events) === show(['close']) && show(finger.told) === show([0, 1]) && finger.end?.defaultPrevented && finger.click === null, `a finger's tap on the home: ${show(s.events)}, ${show(finger.told)}, its click kept back: ${finger.end?.defaultPrevented}`);
     } finally {
-      m.unmount();
+      s.m.unmount();
     }
+  });
+
+  await check('Close stands at the end of the title\'s line at every level, labelled in each language, and only where Telegram has no Back button of its own: in a browser and on a Telegram too old for it, not in Telegram; the title keeps clear of it', async () => {
+    for (const locale of LOCALES) {
+      const s = await openScreen(locale, rangeOf((day) => harish(day)));
+      assert(buttonNamed(s.one('zl-head-end'), messages[locale].calendarHome.actions.close).length === 1 && s.one('zl').style['--zl-end'] === '44px', `${locale}: ${String(s.one('zl').style['--zl-end'])}`);
+      s.m.unmount();
+    }
+    const old = await openScreen('en', rangeOf((day) => harish(day)), { telegram: '6.0' });
+    assert(buttonNamed(old.m.container, 'Close').length === 1, 'an old Telegram has no Back button');
+    old.m.unmount();
+    const tg = await openScreen('en', rangeOf((day) => harish(day)), { telegram: '8.0' });
+    assert(buttonNamed(tg.m.container, 'Close').length === 0 && tg.one('zl').style['--zl-end'] === '0px', 'a second Close in Telegram');
+    tg.m.unmount();
+  });
+
+  await check('a double tap on the clock button does not press what came under the finger: a press that starts within 300 ms of the screen opening does nothing, nor does the click it ends in; a later one does; a keyboard\'s click is never taken for one', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)));
+    try {
+      const t = performance.now();
+      const arrow = s.arrow('open');
+      await stage.fire(arrow, 'pointerdown', { timeStamp: t - 1e6 });
+      const at = (timeStamp: number) => ({ timeStamp, clientX: 1, clientY: 1 });
+      // The sheet opened at some moment before `t`: a stamp long before it is "within 300 ms" of it, as a second tap is
+      await stage.fire(arrow, 'pointerup', at(t - 1e6 + 40));
+      await stage.fire(arrow, 'click', { ...at(t + 1e6), detail: 1 });
+      await s.calm();
+      assert(s.arrow('back').getAttribute('aria-disabled') === 'true', 'the second tap opened the wheel');
+      await stage.fire(arrow, 'click', { timeStamp: t + 1e6, detail: 0 });
+      await s.calm();
+      assert(s.arrow('back').getAttribute('aria-disabled') === 'false', 'a keyboard\'s click did nothing');
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('the clock: the next zman\'s distance follows the minute; nothing is armed while the page is hidden and it is right at once when it shows again; midnight in the person\'s zone moves the title, the date and the day; after days asleep it asks for now\'s days and goes there', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)), { time: '15:00' });
+    const wait = () => rowsOn(s).map((r) => r.under).filter((u) => /^(in|less)/.test(u)).join('|');
+    try {
+      assert(wait() === 'in 59 min', wait());
+      await s.clock.pass(60_000);
+      await s.calm();
+      assert(wait() === 'in 58 min', `a minute later: ${wait()}`);
+      fakeDocument.visibilityState = 'hidden';
+      await fireDocument('visibilitychange');
+      assert(s.clock.timers.size === 0, `${s.clock.timers.size} timers while hidden`);
+      s.clock.at += 20 * 60_000;
+      fakeDocument.visibilityState = 'visible';
+      await fireDocument('visibilitychange');
+      await s.calm();
+      assert(wait() === 'in 38 min', `shown again: ${wait()}`);
+      s.clock.at = Date.parse(il(TODAY, '23:59'));
+      await s.clock.pass(60_000);
+      await s.calm();
+      assert(s.date() === 'Pick a date: Thursday, 29 October' && s.title() === 'Today’s zmanim', `midnight: ${s.date()} ${s.title()}`);
+      const asked = s.asked.length;
+      s.clock.at = Date.parse(il('2026-12-20', '09:00'));
+      await fireDocument('visibilitychange');
+      await s.calm();
+      assert(s.asked[asked]?.[1] === '2026-12-16' && s.date() === 'Pick a date: Sunday, 20 December' && s.title() === 'Today’s zmanim', `weeks later: ${show(s.asked.slice(asked))} ${s.date()}`);
+    } finally {
+      fakeDocument.visibilityState = 'visible';
+      s.m.unmount();
+    }
+  });
+
+  await check('a screen reader is told the middle of the wheel when it says another zman, not each minute: the words in sight are no live region, and a status beside them is written when the zman or the chosen one changes', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)), { time: '15:00' });
+    try {
+      const said = () => textOf(s.one('zl-status'));
+      assert(s.one('zl-status').getAttribute('role') === 'status' && said() === '', `on the list ${show(said())}`);
+      await s.press(s.arrow('open'));
+      assert(!s.one('zl-middle').hasAttribute('aria-live') && textOf(s.one('zl-middle')).includes('in 59 min'), textOf(s.one('zl-middle')));
+      const first = said();
+      assert(/^Plag/.test(first) && first.includes('15:59') && first.includes('in 59 min'), first);
+      for (let i = 0; i < 3; i++) {
+        await s.clock.pass(60_000);
+        await s.calm();
+      }
+      assert(said() === first && textOf(s.one('zl-middle')).includes('in 56 min'), `told each minute: ${said()}`);
+      await s.clock.pass(57 * 60_000);
+      await s.calm();
+      assert(/^Sunset/.test(said()) && said().includes('16:55'), `the next zman: ${said()}`);
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('a device whose clock is days off: the screen opens on the home\'s today all the same', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)), { props: { today: '2026-10-28' }, today: '2027-02-01' });
+    try {
+      assert(s.date() === 'Pick a date: Wednesday, 28 October', s.date());
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('the circle\'s view is remembered on the device: Watch the first time, then the one used last; a value of another form, no storage and one that throws all give Watch and break nothing', async () => {
+    const view = (s: Screen) => byClass(s.m.container, 'zl-view').filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.getAttribute('data-view')).join();
+    const good = rangeOf((day) => harish(day));
+    const toCircle = async (s: Screen) => {
+      await s.press(s.arrow('open'));
+      await s.press(s.arrow('open'));
+    };
+    const s = await openScreen('en', good);
+    await toCircle(s);
+    assert(view(s) === 'watch', `the first time ${view(s)}`);
+    await s.press(byClass(s.m.container, 'zl-view').filter((b) => b.getAttribute('data-view') === 'study')[0]);
+    assert(view(s) === 'study' && String(fakeWindow.localStorage.getItem(ZMAN_CIRCLE_KEY)).startsWith('study'), 'Study is not remembered');
+    s.m.unmount();
+    const again = await openScreen('en', good, { keep: true });
+    await toCircle(again);
+    assert(view(again) === 'study', 'the last one used');
+    again.m.unmount();
+    for (const storage of [memoryStorage(new Map([[ZMAN_CIRCLE_KEY, '{"view":']])), undefined, { getItem: () => { throw new Error('SecurityError'); }, setItem: () => { throw new Error('QuotaExceededError'); } }]) {
+      fakeWindow.localStorage = storage;
+      const odd = await openScreen('en', good, { keep: true });
+      await toCircle(odd);
+      assert(view(odd) === 'watch', 'Watch without a memory');
+      await s.press(byClass(odd.m.container, 'zl-view')[1]);
+      odd.m.unmount();
+    }
+    fakeWindow.localStorage = memoryStorage();
+  });
+
+  await check('Telegram\'s header takes the colour of the circle\'s sky while the circle covers the window, and the home\'s sky again on the way back to the wheel and when the screen closes in the circle; never in the list or on the wheel; in the card of a wide window it does not change', async () => {
+    // The home's sky is the real clock's: held at night here, so it is another colour than the circle's at noon
+    const realNow = Date.now;
+    Date.now = () => Date.parse('2026-10-28T23:00:00Z');
+    try {
+      const headers = (s: Screen) => s.calls.filter((c) => c.startsWith('setHeaderColor')).map((c) => c.slice(15, -1));
+      const s = await openScreen('en', rangeOf((day) => harish(day)), { telegram: '8.0', time: '12:00' });
+      const home = headers(s)[headers(s).length - 1];
+      assert(/^#[0-9a-f]{6}$/i.test(home), `the home's own: ${show(headers(s))}`);
+      s.calls.length = 0;
+      await s.press(s.arrow('open'));
+      assert(headers(s).length === 0, `on the wheel ${show(headers(s))}`);
+      await s.press(s.arrow('open'));
+      const circle = headers(s)[0];
+      assert(headers(s).length === 1 && circle !== home, `in the circle ${show(headers(s))}, the home ${home}`);
+      await s.press(s.arrow('back'));
+      assert(show(headers(s)) === show([circle, home]), `back on the wheel ${show(headers(s))}`);
+      await s.press(s.arrow('open'));
+      s.m.render(createElement(NextIntlClientProvider, { locale: 'en', messages: messages.en, timeZone: TZ } as ComponentProps<typeof NextIntlClientProvider>, createElement(AppScreen, null, createElement('i'))));
+      assert(show(headers(s)) === show([circle, home, circle, home]), `closed in the circle ${show(headers(s))}`);
+      s.m.unmount();
+      const matchMedia = fakeWindow.matchMedia;
+      fakeWindow.matchMedia = (query: string) => ({ ...matchMedia(query), matches: query === '(min-width: 600px)' });
+      const wide = await openScreen('en', rangeOf((day) => harish(day)), { telegram: '8.0', time: '12:00' });
+      wide.calls.length = 0;
+      await wide.press(wide.arrow('open'));
+      await wide.press(wide.arrow('open'));
+      assert(headers(wide).length === 0, `in a card ${show(headers(wide))}`);
+      wide.m.unmount();
+      fakeWindow.matchMedia = matchMedia;
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  await check('a colour that changes in every frame is told at most once in 120 ms, the last one always, and its going at once', () => {
+    const told: Array<string | null> = [];
+    const timers: Array<() => void> = [];
+    let cancelled = 0;
+    const paced = pacedColour((c) => told.push(c), (run) => { timers.push(run); return () => { cancelled++; }; }, 120);
+    for (const c of ['#1', '#2', '#3']) paced.set(c);
+    assert(show(told) === show(['#1']) && timers.length === 1, show(told));
+    timers[0]();
+    assert(show(told) === show(['#1', '#3']), show(told));
+    paced.set('#4');
+    paced.set(null);
+    assert(show(told) === show(['#1', '#3', null]) && cancelled === 1, `gone at once: ${show(told)}`);
+    paced.set(null);
+    paced.set('#5');
+    assert(show(told) === show(['#1', '#3', null, '#5']), show(told));
+  });
+
+  await check('the phone turned on its side while in the circle: the list, on the day the circle showed, the opening arrow dimmed; upright again it opens', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)));
+    try {
+      await s.press(s.arrow('open'));
+      await s.press(s.arrow('open'));
+      stage.size = { width: 844, height: 390 };
+      await stage.resized();
+      await s.calm();
+      assert(s.arrow('back').getAttribute('aria-disabled') === 'true' && s.arrow('open').getAttribute('aria-disabled') === 'true' && /28 October/.test(s.date()), `sideways: ${s.date()}`);
+      stage.size = { width: 390, height: 844 };
+      await stage.resized();
+      await s.calm();
+      assert(s.arrow('open').getAttribute('aria-disabled') === 'false', 'upright');
+    } finally {
+      stage.size = { width: 390, height: 844 };
+      s.m.unmount();
+    }
+  });
+
+  await check('days that come while a finger swipes in the circle: the day under the finger stays that day, and the swipe ends on the next one', async () => {
+    const good = rangeOf((day) => harish(day));
+    let release: () => void = () => undefined;
+    const s = await openScreen('en', (from, days) => (from < '2026-10-24' ? new Promise<ZmanimRangeOutcome>((resolve) => { release = () => void Promise.resolve(good(from, days)).then(resolve); }) : good(from, days)));
+    try {
+      await s.press(s.arrow('open'));
+      await s.press(s.arrow('open'));
+      const root = s.one('zl');
+      const t = Date.now() - 5000;
+      const at = (x: number, ms: number) => ({ pointerId: 5, clientX: x, clientY: 700, timeStamp: t + ms });
+      await stage.fire(root, 'pointerdown', at(300, 0));
+      for (const [x, ms] of [[285, 16], [270, 32], [250, 48]]) await stage.fire(root, 'pointermove', at(x, ms));
+      await stage.frames(2);
+      release();
+      await settle();
+      await stage.frames(2);
+      for (const [x, ms] of [[235, 64], [215, 80], [200, 200]]) await stage.fire(root, 'pointermove', at(x, ms));
+      await stage.fire(root, 'pointerup', at(200, 600));
+      await s.calm();
+      assert(s.date() === 'Pick a date: Thursday, 29 October', `the swipe ended on ${s.date()}`);
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('closed, nothing is left: no frame, no timer, no listener on the document or on a ResizeObserver, no drawing in the page; an answer that lands afterwards does nothing', async () => {
+    const before = onDocument.length;
+    let release: (o: ZmanimRangeOutcome) => void = () => undefined;
+    let slow = false;
+    const good = rangeOf((day) => harish(day));
+    const s = await openScreen('en', (from, days) => (slow ? new Promise<ZmanimRangeOutcome>((resolve) => { release = resolve; }) : good(from, days)));
+    slow = true;
+    for (let i = 0; i < 3; i++) await s.scroll(560);
+    const root = s.one('zl');
+    s.m.unmount();
+    release({ kind: 'failed', status: 500 });
+    await settle();
+    assert(stage.pending() === 0 && s.clock.timers.size === 0 && onDocument.length === before, `left: ${stage.pending()} frames, ${s.clock.timers.size} timers, ${onDocument.length - before} listeners`);
+    assert(root.listeners.length === 0 && root.parentNode === null, `${root.listeners.length} listeners on the drawing`);
   });
 
   // ================= The request =================
@@ -659,7 +1309,7 @@ async function runChecks(): Promise<void> {
   // ================= The copy and the CSS =================
 
   await check('the copy: every new key is real text in en, he and ru, none is a copy of English in he or ru (apart from the plain "Zmanim" of the unchanged Hebrew title), the Russian and Hebrew community names match Settings\' own', () => {
-    const keys = ['title', 'titleOther', 'previousDay', 'nextDay', 'shabbatEnds', 'yomTovEnds', 'shabbatYomTovEnds', 'candlesNotBefore', 'noTime', 'hourLabel', 'loading', 'failedTitle', 'failedBody'];
+    const keys = ['title', 'titleOther', 'shabbatEnds', 'yomTovEnds', 'shabbatYomTovEnds', 'candlesNotBefore', 'noTime', 'hourLabel', 'loading', 'failedTitle', 'failedBody'];
     for (const locale of LOCALES) {
       const list = messages[locale].calendarHome.zmanimList;
       for (const key of keys) assert(typeof list[key] === 'string' && list[key].length > 2, `${locale}.${key}`);
@@ -714,48 +1364,48 @@ async function runChecks(): Promise<void> {
       assert(head.includes(`class="ch-head-zman-row is-next is-key" aria-hidden="true"><span class="ch-head-zman-name">${FAST[locale].ends}</span>`), `${locale}: the header's next line: ${head}`);
       assert(/aria-label="[^"]*"/.exec(head)?.[0].includes(FAST[locale].ends), `${locale}: the header's label names the fast`);
     }
-    const rule = (sel: string) => cssBlocks(PLAIN_SHEET_CSS).filter(([prelude]) => prelude.split(',').map((x) => x.trim()).includes(sel)).map(([, body]) => body).join(';');
+    const rule = (sel: string) => cssBlocks(ZMANIM_SHEET_CSS).filter(([prelude]) => prelude.split(',').map((x) => x.trim()).includes(sel)).map(([, body]) => body).join(';');
     assert(/color:\s*var\(--ch-accent\)/.test(rule('.ch-zl-fast')) && /display:\s*block/.test(rule('.ch-zl-fast')), `the fast's line: ${rule('.ch-zl-fast')}`);
   });
 
-  await check('the rows are one plain component, shared with the public city pages: components/app-ui/ZmanimRows.tsx has no "use client", no hook and no next-intl import, the sheet draws its rows only through it, the CSS lives in src/lib/calendar-view/zmanim-sheet-css.ts (the sheet re-exports the same string), and rendered on a server with createTranslator over calendarHome it gives the markup the sheet shows (a window row, a dash, the hour line) in en, he and ru', async () => {
+  await check('the public pages\' rows are one plain component: components/app-ui/ZmanimRows.tsx has no "use client", no hook and no next-intl import, and its CSS lives in src/lib/calendar-view/zmanim-sheet-css.ts; the screen draws its own and holds no CSS and no counting: it imports nothing from src/services', () => {
     const plain = fs.readFileSync(path.join(ROOT, 'components/app-ui/ZmanimRows.tsx'), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
     assert(!/['"]use client['"]/.test(plain) && !/\buse[A-Z]\w*\(/.test(plain) && !/from 'next-intl'/.test(plain), 'ZmanimRows is not a plain component');
     const sheet = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/ZmanimSheet.tsx'), 'utf8');
-    assert(/<ZmanimRows list=\{current\.list\} locale=\{locale\} t=\{t\} \/>/.test(sheet), 'the sheet does not draw ZmanimRows');
-    assert(!/ch-zl-rows|ch-zl-row\b|ch-zl-hours|zmanName\(/.test(sheet) && !/`\n\.ch-zl-/.test(sheet), 'the sheet still draws rows or holds CSS of its own');
-    assert(ZMANIM_SHEET_CSS === PLAIN_SHEET_CSS && PLAIN_SHEET_CSS.includes('.ch-zl-row {'), 'the sheet re-exports another string');
-    const friday = '2026-10-30';
-    const list = harish(friday, { rows: [row(friday, 'ALOT', null), row(friday, 'SOF_SHMA_GRA', '08:37', 'gra'), row(friday, 'CANDLE_LIGHTING', '16:33'), row(friday, 'SHKIA', '16:53')] });
-    for (const locale of LOCALES) {
-      const t = createTranslator({ locale, messages: messages[locale], namespace: 'calendarHome' }) as unknown as ZmanWordsT;
-      const server = renderToString(createElement(ZmanimRows, { list, locale, t })).replace(/<!-- -->/g, '');
-      const { m } = await openSheet(locale, () => ok(list), friday);
-      try {
-        const rows = byClass(m.container, 'ch-zl-rows')[0];
-        const hours = byClass(m.container, 'ch-zl-hours')[0];
-        const mounted = markupOfNode(rows) + markupOfNode(hours);
-        assert(server === mounted, `${locale}: the server's rows differ from the sheet's:\n${server}\n${mounted}`);
-        assert(/data-zman="CANDLE_LIGHTING"/.test(server) && /is-none/.test(server) && /ch-zl-hours/.test(server), `${locale}: the probe lacks a window row, a dash or the hour line`);
-      } finally {
-        m.unmount();
-      }
+    assert(!/services\//.test(sheet.replace(/^\/\/.*$/gm, '')) && !/<style>\{`/.test(sheet) && !/Telegram\.WebApp|telegramWebApp\(/.test(sheet), 'the screen counts, styles or calls Telegram itself');
+    assert(ZMANIM_SHEET_CSS.includes('.ch-zl-row {'), 'the rows\' CSS');
+  });
+
+  await check('the screen\'s CSS: the lint (nothing under 11 px, logical properties, no hover, no colour literal), only tokens that exist; the empty sheet before the drawing stands exactly where the drawing\'s list will: LIST_SHEET_TOP says what measureLevels counts, on phones of every height, under Telegram\'s buttons and without them, and in a card', () => {
+    const problems = lintCss(ZMAN_SCREEN_CSS);
+    assert(problems.length === 0, problems.join('; '));
+    const defined = new Set(cssBlocks(APP_THEME_CSS).flatMap(([, body]) => customProps(body).map(([name]) => name)));
+    for (const [, token] of ZMAN_SCREEN_CSS.matchAll(/var\((--ch-[\w-]+)/g)) assert(defined.has(token), `${token} is not a theme token`);
+    const css = (height: number, top: number): number => {
+      const js = LIST_SHEET_TOP.replace(TOP_INSET, `${top}`)
+        .replace(/calc\(/g, '(').replace(/(\d+)%/g, (_, n) => `${(Number(n) / 100) * height}`).replace(/px/g, '').replace(/clamp\(/g, 'clamp(').replace(/max\(/g, 'Math.max(');
+      return new Function('clamp', `return ${js}`)((a: number, v: number, b: number) => Math.min(b, Math.max(a, v))) as number;
+    };
+    assert(ZMAN_SCREEN_CSS.includes(`inset-block: ${LIST_SHEET_TOP} 0;`), 'the empty sheet does not stand there');
+    for (const [height, top] of [[640, 0], [640, 92], [700, 24], [844, 0], [844, 100], [932, 116], [768, 0], [860, 0]]) {
+      const want = measureLevels({ width: 390, height, top, bottom: 0, endRoom: 0 }).sheetTop[0];
+      assert(Math.abs(css(height, top) - want) < 0.01, `${height} px with ${top} at the top: ${css(height, top)} against ${want}`);
     }
   });
+
 
   await check('the sheet\'s CSS: nothing under 11 px, every size in px, logical properties only, no hover, no colour literal; every colour is a theme token that exists, and its text pairs are ones the design smoke holds to 4.5:1', () => {
     const problems = lintCss(ZMANIM_SHEET_CSS);
     assert(problems.length === 0, problems.join('; '));
     const defined = new Set(cssBlocks(APP_THEME_CSS).flatMap(([, body]) => customProps(body).map(([name]) => name)).concat(cssBlocks(APP_SCREEN_CSS).flatMap(([, body]) => customProps(body).map(([name]) => name))));
     const used = [...new Set([...ZMANIM_SHEET_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))];
-    assert(used.length >= 4, `tokens used: ${show(used)}`);
+    assert(used.length >= 3, `tokens used: ${show(used)}`);
     for (const token of used) assert(defined.has(token), `${token} is not a theme token`);
     // Text colours the sheet uses sit on the sheet (--ch-section) or, in the note, on the surface
     const pairs: Array<[string, string]> = [['--ch-text', '--ch-section'], ['--ch-muted', '--ch-section'], ['--ch-accent', '--ch-section']];
     for (const [fg, bg] of pairs) assert(TEXT_PAIRS.some(([a, b]) => a === fg && b === bg), `${fg} on ${bg} is not a held pair`);
     const colours = [...ZMANIM_SHEET_CSS.matchAll(/(?:^|[;{\s])color:\s*(var\(--[\w-]+\))/g)].map((m) => m[1]);
     assert(colours.every((c) => ['var(--ch-muted)', 'var(--ch-accent)'].includes(c)), `colours ${show(colours)}`);
-    assert(/\.ch-zl-note \.ch-notice \{\s*background: var\(--ch-surface\)/.test(ZMANIM_SHEET_CSS), 'the note sits on the surface, not on its own colour');
     assert(/\.ch-zl-row \{[^}]*min-block-size: 44px/.test(ZMANIM_SHEET_CSS), 'a row is at least 44 px');
     assert(/font-variant-numeric: tabular-nums/.test(ZMANIM_SHEET_CSS), 'times line up');
   });
@@ -957,7 +1607,7 @@ async function runChecks(): Promise<void> {
 
   await check('React logged no warning (keys, nesting, attributes, act), and the sheet\'s own logs are only the failures the checks caused', () => {
     assert(reactWarnings.length === 0, `React warned: ${show(reactWarnings.slice(0, 3))}`);
-    assert(appLogs.every((l) => /^\[zmanim-(list|sheet)\]/.test(l)), `logs ${show(appLogs)}`);
+    assert(appLogs.every((l) => /^\[(zmanim-list|zmanim-sheet|zman-levels|sky-times)\]/.test(l)), `logs ${show(appLogs)}`);
   });
 
   let failed = 0;

@@ -23,10 +23,14 @@
 // - `variant="full"` (the editor): the panel fills the screen, with no grab bar and no Close
 //   button of its own, since its content brings a Cancel in a header and a Save bar. The
 //   rest (the dialog, the focus, Escape, the scrim) is the same.
+// - `variant="clear"` (the zmanim screen): the panel covers the whole window (a card on a wide one) and paints nothing, so
+//   the page shows through the scrim wherever its content does not draw; the content brings its own Close. Where the
+//   content leaves the panel bare, a tap reaches the scrim. Its content acts on the finger's own events and not on clicks
+//   alone, so the second tap of a double tap is kept from it as it goes down, too.
 // - Rendered in place, not in a portal, so it inherits the app's tokens (.ch-app) and direction.
 //   It is position: fixed: no ancestor of a screen may set transform or filter.
 
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 
 export interface BottomSheetProps {
   /** The dialog's accessible name. */
@@ -34,8 +38,11 @@ export interface BottomSheetProps {
   /** The Close button's text. */
   closeLabel: string;
   onClose: () => void;
-  /** 'full' fills the screen and brings its own controls (the editor). Default 'sheet'. */
-  variant?: 'sheet' | 'full';
+  /**
+   * 'full' fills the screen and brings its own controls (the editor); 'clear' covers it, brings its own controls and
+   * draws its own ground (the zmanim screen). Default 'sheet'.
+   */
+  variant?: 'sheet' | 'full' | 'clear';
   /** The sheet cannot be closed now: the Close button is disabled, and Escape and the scrim do nothing. */
   closeDisabled?: boolean;
   /**
@@ -60,9 +67,12 @@ function inside(root: TreeNode, node: unknown): boolean {
 export const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex^="-"])';
 
+/** Whether Tab can reach it: a control that is not drawn (hidden, or in a part that is) is passed over. True where the browser cannot say. */
+const isShown = (el: HTMLElement): boolean => typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true });
+
 /** The panel's tabbable controls, in document order. */
 function controlsIn(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE));
+  return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE)).filter(isShown);
 }
 
 /** The open sheets' panels in the page's order: only the last one, the one on top, owns the focus trap and Escape. */
@@ -87,6 +97,8 @@ const isSecondTap = (e: { timeStamp: number }) => e.timeStamp - sheetsChangedAt 
 
 export function BottomSheet({ label, closeLabel, onClose, variant = 'sheet', closeDisabled = false, card = false, children }: BottomSheetProps) {
   const panel = useRef<HTMLDivElement>(null);
+  /** The clear variant: the last press was a double tap's second one, and so is the click it ends in. */
+  const early = useRef(false);
   const requestClose = () => {
     if (!closeDisabled) onClose();
   };
@@ -125,9 +137,13 @@ export function BottomSheet({ label, closeLabel, onClose, variant = 'sheet', clo
   }, []);
 
   const onClickCapture = (e: MouseEvent<HTMLDivElement>) => {
-    if (!isSecondTap(e)) return;
+    if (!isSecondTap(e) && !(early.current && e.detail > 0)) return;
     e.preventDefault();
     e.stopPropagation();
+  };
+  const onPointerDownCapture = (e: PointerEvent<HTMLDivElement>) => {
+    early.current = isSecondTap(e);
+    if (early.current) e.stopPropagation();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -156,12 +172,12 @@ export function BottomSheet({ label, closeLabel, onClose, variant = 'sheet', clo
   };
 
   return (
-    <div className={card ? (variant === 'full' ? 'ch-sheet-layer ch-sheet-card is-full' : 'ch-sheet-layer ch-sheet-card') : 'ch-sheet-layer'} onClickCapture={onClickCapture}>
+    <div className={card ? (variant === 'full' ? 'ch-sheet-layer ch-sheet-card is-full' : 'ch-sheet-layer ch-sheet-card') : 'ch-sheet-layer'} onClickCapture={onClickCapture} onPointerDownCapture={variant === 'clear' ? onPointerDownCapture : undefined}>
       <div className="ch-sheet-backdrop" aria-hidden="true" onClick={requestClose} />
-      <div ref={panel} className={variant === 'full' ? 'ch-sheet ch-sheet-full' : 'ch-sheet'} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onKeyDown={onKeyDown}>
-        {variant === 'full' ? null : <div className="ch-sheet-grab" aria-hidden="true" />}
+      <div ref={panel} className={variant === 'sheet' ? 'ch-sheet' : `ch-sheet ch-sheet-${variant}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onKeyDown={onKeyDown}>
+        {variant !== 'sheet' ? null : <div className="ch-sheet-grab" aria-hidden="true" />}
         {children}
-        {variant === 'full' ? null : (
+        {variant !== 'sheet' ? null : (
           <button type="button" className="ch-btn ch-sheet-close" disabled={closeDisabled} onClick={requestClose}>
             {closeLabel}
           </button>

@@ -424,6 +424,7 @@ export function mount(el: ReactElement, rootOptions?: Row): Mounted {
   const root = createRoot(container, rootOptions);
   React.act(() => root.render(el));
   const dispatch = (target: FakeNode, type: string, extra: Row): Row => {
+    let stopped = false;
     const event: Row = {
       type,
       target,
@@ -440,12 +441,16 @@ export function mount(el: ReactElement, rootOptions?: Row): Mounted {
       preventDefault() {
         event.defaultPrevented = true;
       },
-      stopPropagation: noop,
+      // Stopped on the way down, it never comes back up (as in a browser: React listens on the root for both)
+      stopPropagation() {
+        stopped = true;
+      },
       stopImmediatePropagation: noop,
     };
     React.act(() => {
       fakeWindow.event = event;
       for (const capture of [true, false]) {
+        if (stopped) break;
         for (const l of container.listeners.filter((x) => x.type === type && x.capture === capture)) l.fn(event);
       }
       fakeWindow.event = undefined;

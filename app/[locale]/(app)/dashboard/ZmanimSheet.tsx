@@ -1,143 +1,284 @@
 'use client';
 
-// The sun sheet: today's zmanim at the person's place, opened from the sun button in the home's header (only for the
-// Jewish calendar). A bottom sheet of the kit, with no new visual language:
+// The zmanim screen, opened from the clock button in the home's header or by a link (spec
+// docs/superpowers/specs/2026-12-25-zmanim-levels-design.md): the day's zmanim as a line that scrolls through the days, bends into a
+// wheel and closes into the whole day's circle. This file is the shell; the drawing is src/lib/zman-levels (engine.ts), which knows
+// nothing of React, the network, the device or Telegram and says what it wants.
 //
-// - the title, "Today's zmanim" on today and "Zmanim" on another day (the date under it always says which day), and
-//   under it the place and the community's set ("Harish · Sephardi"). Without a saved place the zone stands in, with
-//   the editor's note and its link to Settings;
-// - the day, in the Gregorian and the Hebrew date, between two arrows: the previous day and the next. The sheet opens
-//   on the home's today (the person's zone) and each arrow asks the server for that day (GET /api/zmanim) and shows a
-//   loading state meanwhile, or a card that says it failed with Retry. A newer tap drops the older request's answer;
-// - the rows, a plain list (no tap creates anything): the set's zmanim in the order of the day, each named with its
-//   opinion (the editor's words), its time in 24 hours in the person's zone and left to right inside Hebrew. A zman the
-//   sun does not make that day shows a dash. The candle lighting and the end of Shabbat or Yom Tov are in the accent:
-//   the server adds them on the days they fall (the rest-day blocks, WINDOW_ROW_KEYS; the pause itself begins at the
-//   eve's sunset, the plain sunset row, 20 minutes after the candle lighting), among them the candle lighting
-//   "not before" the day's own end on a rest day inside a longer window and "Shabbat and Yom Tov end" on a Saturday that
-//   is also a Yom Tov;
-// - the halachic hour at the bottom, as minutes and seconds under each opinion the set counts by.
+// - The dialog is the kit's BottomSheet in its clear form: the whole window, over the scrim, and a card on a wide one. Escape, the
+//   focus trap and the double tap are its own. The drawing's sheet stands in it, from the list's height to the whole screen, and a
+//   tap on the home over it closes. Telegram's Back closes from any level (through cancelRef, the picker first when it is open);
+//   where there is no such button a Close stands at the end of the title's line, at every level.
+// - The days come through days-loader.ts, 14 at a time: the first ones open on the home's today, more follow the scroll on both
+//   sides. Until the first answer the list's sheet stands empty with a spinner; a failure there says so with Retry. An edge that is
+//   on its way or failed says so in the list itself (the drawing's line); a far day's window that is on its way or failed, and in the
+//   circle an edge a swipe was held at, in a pill over the days there are. A touch on the drawing puts a failed one away; "Back to
+//   now" and a day that is there already let go of the far one. Days by another place make the drawing again, on the day it was on.
+// - With no saved place the zone stands in for its name, and the editor's note with its way to Settings is over the date in the list;
+//   with no place at all there is that note alone, in a sheet as tall as it is, and no drawing.
+// - The clock is the home's: once a minute, not while the page is hidden, and at once when it shows again. The drawing passes
+//   midnight by itself.
+// - The date opens the home's date sheet over the screen. The circle's view (Watch or Study) is remembered on the device.
+// - While the circle covers the whole window its sky's top is Telegram's header colour (useTopColour, AppScreen).
 //
-// The server counts and sends instants; every word and format is here, and the rows and the hour line are ZmanimRows
-// (components/app-ui/ZmanimRows.tsx, shared with the public city pages). Client component: it never imports the zmanim
-// service (the list's shapes are src/lib/calendar-view/zmanim-list.ts). Its CSS lives in
-// src/lib/calendar-view/zmanim-sheet-css.ts and is re-exported here.
+// The server counts and sends instants; the words come from the messages (zman-levels/words.ts). Client component: it never imports
+// the zmanim service. Its CSS is src/lib/calendar-view/zman-screen-css.ts and the drawing's ZMAN_LEVELS_CSS.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type MutableRefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
-import { formatDayLong } from '@/src/lib/calendar-view/format';
-import { hebrewFullDate } from '@/src/lib/calendar-view/hebrew-date';
+import { Loader2, X } from 'lucide-react';
+import { instantDay } from '@/src/lib/calendar-view/format';
 import { zoneLabel } from '@/src/lib/calendar-view/home-client';
-import { addDaysToKey } from '@/src/lib/calendar-view/store';
-import type { DayKey } from '@/src/lib/calendar-view/types';
-import type { ZmanimApi, ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
-import { ZMANIM_SHEET_CSS } from '@/src/lib/calendar-view/zmanim-sheet-css';
+import { readZmanCircle, writeZmanCircle } from '@/src/lib/calendar-view/home-storage';
+import type { PickerMode } from '@/src/lib/calendar-view/picker-model';
+import type { DayKey, WeekStart } from '@/src/lib/calendar-view/types';
+import { useMediaQuery } from '@/src/lib/calendar-view/use-media';
+import { MIN_YEAR_BIRTH } from '@/src/lib/calendar-view/year-limits';
+import { ZMAN_SCREEN_CSS } from '@/src/lib/calendar-view/zman-screen-css';
+import type { ZmanimApi, ZmanimCountedDay } from '@/src/lib/calendar-view/zmanim-list';
+import { pacedColour } from '@/src/lib/sky/paced-colour';
+import { DOM_SKY_CLOCK, useSkyNow, type SkyClock } from '@/src/lib/sky/use-sky';
+import { hasTelegramBackButton } from '@/src/lib/telegram-ui';
+import { countedBy, createDaysLoader, NO_DAYS, type DaysLoader, type DaysNow } from '@/src/lib/zman-levels/days-loader';
+import { createZmanLevels, ZMAN_LEVELS_CSS, type ZmanLevels } from '@/src/lib/zman-levels/engine';
+import { drawingWords } from '@/src/lib/zman-levels/words';
+import { useAppScheme, useTopColour } from '@/components/app-ui/AppScreen';
 import { BottomSheet } from '@/components/app-ui/BottomSheet';
 import { Notice } from '@/components/app-ui/Notice';
 import { StateCard } from '@/components/app-ui/StateCard';
-import { ZmanimRows } from '@/components/app-ui/ZmanimRows';
+import { DatePickerSheet } from './DatePickerSheet';
 
 export interface ZmanimSheetProps {
   /** The page's own user_id, as CalendarHomeProps carries it (never swapped). */
   userId: number;
   locale: string;
-  /** The home's today in the person's zone: the day the sheet opens on. */
+  /** The home's today in the person's zone: the day the screen opens on. */
   today: DayKey;
-  /** The request for a day's list: the real one, or a smoke's. */
-  load: ZmanimApi['list'];
+  /** For the date sheet: the home's week, whether it shows Hebrew dates, and the calendar its Month is in. */
+  weekStart: WeekStart;
+  hebrewDates: boolean;
+  pickerMode: PickerMode;
+  /** The request for a range of days: the real one, or a smoke's. */
+  load: ZmanimApi['range'];
+  /** The home's clock and timers. */
+  clock: Pick<SkyClock, 'now' | 'setTimer'>;
   /** The way to Settings, for the note about a place that is not saved. */
   onOpenSettings: () => void;
   onClose: () => void;
+  /** The browser could not make the drawing: worth a report. */
+  onBroken: (error: unknown) => void;
+  /** What Telegram's Back does while the screen is open: the date sheet first, then the screen. */
+  cancelRef: MutableRefObject<(() => void) | null>;
 }
 
-type Load = { status: 'loading' } | { status: 'failed' } | { status: 'ok'; list: ZmanimListResponse };
+/** From here the clear sheet is a card, and Telegram's header is not over it (theme.ts, .ch-sheet-card). */
+const CARD_QUERY = '(min-width: 600px)';
+/** Telegram is told a new header colour at most this often: the sky under a sun in the hand is another one in every frame. */
+const HEADER_MS = 120;
 
-export { ZMANIM_SHEET_CSS };
-
-export function ZmanimSheet({ userId, locale, today, load, onOpenSettings, onClose }: ZmanimSheetProps) {
+export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pickerMode, load, clock, onOpenSettings, onClose, onBroken, cancelRef }: ZmanimSheetProps) {
   const t = useTranslations('calendarHome');
-  const [day, setDay] = useState<DayKey>(today);
-  /** The day the answer in `result` is for: a newer tap leaves the older answer unread. */
-  const [result, setResult] = useState<{ day: DayKey; load: Load }>({ day: today, load: { status: 'loading' } });
-  /** The latest list that arrived: the place and the set stay on the sheet while the next day loads. */
-  const [last, setLast] = useState<ZmanimListResponse | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const dark = useAppScheme() === 'dark';
+  const isCard = useMediaQuery(CARD_QUERY);
+  const setTopColour = useTopColour();
+  const [ownBack] = useState(hasTelegramBackButton);
+  const [openedOn] = useState(today);
+  const [homeClock] = useState<SkyClock>(() => ({ ...DOM_SKY_CLOCK, ...clock }));
+  const minute = useSkyNow(homeClock);
+  const host = useRef<HTMLDivElement>(null);
+  const loader = useRef<DaysLoader | null>(null);
+  const [now, setNow] = useState<DaysNow>(NO_DAYS);
+  const [drawing, setDrawing] = useState<ZmanLevels | null>(null);
+  /** The side whose days a swipe in the circle waits for. */
+  const [held, setHeld] = useState<'before' | 'after' | null>(null);
+  /** The day a drawing that was taken away was on (another place, another language); null while it followed now. */
+  const left = useRef<DayKey | null>(null);
+  const [broken, setBroken] = useState(false);
+  const [picking, setPicking] = useState<{ day: DayKey; today: DayKey } | null>(null);
 
-  // The day shown is `day` at once: an answer for another day reads as loading (`current`), so nothing sets state here until one arrives.
   useEffect(() => {
-    let live = true;
-    load(userId, day)
-      .then((out) => {
-        if (!live) return;
-        if (out.kind === 'ok') {
-          setLast(out.list);
-          setResult({ day, load: { status: 'ok', list: out.list } });
-        } else setResult({ day, load: { status: 'failed' } });
-      })
-      .catch((error: unknown) => {
-        console.error(`[zmanim-sheet] the list for ${day} could not be read:`, error);
-        if (live) setResult({ day, load: { status: 'failed' } });
-      });
+    const days = createDaysLoader((from, count) => load(userId, from, count), setNow);
+    loader.current = days;
+    days.open(openedOn);
     return () => {
-      live = false;
+      days.dispose();
+      loader.current = null;
     };
-  }, [day, attempt, userId, load]);
+  }, [userId, load, openedOn]);
 
-  const retry = () => {
-    setResult({ day, load: { status: 'loading' } });
-    setAttempt((n) => n + 1);
+  // ---- The drawing: one while the days are counted by the same place, in the same language ----
+  const first: ZmanimCountedDay | undefined = now.days[0];
+  const place = first?.place ?? null;
+  const counted = first && place ? countedBy(first) : null;
+  const dayNow = (tz: string): DayKey => instantDay(new Date(homeClock.now()).toISOString(), tz) ?? openedOn;
+
+  /** The colour at the top of the circle, for Telegram's header; in the card of a wide window the page is there. */
+  const circleTop = useRef<string | null>(null);
+  const [header] = useState(() => pacedColour(setTopColour, homeClock.setTimer, HEADER_MS));
+  const showTop = useEffectEvent(() => header.set(isCard ? null : circleTop.current));
+  useEffect(() => showTop(), [isCard]);
+
+  const draw = useEffectEvent((el: HTMLDivElement, days: DaysNow['days']): ZmanLevels => {
+    const { tz, community, place: at } = days[0];
+    const words = drawingWords(t, locale, tz, {
+      place: `${at?.source === 'saved' && at.name !== '' ? at.name : zoneLabel(tz, locale)} · ${t(`zmanimList.community.${community}`)}`,
+      hebrewMonths: locale === 'ru' ? (t.raw('hebrewMonthGenitive') as string[]) : undefined,
+    });
+    // The drawing asks in the middle of a frame, and the first time before it is returned: it is answered after
+    const later = (run: () => void) => queueMicrotask(run);
+    return createZmanLevels(el, {
+      days,
+      words,
+      rtl: locale === 'he',
+      now: homeClock.now(),
+      dark,
+      memory: readZmanCircle(),
+      onView: (view) => later(() => loader.current?.view(view)),
+      onWantDay: (day) => later(() => (day === null ? loader.current?.dismiss() : loader.current?.open(day === 'now' ? dayNow(tz) : day))),
+      onRetry: (side) => loader.current?.retry(side),
+      onHeld: (side) => later(() => setHeld(side)),
+      onPickDate: (day) => setPicking({ day, today: dayNow(tz) }),
+      onOutside: () => onClose(),
+      onRemember: writeZmanCircle,
+      onTopColour: (colour) => {
+        circleTop.current = colour;
+        showTop();
+      },
+    });
+  });
+  const reportBroken = useEffectEvent(onBroken);
+  const latest = useRef(now);
+  useEffect(() => {
+    latest.current = now;
+  }, [now]);
+  useEffect(() => {
+    const el = host.current;
+    if (counted === null || !el) return;
+    let made: ZmanLevels;
+    try {
+      made = draw(el, latest.current.days);
+    } catch (error) {
+      reportBroken(error);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- whether the browser can draw is known only once it was tried
+      setBroken(true);
+      return;
+    }
+    // A device whose clock is days off the server's: the screen opens on the home's today all the same
+    if (made.scene.today < 0) made.goToDay(openedOn);
+    if (left.current) made.goToDay(left.current);
+    if (!el.contains(document.activeElement)) made.focus();
+    setDrawing(made);
+    return () => {
+      setDrawing(null);
+      setHeld(null);
+      left.current = made.at;
+      made.destroy();
+      circleTop.current = null;
+      header.set(null);
+    };
+  }, [counted, locale, openedOn, broken, header]);
+
+  useEffect(() => {
+    if (!drawing) return;
+    drawing.setDays(now.days);
+    drawing.setEdges({ before: now.before, after: now.after });
+  }, [drawing, now]);
+  useEffect(() => {
+    if (minute !== null) drawing?.setNow(homeClock.now());
+  }, [drawing, minute, homeClock]);
+  useEffect(() => drawing?.setDark(dark), [drawing, dark]);
+
+  const back = () => (picking ? setPicking(null) : onClose());
+  const goBack = useEffectEvent(back);
+  useEffect(() => {
+    cancelRef.current = () => goBack();
+    return () => {
+      cancelRef.current = null;
+    };
+  }, [cancelRef]);
+
+  /** What the pill over the drawing says: the far window that was asked for, else the side a swipe waits for. */
+  const awaited = now.window !== 'idle' ? now.window : held ? now[held] : 'idle';
+  /** A touch on the drawing goes on with the days there are. */
+  const letGo = () => {
+    if (awaited !== 'failed') return;
+    drawing?.giveUp();
+    if (now.window === 'failed') loader.current?.dismiss();
   };
-  const current: Load = result.day === day ? result.load : { status: 'loading' };
-  const title = day === today ? t('zmanimList.title') : t('zmanimList.titleOther');
-  const genitive = locale === 'ru' ? (t.raw('hebrewMonthGenitive') as string[]) : undefined;
-  const hebrew = hebrewFullDate(day, locale, genitive);
+  const retry = () => (broken ? setBroken(false) : loader.current?.retry(now.window === 'idle' && held ? held : 'replace'));
 
-  // The place and the set, from the latest list (they do not change from day to day).
-  const place = last?.place ?? null;
-  const placeName = place?.source === 'saved' && place.name !== '' ? place.name : last ? zoneLabel(last.tz, locale) : '';
   const settings = { label: t('editor.zmanOpenSettings'), onClick: onOpenSettings };
+  const close = ownBack ? null : (
+    <button type="button" className="ch-zs-close" aria-label={t('actions.close')} onClick={onClose}>
+      <X aria-hidden="true" />
+    </button>
+  );
+  const noPlace = first !== undefined && place === null;
+  const failed = broken || (first === undefined && now.window === 'failed');
+  const spinner = <Loader2 size={28} className="ch-spin" aria-hidden="true" />;
 
   return (
-    <BottomSheet label={title} closeLabel={t('actions.close')} onClose={onClose} card>
-      <style>{ZMANIM_SHEET_CSS}</style>
-      <div className="ch-zl">
-        <h2 className="ch-sheet-heading">{title}</h2>
-        {last && place ? (
-          <p className="ch-zl-place">
-            <bdi>{placeName}</bdi>
-            {' · '}
-            {t(`zmanimList.community.${last.community}`)}
-          </p>
-        ) : null}
-        <div className="ch-zl-nav">
-          <button type="button" className="ch-icon-btn" aria-label={t('zmanimList.previousDay')} onClick={() => setDay(addDaysToKey(day, -1))}>
-            <ChevronLeft className="ch-flip" aria-hidden="true" />
-          </button>
-          <div className="ch-zl-date" aria-live="polite">
-            <p className="ch-zl-day">{formatDayLong(day, locale)}</p>
-            {hebrew ? <p className="ch-zl-hebrew">{hebrew}</p> : null}
+    <>
+      <BottomSheet variant="clear" label={t('zmanimList.title')} closeLabel={t('actions.close')} onClose={onClose} card>
+        <style>{ZMAN_LEVELS_CSS}</style>
+        <style>{ZMAN_SCREEN_CSS}</style>
+        {noPlace || broken ? null : <div ref={host} className="ch-zs-host" hidden={counted === null} onPointerDownCapture={letGo} onKeyDownCapture={letGo} />}
+        {drawing ? (
+          <>
+            {createPortal(close, drawing.headEnd)}
+            {place?.source === 'zone' ? createPortal(<Notice action={settings}>{t('editor.zmanZoneOnly')}</Notice>, drawing.headNote) : null}
+            {awaited === 'loading' ? (
+              <div className="ch-zs-jump" role="status">
+                {spinner}
+                <span className="ch-visually-hidden">{t('zmanimList.loading')}</span>
+              </div>
+            ) : null}
+            {awaited === 'failed' ? (
+              <div className="ch-zs-jump is-failed" role="alert">
+                <span>{t('zmanimList.failedTitle')}</span>
+                <button type="button" className="ch-zs-retry" onClick={retry}>
+                  {t('actions.retry')}
+                </button>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className={noPlace ? 'ch-zs-sheet is-note' : failed ? 'ch-zs-sheet' : 'ch-zs-sheet is-wait'}>
+            <div className="ch-zs-head">
+              <h2 className="ch-zs-title">{t('zmanimList.title')}</h2>
+              {close}
+            </div>
+            {noPlace ? (
+              <Notice action={settings}>{t('editor.zmanNoPlace')}</Notice>
+            ) : failed ? (
+              <StateCard title={t('zmanimList.failedTitle')} body={t('zmanimList.failedBody')} action={{ label: t('actions.retry'), onClick: retry }} />
+            ) : (
+              <div className="ch-zs-wait" role="status">
+                {spinner}
+                <span className="ch-visually-hidden">{t('zmanimList.loading')}</span>
+              </div>
+            )}
           </div>
-          <button type="button" className="ch-icon-btn" aria-label={t('zmanimList.nextDay')} onClick={() => setDay(addDaysToKey(day, 1))}>
-            <ChevronRight className="ch-flip" aria-hidden="true" />
-          </button>
-        </div>
-        {last && (place === null || place.source === 'zone') ? (
-          <div className="ch-zl-note">
-            <Notice action={settings}>{t(place === null ? 'editor.zmanNoPlace' : 'editor.zmanZoneOnly')}</Notice>
-          </div>
-        ) : null}
-        {current.status === 'loading' ? (
-          <div className="ch-zl-loading" role="status">
-            <Loader2 size={28} className="ch-spin" aria-hidden="true" />
-            <span className="ch-visually-hidden">{t('zmanimList.loading')}</span>
-          </div>
-        ) : null}
-        {current.status === 'failed' ? (
-          <StateCard title={t('zmanimList.failedTitle')} body={t('zmanimList.failedBody')} action={{ label: t('actions.retry'), onClick: retry }} />
-        ) : null}
-        {current.status === 'ok' ? <ZmanimRows list={current.list} locale={locale} t={t} /> : null}
-      </div>
-    </BottomSheet>
+        )}
+      </BottomSheet>
+      {picking && drawing ? (
+        <DatePickerSheet
+          label={t('zmanim.levels.pickDate')}
+          value={picking.day}
+          today={picking.today}
+          weekStart={weekStart}
+          hebrewDates={hebrewDates}
+          mode={pickerMode}
+          minYear={MIN_YEAR_BIRTH}
+          onPick={(day) => {
+            setPicking(null);
+            drawing.goToDay(day);
+          }}
+          onClose={() => setPicking(null)}
+          card
+        />
+      ) : null}
+    </>
   );
 }

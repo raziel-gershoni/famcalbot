@@ -2,8 +2,10 @@
 // - the view on screen (the Agenda, or the Month's week, split or grown month: the upright handle's
 //   steps; on a wide screen the Agenda | Month buttons), in sessionStorage, so every open starts on
 //   the Agenda (decision 2B) while a reload inside a session keeps the view;
-// - the Connect Telegram banner's close (6c-1), in localStorage: closed on this device for this account.
-// Both keys end with the page's own user_id as it is (a Telegram id or a DB id, never
+// - the Connect Telegram banner's close (6c-1), in localStorage: closed on this device for this account;
+// - the zmanim screen's circle (zmanim-levels spec §1), in localStorage: Watch or Study, the one used last on this device, and
+//   that the first example in Study was shown. It is the device's, for whoever uses it, so its key has no user_id.
+// The first two keys end with the page's own user_id as it is (a Telegram id or a DB id, never
 // swapped for the other), so two accounts on one device keep their own. Every access is
 // in try/catch: storage can be missing, blocked (private mode, a WebView's settings), full,
 // or throw on the property read itself. A read then gives its default, and a write does
@@ -28,6 +30,9 @@ export type HomeView = 'agenda' | MonthSplit;
 export function homeViewKey(userId: number): string {
   return 'famcal:homeView:v1:' + userId;
 }
+
+/** The localStorage key for the zmanim screen's circle. */
+export const ZMAN_CIRCLE_KEY = 'zehayom:zmanCircle:v1';
 
 /** The localStorage key for the Connect Telegram banner's close. */
 export function connectBannerKey(userId: number): string {
@@ -76,4 +81,22 @@ export function readConnectBannerClosed(userId: number): boolean {
 /** Remembers on this device that the Connect Telegram banner was closed for this account. Never throws. */
 export function writeConnectBannerClosed(userId: number): void {
   writeKey('localStorage', connectBannerKey(userId), '1');
+}
+
+/** How the zmanim screen's circle opens on this device. */
+export interface ZmanCircleMemory {
+  view: 'watch' | 'study';
+  /** The first example in Study was shown. */
+  taught: boolean;
+}
+
+/** The circle as this device last had it; Watch, and nothing shown yet, with no window, a throw or a value of another form. */
+export function readZmanCircle(): ZmanCircleMemory {
+  const [view, taught] = (readKey('localStorage', ZMAN_CIRCLE_KEY) ?? '').split(' ');
+  return { view: view === 'study' ? 'study' : 'watch', taught: taught === 'taught' };
+}
+
+/** Remembers how the circle was left. Never throws. */
+export function writeZmanCircle({ view, taught }: ZmanCircleMemory): void {
+  writeKey('localStorage', ZMAN_CIRCLE_KEY, taught ? `${view} taught` : view);
 }

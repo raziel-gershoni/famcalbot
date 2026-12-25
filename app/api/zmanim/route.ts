@@ -1,5 +1,6 @@
 /**
- * GET /api/zmanim: the home's sun sheet, a day's zmanim at the person's place, or several days' in a row.
+ * GET /api/zmanim: a day's zmanim at the person's place (the home's sky and its header's two lines), or several days' in a row (the
+ * home's zmanim screen).
  *
  *   ?user_id=<id>&date=<yyyy-MM-dd>             (no date: today in the person's zone)
  *   ?user_id=<id>&from=<yyyy-MM-dd>&days=<n>    (1 to 14 days, all inside the picker's years)

@@ -6,6 +6,7 @@
 // Nothing here throws: a request that fails, or answers in a form this file does not know, reads as `failed`.
 
 import { initDataHeaders } from '../read-init-data';
+import { addDaysToKey } from './store';
 import type { ZmanOpinion } from './zman-spec';
 
 /**
@@ -95,9 +96,15 @@ export const ZMANIM_RANGE_MAX_DAYS = 14;
 /** What a request came to, for the sheet to word. */
 export type ZmanimListOutcome = { kind: 'ok'; list: ZmanimListResponse } | { kind: 'failed'; status: number | null };
 
-/** The home's dependency for the list, so a smoke can fake the request. */
+/** What a request for a range came to: the days asked for, in order, or a failure. */
+export type ZmanimRangeOutcome = { kind: 'ok'; days: ZmanimCountedDay[] } | { kind: 'failed'; status: number | null };
+
+/** The home's dependencies for the zmanim screen, so a smoke can fake the requests. */
 export interface ZmanimApi {
+  /** One day's list: the header's two lines and the sky read it. */
   list: (userId: number, day: string) => Promise<ZmanimListOutcome>;
+  /** `days` (1 to ZMANIM_RANGE_MAX_DAYS) days from `from`, each with what it is counted by. */
+  range: (userId: number, from: string, days: number) => Promise<ZmanimRangeOutcome>;
 }
 
 const OPINIONS: readonly string[] = ['gra', 'mga', 'halachaBerura', 'yalkutYosef', 'baalHatanya'];
@@ -121,6 +128,79 @@ export function isZmanimList(value: unknown): value is ZmanimListResponse {
     Array.isArray(value.hours) &&
     value.hours.every((h) => isObject(h) && typeof h.opinion === 'string' && OPINIONS.includes(h.opinion) && (h.ms === null || (typeof h.ms === 'number' && Number.isFinite(h.ms))))
   );
+}
+
+/** Whether `value` is an instant: a string Date can read. */
+const isInstant = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
+const isInstantOrNull = (value: unknown): boolean => value === null || isInstant(value);
+const isLengthOrNull = (value: unknown): boolean => value === null || (typeof value === 'number' && Number.isFinite(value));
+
+/** What a day of a range is counted by, whole: every field there, each instant one that parses and each length a number. */
+function isDayCounts(value: unknown): value is ZmanimDayCounts {
+  if (!isObject(value)) return false;
+  const mga = value.mga;
+  return (
+    isInstantOrNull(value.start) &&
+    isInstantOrNull(value.end) &&
+    isLengthOrNull(value.hourMs) &&
+    (mga === null || (isObject(mga) && isInstantOrNull(mga.start) && isInstantOrNull(mga.end) && isLengthOrNull(mga.hourMs))) &&
+    isInstantOrNull(value.midday) &&
+    isInstantOrNull(value.midnight) &&
+    typeof value.heightCounted === 'boolean' &&
+    typeof value.inIsrael === 'boolean'
+  );
+}
+
+/**
+ * A day of a range: the single form's whole shape, with every row's time one that parses, and its counts, which are present
+ * (null where there is nothing to count from) and whole. The drawing reads every field, so a day that lacks one is a failure
+ * to show, not a crash in a frame.
+ */
+export function isZmanimCountedDay(value: unknown): value is ZmanimCountedDay {
+  if (!isZmanimList(value)) return false;
+  const day = value as unknown as Record<string, unknown>;
+  return value.rows.every((r) => r.at === null || isInstant(r.at)) && 'counts' in day && (day.counts === null || isDayCounts(day.counts));
+}
+
+/** A real yyyy-MM-dd day. */
+const isDayText = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value) && addDaysToKey(value, 0) === value;
+
+/**
+ * The days from `from` (yyyy-MM-dd), `days` of them (1 to ZMANIM_RANGE_MAX_DAYS): GET /api/zmanim?from=&days=. The answer is
+ * ok only when it is exactly those days in order, each whole (isZmanimCountedDay); anything else is `failed`, with the status
+ * or null where nothing came back. A range that cannot be asked is failed with no request. Never throws; the console lines
+ * name the days asked for, the status and a count, never a place or a time. The init data goes in the header only.
+ */
+export async function fetchZmanimRange(userId: number, from: string, days: number): Promise<ZmanimRangeOutcome> {
+  if (!Number.isInteger(days) || days < 1 || days > ZMANIM_RANGE_MAX_DAYS || !isDayText(from)) {
+    console.error(`[zmanim-list] a range that cannot be asked for was refused: ${days} days from ${from.slice(0, 12)}`);
+    return { kind: 'failed', status: null };
+  }
+  let res: Response;
+  const params = new URLSearchParams({ user_id: String(userId), from, days: String(days) });
+  try {
+    res = await fetch(`/api/zmanim?${params}`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: initDataHeaders(),
+    });
+  } catch (error) {
+    console.error('[zmanim-list] the request for days did not reach the server:', error);
+    return { kind: 'failed', status: null };
+  }
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch (error) {
+    console.error(`[zmanim-list] the answer for days (${res.status}) was not JSON:`, error);
+  }
+  const list = isObject(body) ? body.days : null;
+  if (res.status === 200 && Array.isArray(list) && list.length === days && list.every((d, i) => isZmanimCountedDay(d) && d.day === addDaysToKey(from, i))) {
+    return { kind: 'ok', days: list as ZmanimCountedDay[] };
+  }
+  console.error(`[zmanim-list] ${days} days from ${from} were not delivered: status ${res.status}${res.status === 200 ? ' (not the days asked for)' : ''}`);
+  return { kind: 'failed', status: res.status };
 }
 
 /**

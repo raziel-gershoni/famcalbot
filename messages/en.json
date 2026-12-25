@@ -330,6 +330,36 @@
           "tap": "Tap a zman to see how it is counted",
           "swipe": "Swipe sideways to see another day"
         },
+        "arrows": {
+          "openWheel": "Open the wheel",
+          "openCircle": "Open the full day",
+          "backToList": "Back to the list",
+          "backToWheel": "Back to the wheel"
+        },
+        "backToNow": "Back to now",
+        "sun": {
+          "label": "The sun: the time now",
+          "at": "The sun at"
+        },
+        "pickDate": "Pick a date",
+        "viewGroup": "How to show the circle",
+        "units": {
+          "hours": "h",
+          "minutes": "min"
+        },
+        "span": {
+          "hours": "{count}\u00a0h",
+          "minutes": "{count}\u00a0min",
+          "hoursAndMinutes": "{hours} {minutes}",
+          "hoursAndOneMinute": "{hours} {minutes}",
+          "lessThanMinute": "less than a minute"
+        },
+        "distance": {
+          "now": "now",
+          "in": "in {span}",
+          "inLessThanMinute": "in less than a minute",
+          "ago": "{span} ago"
+        },
         "names": {
           "ALOT": "Dawn",
           "MISHEYAKIR": "Tallit and tefillin",
@@ -424,8 +454,6 @@
     "zmanimList": {
       "title": "Today’s zmanim",
       "titleOther": "Zmanim",
-      "previousDay": "Previous day",
-      "nextDay": "Next day",
       "community": {
         "sephardi": "Sephardi",
         "ashkenazi": "Ashkenazi",

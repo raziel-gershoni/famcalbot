@@ -1,14 +1,8 @@
-// The sun sheet's CSS (the .ch-zl-* classes): the sheet's frame and the rows ZmanimRows draws
-// (components/app-ui/ZmanimRows.tsx). A plain module, outside the 'use client' sheet, so a server page can include it too
-// (the public city pages, spec docs/superpowers/specs/2026-10-30-public-zmanim-design.md §6.1). ZmanimSheet.tsx
-// re-exports it, so the smokes that import it from the sheet still read the same string.
+// The CSS of the public city pages' zmanim (the .ch-zl-* classes): a day's name between its two arrows and the rows ZmanimRows
+// draws (components/app-ui/ZmanimRows.tsx), spec docs/superpowers/specs/2026-10-30-public-zmanim-design.md §6.1. A plain module, so a
+// server page can include it. The Mini App's own zmanim screen has its own (zman-screen-css.ts and src/lib/zman-levels/css.ts).
 
 export const ZMANIM_SHEET_CSS = `
-.ch-zl-place {
-  margin: 0;
-  font-size: 14px;
-  color: var(--ch-muted);
-}
 .ch-zl-nav {
   display: flex;
   align-items: center;
@@ -33,12 +27,6 @@ export const ZMANIM_SHEET_CSS = `
   margin: 2px 0 0;
   font-size: 14px;
   color: var(--ch-muted);
-}
-.ch-zl-note {
-  margin-block: 8px 4px;
-}
-.ch-zl-note .ch-notice {
-  background: var(--ch-surface);
 }
 .ch-zl-rows {
   list-style: none;
@@ -87,15 +75,5 @@ export const ZMANIM_SHEET_CSS = `
   margin: 12px 0 0;
   font-size: 14px;
   color: var(--ch-muted);
-}
-.ch-zl-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-block-size: 280px;
-  color: var(--ch-accent);
-}
-.ch-zl .ch-home-card {
-  margin: 8px 0 0;
 }
 `;

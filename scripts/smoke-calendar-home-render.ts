@@ -148,6 +148,7 @@ import { monthWindow, spanMonths, defaultSpan, type MonthKey } from '../src/lib/
 import { monthBarPx } from '../src/lib/calendar-view/month';
 import { GRID_PAD_PX, SETTLE_MS, SHORT_UPRIGHT_QUERY, WIDE_QUERY, splitHeights } from '../src/lib/calendar-view/month-layout';
 import { lintCss } from './lib/css-lint';
+import { openStage } from './lib/zman-stage';
 import { cssBlocks } from './lib/css-resolve';
 import { SUN_ROOM } from '../components/app-ui/SunLayer';
 import { formatDayLong } from '../src/lib/calendar-view/format';
@@ -156,6 +157,7 @@ import { postReminderAction } from '../src/lib/calendar-view/reminder-client';
 import { REAL_EDITING } from '../src/lib/calendar-view/editor-client';
 import { REAL_HOME_WEATHER } from '../src/lib/calendar-view/home-weather';
 import { resetSkyTimesMemory, sharedZmanimList } from '../src/lib/sky/sky-times';
+import { fetchZmanimRange } from '../src/lib/calendar-view/zmanim-list';
 import { liftVerdict } from '../src/lib/calendar-view/drag-model';
 import { resetHolidaysCache } from '../src/lib/calendar-view/holidays-client';
 import type { EditorInfoResponse, ItemEditInfoResponse, RepeatInfo } from '../src/lib/calendar-view/editor-types';
@@ -1056,7 +1058,7 @@ function fakeClock(startIso: string, deviceZone: string | null = TZ) {
     deviceTimeZone: () => deviceZone,
     reminderAction: postReminderAction,
     editing: REAL_EDITING,
-    zmanim: { list: (userId, day) => sharedZmanimList(userId, day) },
+    zmanim: { list: (userId, day) => sharedZmanimList(userId, day), range: fetchZmanimRange },
     weather: REAL_HOME_WEATHER,
     report: (error, context, extra) => void reports.push({ error, context, extra }),
   };
@@ -11393,7 +11395,46 @@ async function main() {
     hours: [{ opinion: 'gra', ms: 3_324_000 }, { opinion: 'mga', ms: 3_988_800 }],
     ...o,
   });
-  const serveSun = (o: Record<string, unknown> = {}) => (c: FetchCall) => ok200(sunList(c.query.get('date') ?? '', o));
+  /** The same list as a day of a range, with what the zmanim screen's drawing counts it by (nothing with no place). */
+  const sunDay = (date: string, o: Record<string, unknown> = {}) => {
+    const list = sunList(date, o);
+    const at = (hhmm: string) => `${date}T${hhmm}:00.000Z`;
+    return { ...list, counts: list.place === null ? null : { start: at('03:54'), end: at('14:55'), hourMs: 3_304_998, mga: { start: at('02:44'), end: at('16:05'), hourMs: 4_005_000 }, midday: at('09:24'), midnight: at('21:24'), heightCounted: true, inIsrael: true } };
+  };
+  /** The route: a day's list, or a range of days. */
+  const serveSun = (o: Record<string, unknown> = {}) => (c: FetchCall) => {
+    const from = c.query.get('from');
+    return ok200(from === null ? sunList(c.query.get('date') ?? '', o) : { days: Array.from({ length: Number(c.query.get('days')) }, (_, i) => sunDay(addDaysToKey(from, i), o)) });
+  };
+  /** The zmanim screen's drawing runs on this page from here to the end of these checks (its frames, sizes and events). */
+  const stage = openStage({ FakeElement, document: fakeDocument, window: fakeWindow });
+  /** The zmanim screen's answers and frames, until nothing moves (the drawing is the real one, on scripts/lib/zman-stage.ts). */
+  const drawn = async () => {
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      await stage.frames();
+    }
+  };
+  const zmanPress = async (el: FakeElement) => {
+    await stage.click(el);
+    await drawn();
+  };
+  /** What the open screen says: its title and place, its rows as they are read out, the day at its title, and its level. */
+  const zmanScreen = (m: Home) => {
+    const one = (cls: string) => byClass(m.container, cls)[0];
+    const arrows = byClass(m.container, 'zl-arrow');
+    return {
+      title: textOf(innerHtml(one('zl-title'))),
+      place: textOf(innerHtml(one('zl-place'))),
+      rows: byClass(m.container, 'zl-said').map((e) => textOf(innerHtml(e))),
+      date: one('zl-date').getAttribute('aria-label'),
+      level: arrows[0].getAttribute('aria-disabled') === 'true' ? 'list' : arrows[1].getAttribute('aria-disabled') === 'true' ? 'circle' : 'wheel',
+      open: arrows[1],
+      back: arrows[0],
+      pick: one('zl-date'),
+    };
+  };
+  const zmanRanges = () => zmanimCalls.filter((c) => c.query.has('from')).map((c) => `${c.query.get('from')}+${c.query.get('days')}`);
   const sunCalls = () => zmanimCalls.length;
   const sunButton = (m: Home, label = 'Zmanim') => elements(m.container).filter((e) => e.localName === 'button' && e.getAttribute('aria-label') === label);
 
@@ -11872,54 +11913,100 @@ async function main() {
     }
   });
 
-  await check('#127 the zmanim button opens today\'s zmanim: one request for the home\'s today (user_id and date in the query, the init data in the header only), the sheet over the home with the rows and the hour line, aria-expanded true while it is open; Telegram\'s BackButton, Close and Escape close it; the arrows ask the next and the previous day', async () => {
+  await check('#127 the zmanim button opens today\'s zmanim over the home: a request for 14 days from 4 before the home\'s today (user_id, from and days in the query, the init data in the header only) and none for a single day; the title, the place and the set, the day in Gregorian and Hebrew, the rows in the person\'s zone; aria-expanded true while it is open, and in Telegram no Close of its own; Telegram\'s BackButton closes it from the list and from the circle alike, and the date sheet over it first; Escape closes it; reopened it is on today\'s list again', async () => {
     const a = await editingHome('en', {}, { jewish: true });
+    const dialogs = () => byRole(a.m.container, 'dialog');
+    const back = () => React.act(() => a.tg.fire('backButtonClicked'));
     try {
       serveZmanim = serveSun();
-      // The header's own request for today came with the home (smoke #128n); the sheet's are counted from here
+      // The header's own request for today came with the home (smoke #128n); the screen's are counted from here
       const before = sunCalls();
       const sun = sunButton(a.m)[0];
       sun.focus();
       a.tg.calls.length = 0;
       a.m.click(sun);
-      await settle();
-      assert(sunCalls() === before + 1, `${sunCalls() - before} requests`);
+      assert(dialogs().length === 1, 'the screen is not there with the tap: its chunk is loaded ahead and read at once');
+      await drawn();
       const first = zmanimCalls[before];
-      assert(first.method === 'GET' && first.path === '/api/zmanim' && first.query.get('user_id') === '5550001' && first.query.get('date') === TODAY, `${first.url}`);
+      assert(first.method === 'GET' && first.path === '/api/zmanim' && first.query.get('user_id') === '5550001' && first.query.get('from') === day(-4) && first.query.get('days') === '14', `${first.url}`);
       assert(first.headers['X-Telegram-Init-Data'] === a.tg.webApp.initData && !/hash=|auth_date|query_id/.test(first.url) && first.body === null, 'the init data in the header, never in the URL or a body');
-      const dialog = byRole(a.m.container, 'dialog');
-      assert(dialog.length === 1 && dialog[0].getAttribute('aria-label') === 'Today’s zmanim', `dialog ${show(dialog.map((d) => d.getAttribute('aria-label')))}`);
-      const text = dialogText(a.m.container);
-      assertHas(text, ['Today’s zmanim', 'Harish · Sephardi', 'Thursday, 15 October', 'Sunrise', '06:54', 'Latest time for Shema (GRA)', '08:37', 'Sunset', '17:55', 'Halachic hour: 55:24 (GRA) · 66:29 (MGA)'], 'the sheet');
+      assert(zmanimCalls.slice(before).every((c) => c.query.has('from')) && show(zmanRanges()) === show([`${day(-4)}+14`, `${day(-18)}+14`, `${day(10)}+14`]), `the requests ${show(zmanRanges())}`);
+      assert(dialogs().length === 1 && dialogs()[0].getAttribute('aria-label') === 'Today’s zmanim', `dialog ${show(dialogs().map((d) => d.getAttribute('aria-label')))}`);
+      const screen = zmanScreen(a.m);
+      assert(screen.title === 'Today’s zmanim' && screen.place === 'Harish · Sephardi' && screen.date === 'Pick a date: Thursday, 15 October' && screen.level === 'list', show([screen.title, screen.place, screen.date, screen.level]));
+      const at = screen.rows.indexOf(`Thursday, 15 October, ${hebrewFullDate(TODAY, 'en')}`);
+      assert(at >= 0 && show(screen.rows.slice(at + 1, at + 4)) === show(['Sunrise, 06:54', 'Latest time for Shema (GRA), 08:37', 'Sunset, 17:55']), `the rows ${show(screen.rows)}`);
       assert(sunButton(a.m)[0].getAttribute('aria-expanded') === 'true', 'aria-expanded while open');
+      assert(byClass(a.m.container, 'ch-zs-close').length === 0, 'a Close beside Telegram\'s Back');
       assert(show(a.tg.calls.filter((c) => c.startsWith('BackButton'))) === show(['BackButton.onClick', 'BackButton.show()']), `BackButton ${show(a.tg.calls)}`);
-      // The arrows ask the next and the previous day
-      a.m.click(byLabel(a.m.container, 'Next day'));
-      await settle();
-      assert(sunCalls() === before + 2 && zmanimCalls[before + 1].query.get('date') === day(1), `next: ${show(zmanimCalls.map((c) => c.query.get('date')))}`);
-      assertHas(dialogText(a.m.container), ['Zmanim', 'Friday, 16 October'], 'tomorrow');
-      a.m.click(byLabel(a.m.container, 'Previous day'));
-      a.m.click(byLabel(a.m.container, 'Previous day'));
-      await settle();
-      assert(zmanimCalls[zmanimCalls.length - 1].query.get('date') === day(-1), `previous: ${show(zmanimCalls.map((c) => c.query.get('date')))}`);
-      // The BackButton closes it, and focus goes back to the zmanim button
+      // The date opens the home's date sheet; Back closes it, and the screen stays; a picked day is shown
+      await zmanPress(screen.pick);
+      assert(dialogs().length === 2 && dialogs()[1].getAttribute('aria-label') === 'Pick a date', 'the date sheet');
+      back();
+      assert(dialogs().length === 1 && zmanScreen(a.m).level === 'list', 'Back closed more than the date sheet');
+      await zmanPress(zmanScreen(a.m).pick);
+      a.m.click(byData(dialogs()[1], 'day', '2026-10-31'));
+      await drawn();
+      assert(dialogs().length === 1 && zmanScreen(a.m).date === 'Pick a date: Saturday, 31 October' && zmanScreen(a.m).title === 'Zmanim' && !zmanRanges().includes('2026-10-27+14'), `picked (a day that is loaded asks for no window): ${zmanScreen(a.m).date} ${show(zmanRanges())}`);
+      // The circle: the BackButton goes to the calendar, not to the wheel, and focus goes back to the zmanim button
+      await zmanPress(zmanScreen(a.m).open);
+      await zmanPress(zmanScreen(a.m).open);
+      assert(zmanScreen(a.m).level === 'circle', `two arrows: ${zmanScreen(a.m).level}`);
       a.tg.calls.length = 0;
-      React.act(() => a.tg.fire('backButtonClicked'));
-      assert(byRole(a.m.container, 'dialog').length === 0 && sunButton(a.m)[0].getAttribute('aria-expanded') === 'false', 'the BackButton closed the sheet');
+      back();
+      assert(dialogs().length === 0 && sunButton(a.m)[0].getAttribute('aria-expanded') === 'false', 'the BackButton closed the screen');
       assert(show(a.tg.calls.filter((c) => c.startsWith('BackButton'))) === show(['BackButton.offClick', 'BackButton.hide()']), `BackButton after ${show(a.tg.calls)}`);
       assert(fakeDocument.activeElement === sun, 'focus is back on the zmanim button');
-      // Close and Escape do too; reopening asks again for today
+      // Reopened: today's list, asked again; Escape closes it too
+      const asked = zmanRanges().length;
       a.m.click(sunButton(a.m)[0]);
-      await settle();
-      assert(zmanimCalls[zmanimCalls.length - 1].query.get('date') === TODAY, 'reopened on today');
-      a.m.click(button(topDialog(a.m), 'Close'));
-      assert(byRole(a.m.container, 'dialog').length === 0, 'Close');
-      a.m.click(sunButton(a.m)[0]);
-      await settle();
+      await drawn();
+      assert(zmanRanges()[asked] === `${day(-4)}+14` && zmanScreen(a.m).level === 'list' && zmanScreen(a.m).title === 'Today’s zmanim', 'reopened on today');
       a.m.key(topDialog(a.m), 'Escape');
-      assert(byRole(a.m.container, 'dialog').length === 0, 'Escape');
+      assert(dialogs().length === 0, 'Escape');
     } finally {
       a.m.unmount();
+    }
+  });
+
+  await check('#127m midnight passes, and hours go by with the app in the background, while the zmanim are open: the home drops its store and asks again, and the screen stays as it was, on the wheel, now on the new day; in a browser its Close closes it', async () => {
+    const a = await editingHome('en', {}, { jewish: true });
+    let serverDay = TODAY;
+    answerFetch = (c) => answerFor(c, { today: serverDay, from: c.query.get('from') ?? serverDay, to: c.query.get('to') ?? addDaysToKey(serverDay, 7), items: WEEK });
+    try {
+      serveZmanim = serveSun();
+      await a.clock.advance(13 * 3_600_000 + 50 * 60_000); // 23:50
+      a.m.click(sunButton(a.m)[0]);
+      await drawn();
+      await zmanPress(zmanScreen(a.m).open);
+      assert(zmanScreen(a.m).level === 'wheel' && zmanScreen(a.m).title === 'Today’s zmanim' && zmanScreen(a.m).date === 'Pick a date: Thursday, 15 October', show(zmanScreen(a.m).date));
+      const root = byClass(a.m.container, 'zl')[0];
+      const ranges = rangeCalls().length;
+      serverDay = day(1);
+      await a.clock.advance(15 * 60_000);
+      await drawn();
+      assert(rangeCalls().length > ranges, 'the home did not ask again at midnight');
+      assert(byClass(a.m.container, 'zl')[0] === root && zmanScreen(a.m).level === 'wheel' && zmanScreen(a.m).title === 'Today’s zmanim' && zmanScreen(a.m).date === 'Pick a date: Friday, 16 October', `after midnight: ${zmanScreen(a.m).level} ${zmanScreen(a.m).date}`);
+      serverDay = day(2);
+      a.clock.jump(33 * 3_600_000);
+      fireDocument('visibilitychange');
+      await drawn();
+      assert(byClass(a.m.container, 'zl')[0] === root && zmanScreen(a.m).level === 'wheel' && zmanScreen(a.m).date === 'Pick a date: Saturday, 17 October', `back after hours: ${zmanScreen(a.m).date}`);
+    } finally {
+      a.m.unmount();
+    }
+    resetHome();
+    answerFetch = (c) => answerFor(c, { items: WEEK });
+    serveEditingWith({});
+    serveZmanim = serveSun();
+    const web = await mountHome('en', { jewish: true }, fakeClock('2026-10-15T07:00:00Z'));
+    try {
+      web.click(sunButton(web)[0]);
+      await drawn();
+      await stage.click(byClass(web.container, 'ch-zs-close')[0]);
+      assert(byRole(web.container, 'dialog').length === 0, 'Close');
+    } finally {
+      web.unmount();
     }
   });
 
@@ -12012,32 +12099,40 @@ async function main() {
     }
   });
 
-  await check('#127a the sheet in Hebrew (RTL) over the home: the title, the place and the set, the Hebrew date, the hour line; and the states through the home: a failed request says so with Retry, no saved place shows the note whose link opens Settings and closes the sheet', async () => {
+  await check('#127a the zmanim in Hebrew (RTL) over the home: the title, the place and the set, the Hebrew date, the rows; and the states through the home: a failed request says so with Retry, which asks for the same days, no saved place shows the note whose link opens Settings and closes the screen, and no place at all the other note', async () => {
     const a = await editingHome('he', {}, { jewish: true });
+    const open = async () => {
+      a.m.click(sunButton(a.m, 'זמני היום')[0]);
+      await drawn();
+    };
     try {
       serveZmanim = serveSun();
-      a.m.click(sunButton(a.m, 'זמני היום')[0]);
-      await settle();
-      const hebrewToday = hebrewFullDate(TODAY, 'he');
-      assertHas(dialogText(a.m.container), ['זמני היום', 'Harish · ספרדי', hebrewToday, 'שעה זמנית: 55:24 (גר״א) · 66:29 (מג״א)', 'הנץ החמה', '06:54'], 'the Hebrew sheet');
-      assert(topDialog(a.m).getAttribute('aria-label') === 'זמני היום' && elements(a.m.container).find((e) => e.className === 'ch-app ch-screen ch-home')?.getAttribute('dir') === 'rtl', 'a dialog in an RTL screen');
+      await open();
+      const screen = zmanScreen(a.m);
+      assert(screen.title === 'זמני היום' && screen.place === 'Harish · ספרדי' && screen.rows.some((r) => r.endsWith(hebrewFullDate(TODAY, 'he'))) && screen.rows.includes('הנץ החמה, 06:54'), `the Hebrew screen: ${show(screen.rows.slice(0, 6))}`);
+      assert(topDialog(a.m).getAttribute('aria-label') === 'זמני היום' && elements(a.m.container).find((e) => e.className === 'ch-app ch-screen ch-home')?.getAttribute('dir') === 'rtl' && byClass(a.m.container, 'zl')[0].getAttribute('dir') === 'rtl', 'a dialog in an RTL screen');
+      a.m.key(topDialog(a.m), 'Escape');
       // A failure
       serveZmanim = () => ({ status: 500, body: { error: 'internal_error' } });
-      a.m.click(byLabel(a.m.container, 'היום הבא'));
-      await settle();
-      assertHas(dialogText(a.m.container), ['לא הצלחנו לטעון את הזמנים', 'לנסות שוב'], 'the failure');
-      assert(dialogText(a.m.container).includes(hebrewFullDate(day(1), 'he')), 'the date stays on the failed day');
+      const asked = zmanRanges().length;
+      await open();
+      assertHas(dialogText(a.m.container), ['זמני היום', 'לא הצלחנו לטעון את הזמנים', 'לנסות שוב'], 'the failure');
       serveZmanim = serveSun();
       a.m.click(button(topDialog(a.m), 'לנסות שוב'));
-      await settle();
-      assertHas(dialogText(a.m.container), ['06:54'], 'Retry shows it');
-      assert(zmanimCalls.filter((c) => c.query.get('date') === day(1)).length === 2, 'Retry asked for the same day again');
+      await drawn();
+      assert(zmanScreen(a.m).rows.includes('הנץ החמה, 06:54') && zmanRanges()[asked] === zmanRanges()[asked + 1], `Retry asked for the same days again: ${show(zmanRanges().slice(asked))}`);
+      a.m.key(topDialog(a.m), 'Escape');
+      // No place at all: the note alone
+      serveZmanim = serveSun({ place: null, rows: [], hours: [] });
+      await open();
+      assertHas(dialogText(a.m.container), ['כדי להשתמש בזמנים צריך להגדיר מיקום בהגדרות', 'לפתיחת ההגדרות'], 'the note with no place');
+      assert(byClass(a.m.container, 'zl').length === 0, 'a drawing with no place');
+      a.m.key(topDialog(a.m), 'Escape');
       // No saved place: the zone stands in, with the note and the way to Settings
       serveZmanim = serveSun({ place: { source: 'zone' } });
-      a.m.click(byLabel(a.m.container, 'היום הקודם'));
-      await settle();
+      await open();
       assertHas(dialogText(a.m.container), ['לא נשמר מיקום, ולכן הזמנים מחושבים לפי העיר המרכזית', 'לפתיחת ההגדרות'], 'the note');
-      a.m.click(button(topDialog(a.m), 'לפתיחת ההגדרות'));
+      await stage.click(button(topDialog(a.m), 'לפתיחת ההגדרות'));
       assert(show(pushes) === show(['/he/settings?user_id=5550001']) && byRole(a.m.container, 'dialog').length === 0, `Settings: ${show(pushes)}`);
     } finally {
       a.m.unmount();
@@ -12047,7 +12142,7 @@ async function main() {
   const zmanLine = (m: Home) => elements(m.container).filter((e) => e.localName === 'button' && e.className.split(' ').includes('ch-head-zman'));
   const zmanDates = () => zmanimCalls.map((c) => c.query.get('date'));
 
-  await check('#128n the header\'s zman lines: one request for today with the home (user_id and date in the query, the init data in the header only), then under the date lines the zman that passed (Shema 08:37 at 10:00) over the next (Sunset 17:55), whose tap opens the sun sheet; at that time they move on: past the day\'s last, tomorrow\'s list is asked once and they read Sunset 17:55 over "Tomorrow: Sunrise 06:54"', async () => {
+  await check('#128n the header\'s zman lines: one request for today with the home (user_id and date in the query, the init data in the header only), then under the date lines the zman that passed (Shema 08:37 at 10:00) over the next (Sunset 17:55), whose tap opens the zmanim screen; at that time they move on: past the day\'s last, tomorrow\'s list is asked once and they read Sunset 17:55 over "Tomorrow: Sunrise 06:54"', async () => {
     resetHome();
     const tg = fakeTelegramHome();
     fakeWindow.Telegram = { WebApp: tg.webApp };
@@ -12062,11 +12157,13 @@ async function main() {
       let line = zmanLine(m);
       assert(line.length === 1 && line[0].getAttribute('aria-label') === 'Last zman: Latest time for Shema (GRA), 08:37. Next zman: Sunset, 17:55' && line[0].textContent === 'Latest time for Shema (GRA)08:37Sunset17:55', `line ${show(line.map((l) => [l.getAttribute('aria-label'), l.textContent]))}`);
       assert((line[0].parentNode as FakeElement).className === 'ch-head-text', 'in the text column');
-      // Its tap opens the sun sheet, which asks for today itself
+      // Its tap opens the zmanim screen, which asks for its own days
       m.click(line[0]);
       await settle();
       assert(byRole(m.container, 'dialog')[0]?.getAttribute('aria-label') === 'Today’s zmanim' && zmanLine(m)[0].getAttribute('aria-expanded') === 'true', 'the sheet opened');
-      m.click(button(topDialog(m), 'Close'));
+      React.act(() => tg.fire('backButtonClicked'));
+      await drawn();
+      assert(byRole(m.container, 'dialog').length === 0, 'the screen closed');
       const asked = zmanimCalls.length;
       // At the sunset (14:55Z) the day's last is past: tomorrow's list, once
       await clock.advance(Date.parse('2026-10-15T14:55:30Z') - Date.parse('2026-10-15T07:00:00Z'));
@@ -12228,6 +12325,7 @@ async function main() {
 
   await check('#128 React logged no warning in #126-#128q (keys, nesting, attributes, act), and the only logs of the app\'s own are the failed request\'s', () => {
     assert(reactWarnings.length === warnedBeforeSun, `React warned: ${show(reactWarnings.slice(warnedBeforeSun, warnedBeforeSun + 3))}`);
+    stage.close();
   });
 
   // ---- The partner's status at a glance (owner-approved 2026-10-29) ----

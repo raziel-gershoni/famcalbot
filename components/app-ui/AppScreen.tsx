@@ -21,11 +21,12 @@
 //   connect pages, invite: spec §6.1): the fallback day, and the device's stored times (another
 //   account's, on a shared browser) are never read. Before the client knows the clock (the server,
 //   a hydration) there is no ink and no colour, so both render the same markup.
+// - What covers the whole window with its own colour says so through useTopColour() while it does, and Telegram's header follows it.
 // - useAppScheme() gives a part of a screen the scheme the root renders ('light' | 'dark').
 //
 // Client-safe: nothing here reaches a server module.
 
-import { createContext, useContext, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useState, type ReactNode, type Ref } from 'react';
 import { useLocale } from 'next-intl';
 import { SkyContext, useScreenSky } from '@/src/lib/sky/use-sky';
 import { useTelegramBackButton, useTelegramTheme } from '@/src/lib/telegram-ui';
@@ -44,6 +45,17 @@ export function useAppScheme(): Scheme {
 }
 
 const noop = () => {};
+
+const TopColourContext = createContext<(colour: string | null) => void>(noop);
+
+/**
+ * For a part that covers the whole window with a colour of its own (the zmanim screen's circle): hands AppScreen the hex colour at the
+ * window's top, which Telegram's header (in a browser, the address bar) takes instead of the screen's sky; null gives it back.
+ * The function stays the same one, and calling it draws none of the screen's content again.
+ */
+export function useTopColour(): (colour: string | null) => void {
+  return useContext(TopColourContext);
+}
 
 /** The page's direction: Hebrew reads right to left. */
 const dirOf = (locale: string) => (locale === 'he' ? 'rtl' : 'ltr');
@@ -67,11 +79,13 @@ export interface AppScreenProps {
 export function AppScreen({ className, ground = 'plain', onBack, rootRef, sun = false, fallbackSky = false, children }: AppScreenProps) {
   const locale = useLocale();
   const sky = useScreenSky({ fallback: fallbackSky });
-  const scheme = useTelegramTheme(ground, sky?.top ?? null);
+  const [covered, setCovered] = useState<string | null>(null);
+  const scheme = useTelegramTheme(ground, covered ?? sky?.top ?? null);
   useTelegramBackButton(onBack != null, onBack ?? noop);
   const classes = ['ch-app', 'ch-screen', ground === 'grouped' ? 'ch-grouped' : '', className ?? ''].filter(Boolean).join(' ');
   return (
     <SchemeContext value={scheme}>
+      <TopColourContext value={setCovered}>
       <SkyContext value={sky}>
         <div ref={rootRef} className={classes} data-theme={scheme} dir={dirOf(locale)} lang={locale} data-sky-ink={sky?.ink}>
           <style>{APP_THEME_CSS}</style>
@@ -81,6 +95,7 @@ export function AppScreen({ className, ground = 'plain', onBack, rootRef, sun = 
           {children}
         </div>
       </SkyContext>
+      </TopColourContext>
     </SchemeContext>
   );
 }

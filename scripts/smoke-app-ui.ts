@@ -88,11 +88,12 @@ import { MONTH_VIEW_CSS } from '../app/[locale]/(app)/dashboard/MonthView';
 import { SPLIT_HANDLE_CSS } from '../app/[locale]/(app)/dashboard/SplitHandle';
 import { PICKER_CSS } from '../app/[locale]/(app)/dashboard/picker-kit';
 import { REPEAT_CSS } from '../app/[locale]/(app)/dashboard/RepeatSheet';
-import { ZMANIM_SHEET_CSS } from '../app/[locale]/(app)/dashboard/ZmanimSheet';
+import { ZMANIM_SHEET_CSS } from '../src/lib/calendar-view/zmanim-sheet-css';
+import { ZMAN_SCREEN_CSS } from '../src/lib/calendar-view/zman-screen-css';
 import { SHORT_QUERY } from '../src/lib/calendar-view/month-layout';
 import { contrast, cssBlocks, MARK_PAIRS, resolver, TEXT_PAIRS, TG_ALL, type Theme } from './lib/css-resolve';
 import { lintCss } from './lib/css-lint';
-import { byRole, elements, fakeDocument, fakeTelegram, fakeWindow, installWindow, mount, type Row } from './lib/fake-dom';
+import { byRole, elements, fakeDocument, fakeTelegram, fakeWindow, installWindow, mount, type FakeElement, type Row } from './lib/fake-dom';
 import { colourProblem } from './lib/telegram-colours';
 
 const ROOT = path.resolve(__dirname, '..');
@@ -1168,6 +1169,55 @@ async function main() {
     assert(lintCss(AGENDA_CSS).length === 0, `the Agenda's lint: ${JSON.stringify(lintCss(AGENDA_CSS))}`);
   });
 
+  await check('K9d BottomSheet clear (the zmanim screen): one dialog over the scrim with no grab handle and no Close of its own; its layer clears no top inset (the content does), the panel fills it, paints nothing and lets a tap on what its content leaves bare reach the scrim, which closes; on a wide window a card up to 480 by 860 px, whatever its height; a double tap\'s second press is stopped as it goes down, for this variant alone; Tab passes over a control that is not drawn', () => {
+    installWindow();
+    const html = renderToString(createElement(SheetProbe, { label: 'Zmanim', closeLabel: 'Close', onClose: noop, variant: 'clear', card: true }));
+    assert(html.includes('class="ch-sheet-layer ch-sheet-card"') && html.includes('class="ch-sheet ch-sheet-clear"') && html.includes('role="dialog"') && !/ch-sheet-grab|ch-sheet-close|<button/.test(html), `the markup: ${html}`);
+    const rule = (selector: string) => cssBlocks(APP_THEME_CSS).filter(([p]) => p.trim() === selector).map(([, body]) => body).join(';');
+    assert(/padding-block-start:\s*0/.test(rule('.ch-sheet-layer:has(> .ch-sheet-clear)')), 'the layer keeps the top inset');
+    const panel = rule('.ch-sheet-clear');
+    for (const want of [/flex:\s*1/, /max-block-size:\s*none/, /padding:\s*0/, /background:\s*transparent/, /box-shadow:\s*none/, /pointer-events:\s*none/]) assert(want.test(panel), `${want} in ${panel}`);
+    assert(/pointer-events:\s*auto/.test(rule('.ch-sheet-clear > *')), 'its content takes taps');
+    const wide = /@media \(min-width: 600px\) \{([\s\S]*?)\n\}\n/.exec(APP_THEME_CSS)?.[1] ?? '';
+    const cardRule = /\.ch-sheet-card:not\(\.is-full\) > \.ch-sheet-clear \{([^}]*)\}/.exec(wide)?.[1] ?? '';
+    assert(/block-size:\s*min\(860px, 100%\)/.test(cardRule) && /flex:\s*none/.test(cardRule) && /inline-size:\s*480px/.test(wide), `the card: ${cardRule}`);
+    for (const [variant, stops] of [['clear', true], ['sheet', false]] as const) {
+      const pressed: string[] = [];
+      const m = mount(createElement(SheetProbe, { label: 'Sheet', closeLabel: 'Close', onClose: noop, variant }, createElement('i', { className: 'inner', onPointerDown: () => pressed.push('down'), onClick: () => pressed.push('click') })));
+      try {
+        const inner = elements(m.container).find((e) => e.className === 'inner');
+        assert(inner, 'the content');
+        const t = performance.now();
+        m.fire(inner, 'pointerdown', { timeStamp: t });
+        if (stops) {
+          m.fire(inner, 'click', { timeStamp: t + 5000, detail: 1 });
+          assert(pressed.length === 0, `the second tap reached the content: ${pressed.join()}`);
+          m.fire(inner, 'click', { timeStamp: t + 5000, detail: 0 });
+          assert(pressed.join() === 'click', `a keyboard's click: ${pressed.join()}`);
+          pressed.length = 0;
+          m.fire(inner, 'pointerdown', { timeStamp: t + 6000 });
+          m.fire(inner, 'click', { timeStamp: t + 6050, detail: 1 });
+          assert(pressed.join() === 'down,click', `a later tap: ${pressed.join()}`);
+        } else assert(pressed.join() === 'down', 'another variant\'s press is as it was');
+      } finally {
+        m.unmount();
+      }
+    }
+    // Tab goes round what is drawn: the last control here is hidden, so from the one before it Tab starts again
+    const m = mount(createElement(SheetProbe, { label: 'Sheet', closeLabel: 'Close', onClose: noop, variant: 'clear' }, createElement('div', null, createElement('button', { className: 'a' }), createElement('button', { className: 'b' }), createElement('button', { className: 'gone' }))));
+    try {
+      const of = (cls: string) => elements(m.container).find((e) => e.className === cls) as FakeElement;
+      for (const cls of ['a', 'b', 'gone']) (of(cls) as unknown as { checkVisibility: () => boolean }).checkVisibility = () => cls !== 'gone';
+      of('b').focus();
+      m.key(of('b'), 'Tab');
+      assert(fakeDocument.activeElement === of('a'), 'Tab left the dialog past a hidden control');
+      m.key(of('a'), 'Tab', { shiftKey: true });
+      assert(fakeDocument.activeElement === of('b'), 'Shift+Tab went to a hidden control');
+    } finally {
+      m.unmount();
+    }
+  });
+
   await check('K9 BottomSheet closeDisabled: the close button is disabled, and Escape and the scrim do not call onClose; without it all three do', () => {
     installWindow();
     const run = (closeDisabled: boolean) => {
@@ -1238,7 +1288,7 @@ async function main() {
     };
     const STATE = /^(?:is|has)-/;
     const shared = (a: string, b: string) => [...subjectClasses(a)].filter((c) => !STATE.test(c) && subjectClasses(b).has(c)).sort();
-    const home: Record<string, string> = { AGENDA_CSS, TABS_CSS, DRAG_BAR_CSS, DRAG_CSS, ZMANIM_SHEET_CSS, HOME_SHELL_CSS, HOME_TOP_CSS, PICKER_CSS, EDITOR_FORM_CSS, MONTH_SQUARES_CSS, MONTH_PANE_CSS, DAY_PANEL_CSS, SPLIT_HANDLE_CSS, MONTH_VIEW_CSS, REPEAT_CSS };
+    const home: Record<string, string> = { AGENDA_CSS, TABS_CSS, DRAG_BAR_CSS, DRAG_CSS, ZMANIM_SHEET_CSS, ZMAN_SCREEN_CSS, HOME_SHELL_CSS, HOME_TOP_CSS, PICKER_CSS, EDITOR_FORM_CSS, MONTH_SQUARES_CSS, MONTH_PANE_CSS, DAY_PANEL_CSS, SPLIT_HANDLE_CSS, MONTH_VIEW_CSS, REPEAT_CSS };
     assert(subjectClasses(FORM_CSS).size > 50 && subjectClasses(AGENDA_CSS).size > 20, `the guard reads the sheets: ${subjectClasses(FORM_CSS).size} and ${subjectClasses(AGENDA_CSS).size} classes`);
     assert(show(shared(FORM_CSS + '\n.ch-swatch {\n  inline-size: 44px;\n}\n', AGENDA_CSS)) === show(['ch-swatch']), "the old clash (FORM_CSS's .ch-swatch against the Agenda's) is seen");
     assert(show(shared('.a:not(.b) .c {}', '.b {} .a {}')) === show([]) && show(shared('.x .a.is-on {}', '.a {}')) === show(['a']), 'the guard reads the subject, not the context');

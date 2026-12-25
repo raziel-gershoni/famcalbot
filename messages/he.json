@@ -330,6 +330,36 @@
           "tap": "לחצו על זמן כדי לראות איך מחשבים אותו",
           "swipe": "החליקו הצידה כדי לראות יום אחר"
         },
+        "arrows": {
+          "openWheel": "פתיחת הגלגל",
+          "openCircle": "פתיחת היום המלא",
+          "backToList": "חזרה לרשימה",
+          "backToWheel": "חזרה לגלגל"
+        },
+        "backToNow": "חזרה לעכשיו",
+        "sun": {
+          "label": "השמש: השעה עכשיו",
+          "at": "השמש בשעה"
+        },
+        "pickDate": "בחירת תאריך",
+        "viewGroup": "איך להציג את העיגול",
+        "units": {
+          "hours": "שעות",
+          "minutes": "דקות"
+        },
+        "span": {
+          "hours": "{count, plural, one {שעה} two {שעתיים} other {# שעות}}",
+          "minutes": "{count, plural, one {דקה} two {# דקות} other {# דקות}}",
+          "hoursAndMinutes": "{hours} ו־{minutes}",
+          "hoursAndOneMinute": "{hours} ו{minutes}",
+          "lessThanMinute": "פחות מדקה"
+        },
+        "distance": {
+          "now": "עכשיו",
+          "in": "בעוד {span}",
+          "inLessThanMinute": "בעוד פחות מדקה",
+          "ago": "לפני {span}"
+        },
         "names": {
           "ALOT": "עלות השחר",
           "MISHEYAKIR": "טלית ותפילין",
@@ -424,8 +454,6 @@
     "zmanimList": {
       "title": "זמני היום",
       "titleOther": "זמני היום",
-      "previousDay": "היום הקודם",
-      "nextDay": "היום הבא",
       "community": {
         "sephardi": "ספרדי",
         "ashkenazi": "אשכנזי",

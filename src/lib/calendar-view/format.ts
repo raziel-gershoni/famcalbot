@@ -214,7 +214,7 @@ export function allDayLastDay(item: Pick<ItemDTO, 'start' | 'end'>): DayKey {
 const MONTH_NAME: Intl.DateTimeFormatOptions = { month: 'long', timeZone: 'UTC' };
 
 /** The first letter upper-cased: Intl writes Russian month and weekday names in lower case. */
-function capitalise(text: string): string {
+export function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

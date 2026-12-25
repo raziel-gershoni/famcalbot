@@ -238,6 +238,10 @@ ${tokenBlock(D, D)}
   padding-block-start: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
   padding-inline: ${TG_SIDE_INSET};
 }
+/* The clear sheet covers the window, under Telegram's buttons too: its content keeps off them itself. */
+.ch-sheet-layer:has(> .ch-sheet-clear) {
+  padding-block-start: 0;
+}
 .ch-sheet-backdrop {
   position: absolute;
   inset: 0;
@@ -292,6 +296,19 @@ ${tokenBlock(D, D)}
 .ch-app[data-theme='dark'] .ch-sheet-full {
   background: var(--ch-bg);
 }
+.ch-sheet-clear {
+  flex: 1;
+  max-block-size: none;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+}
+.ch-sheet-clear > * {
+  pointer-events: auto;
+}
 @media (min-width: 600px) {
   .ch-sheet-card:not(.is-full) {
     justify-content: center;
@@ -308,6 +325,12 @@ ${tokenBlock(D, D)}
     border-radius: var(--ch-r-sheet);
     padding-block-end: 16px;
     animation: ch-card-in 180ms ease-out;
+  }
+  .ch-sheet-card:not(.is-full) > .ch-sheet-clear {
+    flex: none;
+    block-size: min(860px, 100%);
+    max-block-size: none;
+    padding: 0;
   }
   .ch-sheet-card .ch-sheet-grab {
     display: none;

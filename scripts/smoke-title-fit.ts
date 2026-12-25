@@ -11,8 +11,7 @@
 //    at 390), and beside three it is 128 px at a 320 px phone.
 //  - T2 the widest word the title can hold, per language: every day of 2027 through formatDayLong (the header's own
 //    formatter), split on spaces, its first letter upper-case as ::first-letter draws it, measured with Rubik 600's own
-//    advances (opentype.js over @fontsource/rubik's woff files: each character from the face whose unicode-range
-//    holds it, as the browser picks the subset, kerned within a face) plus the title's letter-spacing for that
+//    advances (scripts/lib/rubik.ts) plus the title's letter-spacing for that
 //    language (.ch-head-title, and a :lang() rule over it), fits the column with a pixel to spare (a browser's shaping
 //    and rounding can differ from opentype.js's by a fraction) at every header width from 320 to 430 px with three
 //    buttons and from 348 px with four (under 348 four take a row of their own by design), from where FITS_FROM says:
@@ -35,16 +34,10 @@
 // No network, no DB. The fonts are read from node_modules (the package the pages serve).
 //   TZ=UTC npx tsx scripts/smoke-title-fit.ts
 
-import fs from 'fs';
-import path from 'path';
-import { createRequire } from 'module';
 import { HOME_SHELL_CSS } from '../app/[locale]/(app)/dashboard/home-shell';
 import { APP_SCREEN_CSS } from '../components/app-ui/screen';
 import { formatDayLong } from '../src/lib/calendar-view/format';
-
-const ROOT = path.resolve(__dirname, '..');
-const nodeRequire = createRequire(__filename);
-const FONT_DIR = path.join(ROOT, 'node_modules/@fontsource/rubik');
+import { rubikFaces, rubikWidth } from './lib/rubik';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -64,71 +57,11 @@ function assert(cond: unknown, message: string): asserts cond {
 
 const show = (value: unknown) => JSON.stringify(value);
 
-// opentype.js ships no types: the two calls this smoke makes.
-type Glyph = { index: number };
-type Font = { unitsPerEm: number; charToGlyph(ch: string): Glyph; getAdvanceWidth(text: string, size: number, options?: { kerning?: boolean }): number };
-const opentype = nodeRequire('opentype.js') as { parse(buffer: ArrayBuffer): Font };
-
 /** The body of the rule whose selector is exactly `selector`, in `css`. */
 function rule(css: string, selector: string): string {
   const m = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css);
   assert(m, `no rule ${selector}`);
   return m[1];
-}
-
-// ---- The faces, as the browser picks them ----
-
-type Face = { file: string; ranges: [number, number][]; font?: Font };
-
-/** Rubik's @font-face rules for one weight, in the order @fontsource writes them (latin last). */
-function facesOf(weight: number): Face[] {
-  const css = fs.readFileSync(path.join(FONT_DIR, `${weight}.css`), 'utf8');
-  return [...css.matchAll(/@font-face \{([^}]*)\}/g)].map((m) => {
-    const file = /url\(\.\/files\/([\w-]+\.woff)\) format\('woff'\)/.exec(m[1])?.[1];
-    const range = /unicode-range:\s*([^;]+);/.exec(m[1])?.[1];
-    assert(file && range, `a face without a woff or a range: ${m[1].slice(0, 120)}`);
-    const ranges = range.split(',').map((r) => {
-      const [a, b] = r.trim().replace(/^U\+/i, '').split('-');
-      return [parseInt(a, 16), parseInt(b ?? a, 16)] as [number, number];
-    });
-    return { file, ranges };
-  });
-}
-
-function fontOf(face: Face): Font {
-  if (!face.font) {
-    const buf = fs.readFileSync(path.join(FONT_DIR, 'files', face.file));
-    face.font = opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
-  }
-  return face.font;
-}
-
-/**
- * The face a character is drawn from: of the faces whose unicode-range holds it, the last one declared (CSS Fonts 4
- * §4.5: overlapping ranges are checked in reverse order), and one that has the glyph.
- */
-function faceFor(faces: Face[], ch: string): Face | null {
-  const cp = ch.codePointAt(0) as number;
-  for (let i = faces.length - 1; i >= 0; i--) {
-    const face = faces[i];
-    if (!face.ranges.some(([a, b]) => cp >= a && cp <= b)) continue;
-    if (fontOf(face).charToGlyph(ch).index > 0) return face;
-  }
-  return null;
-}
-
-/** A word's width in px: each run of characters from one face kerned with that face, plus the letter-spacing after every character. */
-function widthOf(faces: Face[], word: string, size: number, spacingEm: number): number {
-  const runs: { face: Face; text: string }[] = [];
-  for (const ch of word) {
-    const face = faceFor(faces, ch);
-    assert(face, `no face of Rubik draws ${show(ch)} (U+${(ch.codePointAt(0) as number).toString(16)})`);
-    const last = runs[runs.length - 1];
-    if (last && last.face === face) last.text += ch;
-    else runs.push({ face, text: ch });
-  }
-  const advances = runs.reduce((sum, run) => sum + fontOf(run.face).getAdvanceWidth(run.text, size, { kerning: true }), 0);
-  return advances + [...word].length * spacingEm * size;
 }
 
 // ---- The header's geometry ----
@@ -239,7 +172,7 @@ function wordsOf(locale: string): string[] {
 
 async function main() {
   let geometry: Geometry | null = null;
-  const faces = facesOf(600);
+  const faces = rubikFaces(600);
 
   await check('T1 the header\'s geometry: the title 22 px in weight 600; 16 px inline padding; 44 px buttons; the gaps 4 and 8 px plus a quarter of --ch-head-ease (0 at a 348 px header, 16 px from 364 px), 8 and 12 px under 348 px, where four buttons take a row of their own; so the column beside four buttons is 120 px from 348 to 364 px, 131 px at a 375 px phone and 146 px at 390, and beside three 128 px at 320', () => {
     const title = rule(HOME_SHELL_CSS, '.ch-head-title');
@@ -285,7 +218,7 @@ async function main() {
       const spacing = spacingFor(locale);
       let best = { word: '', width: 0 };
       for (const word of wordsOf(locale)) {
-        const width = widthOf(faces, word, 22, spacing);
+        const width = rubikWidth(faces, word, 22, spacing);
         if (width > best.width) best = { word, width };
       }
       let fitsFrom = 0;
@@ -312,12 +245,12 @@ async function main() {
   await check('T3 the measure is real: Rubik draws every character of the titles; without their letter-spacing English\'s "Wednesday," (129 px) is wider than the 120 px column and Russian\'s "Понедельник," (155 px) than the 146 px one, so both trims are needed, while Hebrew\'s widest word fits untrimmed', () => {
     const g = geometry;
     assert(g, 'T1 read no geometry');
-    for (const locale of LOCALES) for (const word of wordsOf(locale)) widthOf(faces, word, 22, 0);
-    const wednesday = widthOf(faces, 'Wednesday,', 22, 0);
+    for (const locale of LOCALES) for (const word of wordsOf(locale)) rubikWidth(faces, word, 22, 0);
+    const wednesday = rubikWidth(faces, 'Wednesday,', 22, 0);
     assert(wednesday > (roomAt(g, 348, 4) as number) - SPARE && wednesday > 125 && wednesday < 132, `"Wednesday," at 22 px: ${wednesday.toFixed(1)} px`);
-    const monday = widthOf(faces, 'Понедельник,', 22, 0);
+    const monday = rubikWidth(faces, 'Понедельник,', 22, 0);
     assert(monday > (roomAt(g, 390, 4) as number) - SPARE && monday > 150 && monday < 160, `"Понедельник," at 22 px: ${monday.toFixed(1)} px`);
-    const hebrew = Math.max(...wordsOf('he').map((w) => widthOf(faces, w, 22, 0)));
+    const hebrew = Math.max(...wordsOf('he').map((w) => rubikWidth(faces, w, 22, 0)));
     assert(hebrew > 60 && hebrew <= (roomAt(g, 348, 4) as number) - SPARE, `Hebrew's widest: ${hebrew.toFixed(1)} px`);
   });
 

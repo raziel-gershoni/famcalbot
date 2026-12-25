@@ -1,6 +1,5 @@
-// The rows of a day's zmanim (spec docs/superpowers/specs/2026-10-30-public-zmanim-design.md §6.1): the one drawing the
-// sun sheet (app/[locale]/(app)/dashboard/ZmanimSheet.tsx) and the public city pages share, so both show the same words,
-// accent and dash.
+// The rows of a day's zmanim on the public city pages (spec docs/superpowers/specs/2026-10-30-public-zmanim-design.md §6.1).
+// The Mini App's zmanim screen draws its own (src/lib/zman-levels), with the same words from the same place (zman-words.ts).
 //
 // - each row is the set's zman named with its opinion (zman-words.ts zmanRowName, the editor's words), or a window row (WINDOW_ROW_KEYS:
 //   the candle lighting, the candle lighting "not before", the end of Shabbat, of Yom Tov or of both) in the accent
@@ -13,8 +12,8 @@
 //   each middle dot, so a dash for an hour the sun does not make never starts a line: smoke-site-truth T6's rule).
 //
 // A plain component: no 'use client', no hooks and no next-intl import. The caller gives it calendarHome's translator
-// (useTranslations in the sheet, getTranslations on a server page) and a list in the shape both the Mini App's answer
-// (ZmanimListResponse) and the engine's day list have. Its CSS is ZMANIM_SHEET_CSS (src/lib/calendar-view/zmanim-sheet-css.ts).
+// (getTranslations on a server page) and a list in the shape both the Mini App's answer (ZmanimListResponse) and the
+// engine's day list have. Its CSS is ZMANIM_SHEET_CSS (src/lib/calendar-view/zmanim-sheet-css.ts).
 
 import type { ReactElement } from 'react';
 import { formatTime } from '@/src/lib/calendar-view/format';

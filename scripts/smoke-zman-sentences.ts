@@ -365,19 +365,24 @@ function run(): void {
       assert(show(own.map(([k]) => k).sort()) === show([...en.keys()].sort()), `${l}: other keys than en`);
       for (const [key, text] of own) {
         assert(args(text) === args(en.get(key)!), `${l}: ${key}: the arguments of ${text}`);
-        assert((l === 'he' ? /[א-ת]/ : /[А-Яа-яЁё]/).test(text) && !/[A-Za-z]/.test(text.replace(/\{\w+\}/g, '')), `${l}: ${key} is not in its own letters: ${text}`);
+        // ICU's own words (plural, one, two, other) are not language; a message that is only arguments and numbers has no letters to check
+        const letters = text.replace(/\{\w+\}/g, '').replace(/\{\w+, plural,|\b(one|two|few|many|other)\b|[{}#]/g, '');
+        assert(!letters.trim() || ((l === 'he' ? /[א-ת]/ : /[А-Яа-яЁё]/).test(letters) && !/[A-Za-z]/.test(letters)), `${l}: ${key} is not in its own letters: ${text}`);
       }
     }
-    for (const [key, text] of words('ru')) assert(!/(?<![А-Яа-яЁё])[А-Яа-яЁё] /.test(text) && !text.includes(' —'), `ru: ${key} needs a no-break space: ${text}`);
+    // The tallit's short name breaks after its "и" on a narrow phone (smoke-zman-levels-words.ts says why)
+    for (const [key, text] of words('ru')) if (key !== 'names.MISHEYAKIR') assert(!/(?<![А-Яа-яЁё])[А-Яа-яЁё] /.test(text) && !text.includes(' —'), `ru: ${key} needs a no-break space: ${text}`);
     // An ASCII apostrophe or a brace quotes in ICU: it would be swallowed
     for (const l of LOCALES) for (const [key, text] of words(l)) assert(!text.includes("'") && text.trim() === text, `${l}: ${key}: ${text}`);
   });
 
-  check('client-safe, and no astronomy in it: the picker imports only the Mini App\'s own modules, reads no clock and holds no number of a rule but mincha gedola\'s half hour', () => {
+  check('client-safe, and no astronomy in it: the picker imports only the Mini App\'s own modules, reads no clock and holds no number of a rule but mincha gedola\'s half hour (what the ring lights, under it, holds the sets\' numbers: smoke-zman-count.ts)', () => {
     const source = fs.readFileSync(path.join(ROOT, 'src/lib/calendar-view/zman-how.ts'), 'utf8');
     const from = [...source.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
     assert(from.length > 0 && from.every((f) => /^\.\/[\w-]+$/.test(f)), `imports ${show(from)}`);
-    const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    const [picker, ring] = source.split('// ---- What the ring lights ----');
+    assert(ring && ring.includes('zmanCount'), 'the ring\'s part is not where this check looks');
+    const code = picker.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     assert(!/\bDate\b|Math\.(sin|cos)|hebcal/.test(code), 'a clock or a calculation');
     const numbers = [...code.matchAll(/\b\d[\d_.]*\b/g)].map((m) => m[0]).filter((n) => !['1', '2', '60_000', '1_800_000'].includes(n));
     assert(numbers.length === 0, `numbers ${show(numbers)}`);

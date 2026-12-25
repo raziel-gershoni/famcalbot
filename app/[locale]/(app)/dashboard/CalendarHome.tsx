@@ -75,6 +75,7 @@
 //   (import()): PageGate preloads this file's chunk on every /dashboard open. The chunk
 //   is fetched once the first answer is in,
 //   and the Month shows its placeholders until it is there;
+// - the zmanim screen (ZmanimSheet, its drawing, the date sheet) is a chunk of its own as well, loaded once its button shows;
 // - editing (home editing spec §2, §4): the editor info (what the user can add, where, for
 //   whom) is asked once for a FamCal user, and the header's "+" shows by it; the open
 //   FamCal item's edit info is asked when its sheet opens, and the sheet shows its pencil
@@ -121,7 +122,7 @@ import { REAL_EDITING, type EditingApi, type WriteOutcome } from '@/src/lib/cale
 import { REAL_FILL, type AddAllOutcome, type FillApi } from '@/src/lib/calendar-view/fill-client';
 import { draftForm, patchedForm, readyToAdd } from '@/src/lib/calendar-view/fill-model';
 import type { BatchItemResult, FillAnswer, FillNote } from '@/src/lib/calendar-view/fill-types';
-import { zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
+import { fetchZmanimRange, zmanWindowOf, type ZmanimApi, type ZmanimListResponse } from '@/src/lib/calendar-view/zmanim-list';
 import { sharedZmanimList } from '@/src/lib/sky/sky-times';
 import { SKY_TOP_INSETS } from '@/src/lib/sky/sky';
 import { SKY_HEAD } from '@/src/lib/sky/use-sky';
@@ -147,6 +148,7 @@ import { HomeErrorBoundary } from './HomeErrorBoundary';
 import { HomeHeader } from './HomeHeader';
 import { AgendaRegion } from './AgendaRegion';
 import type { MonthView as MonthViewComponent } from './MonthView';
+import type { ZmanimSheet as ZmanimSheetComponent } from './ZmanimSheet';
 import { LiveSplitContext, createLiveSplit, type LiveSplit } from './live-split';
 import { handleStep } from './SplitHandle';
 import { HomeTabs, PANEL_IDS, TAB_IDS } from './HomeTabs';
@@ -162,7 +164,6 @@ import { MenuSheet } from './MenuSheet';
 import { DOM_VISIBILITY, afterShown } from '@/src/lib/visibility-timers';
 import { ConfirmSheet, ScopeSheet, type SubmitError } from './ScopeSheet';
 import { SendSheet } from './SendSheet';
-import { ZmanimSheet } from './ZmanimSheet';
 import { ForecastSheet } from './ForecastSheet';
 
 /**
@@ -181,16 +182,27 @@ export const loadMonthView = () =>
 // suspending for a tick behind its placeholder: a drag down from the Agenda step shows the week under the finger
 // (owner 2026-12-07). The thenable then answers synchronously, which React.lazy reads before it would suspend.
 type MonthViewModule = { default: typeof MonthViewComponent };
+/** A component whose chunk is in, as React.lazy's factory may answer it: read at once, in the same render. */
+const atOnce = <C,>(component: C): Promise<{ default: C }> => ({ then: (resolve: (m: { default: C }) => void) => resolve({ default: component }) }) as unknown as Promise<{ default: C }>;
 /** React.lazy's factory for the Month: a thenable that answers at once when the chunk is in, else the chunk's load. */
 export function monthViewFactory(): Promise<MonthViewModule> {
-  const loaded = monthViewModule;
-  if (loaded) {
-    const component = loaded.MonthView;
-    return { then: (resolve: (m: MonthViewModule) => void) => resolve({ default: component }) } as unknown as Promise<MonthViewModule>;
-  }
+  if (monthViewModule) return atOnce(monthViewModule.MonthView);
   return loadMonthView().then((m) => ({ default: m.MonthView }));
 }
 const MonthView = lazy(monthViewFactory);
+
+/**
+ * The zmanim screen, with its drawing and the date sheet, in a chunk of its own too: loaded ahead once its button is there, and read at
+ * once by the tap (a render that suspends, even for a tick, shows its content 300 ms later: React holds a fallback that long). One that
+ * fails to load falls to HomeErrorBoundary, as the Month's does.
+ */
+let zmanimModule: { ZmanimSheet: typeof ZmanimSheetComponent } | null = null;
+const loadZmanim = () =>
+  import('./ZmanimSheet').then((m) => {
+    zmanimModule = m;
+    return m;
+  });
+const ZmanimSheet = lazy(() => (zmanimModule ? atOnce(zmanimModule.ZmanimSheet) : loadZmanim().then((m) => ({ default: m.ZmanimSheet }))));
 
 /**
  * The no-credential card's links. The server's env isn't in the browser, so these are
@@ -210,7 +222,7 @@ export interface HomeDeps {
   reminderAction: ReminderActionFn;
   /** The editing requests: the editor info, an item's edit info, create, edit and delete. */
   editing: EditingApi;
-  /** The zmanim sheet's request for a day's list. */
+  /** The zmanim screen's requests: a day's list, and a range of days with what each is counted by. */
   zmanim: ZmanimApi;
   /** The header's request for today's weather. */
   weather: HomeWeatherApi;
@@ -240,7 +252,7 @@ const REAL_DEPS: HomeDeps = {
   reminderAction: postReminderAction,
   editing: REAL_EDITING,
   // The sky shares today's list with the header's lines (src/lib/sky/sky-times.ts): asked once, kept for the sky.
-  zmanim: { list: (userId, day) => sharedZmanimList(userId, day) },
+  zmanim: { list: (userId, day) => sharedZmanimList(userId, day), range: fetchZmanimRange },
   weather: REAL_HOME_WEATHER,
   fill: REAL_FILL,
   report: reportToSentry,
@@ -535,6 +547,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const [fillError, setFillError] = useState<string | null>(null);
   const fillCancel = useRef<(() => void) | null>(null);
   const fillListCancel = useRef<(() => void) | null>(null);
+  /** The zmanim screen's Back: its date sheet first, then the screen. */
+  const zmanimCancel = useRef<(() => void) | null>(null);
   /** Mounts the editor afresh when Fill from text replaces its form. */
   const editorNonce = useRef(0);
   /** Drag to move: an item is lifted (the BackButton counts it). */
@@ -846,6 +860,10 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the link is read and used up in the launch and the address, outside React, so not in a render
     if (link === 'zmanim' && canZmanim) setSheet((open) => open ?? 'zmanim');
   }, [jewish, canZmanim]);
+
+  useEffect(() => {
+    if (canZmanim) loadZmanim().catch(() => {}); // the tap tries again
+  }, [canZmanim]);
 
   // Today's weather in the header, for a person with a saved place, once the home is usable (the sun's conditions besides
   // the Jewish calendar). Asked again when the server's today moves on (the midnight reset); a failure shows nothing.
@@ -1663,6 +1681,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     } else if (fillOpen) fillCancel.current?.();
     else if (editor !== null) editorCancel.current?.();
     else if (fillList !== null) fillListCancel.current?.();
+    else if (sheet === 'zmanim' && zmanimCancel.current) zmanimCancel.current();
     else if (sheet !== null) setSheet(null);
     else if (place !== null) setPlace(null);
     else if (itemOpen) setSelected(null);
@@ -1810,15 +1829,24 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
       )}
       {sheet === 'send' ? <SendSheet userId={userId} locale={locale} today={facts?.today ?? null} weekStart={facts?.weekStart ?? null} lookahead7={lookahead7} onClose={closeSheet} /> : null}
       {sheet === 'forecast' && sheetWeather ? <ForecastSheet weather={sheetWeather} locale={locale} nowMs={forecastAt} onClose={closeSheet} /> : null}
-      {sheet === 'zmanim' && facts ? (
+      {sheet === 'zmanim' && monthFacts ? (
+        // The held facts through a store drop, so midnight and a return after hours leave the screen where it is
+        <Suspense fallback={null}>
         <ZmanimSheet
           userId={userId}
           locale={locale}
-          today={facts.today}
-          load={deps.zmanim.list}
+          today={monthFacts.today}
+          weekStart={monthFacts.weekStart}
+          hebrewDates={monthFacts.hebrewDates}
+          pickerMode={monthMode}
+          load={deps.zmanim.range}
+          clock={deps}
           onOpenSettings={() => navigate(`/${locale}/settings?user_id=${userId}`)}
           onClose={closeSheet}
+          onBroken={(error) => deps.report(error, 'zmanim-draw', { user_id: userId })}
+          cancelRef={zmanimCancel}
         />
+        </Suspense>
       ) : null}
       {sheet === 'menu' ? (
         <MenuSheet

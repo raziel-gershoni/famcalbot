@@ -1,0 +1,160 @@
+// The zmanim screen's CSS (the .ch-zs-* classes): what stands round the drawing (src/lib/zman-levels, whose own is css.ts there). A
+// plain module, outside the 'use client' sheet (app/[locale]/(app)/dashboard/ZmanimSheet.tsx), as the other sheets' are.
+//
+// Until the drawing is there the list's sheet stands in its place, at the height the drawing will have it (LIST_SHEET_TOP), so
+// nothing moves when it comes. In the card of a wide window nothing of the phone's or Telegram's is over the drawing: its layer keeps
+// clear of them (.ch-sheet-card, components/app-ui/theme.ts).
+
+import { LIST_SHEET_TOP, TOP_INSET } from '../zman-levels/css';
+
+export const ZMAN_SCREEN_CSS = `
+.ch-zs-host {
+  position: absolute;
+  inset: 0;
+}
+.ch-zs-sheet {
+  position: absolute;
+  inset-inline: 0;
+  inset-block: ${LIST_SHEET_TOP} 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: 10px 16px calc(16px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
+  border-start-start-radius: var(--ch-r-sheet);
+  border-start-end-radius: var(--ch-r-sheet);
+  background: var(--ch-bg);
+  box-shadow: var(--ch-sheet-shadow);
+}
+.ch-zs-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 44px;
+  margin-inline-end: -6px;
+}
+.ch-zs-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 25px;
+}
+.ch-zs-sheet.is-wait .ch-zs-title {
+  padding-inline-start: 92px;
+}
+.ch-zs-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ch-zs-close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+  border-radius: var(--ch-r-pill);
+}
+.ch-zs-close svg {
+  inline-size: 24px;
+  block-size: 24px;
+}
+.ch-zs-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: min(280px, 50%);
+  color: var(--ch-accent);
+}
+.ch-zs-sheet .ch-home-card {
+  margin: 8px 0 0;
+}
+.ch-zs-sheet .ch-notice,
+.zl-head-note .ch-notice {
+  background: var(--ch-surface);
+}
+.zl-head-note .ch-notice {
+  padding: 10px 14px 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+/* The drawing's own buttons take the ink they stand on; the note's is a link like every notice's. */
+.zl-head-note .ch-notice-action {
+  color: var(--ch-accent);
+  font-weight: 600;
+}
+.ch-zs-jump {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline: 0;
+  inline-size: fit-content;
+  max-inline-size: calc(100% - 32px);
+  min-block-size: 48px;
+  min-inline-size: 48px;
+  box-sizing: border-box;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: var(--ch-r-pill);
+  background: var(--ch-bg);
+  color: var(--ch-text);
+  box-shadow: var(--ch-sheet-shadow);
+  font-size: 15px;
+}
+.ch-zs-jump.is-failed {
+  padding-inline: 18px 8px;
+}
+.ch-zs-jump .ch-spin {
+  color: var(--ch-accent);
+}
+.ch-zs-retry {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding-inline: 10px;
+  border: 0;
+  background: none;
+  color: var(--ch-accent);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ch-zs-retry:focus-visible {
+  outline: 2px solid var(--ch-accent);
+  outline-offset: -3px;
+  border-radius: var(--ch-r-pill);
+}
+@media (max-height: 540px) {
+  .ch-zs-sheet {
+    inset-block-start: max(${TOP_INSET}, 16px);
+  }
+}
+/* With no place there is only a note: the sheet is as tall as it, at the bottom of a phone and in the middle of a wide window. */
+.ch-zs-sheet.is-note {
+  inset-block-start: auto;
+  max-block-size: 100%;
+}
+@media (min-width: 600px) {
+  .ch-zs-sheet.is-note {
+    inset-block-start: 0;
+    block-size: fit-content;
+    margin-block: auto;
+    border-radius: var(--ch-r-sheet);
+  }
+  .ch-sheet-card > .ch-sheet-clear {
+    --zl-top: 0px;
+    --zl-bottom: 0px;
+  }
+  .ch-zs-sheet {
+    padding-block-end: 16px;
+  }
+}
+`;
