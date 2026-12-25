@@ -1,0 +1,56 @@
+# The zmanim screen in three levels: a line, a wheel, a full day
+
+Owner 2026-12-24: the screen should explain how zmanim work, not only list them. A line with a dot per zman scrolls through the days; an arrow bends it into a wheel; the next one closes it into the whole day as a circle, with the logo's sun riding on it. The look and the movement were settled on a private prototype, in rounds with the owner. This spec holds the decisions; the prototype's files are the reference for the drawing.
+
+## 1. What the owner decided
+
+- **Three levels:** the list (calm, as today's screen), the wheel, the circle. **Only two arrows** move between them: no pull, no swipe between levels, no grab bar.
+- **The arrows point sideways** and stand right above the line, never beside a date.
+- **Each language is a full mirror of the other** (2026-12-25): English and Russian have the line on the left and a clockwise circle, Hebrew the line on the right and a counterclockwise one ("so that everything is looking the same"). Nothing turns over on the way.
+- **The circle has two views:** Watch (the thin line, names and times, the next zman in the middle) and Study (the thick ring, 12 numbered hours, how each zman is counted). Watch the first time, then the one used last on this device.
+- **The sun** is only the logo's disc and rays, in every level, day and night: nothing behind it, and it cuts nothing.
+- **Back** (Telegram's, the browser's, Close) goes to the calendar from any level.
+- **The sentences** say "the day begins / ends", never "the day's 12 hours"; one line under the circle says there are 12. Hours are "halachic hours". They cover Sephardi, Ashkenazi and Chabad, in he, en and ru, and state each set's own rule (`src/services/zmanim/sets.ts`).
+- **"A halachic hour has 60 halachic minutes"** shows with the zmanim counted in halachic minutes. That times round to the strict side ("30 minutes after" can show as 31) is not explained.
+- **Direct links** (A, for people with an account): Telegram `t.me/<bot>?startapp=zmanim`, web `/dashboard?open=zmanim`. B, the same screen for people without one (they choose a place and a community, with a way to join), comes later.
+
+## 2. The screen
+
+- It replaces the sheet behind the home's Clock button; the home's header does not change. Same place, community and calculation as today (`zmanDayForPlace`), with today's notes for a person with no saved place.
+- **The list** opens on now and loads more days as it is scrolled, both ways, with no wall inside the picker's years; tapping the date opens a date picker. "Back to now" shows when now is out of sight.
+- **List only, the arrow dimmed:** a phone held sideways, and a day with no sunrise or sunset.
+- The halachic hour's length, at the bottom of today's list, moves into Study.
+- Reduced motion: every change of level is instant.
+
+## 3. What it needs from the server
+
+`GET /api/zmanim` answers one day. It also takes `from=<yyyy-MM-dd>&days=<n>` (1 to 14) and answers those days in order, each a `ZmanimListResponse` with, beside it, what the drawing and the sentences count by:
+
+- the start and the end of the set's own 12 hours, and the unrounded length of one;
+- for a set with the Magen Avraham's Shema: his day's start and end, and his hour's length;
+- midday and the night's midpoint after it;
+- whether the place's height is counted, and whether the place is in Israel (by its zone, as the end of Shabbat is chosen).
+
+All of it comes from `src/services/zmanim` (never counted in the client or the route), through the same memo, with no new database query. The single-day form keeps its answer: the sky, the editor and the public pages read it.
+
+## 4. The sentences in the app
+
+- They live in `messages/` (he, en, ru), and one client-safe function picks a zman's sentence from its key, the community, the height flag, the Israel flag and the day's hour length. No component holds a rule.
+- The texts are the approved ones, for the three communities; a smoke compares each sentence's rule with the set's own (`sets.ts`), so a changed set cannot leave an old sentence, and checks that no sentence but the 12-hours line says 12.
+
+## 5. The links
+
+- One list of what a link may open (`zmanim` only). An unknown value is ignored and logged by its length only.
+- Telegram: the Main Mini App's start parameter (`start_param` in the launch data, and `tgWebAppStartParam` in the address). Web: `?open=zmanim`. Every step on the way keeps it: `/dashboard`'s redirects, the page gate's language move, the browser session.
+- It opens the zmanim screen once per launch: not again after it is closed, on a reload in the same launch, or when the home is drawn again. A person with the Jewish calendar off gets the normal home.
+- In Telegram, a person with no account who opens the link sees today's card with a button that opens the bot's chat, so they can press Start.
+- Web sign-in is still off in production, so the web link works in a browser that is signed in already. Coming back to the link after a sign-in is for when it is on.
+
+## 6. Order
+
+1. The server's days, the sentences and the links, on today's screen.
+2. The drawing, after the owner has seen the prototype's last round. Nothing is pushed before that.
+
+## 7. Not in this work
+
+B (no account), the public zmanim pages, reminders set from this screen, sounds, sharing.
