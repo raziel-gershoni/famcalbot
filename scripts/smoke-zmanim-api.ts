@@ -24,7 +24,11 @@
 //     the place label;
 //   - the community sets (Chabad has no Magen Avraham hour and names the Baal HaTanya);
 //   - the request: no date means today in the person's zone, a bad or out-of-range date is 400, no initData is 401,
-//     every answer is private and not stored, a failure is 500 and reported.
+//     every answer is private and not stored, a failure is 500 and reported;
+//   - the range form (spec docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §3): `from` and `days` (1 to 14)
+//     answer those days in order, each day exactly the single form's answer with `counts` beside it (what the drawing
+//     and the sentences count by), across the clock changes; a polar day, a midnight on the next date, a person with no
+//     place; a bad range is 400 like a bad day; one place lookup, no more database reads than one day, the same memo.
 //
 // Run with the fake env from the task brief (no dotenv). This file re-runs itself once per server zone (UTC,
 // Asia/Jerusalem, America/New_York) as child processes, so one command covers all three; nothing here may depend on
@@ -116,6 +120,7 @@ const redisStore = new Map<string, unknown>();
 const captured: { ctx: string; extra: Row | undefined; message: string }[] = [];
 const rateChecks: string[] = [];
 const consoleLines: string[] = [];
+let userReads = 0;
 type Request = { url: string };
 const requests: Request[] = [];
 let heldNominatim: Promise<void> | null = null;
@@ -129,6 +134,7 @@ const fakeRedis = {
 const fakePrisma = {
   user: {
     findUnique: async ({ where }: { where: Row }) => {
+      userReads++;
       const all = [...users.values()];
       const hit = where.telegramId !== undefined ? all.find((u) => u.telegramId === where.telegramId) : all.find((u) => u.id === where.id);
       return hit ? { ...hit } : null;
@@ -207,8 +213,8 @@ function installStubs(): void {
 
 const IL = 'Asia/Jerusalem';
 const NY = 'America/New_York';
-const TG = { harish: 1001, plain: 1002, zone: 1003, noCity: 1004, polar: 1005, chabad: 1006, ashkenazi: 1007, ny: 1008, boom: 1009 };
-const ID = { harish: 1, plain: 2, zone: 3, noCity: 4, polar: 5, chabad: 6, ashkenazi: 7, ny: 8, boom: 9 };
+const TG = { harish: 1001, plain: 1002, zone: 1003, noCity: 1004, polar: 1005, chabad: 1006, ashkenazi: 1007, ny: 1008, boom: 1009, telAviv: 1010 };
+const ID = { harish: 1, plain: 2, zone: 3, noCity: 4, polar: 5, chabad: 6, ashkenazi: 7, ny: 8, boom: 9, telAviv: 10 };
 
 function baseUser(o: Row): Row {
   return {
@@ -247,6 +253,7 @@ function seed(): void {
   add('chabad', IL, { location: 'Jerusalem', latitude: 31.778, longitude: 35.235, elevationM: 754, zmanimCommunity: 'chabad' });
   add('ashkenazi', IL, { location: 'Bnei Brak', latitude: 32.083, longitude: 34.833, elevationM: 40, zmanimCommunity: 'ashkenazi' });
   add('ny', NY, { location: 'New York', latitude: 40.7127, longitude: -74.006, elevationM: 10 });
+  add('telAviv', IL, { location: 'Tel Aviv', latitude: 32.0809, longitude: 34.7806, elevationM: 65 });
   // A zone no clock knows: the calculation throws, and the route reports it
   add('boom', 'Not/AZone', { location: 'Nowhere', latitude: 10, longitude: 10, elevationM: 0 });
 }
@@ -690,6 +697,172 @@ async function runChecks(): Promise<void> {
       assert(reply.status === 400 && reply.body.error === 'bad_request' && reply.res.headers.get('cache-control') === NOT_STORED, `${show(date)}: ${reply.status} ${show(reply.body)}`);
     }
     for (const date of ['1900-01-01', '2100-12-31']) assert((await get(`date=${date}`)).status === 200, `${date} is allowed`);
+  });
+
+  // ================= The range form (spec 2026-12-25-zmanim-levels §3) =================
+
+  /** The days of a range answer, 200 and private, with nothing beside them. */
+  const daysOf = async (tg: number, from: string, days: number): Promise<Row[]> => {
+    const reply = await get(`from=${from}&days=${days}`, { tg });
+    assert(reply.status === 200 && reply.res.headers.get('cache-control') === NOT_STORED, `${tg} ${from}+${days}: status ${reply.status} ${show(reply.body)}`);
+    assertSame(Object.keys(reply.body), ['days'], `${tg} ${from}: the answer's keys`);
+    return reply.body.days as Row[];
+  };
+  const floorMin = (iso: string): string => new Date(Math.floor(Date.parse(iso) / 60_000) * 60_000).toISOString();
+  const ceilMin = (iso: string): string => new Date(Math.ceil(Date.parse(iso) / 60_000) * 60_000).toISOString();
+
+  await check('a range is the days in order, each exactly the single form\'s answer with `counts` beside it: Tel Aviv, Jerusalem (Chabad), Bnei Brak (Ashkenazi) and New York, 14 days over each clock change, the high holidays and a year\'s end, and one day alone; the single form has no counts', async () => {
+    seed();
+    const cases: Array<[number, string, number]> = [
+      [TG.telAviv, '2026-03-20', 14], [TG.telAviv, '2026-10-18', 14], [TG.telAviv, '2026-12-25', 14], [TG.telAviv, '2026-12-25', 1], [TG.chabad, '2026-09-10', 14],
+      [TG.ashkenazi, '2026-06-15', 14], [TG.ny, '2026-03-01', 14], [TG.ny, '2026-10-25', 14], [TG.ny, '2026-09-24', 14], [TG.ny, '2028-02-20', 14], [TG.plain, '2026-12-25', 3],
+    ];
+    for (const [tg, from, count] of cases) {
+      const days = await daysOf(tg, from, count);
+      assertSame(days.map((d) => d.day), Array.from({ length: count }, (_, i) => new Date(Date.parse(`${from}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10)), `${tg} ${from}: the days`);
+      for (const { counts, ...rest } of days) {
+        assert(counts && typeof counts === 'object', `${tg} ${rest.day}: counts`);
+        assertSame(rest, await listOf(tg, rest.day), `${tg} ${rest.day}`);
+      }
+    }
+  });
+
+  await check('the counts agree with the rows and the hours beside them: an hour is a twelfth from the start to the end, unrounded; midday is the midday row before its rounding and the midnight the midnight row\'s, halfway from the end to the next day\'s start; the Magen Avraham\'s day for the sets that have one', async () => {
+    seed();
+    for (const [tg, height, israel] of [[TG.telAviv, true, true], [TG.ny, true, false], [TG.ashkenazi, false, true], [TG.chabad, false, true]] as const) {
+      const days = await daysOf(tg, '2026-06-20', 14);
+      for (const [i, day] of days.entries()) {
+        const c = day.counts;
+        assertSame(Object.keys(c), ['start', 'end', 'hourMs', 'mga', 'midday', 'midnight', 'heightCounted', 'inIsrael'], `${tg}: the fields`);
+        const [start, end] = [Date.parse(c.start), Date.parse(c.end)];
+        assert(Math.abs((end - start) / 12 - c.hourMs) < 0.001 && Math.round(c.hourMs) === day.hours[0].ms, `${tg} ${day.day}: the hour ${c.hourMs}, ${day.hours[0].ms}`);
+        assert(Math.abs(Date.parse(c.midday) - (start + end) / 2) <= 1 && floorMin(c.midday) === rowOf(day, 'CHATZOT').at, `${tg} ${day.day}: midday ${c.midday}`);
+        assert(ceilMin(c.midnight) === rowOf(day, 'CHATZOT_HALAYLA').at, `${tg} ${day.day}: midnight ${c.midnight}`);
+        const next = days[i + 1]?.counts;
+        if (next) assert(Math.abs(Date.parse(c.midnight) - (end + Date.parse(next.start)) / 2) <= 1, `${tg} ${day.day}: the middle of the night`);
+        if (tg === TG.chabad) assert(c.mga === null, `${day.day}: Chabad has no Magen Avraham`);
+        else {
+          assertSame(Object.keys(c.mga), ['start', 'end', 'hourMs'], 'the Magen Avraham\'s fields');
+          assert(Math.abs((Date.parse(c.mga.end) - Date.parse(c.mga.start)) / 12 - c.mga.hourMs) < 0.001 && Math.round(c.mga.hourMs) === day.hours[1].ms, `${tg} ${day.day}: his hour ${c.mga.hourMs}`);
+          assert(Date.parse(c.mga.start) < start && Date.parse(c.mga.end) > end && floorMin(c.mga.start) === rowOf(day, 'ALOT').at, `${tg} ${day.day}: his day`);
+        }
+        assert(c.heightCounted === height && c.inIsrael === israel, `${tg}: height ${c.heightCounted}, Israel ${c.inIsrael}`);
+      }
+    }
+    // A height of 0, or none known, is not counted
+    for (const elevationM of [0, null, -390]) {
+      users.get(ID.telAviv)!.elevationM = elevationM;
+      assert((await daysOf(TG.telAviv, '2026-06-20', 1))[0].counts.heightCounted === false, `a height of ${elevationM}`);
+    }
+  });
+
+  await check('a night whose middle is after midnight stays with its own day: New York on 2026-06-20 has its midnight on the clock of the 21st', async () => {
+    seed();
+    const [day] = await daysOf(TG.ny, '2026-06-20', 1);
+    const at = wall.instantToWallTime(new Date(day.counts.midnight), NY);
+    assert(at.startsWith('2026-06-21T00:5'), `midnight ${at}`);
+    assert(Date.parse(day.counts.midnight) > Date.parse(day.counts.end), 'after the day it follows');
+  });
+
+  await check('a polar day in a range is nulls, never a failure: Svalbard in June has no start, end, hour, midday or midnight; Reykjavik (Ashkenazi) has its own day and no Magen Avraham\'s', async () => {
+    seed();
+    const north = (await daysOf(TG.polar, '2026-06-14', 14)).find((d) => d.day === '2026-06-21')!;
+    assert(typeof north.counts.start === 'string' && typeof north.counts.hourMs === 'number', 'Reykjavik has a day');
+    assertSame(north.counts.mga, { start: null, end: null, hourMs: null }, 'Reykjavik: his day');
+    Object.assign(users.get(ID.polar)!, { latitude: 78.22, longitude: 15.65, elevationM: 0, zmanimCommunity: 'sephardi' });
+    redisStore.set(`tz:user:${ID.polar}`, 'Arctic/Longyearbyen');
+    const days = await daysOf(TG.polar, '2026-06-14', 14);
+    for (const day of days) {
+      assert(day.rows.every((r: Row) => r.at === null), `${day.day}: rows`);
+      assertSame(day.counts, { start: null, end: null, hourMs: null, mga: { start: null, end: null, hourMs: null }, midday: null, midnight: null, heightCounted: false, inIsrael: false }, `${day.day}`);
+    }
+  });
+
+  await check('a person with no saved place gets the range too: at the zone\'s main city, with its counts; with nothing to count from, every day has no rows and counts null; a place still to be looked up is asked for once, not once a day, and not waited for', async () => {
+    seed();
+    for (const day of await daysOf(TG.plain, '2026-12-25', 14)) assert(show(day.place) === show({ source: 'zone' }) && day.counts.inIsrael === true && typeof day.counts.start === 'string', `${day.day}: ${show(day.place)}`);
+    const none = await daysOf(TG.noCity, '2026-12-25', 14);
+    assert(none.length === 14, `${none.length} days`);
+    for (const day of none) assertSame({ place: day.place, rows: day.rows, hours: day.hours, counts: day.counts, tz: day.tz }, { place: null, rows: [], hours: [], counts: null, tz: 'Asia/Tokyo' }, day.day);
+    let release = (): void => undefined;
+    heldNominatim = new Promise((resolve) => { release = resolve; });
+    requests.length = 0;
+    const waiting = await daysOf(TG.zone, '2026-12-25', 14);
+    assert(waiting.every((d) => d.place.source === 'zone'), 'the main city stands in');
+    assert(requests.length <= 1, `${requests.length} lookups`);
+    release();
+    heldNominatim = null;
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  });
+
+  await check('a bad range is 400 and private, as a bad day is: no days or no from, 0, 15 or not a whole number of days, a from that is not a day, a day outside the picker\'s years at either end, a range with a date beside it; the edges are answered', async () => {
+    seed();
+    const bad = ['from=2026-12-25', 'days=3', 'from=2026-12-25&days=0', 'from=2026-12-25&days=15', 'from=2026-12-25&days=-1', 'from=2026-12-25&days=2.5', 'from=2026-12-25&days=1e1', 'from=2026-12-25&days=', 'from=2026-12-25&days=%203',
+      'from=&days=3', 'from=2026-02-30&days=3', 'from=tomorrow&days=3', 'from=1899-12-31&days=3', 'from=2101-01-01&days=1', 'from=2100-12-19&days=14', 'from=2026-12-25&days=3&date=2026-12-25', 'date=2026-12-25&days=3'];
+    consoleLines.length = 0;
+    for (const qs of bad) {
+      const reply = await get(qs, { tg: TG.telAviv });
+      assert(reply.status === 400 && reply.body.error === 'bad_request' && typeof reply.body.detail === 'string' && reply.res.headers.get('cache-control') === NOT_STORED, `${qs}: ${reply.status} ${show(reply.body).slice(0, 120)}`);
+    }
+    const said = consoleLines.filter((l) => l.startsWith('[zmanim]'));
+    assert(said.length === bad.length && said.every((l) => l.includes(`user ${ID.telAviv} `) && l.endsWith(': refused')), `one line each: ${show(said)}`);
+    // What the caller sent is quoted: a line break in it can't start a log line of its own
+    consoleLines.length = 0;
+    const broken = ['from=2026-12-25%0AFAKE&days=2', 'from=2026-12-25&days=2%0D%0AFAKE', 'date=2026-12-25%0AFAKE&days=2', 'date=2026-12-25%0AFAKE'];
+    for (const qs of broken) assert((await get(qs, { tg: TG.telAviv })).status === 400, qs);
+    const quoted = consoleLines.filter((l) => l.includes('FAKE'));
+    assert(quoted.length === broken.length && quoted.every((l) => l.startsWith('[zmanim] ') && !/[\r\n]/.test(l)), `a line break in a log line: ${show(quoted)}`);
+    assert((await daysOf(TG.telAviv, '2100-12-18', 14)).at(-1)!.day === '2100-12-31', 'the last day');
+    assert((await daysOf(TG.telAviv, '1900-01-01', 1))[0].day === '1900-01-01', 'the first day');
+  });
+
+  await check('a range costs one request: one count of the limiter, no more reads of the user row than one day, and the process\'s memo answers a day of it asked again; a failure is a 500 reported with the user id only', async () => {
+    seed();
+    userReads = 0;
+    await listOf(TG.telAviv, '2027-01-10');
+    const one = userReads;
+    userReads = 0;
+    rateChecks.length = 0;
+    const days = await daysOf(TG.telAviv, '2027-01-10', 14);
+    assert(one > 0 && userReads === one, `${userReads} reads for a range, ${one} for a day`);
+    assertSame(rateChecks, [`calendar:u${ID.telAviv}`], 'the limiter');
+    const memo = (globalThis as Row).__zmanReminderAnswers as Map<string, number | null>;
+    const before = memo.size;
+    assert(before > 0, 'the memo holds the range');
+    assertSame(await daysOf(TG.telAviv, '2027-01-10', 14), days, 'the same answer');
+    await listOf(TG.telAviv, '2027-01-15');
+    assert(memo.size === before, `the memo went from ${before} to ${memo.size}`);
+    captured.length = 0;
+    const failed = await get('from=2026-10-28&days=3', { tg: TG.boom });
+    assert(failed.status === 500 && failed.body.error === 'internal_error', `${failed.status} ${show(failed.body)}`);
+    assertSame(captured.filter((c) => c.ctx === 'zmanim-list').map((c) => c.extra), [{ user_id: ID.boom }], 'the report');
+  });
+
+  await check('a range in the far north logs its missing times in one line, not one per zman and day, each time it is asked; the bot\'s own read of such a zman still logs it; a range with every time logs none', async () => {
+    seed();
+    const lines = (): string[] => consoleLines.filter((l) => l.startsWith('[zmanim]'));
+    for (const ask of ['first', 'second']) {
+      consoleLines.length = 0;
+      const days = await daysOf(TG.polar, '2027-06-01', 14);
+      const gaps = days.flatMap((d) => d.rows as Row[]).filter((r) => r.at === null);
+      assert(gaps.length > 14, `${gaps.length} missing times`);
+      const keys = [...new Set(gaps.map((r) => r.key))].join(', ');
+      assertSame(lines(), [`[zmanim] user ${ID.polar}: ${gaps.length} zmanim have no time in the 14 days from 2027-06-01 (${keys}): shown with none`], `the ${ask} ask`);
+    }
+    consoleLines.length = 0;
+    await listOf(TG.polar, '2027-06-02');
+    assert(lines().some((l) => l.startsWith('[zmanim] no ALOT on 2027-06-02')), `the single form after the range: ${show(lines())}`);
+    consoleLines.length = 0;
+    await daysOf(TG.telAviv, '2027-06-01', 14);
+    await daysOf(TG.noCity, '2027-06-01', 14);
+    assert(!lines().some((l) => l.includes('have no time')), show(lines()));
+  });
+
+  await check('no console line of a range holds a place or coordinates: Tel Aviv, New York and the far north', async () => {
+    seed();
+    for (const tg of [TG.telAviv, TG.ny, TG.polar]) await daysOf(tg, '2027-06-14', 14);
+    const text = consoleLines.join('\n');
+    for (const secret of ['Tel Aviv', 'New York', '32.08', '34.78', '40.71', '74.00', '64.14', '21.94']) assert(!text.includes(secret), `${secret} in a line`);
   });
 
   await check('auth: no init data is 401 and private, another user\'s id is 401, no user_id is 400; nothing is counted and the limiter is keyed by the proved user', async () => {

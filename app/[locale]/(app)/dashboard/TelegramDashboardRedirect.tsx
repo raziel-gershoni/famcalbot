@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { NoCredentialCard, PageLoader, startMiniApp } from '../PageGate';
 import type { GateLinks } from '@/src/lib/gate-links';
+import { homeLinkQuery, pendingHomeLink } from '@/src/lib/home-link';
 import { initDataUserId, readInitData } from '@/src/lib/read-init-data';
 import { ensureTelegramSdk } from '@/src/lib/telegram-sdk';
 
@@ -30,7 +31,9 @@ export default function TelegramDashboardRedirect({ locale, links }: TelegramDas
       const initData = readInitData();
       const userId = tg ? tg.initDataUnsafe?.user?.id : initDataUserId(initData);
       if (userId) {
-        router.push(`/${locale}/dashboard?user_id=${userId}`);
+        // A link to one of the home's screens (t.me/<bot>?startapp=zmanim) goes on with the user
+        const link = homeLinkQuery(pendingHomeLink());
+        router.push(`/${locale}/dashboard?user_id=${userId}${link}`);
         return;
       }
       // No Telegram user: a browser (a stale or used WhatsApp magic link lands here), or a launch without one. The SDK

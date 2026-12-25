@@ -543,7 +543,7 @@ async function main() {
     assert(/--ch-bg:\s*var\(--bg-white\);/.test(root) && /background:\s*var\(--ch-bg\)/.test(root), `the root's background: ${root}`);
   });
 
-  await check("#7c PageGate's gate card in the app look (NoCredentialCard): in Telegram its button closes the Mini App; in a browser it links to Sign in first (filled), then WhatsApp and Telegram (quiet); both are an AppScreen with the card's h1 and no BackButton", () => {
+  await check("#7c PageGate's gate card in the app look (NoCredentialCard): in Telegram its first button opens the bot's chat inside Telegram and its second closes the Mini App; in a browser it links to Sign in first (filled), then WhatsApp and Telegram (quiet); both are an AppScreen with the card's h1 and no BackButton", () => {
     installWindow();
     const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
     const calls: string[] = [];
@@ -552,10 +552,14 @@ async function main() {
     const tg = mount(card(true));
     try {
       const buttons = elements(tg.container).filter((e) => e.localName === 'button');
-      assert(buttons.length === 1 && buttons[0].textContent === messages.he.pageGate.close, `the in-Telegram card's buttons: ${show(buttons.map((b) => b.textContent))}`);
+      assert(show(buttons.map((b) => [b.textContent, b.className])) === show([[messages.he.pageGate.openBotChat, 'ch-btn ch-btn-primary ch-home-card-action'], [messages.he.pageGate.close, 'ch-btn ch-home-card-action']]), `the in-Telegram card's buttons: ${show(buttons.map((b) => b.textContent))}`);
+      // The bot's chat, where someone with no account presses Start: Telegram's own openTelegramLink, and the Mini App is not closed by us
       calls.length = 0;
       tg.click(buttons[0]);
-      assert(show(calls.filter((c) => c.startsWith('close'))) === show(['close()']), `the click: ${show(calls)}`);
+      assert(show(calls) === show([`openTelegramLink(${links.telegram})`]), `the bot's chat: ${show(calls)}`);
+      calls.length = 0;
+      tg.click(buttons[1]);
+      assert(show(calls) === show(['close()']), `back to the chat: ${show(calls)}`);
       assert(elements(tg.container).some((e) => e.localName === 'h1' && e.textContent === messages.he.pageGate.telegramTitle), 'the title is the h1');
     } finally {
       tg.unmount();
@@ -637,7 +641,7 @@ async function main() {
     try {
       assert(show(purple(inside.calls)) === show([]) && colourProblem(inside.calls, 'plain', 'light') === null, `colours: ${colourProblem(inside.calls, 'plain', 'light')}`);
       const buttons = elements(inside.m.container).filter((e) => e.localName === 'button');
-      assert(buttons.length === 1 && buttons[0].textContent === messages.he.pageGate.close, `the in-Telegram card: ${show(buttons.map((b) => b.textContent))}`);
+      assert(show(buttons.map((b) => b.textContent)) === show([messages.he.pageGate.openBotChat, messages.he.pageGate.close]), `the in-Telegram card: ${show(buttons.map((b) => b.textContent))}`);
       assert(elements(inside.m.container).some((e) => e.localName === 'h1' && e.textContent === messages.he.pageGate.telegramTitle), 'the Telegram title');
     } finally {
       inside.m.unmount();
@@ -715,7 +719,7 @@ async function main() {
     }
   });
 
-  await check("#9c PageGate when Telegram's SDK did not load: the data request goes out at once, beside the SDK's one more try, and the page is drawn only after both; when the try brings it, ready and expand first; a no-credential answer then gets the in-Telegram card, its Back to the chat button only when the SDK is there to close", async () => {
+  await check("#9c PageGate when Telegram's SDK did not load: the data request goes out at once, beside the SDK's one more try, and the page is drawn only after both; when the try brings it, ready and expand first; a no-credential answer then gets the in-Telegram card, its buttons (the bot's chat, Back to the chat) only when the SDK is there to do them", async () => {
     installWindow();
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const router = { push: noop, replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
@@ -753,7 +757,7 @@ async function main() {
     try {
       const came = await run(true);
       try {
-        assert(came.text.includes(messages.en.pageGate.telegramTitle) && show(came.buttons) === show([messages.en.pageGate.close]), `the card: ${show([came.text.slice(0, 60), came.buttons])}`);
+        assert(came.text.includes(messages.en.pageGate.telegramTitle) && show(came.buttons) === show([messages.en.pageGate.openBotChat, messages.en.pageGate.close]), `the card: ${show([came.text.slice(0, 60), came.buttons])}`);
         assert(came.calls.includes('ready()') && came.calls.includes('expand()'), `the calls once it came: ${show(came.calls)}`);
       } finally {
         came.m.unmount();
@@ -770,6 +774,81 @@ async function main() {
       fakeWindow.location = { hash: '' };
       if (!hadHead) delete fakeDocument.head;
       __resetTelegramSdkForTests();
+    }
+  });
+
+  await check("#9e TelegramDashboardRedirect passes a screen's link on with the user (t.me/<bot>?startapp=zmanim): from the signed start_param, or from the address where the signed data has none; an unknown value and a link this launch already used pass nothing", () => {
+    installWindow();
+    const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
+    const pushes: string[] = [];
+    const router = { push: (href: string) => void pushes.push(href), replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const plain = '/en/dashboard?user_id=5550001';
+    const cases: [string, string, string, string | null, string][] = [
+      ['the signed start_param', '', '&start_param=zmanim', null, `${plain}&open=zmanim`],
+      ["the address's own", '?tgWebAppStartParam=zmanim', '', null, `${plain}&open=zmanim`],
+      ['an unknown one', '?tgWebAppStartParam=zmanim', '&start_param=other', null, plain],
+      ['used in this launch', '?tgWebAppStartParam=zmanim', '&start_param=zmanim', 'abc', plain],
+      ['no link', '', '', null, plain],
+    ];
+    const session = fakeWindow.sessionStorage;
+    try {
+      for (const [name, search, signed, used, want] of cases) {
+        const kept = new Map<string, string>(used === null ? [] : [['home-link-used', used]]);
+        fakeWindow.sessionStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+        fakeWindow.location = { hash: '', search };
+        const tg = fakeTelegram([], '7.7');
+        tg.initData = `${tg.initData}${signed}`;
+        tg.initDataUnsafe = { user: { id: 5550001 } };
+        fakeWindow.Telegram = { WebApp: tg };
+        pushes.length = 0;
+        const m = mount(createElement(AppRouterContext.Provider, { value: router }, inIntl('en', createElement(TelegramDashboardRedirect as unknown as (props: Row) => ReactElement, { locale: 'en', links }))));
+        m.unmount();
+        assert(show(pushes) === show([want]), `${name}: ${show(pushes)}`);
+        assert(show([...kept.keys()]) === show(used === null ? [] : ['home-link-used']), `${name}: it was used up before the home (${show([...kept.keys()])})`);
+      }
+    } finally {
+      fakeWindow.Telegram = undefined;
+      fakeWindow.location = { hash: '' };
+      fakeWindow.sessionStorage = session;
+    }
+  });
+
+  await check("#9f PageGate's move to the person's language keeps a screen's link (the full page load of moveInApp, in Telegram and in a browser), for the dashboard alone, and adds nothing when there is none", async () => {
+    installWindow();
+    const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
+    const router = { push: noop, replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const GateProbe = PageGate as unknown as (props: Row) => ReactElement;
+    const origFetch = globalThis.fetch;
+    const session = fakeWindow.sessionStorage;
+    const run = async (page: string, search: string, initData: string): Promise<string[]> => {
+      const moves: string[] = [];
+      fakeWindow.sessionStorage = { getItem: () => null, setItem: noop };
+      fakeWindow.location = { hash: '', search, replace: (to: string) => void moves.push(to), assign: (to: string) => void moves.push(`assign ${to}`) };
+      const tg = fakeTelegram([], '7.7');
+      tg.initData = initData;
+      fakeWindow.Telegram = { WebApp: tg };
+      globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ kind: 'redirect', to: `/he/${page}?user_id=42` }) })) as unknown as typeof fetch;
+      const m = mount(createElement(AppRouterContext.Provider, { value: router }, inIntl('en', createElement(GateProbe, { page, userId: 42, locale: 'en', links }))));
+      await act(async () => {
+        for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      });
+      m.unmount();
+      return moves;
+    };
+    try {
+      const opened = ['/he/dashboard?user_id=42&open=zmanim'];
+      assert(show(await run('dashboard', '?user_id=42&open=zmanim', '')) === show(opened), 'a browser');
+      assert(show(await run('dashboard', '?user_id=42', 'auth_date=1792000000&start_param=zmanim&hash=abc')) === show(opened), 'Telegram, the signed value');
+      assert(show(await run('dashboard', '?user_id=42&open=zmanim', 'auth_date=1792000000&hash=abc')) === show(opened), "Telegram, the address's");
+      assert(show(await run('dashboard', '?user_id=42', '')) === show(['/he/dashboard?user_id=42']), 'no link');
+      assert(show(await run('settings', '?user_id=42&open=zmanim', '')) === show(['/he/settings?user_id=42']), 'another page');
+    } finally {
+      globalThis.fetch = origFetch;
+      fakeWindow.Telegram = undefined;
+      fakeWindow.location = { hash: '' };
+      fakeWindow.sessionStorage = session;
     }
   });
 

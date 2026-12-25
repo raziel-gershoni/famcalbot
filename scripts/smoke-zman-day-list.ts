@@ -14,8 +14,12 @@
 //   - the far north: an eve whose block the sun gives no end still lights its candles (the day's own time, or a dash
 //     where the sun makes no sunset), the last day has its end row with no time, and the pause holds no such window;
 //     an end that falls after midnight (Riga in June) stays on its own Saturday;
+//   - what the zmanim screen counts a day by (zmanDayCounts, spec docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §3):
+//     over 400 days in Jerusalem and New York, in the three sets, the set's own zmanim (exact, unrounded) are where the
+//     counts put them, so a drawing made from the counts agrees with the list; the far north is nulls;
 //   - a caller's own memo and quiet: the process memo is left untouched and no missing zman is logged, with the same
-//     rows as the process path.
+//     rows as the process path; one memo keeps communities, heights and places apart; a caller that logs the gaps itself
+//     (the range of days) leaves no silent null in the process memo.
 //
 // Pure: no database, Redis, network or env. This file re-runs itself once per server zone (UTC, Asia/Jerusalem,
 // America/New_York) as child processes, so one command covers all three; nothing here may depend on the one the
@@ -113,6 +117,7 @@ type Row = { key: string; opinion: string | null; at: string | null; fast?: stri
 type List = { community: Community; day: string; tz: string; rows: Row[]; hours: Array<{ opinion: string; ms: number | null }> };
 type Memo = Map<string, number | null>;
 type Compute = {
+  exactZmanimForDay: (date: string, place: Place, community: Community, options?: { quiet?: boolean }) => Record<string, Date | null | undefined>;
   zmanimForDay: (date: string, place: Place, community: Community, options?: { quiet?: boolean }) => Record<string, Date | null | undefined>;
   zmanInstant: (date: string, spec: { zman: string; offsetMin: number }, place: Place, community: Community) => Date | null;
   halachicHourMs: (date: string, place: Place, community: Community) => { day: number | null; mga: number | null };
@@ -121,8 +126,10 @@ type Compute = {
   shabbatYomTovWindows: (range: Range, place: Place, community: Community, options?: { quiet?: boolean }) => Array<[Date, Date]>;
   inIsrael: (zone: string) => boolean;
 };
+type Counts = { start: string | null; end: string | null; hourMs: number | null; mga: { start: string | null; end: string | null; hourMs: number | null } | null; midday: string | null; midnight: string | null; heightCounted: boolean; inIsrael: boolean };
 type DayList = {
-  zmanDayForPlace: (place: Place, community: Community, day: string, options?: { memo?: Memo; quiet?: boolean }) => List;
+  zmanDayCounts: (place: Place, community: Community, day: string, options?: { memo?: Memo; quiet?: boolean }) => Counts;
+  zmanDayForPlace: (place: Place, community: Community, day: string, options?: { memo?: Memo; quiet?: boolean; callerLogsGaps?: boolean }) => List;
   lightsCandles: (blocks: readonly Block[], day: string) => boolean;
   __resetZmanClockForTests: () => void;
 };
@@ -363,6 +370,71 @@ async function runChecks(): Promise<void> {
     assert(windows.length === 1 && windows[0][1].toISOString() === end, 'the same instant the pause ends at');
   });
 
+  // ============ What the screen counts by ============
+
+  await check('zmanDayCounts: over 400 days in Jerusalem and New York, in the three sets, every zman a set counts by the hour is where the counts put it, within a second: Shema 3 and tefila 4 hours from the start, plag 1.25 before the end, dawn at the Magen Avraham\'s start and his Shema 3 of his hours on, midday and midnight; the sunset row is the end for the two sets that count to it', () => {
+    const near = (got: Date | null | undefined, want: number, label: string) => assert(got && Math.abs(got.getTime() - want) <= 1000, `${label}: ${got?.toISOString()} against ${new Date(want).toISOString()}`);
+    for (const place of [JERUSALEM, NEW_YORK]) {
+      for (const community of COMMUNITIES) {
+        for (let n = 0; n < 400; n++) {
+          const day = dayFrom(n);
+          const c = dayList.zmanDayCounts(place, community, day, { memo: new Map() });
+          const exact = compute.exactZmanimForDay(day, place, community);
+          const label = `${place.timeZone} ${community} ${day}`;
+          assert(c.start !== null && c.end !== null && c.hourMs !== null && c.midday !== null && c.midnight !== null, `${label}: a null`);
+          const [start, end] = [Date.parse(c.start), Date.parse(c.end)];
+          near(exact.SOF_SHMA_GRA, start + 3 * c.hourMs, `${label} Shema`);
+          near(exact.SOF_TFILA, start + 4 * c.hourMs, `${label} tefila`);
+          near(exact.PLAG_HALACHA_BERURA ?? exact.PLAG_GRA, end - 1.25 * c.hourMs, `${label} plag`);
+          near(exact.CHATZOT, Date.parse(c.midday), `${label} midday`);
+          near(exact.CHATZOT_HALAYLA, Date.parse(c.midnight), `${label} midnight`);
+          if (community === 'chabad') {
+            assert(c.mga === null && start < exact.NETZ!.getTime() && end > exact.SHKIA!.getTime(), `${label}: the day is longer than the sun's`);
+          } else {
+            near(exact.SHKIA, end, `${label} sunset`);
+            assert(c.mga?.start && c.mga.hourMs, `${label}: no Magen Avraham`);
+            near(exact.ALOT, Date.parse(c.mga.start), `${label} dawn`);
+            near(exact.SOF_SHMA_MGA, Date.parse(c.mga.start) + 3 * c.mga.hourMs, `${label} his Shema`);
+          }
+          assert(c.heightCounted === (community === 'sephardi') && c.inIsrael === (place === JERUSALEM), `${label}: ${show(c)}`);
+        }
+      }
+    }
+  });
+
+  await check('zmanDayCounts keeps to the memo it is given and never logs (the rows beside it say what is missing): Svalbard in June, quiet or not, is nulls and no line; the process memo answers the second ask', () => {
+    dayList.__resetZmanClockForTests();
+    const own: Memo = new Map();
+    const page = logged(() => dayList.zmanDayCounts(SVALBARD, 'sephardi', '2026-06-20', { memo: own, quiet: true }));
+    assertSame([page.value.start, page.value.end, page.value.hourMs, page.value.midday, page.value.midnight, page.value.mga], [null, null, null, null, null, { start: null, end: null, hourMs: null }], 'nulls');
+    assert(processMemo().size === 0 && own.size > 0 && page.lines.length === 0, `the process memo ${processMemo().size}, its own ${own.size}, ${show(page.lines)}`);
+    const bot = logged(() => dayList.zmanDayCounts(SVALBARD, 'sephardi', '2026-06-20'));
+    assert(bot.lines.length === 0 && processMemo().size === own.size, 'the process path remembers, and logs nothing');
+    const size = processMemo().size;
+    assertSame(dayList.zmanDayCounts(SVALBARD, 'sephardi', '2026-06-20'), page.value, 'the same answer');
+    assert(processMemo().size === size, 'answered by the memo');
+    dayList.__resetZmanClockForTests();
+  });
+
+  await check('one memo keeps the answers of each community, height and place apart (a person who changes community in Settings, two people in one town): the counts and the list of a day through a shared memo are the ones a memo of their own gives, asked twice', () => {
+    const shared: Memo = new Map();
+    const places: Place[] = [JERUSALEM, { ...JERUSALEM, elevationM: 0 }, NEW_YORK];
+    const seen = new Set<string>();
+    for (const round of ['first', 'second']) {
+      for (const place of places) {
+        for (const community of COMMUNITIES) {
+          const label = `${place.timeZone} at ${place.elevationM} m, ${community}, the ${round} ask`;
+          const counts = dayList.zmanDayCounts(place, community, '2026-12-25', { memo: shared });
+          assertSame(counts, dayList.zmanDayCounts(place, community, '2026-12-25', { memo: new Map() }), `${label}: the counts`);
+          assertSame(dayList.zmanDayForPlace(place, community, '2026-12-25', { memo: shared }), dayList.zmanDayForPlace(place, community, '2026-12-25', { memo: new Map() }), `${label}: the list`);
+          seen.add(show([counts.start, counts.end, counts.mga]));
+        }
+      }
+    }
+    // Seven different days among the nine: only the Sephardi set counts from the height, so the other two are the same at both of Jerusalem's
+    assert(seen.size === 7, `${seen.size} different days: the places and sets asked must differ`);
+  });
+
   // ============ The memo and the logs ============
 
   await check('a caller\'s own memo and quiet (the public pages): London on 21 June 2027 (Ashkenazi, no 16.1 degree dawn) leaves the process memo empty and logs nothing, with the same rows as the process path, which remembers and logs', () => {
@@ -395,6 +467,19 @@ async function runChecks(): Promise<void> {
     const bot = logged(() => dayList.zmanDayForPlace(SAINT_PETERSBURG, 'ashkenazi', '2027-06-21'));
     assertSame(bot.value, quiet.value, 'the same list');
     assert(bot.lines.some(l => l.startsWith('[zmanim] no ALOT')), `the bot\'s read logs: ${show(bot.lines)}`);
+    dayList.__resetZmanClockForTests();
+  });
+
+  await check('a caller that logs the gaps itself (the range of days): Saint Petersburg on 21 June 2027 (Ashkenazi) gives the same list with no line, the process memo keeps the times it found and not the missing dawn, so the bot\'s later read still logs it', () => {
+    dayList.__resetZmanClockForTests();
+    const range = logged(() => dayList.zmanDayForPlace(SAINT_PETERSBURG, 'ashkenazi', '2027-06-21', { callerLogsGaps: true }));
+    assertSame(range.lines, [], 'nothing logged');
+    const found = range.value.rows.filter(r => r.at !== null).length;
+    assert(found > 0 && found < range.value.rows.length, `${found} of ${range.value.rows.length} rows have a time`);
+    assert(processMemo().size === found && [...processMemo().values()].every(at => at !== null), `the process memo has ${processMemo().size} answers for ${found} times: ${show([...processMemo()].filter(([, at]) => at === null))}`);
+    const bot = logged(() => dayList.zmanDayForPlace(SAINT_PETERSBURG, 'ashkenazi', '2027-06-21'));
+    assertSame(bot.value, range.value, 'the same list');
+    assert(bot.lines.some(l => l.startsWith('[zmanim] no ALOT')), `the bot's read logs: ${show(bot.lines)}`);
     dayList.__resetZmanClockForTests();
   });
 

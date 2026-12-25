@@ -36,7 +36,7 @@ All of it comes from `src/services/zmanim` (never counted in the client or the r
 ## 4. The sentences in the app
 
 - They live in `messages/` (he, en, ru), and one client-safe function picks a zman's sentence from its key, the community, the height flag, the Israel flag and the day's hour length. No component holds a rule.
-- The texts are the approved ones, for the three communities; a smoke compares each sentence's rule with the set's own (`sets.ts`), so a changed set cannot leave an old sentence, and checks that no sentence but the 12-hours line says 12.
+- The texts are the approved ones, for the three communities; a smoke compares each sentence's rule with the set's own (`sets.ts`), so a changed set cannot leave an old sentence, and checks that no sentence says 12 but the 12-hours line and the Magen Avraham's, which stands in its place while his Shema is chosen.
 
 ## 5. The links
 

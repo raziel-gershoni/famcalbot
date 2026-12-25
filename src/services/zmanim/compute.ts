@@ -4,6 +4,7 @@
  * sets.ts. Plan: docs/superpowers/plans/2026-10-28-zmanim-reminders.md.
  *
  *   zmanimForDay    every zman of a community's set on a civil day, rounded to the minute as the set says
+ *   dayCounts       what a set counts a day by, unrounded: its start and end, the Magen Avraham's, midday and the night's middle
  *   zmanInstant     a reminder's zman plus an offset (or N halachic hours after sunrise) as one instant
  *   seaLevelSun     the plain sea-level sunrise and sunset of a day: the forecast's sun times (MET sends none)
  *   restDayBlocks          every run of Shabbat and Yom Tov days, with its eve, its last day and its edges (null where the sun makes none)
@@ -201,13 +202,26 @@ class Day {
     }
   }
 
-  /** The Magen Avraham's day: where it begins and how long one of its twelfths is. */
-  mgaDay(): { begin: number; hour: number } | null {
+  /** The Magen Avraham's day: where it begins and ends, and how long one of its twelfths is. */
+  mgaDay(): { begin: number; end: number; hour: number } | null {
     const mga = this.set.mgaDay;
     if (!mga) return null;
     const begin = this.evaluate(mga.begin);
     const end = this.evaluate(mga.end);
-    return begin === null || end === null ? null : { begin, hour: (end - begin) / 12 };
+    return begin === null || end === null ? null : { begin, end, hour: (end - begin) / 12 };
+  }
+
+  /** What the set counts this day by (dayCounts). */
+  counts(): DayCounts {
+    const mga = this.mgaDay();
+    return {
+      start: this.sunrise,
+      end: this.sunset,
+      midday: this.evaluate({ op: 'midday' }),
+      midnight: this.evaluate({ op: 'midnight' }),
+      mgaStart: mga?.begin ?? null,
+      mgaEnd: mga?.end ?? null,
+    };
   }
 
   /** A zman's value before it is cut to whole seconds, in epoch milliseconds: what other rules count from. */
@@ -291,6 +305,23 @@ export function halachicHourMs(date: string, place: Place, community: ZmanimComm
   const hour = day.hour;
   const mga = day.mgaDay();
   return { day: hour === null ? null : Math.round(hour), mga: mga === null ? null : Math.round(mga.hour) };
+}
+
+/** Whether the community's times at `place` count from its height: a set that does (Sephardi), and a height known and above the sea. */
+export function heightCounted(place: Place, community: ZmanimCommunity): boolean {
+  return countsFromHeight(zmanimSet(community)) && (place.elevationM ?? 0) > 0;
+}
+
+/**
+ * What a set counts a day by, in epoch milliseconds before any rounding: the start and the end of its own 12 hours, midday,
+ * the middle of the night that follows, and the start and end of the Magen Avraham's day. Null where the sun does not make
+ * it that day, and for his day in a set that has none. Logs nothing: the zmanim that count from a missing one are logged
+ * where they are read.
+ */
+export type DayCounts = Record<'start' | 'end' | 'midday' | 'midnight' | 'mgaStart' | 'mgaEnd', number | null>;
+
+export function dayCounts(date: string, place: Place, community: ZmanimCommunity): DayCounts {
+  return dayOf(date, place, community).counts();
 }
 
 /**

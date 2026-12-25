@@ -320,7 +320,106 @@
       "hours": "{count, plural, one {# halachic hour} other {# halachic hours}} after sunrise",
       "hoursAfter": "{count, plural, one {# halachic hour} other {# halachic hours}} after sunrise",
       "before": "{minutes} min before {name}",
-      "after": "{minutes} min after {name}"
+      "after": "{minutes} min after {name}",
+      "levels": {
+        "views": {
+          "watch": "Watch",
+          "study": "Study"
+        },
+        "hints": {
+          "tap": "Tap a zman to see how it is counted",
+          "swipe": "Swipe sideways to see another day"
+        },
+        "names": {
+          "ALOT": "Dawn",
+          "MISHEYAKIR": "Tallit and tefillin",
+          "NETZ": "Sunrise",
+          "SOF_SHMA_MGA": "Latest Shema (MGA)",
+          "SOF_SHMA_GRA": "Latest Shema (GRA)",
+          "SOF_TFILA": "Latest morning prayer",
+          "CHATZOT": "Midday",
+          "PLAG_HALACHA_BERURA": "Plag (Halacha Berura)",
+          "PLAG_YALKUT_YOSEF": "Plag (Yalkut Yosef)",
+          "PLAG_GRA": "Plag hamincha (GRA)",
+          "CANDLE_LIGHTING": "Candle lighting",
+          "SHKIA": "Sunset",
+          "TZEIT": "Nightfall",
+          "TZEIT_LECHUMRA": "Nightfall, stricter",
+          "CHATZOT_HALAYLA": "Midnight",
+          "CANDLE_LIGHTING_NOT_BEFORE": "Candles after",
+          "SHABBAT_YOM_TOV_ENDS": "Shabbat and Yom Tov end"
+        },
+        "namesBaalHatanya": {
+          "SOF_SHMA_GRA": "Latest Shema (Baal HaTanya)",
+          "PLAG_GRA": "Plag hamincha (Baal HaTanya)"
+        },
+        "how": {
+          "ALOT": {
+            "sephardi": "72 halachic minutes before the day begins",
+            "ashkenazi": "Before sunrise, when the sun is 16.1 degrees below the horizon",
+            "chabad": "Before sunrise, when the sun is 16.9 degrees below the horizon"
+          },
+          "MISHEYAKIR": {
+            "sephardi": "One halachic hour before the day begins",
+            "ashkenazi": "Before sunrise, when the sun is 11.5 degrees below the horizon",
+            "chabad": "Before sunrise, when the sun is 10.2 degrees below the horizon"
+          },
+          "NETZ": {
+            "height": "At sea level; your place is higher, so the day begins a bit earlier",
+            "sea": "The sun appears on the horizon, and the day begins",
+            "chabad": "The sun appears on the horizon, a little after the day begins"
+          },
+          "SOF_SHMA_MGA": "After 3 halachic hours, in a day counted from dawn until after nightfall",
+          "SOF_SHMA_GRA": "After 3 halachic hours of the day",
+          "SOF_TFILA": "After 4 halachic hours of the day",
+          "CHATZOT": "Halfway between the start and the end of the day",
+          "MINCHA_GEDOLA": {
+            "thirtyMinutes": "30 minutes after midday, because on this day half a halachic hour is less",
+            "halfHour": "Half a halachic hour after midday"
+          },
+          "MINCHA_KETANA": "After 9½ halachic hours of the day",
+          "PLAG": {
+            "beforeSunset": "1¼ halachic hours before sunset",
+            "beforeNightfall": "1¼ halachic hours before nightfall",
+            "beforeDayEnds": "1¼ halachic hours before the day ends"
+          },
+          "CANDLE_LIGHTING": "20 minutes before sunset",
+          "SHKIA": {
+            "height": "Sunset as seen from your place’s height; the day ends",
+            "sea": "The sun disappears below the horizon, and the day ends",
+            "chabad": "The sun disappears below the horizon, a little before the day ends"
+          },
+          "TZEIT": {
+            "sephardi": "13½ halachic minutes after sunset",
+            "ashkenazi": "After sunset, when the sun is 8.5 degrees below the horizon",
+            "chabad": "After sunset, when the sun is 6 degrees below the horizon"
+          },
+          "TZEIT_LECHUMRA": "20 halachic minutes after sunset",
+          "SHABBAT_ENDS": {
+            "israel": "30 minutes after sunset",
+            "abroad": "After sunset, when the sun is 7.165 degrees below the horizon",
+            "ashkenazi": "At nightfall, when the sun is 8.5 degrees below the horizon",
+            "chabad": "After nightfall, when the sun is 8.5 degrees below the horizon"
+          },
+          "CHATZOT_HALAYLA": "Halfway from sunset to the next sunrise"
+        },
+        "lines": {
+          "hours": {
+            "height": "From sunrise to sunset, as seen from your place’s height, there are 12 halachic hours.",
+            "sea": "From sunrise to sunset there are 12 halachic hours.",
+            "chabad": "The 12 halachic hours start a little before sunrise and end a little after sunset, both times with the sun 1.583 degrees below the horizon."
+          },
+          "mgaDay": {
+            "sephardi": "By the Magen Avraham (MGA), the day begins at dawn and ends 72 halachic minutes after sunset, so each of its 12 hours lasts {minutes} minutes, longer than the GRA’s.",
+            "ashkenazi": "By the Magen Avraham (MGA), the day begins at dawn and ends in the evening, when the sun is again 16.1 degrees below the horizon, so each of its 12 hours lasts {minutes} minutes, longer than the GRA’s."
+          },
+          "hourToday": "Today each hour lasts {minutes} minutes.",
+          "hourOtherDay": "On this day each hour lasts {minutes} minutes.",
+          "halachicMinute": "A halachic hour has 60 halachic minutes.",
+          "hourLabel": "A halachic hour on this day",
+          "dayLength": "From sunrise to sunset"
+        }
+      }
     },
     "zmanimList": {
       "title": "Today’s zmanim",
@@ -1443,6 +1542,7 @@
     "signInBody": "This browser isn’t signed in to ZeHayom, or its sign-in has ended. Use ZeHayom on WhatsApp? You can also get a fresh link there.",
     "openWhatsApp": "Get a new link on WhatsApp",
     "openTelegram": "Using Telegram? Open the bot",
+    "openBotChat": "Open the bot’s chat",
     "signIn": "Sign in",
     "close": "Back to the chat",
     "errorTitle": "Something went wrong",

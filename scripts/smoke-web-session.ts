@@ -417,10 +417,10 @@ async function main() {
     }));
 
   /** The dashboard page with no user_id, as Next calls it. A redirect comes back as `thrown` (its digest). */
-  const dashboard = async (locale: string): Promise<{ type?: string; thrown?: string }> => {
+  const dashboard = async (locale: string, query: Row = {}): Promise<{ type?: string; thrown?: string }> => {
     const page = (await load('app/[locale]/(app)/dashboard/page.tsx')).default;
     try {
-      const el = await page({ params: Promise.resolve({ locale }), searchParams: Promise.resolve({}) });
+      const el = await page({ params: Promise.resolve({ locale }), searchParams: Promise.resolve(query) });
       return { type: el?.type?.name };
     } catch (err) {
       return { thrown: String((err as Row)?.digest ?? (err instanceof Error ? err.message : err)) };
@@ -599,6 +599,31 @@ async function main() {
     jar.delete(NAME); // the browser applies the clearing Set-Cookie
     const after = await dashboard('he');
     assert(after.type === 'TelegramDashboardRedirect', `after the clear: ${show(after)}`);
+  });
+
+  await check('#8b a link to a screen (?open=zmanim, or Telegram\'s ?tgWebAppStartParam) goes with the signed-in browser to its own calendar, in its language; an unknown value is dropped and logged by its length only; with no session the page is the usual one', async () => {
+    seed();
+    jar.set(NAME, S.createSessionToken(42, 'google', Date.now() - 1000));
+    const warn = console.warn;
+    const lines: string[] = [];
+    console.warn = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+    try {
+      for (const [locale, prefix] of [['he', '/he'], ['ru', '/ru'], ['en', '']] as const) {
+        for (const query of [{ open: 'zmanim' }, { tgWebAppStartParam: 'zmanim' }]) {
+          const r = await dashboard(locale, query);
+          assert(r.thrown?.includes(`;${prefix}/dashboard?user_id=42&open=zmanim;`), `${locale} ${show(query)}: ${show(r)}`);
+        }
+      }
+      assert(lines.length === 0, `a known value was logged: ${show(lines)}`);
+      const odd = await dashboard('he', { open: 'evil&user_id=9' });
+      assert(odd.thrown?.includes(';/he/dashboard?user_id=42;'), `an unknown value: ${show(odd)}`);
+      assert(show(lines) === show(['[home-link] unknown value ignored (14 characters)']), `the line: ${show(lines)}`);
+    } finally {
+      console.warn = warn;
+      jar.delete(NAME);
+    }
+    const none = await dashboard('he', { open: 'zmanim' });
+    assert(none.type === 'TelegramDashboardRedirect', `no session: ${show(none)}`);
   });
 
   await check('#9 a ban ends the web sessions of the accounts it names (by WhatsApp number or Telegram id) and refuses their next sign-in (a ban suspends them too, so the session answers 403 and the sign-in goes to the suspended page); an id nobody holds signs nobody out', async () => {

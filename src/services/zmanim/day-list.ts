@@ -4,6 +4,8 @@
  * height, community and day they show the same rows. Spec: docs/superpowers/specs/2026-10-30-public-zmanim-design.md §6.1.
  *
  *   zmanDayForPlace   the rows and the halachic hours of a civil day at a place
+ *   zmanDayCounts     what that day is counted by, unrounded, for the zmanim screen's drawing and sentences (never the public
+ *                     pages or /api/v1): its own hours, the Magen Avraham's, midday, the night's middle, the height, Israel
  *   instantAt         a reminder's rule as an instant at a place on a day, through the memo (the one way a list reads a zman)
  *   zmanRows          a set's zmanim on a day as list rows, each from instantAt
  *   lightsCandles     whether a day lights candles by the rest-day blocks (the eve of one, or a Friday inside one)
@@ -16,11 +18,11 @@
  * Pure: no database, Redis, network or React (smoke-zmanim pins its imports). Server only, as compute.ts is.
  */
 
-import { fastOn, halachicHourMs, isYomTovAt, restDayBlocks, zmanInstant, type Place, type RestDayBlock } from './compute';
+import { dayCounts, fastOn, halachicHourMs, heightCounted, inIsrael, isYomTovAt, restDayBlocks, zmanInstant, type DayCounts, type Place, type RestDayBlock } from './compute';
 import { ZMAN_KEYS, communityCounting, zmanimOfSet, zmanimSet, type FastKind, type ZmanKey, type ZmanimCommunity } from './sets';
 import { asZmanSpec } from './spec';
 import type { ZmanSpecValue } from '../../lib/calendar-view/zman-spec';
-import type { ZmanimListResponse, ZmanimListRow } from '../../lib/calendar-view/zmanim-list';
+import type { ZmanimDayCounts, ZmanimListResponse, ZmanimListRow } from '../../lib/calendar-view/zmanim-list';
 import { addDaysToDate, startOfLocalDay } from '../../utils/day-events';
 
 /** Answers by key: epoch ms, or null where the zman does not exist that day. */
@@ -32,9 +34,11 @@ export type ZmanDayList = Omit<ZmanimListResponse, 'place'>;
 /**
  * `memo`: where answers are kept (the process's by default; a quiet call with no memo of its own gets a throwaway one, never
  * the process's: a silent null left there would stop the bot's later read of that zman from logging it). `quiet`: no log for
- * a zman the sun does not make (compute.ts ZmanOptions).
+ * a zman the sun does not make (compute.ts ZmanOptions). `callerLogsGaps`: the caller logs those zmanim itself, in one line
+ * for all its days (reminder-times.ts zmanDayRange): none here, and a null is not kept, for the same reason, while the
+ * times go through the memo as usual.
  */
-export type ZmanListOptions = { memo?: ZmanMemo; quiet?: boolean };
+export type ZmanListOptions = { memo?: ZmanMemo; quiet?: boolean; callerLogsGaps?: boolean };
 
 /** The answers kept in a memo; past this it starts over (a few thousand small entries, never a leak). */
 const MAX_ANSWERS = 5000;
@@ -52,6 +56,11 @@ function withOwnMemo(options: ZmanListOptions): ZmanListOptions {
   return options.memo || !options.quiet ? options : { ...options, memo: new Map() };
 }
 
+/** An answer's key in a memo: the place, the community that counts it, the day and what was asked. */
+function answerKey(place: Place, counting: ZmanimCommunity, day: string, asked: string): string {
+  return [place.latitude, place.longitude, place.elevationM ?? '', place.timeZone, counting, day, asked].join('|');
+}
+
 /** A reminder's rule as an instant at the place on `day`, counted by the reader's community (or the nearest set that has the zman). */
 export function instantAt(place: Place, community: ZmanimCommunity, day: string, spec: ZmanSpecValue, options: ZmanListOptions = {}): Date | null {
   const valid = asZmanSpec(spec);
@@ -66,12 +75,13 @@ export function instantAt(place: Place, community: ZmanimCommunity, day: string,
     return null;
   }
   const memo = withOwnMemo(options).memo ?? answers;
-  const key = [place.latitude, place.longitude, place.elevationM ?? '', place.timeZone, counting, day, JSON.stringify(valid)].join('|');
+  const key = answerKey(place, counting, day, JSON.stringify(valid));
   if (memo.has(key)) {
     const known = memo.get(key) ?? null;
     return known === null ? null : new Date(known);
   }
-  const at = zmanInstant(day, valid, place, counting, { quiet: options.quiet });
+  const at = zmanInstant(day, valid, place, counting, { quiet: options.quiet || options.callerLogsGaps });
+  if (!at && options.callerLogsGaps) return null;
   if (memo.size >= MAX_ANSWERS) memo.clear();
   memo.set(key, at ? at.getTime() : null);
   return at;
@@ -169,4 +179,37 @@ export function zmanDayForPlace(place: Place, community: ZmanimCommunity, day: s
   if (set.mgaDay) hours.push({ opinion: 'mga', ms: hour.mga });
 
   return { community, day, tz: zone, rows, hours };
+}
+
+/** What a memo keeps of a day's counts: the hours' lengths come from these. */
+const COUNTS: ReadonlyArray<keyof DayCounts> = ['start', 'end', 'midday', 'midnight', 'mgaStart', 'mgaEnd'];
+
+/**
+ * What `day` is counted by at the place under the community's set, through the same memo as its rows: compute.ts dayCounts
+ * as the Mini App reads it (spec docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §3). Logs nothing: the rows
+ * beside it are what a zman the sun does not make is logged from.
+ */
+export function zmanDayCounts(place: Place, community: ZmanimCommunity, day: string, options: ZmanListOptions = {}): ZmanimDayCounts {
+  const memo = withOwnMemo(options).memo ?? answers;
+  const keyOf = (name: keyof DayCounts): string => answerKey(place, community, day, name);
+  let at: DayCounts;
+  if (COUNTS.every((name) => memo.has(keyOf(name)))) {
+    at = Object.fromEntries(COUNTS.map((name) => [name, memo.get(keyOf(name)) ?? null])) as DayCounts;
+  } else {
+    at = dayCounts(day, place, community);
+    if (memo.size >= MAX_ANSWERS) memo.clear();
+    for (const name of COUNTS) memo.set(keyOf(name), at[name]);
+  }
+  const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
+  const hourMs = (from: number | null, to: number | null): number | null => (from === null || to === null ? null : (to - from) / 12);
+  return {
+    start: iso(at.start),
+    end: iso(at.end),
+    hourMs: hourMs(at.start, at.end),
+    mga: zmanimSet(community).mgaDay ? { start: iso(at.mgaStart), end: iso(at.mgaEnd), hourMs: hourMs(at.mgaStart, at.mgaEnd) } : null,
+    midday: iso(at.midday),
+    midnight: iso(at.midnight),
+    heightCounted: heightCounted(place, community),
+    inIsrael: inIsrael(place.timeZone),
+  };
 }

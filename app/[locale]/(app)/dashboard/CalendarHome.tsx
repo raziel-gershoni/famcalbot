@@ -131,6 +131,7 @@ import { allOfThem, createBody, crossesKinds, editItemForm, isNativeCalendar, ne
 import type { EditScope, EditorInfoResponse, ItemEditInfoResponse } from '@/src/lib/calendar-view/editor-types';
 import type { DayKey, ItemDTO, ItemReminderDTO, SourceName } from '@/src/lib/calendar-view/types';
 import { DEFAULT_BOT_USERNAME, DEFAULT_WA_NUMBER, type GateLinks } from '@/src/lib/gate-links';
+import { takeHomeLink } from '@/src/lib/home-link';
 import { sendEventCopy, type SendCopyOutcome } from '@/src/lib/calendar-view/copy-client';
 import { hapticError, hapticImpact, hapticSelection, hapticSuccess, hapticWarning, isInTelegram, onTelegramEvent } from '@/src/lib/telegram-ui';
 import { usePushDevice } from '@/src/lib/use-push-device';
@@ -836,6 +837,15 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const canAdd = editorInfo !== null && (kinds.event || kinds.reminder) && facts !== null && card === null && blocked === null;
   // The zmanim button (today's zmanim) is for the Jewish calendar setting, once the first answer has pinned the day.
   const canZmanim = jewish === true && facts !== null && card === null && blocked === null;
+  // A link to the zmanim (t.me/<bot>?startapp=zmanim, /dashboard?open=zmanim; src/lib/home-link.ts) opens them once a
+  // launch, when the button is there; a sheet opened while the home loaded stays. With the Jewish calendar off the home
+  // is the normal one, and the link is used up all the same.
+  useEffect(() => {
+    if (jewish === true && !canZmanim) return;
+    const link = takeHomeLink();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the link is read and used up in the launch and the address, outside React, so not in a render
+    if (link === 'zmanim' && canZmanim) setSheet((open) => open ?? 'zmanim');
+  }, [jewish, canZmanim]);
 
   // Today's weather in the header, for a person with a saved place, once the home is usable (the sun's conditions besides
   // the Jewish calendar). Asked again when the server's today moves on (the midnight reset); a failure shows nothing.

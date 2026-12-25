@@ -285,6 +285,15 @@ async function runChecks(): Promise<void> {
     }
   });
 
+  await check('V1b /day\'s answer has its own fields and no more: what the zmanim screen counts by (GET /api/zmanim\'s range form, spec 2026-12-25-zmanim-levels §3) is not in it, nor in its rows and hours', async () => {
+    const answer = await day({ place: city('jerusalem'), date: '2026-12-25' });
+    assertSame(Object.keys(answer), ['place', 'community', 'lang', 'date', 'hebrewDate', 'holidays', 'rows', 'hours', 'credits'], 'the answer');
+    for (const row of answer.rows) assertSame(Object.keys(row).filter((k) => !['key', 'opinion', 'name', 'fast', 'fastName', 'at', 'local'].includes(k)), [], `the row ${row.key}`);
+    for (const hour of answer.hours) assertSame(Object.keys(hour), ['opinion', 'name', 'ms', 'text'], 'the hour');
+    const list = zmanDayForPlace(resolveApiPlace(city('jerusalem')).place, 'sephardi', '2026-12-25', { memo: new Map(), quiet: true });
+    assertSame(Object.keys(list), ['community', 'day', 'tz', 'rows', 'hours'], 'the day list it reads');
+  });
+
   await check('V2 the golden answers: Jerusalem 13-14 November 2026 as spec §3.1; a range that ends on an eve still lists that block whole; Yom Kippur; Shavuot on a Friday in Israel; Pesach and Sukkot in New York with the second night\'s "candle lighting after"; the far north with a null end', async () => {
     const jlm = await shabbat({ place: city('jerusalem'), from: '2026-11-13', to: '2026-11-14' });
     assertSame(jlm.blocks, GOLDEN_BLOCKS, 'Jerusalem');

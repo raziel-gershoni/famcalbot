@@ -535,6 +535,7 @@ export function fakeTelegram(calls: string[], version: string): Row {
     ready: rec('ready'),
     expand: rec('expand'),
     close: rec('close'),
+    openTelegramLink: rec('openTelegramLink'),
     backHandlers,
     eventHandlers,
     BackButton: {

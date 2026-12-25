@@ -6,6 +6,7 @@
  *   zmanEditorInfo    what the editor offers: the community's zmanim and today's time of each
  *   candleLightingDays  the days a person lights candles, from the rest-day blocks (day-list.ts lightsCandles)
  *   zmanDayList       the home's sun sheet: day-list.ts zmanDayForPlace at the person's place, with the place's label
+ *   zmanDayRange      that list for several days in a row, each with what it is counted by (the zmanim screen)
  *   buildFastTimes    a fast's times on a day for the summary: compute.ts fastOn's zmanim on the person's clock
  *
  * The one function that turns a zman rule into an instant is compute.ts zmanInstant; everything here only finds the
@@ -27,9 +28,9 @@ import { mainCityPlace } from './pause-windows';
 import { fastOn, restDayBlocks, type Place } from './compute';
 import { communityCounting, isZmanKey, zmanimSet } from './sets';
 import { communityOfUser, reminderZmanim } from './spec';
-import { instantAt, lightsCandles, zmanDayForPlace, zmanRows, type FastTimes } from './day-list';
+import { instantAt, lightsCandles, zmanDayCounts, zmanDayForPlace, zmanRows, type FastTimes, type ZmanListOptions } from './day-list';
 import type { ZmanClock, ZmanSpecValue, ZmanimInfo } from '../../lib/calendar-view/zman-spec';
-import type { ZmanimListResponse } from '../../lib/calendar-view/zmanim-list';
+import type { ZmanimCountedDay, ZmanimListResponse } from '../../lib/calendar-view/zmanim-list';
 import { addDaysToDate, startOfLocalDay } from '../../utils/day-events';
 import type { ZmanUser } from './reminder-clock';
 import { warnOnceADay } from './once';
@@ -126,10 +127,34 @@ export async function zmanEditorInfo(user: ZmanUser, zone: string, today: string
  * `place: null` and no rows. Server only; the client words it.
  */
 export async function zmanDayList(user: ZmanUser, zone: string, day: string): Promise<ZmanimListResponse> {
-  const community = communityOfUser(user);
+  return listAt(user, await placeFor(user, zone, true), zone, day);
+}
+
+/**
+ * The `days` civil days from `from`, in order, each zmanDayList's own answer with what it is counted by beside it
+ * (day-list.ts zmanDayCounts; null where there is no place). The place is found once for all of them, and the zmanim the sun
+ * does not make on them are logged in one line: a fortnight of a far-north summer has some two hundred.
+ */
+export async function zmanDayRange(user: ZmanUser, zone: string, from: string, days: number): Promise<ZmanimCountedDay[]> {
   const found = await placeFor(user, zone, true);
+  const community = communityOfUser(user);
+  const range = Array.from({ length: days }, (_, i) => {
+    const day = addDaysToDate(from, i);
+    return { ...listAt(user, found, zone, day, { callerLogsGaps: true }), counts: found ? zmanDayCounts(found.place, community, day) : null };
+  });
+  const gaps = range.flatMap((day) => day.rows).filter((row) => row.at === null);
+  if (gaps.length > 0) {
+    const keys = [...new Set(gaps.map((row) => row.key))].join(', ');
+    console.warn(`[zmanim] user ${user.id}: ${gaps.length} zmanim have no time in the ${days} days from ${from} (${keys}): shown with none`);
+  }
+  return range;
+}
+
+/** One day's list at the place found for the person (placeFor). */
+function listAt(user: ZmanUser, found: Awaited<ReturnType<typeof placeFor>>, zone: string, day: string, options: ZmanListOptions = {}): ZmanimListResponse {
+  const community = communityOfUser(user);
   if (!found) return { day, tz: zone, community, place: null, rows: [], hours: [] };
-  const list = zmanDayForPlace(found.place, community, day);
+  const list = zmanDayForPlace(found.place, community, day, options);
   return {
     community: list.community,
     day: list.day,

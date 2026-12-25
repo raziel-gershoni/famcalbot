@@ -392,22 +392,23 @@ async function main() {
     assert(problems.length === 0, problems.join('; '));
   });
 
-  await check('#8 the in-Telegram card: its action closes the Mini App (back to the chat) when Telegram\'s SDK is there to do it, none without it (the SDK did not load: Telegram\'s own close is in its header), and it links nowhere', async () => {
+  await check('#8 the in-Telegram card: its first action opens the bot\'s chat (someone with no account presses Start there), its second closes the Mini App (back to the chat), when Telegram\'s SDK is there to do them, none without it (the SDK did not load: Telegram\'s own close is in its header), and it holds no link', async () => {
     const React = nodeRequire('react');
     const { NoCredentialCard } = await load('app/[locale]/(app)/PageGate.tsx');
     assert(typeof NoCredentialCard === 'function', 'PageGate exports no NoCredentialCard');
-    const tg = fakeWebApp();
+    const tg = fakeWebApp([], '7.7');
+    tg.webApp.openTelegramLink = (url: string) => void tg.calls.push(`openTelegramLink(${url})`);
     const html = await withWindow(tg.webApp, () => renderHtml(React.createElement(NoCredentialCard, { inTelegram: true, links: LINKS }), 'he'));
-    assert(html.includes(asHtml(he.pageGate.telegramBody)) && he.pageGate.close && html.includes(asHtml(he.pageGate.close)),
+    assert(html.includes(asHtml(he.pageGate.telegramBody)) && he.pageGate.close && html.includes(asHtml(he.pageGate.close)) && he.pageGate.openBotChat && html.includes(asHtml(he.pageGate.openBotChat)),
       `the card: ${html.slice(0, 300)}`);
     assert(!html.includes('wa.me') && !html.includes('t.me/') && !html.includes('/signin'), 'the in-Telegram card links out');
     // The card's action is data for the gate (Gate renders it as the card's button)
     {
       const card = (await withWindow(tg.webApp, () => treeOf(NoCredentialCard, { inTelegram: true, links: LINKS }, 'he'))) as Row;
       const clicks = (card.props.actions as Row[]).map(a => a.onClick).filter((f): f is () => void => typeof f === 'function');
-      assert(clicks.length === 1 && card.props.actions.length === 1, `${clicks.length} click handlers`);
-      await withWindow(tg.webApp, () => clicks[0]());
-      assert(show(tg.calls) === show(['close()']), `the click called ${show(tg.calls)}`);
+      assert(clicks.length === 2 && card.props.actions.length === 2, `${clicks.length} click handlers`);
+      await withWindow(tg.webApp, () => clicks.forEach((click) => click()));
+      assert(show(tg.calls) === show([`openTelegramLink(${LINKS.telegram})`, 'close()']), `the clicks called ${show(tg.calls)}`);
     }
     // No SDK: the same words, no button
     const bare = await withWindow(null, () => renderHtml(React.createElement(NoCredentialCard, { inTelegram: true, links: LINKS }), 'he'));
@@ -426,7 +427,7 @@ async function main() {
     for (const [locale, expired] of Object.entries(titles)) {
       const gate = JSON.parse(readSource(`messages/${locale}.json`)).pageGate;
       if (expired.test(gate.browserTitle)) problems.push(`${locale} title: ${gate.browserTitle}`);
-      for (const key of ['signIn', 'openWhatsApp', 'openTelegram', 'close']) {
+      for (const key of ['signIn', 'openWhatsApp', 'openTelegram', 'openBotChat', 'close']) {
         if (typeof gate[key] !== 'string' || !gate[key].trim()) problems.push(`${locale} has no pageGate.${key}`);
       }
     }
@@ -474,7 +475,7 @@ async function main() {
     assert(src.includes('<NoCredentialCard'), 'it does not render NoCredentialCard');
     assert(src.includes('readInitData()'), 'it does not read initData to tell a browser from Telegram');
     assert(!/Please open this app|Type \/start in Telegram/.test(src), 'the hard-coded English card is still there');
-    assert(src.includes('router.push(`/${locale}/dashboard?user_id=${userId}`)'), 'Telegram users are no longer pushed to their dashboard');
+    assert(src.includes('router.push(`/${locale}/dashboard?user_id=${userId}${link}`)'), 'Telegram users are no longer pushed to their dashboard, with the screen the link names');
   });
 
   await check('#15 a stale or used magic link in a browser still signed in (a valid session cookie) goes to that user\'s dashboard; a bad cookie still gets the card', async () => {

@@ -11923,6 +11923,95 @@ async function main() {
     }
   });
 
+  await check('#127z a link to the zmanim (t.me/<bot>?startapp=zmanim, /dashboard?open=zmanim; zmanim-levels spec §5) opens them over the home once the first answer is in, with no saved place and in each language; Back closes them to the calendar and they stay closed: the home drawn again, a reload in the launch, a return to the foreground; with the Jewish calendar off the home is the normal one, and turning it on later in the launch opens nothing', async () => {
+    const LAUNCH = 'query_id=AAE&user=%7B%22id%22%3A5550001%7D&auth_date=1792000000&start_param=zmanim&hash=';
+    const zmanimOpen = (m: Home) => byRole(m.container, 'dialog').length;
+    /** A home opened by a link: in Telegram (its initData) or in a browser (its address), on the tab's storage. */
+    const linked = async (o: { locale?: Locale; initData?: string; search?: string; store?: Row; props?: Partial<CalendarHomeProps>; hold?: Promise<void> }) => {
+      resetHome();
+      if (o.store) fakeWindow.sessionStorage = o.store;
+      // A new document: only the tab's storage is kept
+      delete fakeWindow.__homeLinkUsed;
+      const tg = fakeTelegramHome();
+      tg.webApp.initData = o.initData ?? '';
+      fakeWindow.Telegram = { WebApp: tg.webApp };
+      const location = fakeWindow.location as Row;
+      Object.assign(location, { pathname: '/dashboard', search: o.search ?? '', href: `https://zehayom.app/dashboard${o.search ?? ''}` });
+      fakeWindow.history = { replaceState: (_s: unknown, _t: string, to: string) => { const next = new URL(to, String(location.href)); Object.assign(location, { href: next.href, search: next.search }); } };
+      answerFetch = async (c) => (await o.hold, answerFor(c, { items: WEEK }));
+      serveEditingWith({});
+      serveZmanim = serveSun({ place: { source: 'zone' } });
+      const m = await mountHome(o.locale ?? 'en', { jewish: true, hasLocation: false, ...o.props }, fakeClock('2026-10-15T07:00:00Z'));
+      return { m, tg, location };
+    };
+    try {
+      for (const [locale, title] of [['en', 'Today’s zmanim'], ['he', 'זמני היום'], ['ru', messages.ru.calendarHome.zmanimList.title]] as const) {
+        const a = await linked({ locale, initData: `${LAUNCH}l1${locale}` });
+        try {
+          assert(zmanimOpen(a.m) === 1 && byRole(a.m.container, 'dialog')[0].getAttribute('aria-label') === title, `${locale}: ${zmanimOpen(a.m)} dialogs`);
+        } finally {
+          a.m.unmount();
+        }
+      }
+      // Not before the first answer: it opens when the day is pinned
+      let release = () => {};
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      const slow = await linked({ initData: `${LAUNCH}l2`, hold });
+      const store = fakeWindow.sessionStorage as Row;
+      try {
+        assert(zmanimOpen(slow.m) === 0, 'open before the first answer');
+        release();
+        await settle();
+        assert(zmanimOpen(slow.m) === 1, 'not open after the first answer');
+        React.act(() => slow.tg.fire('backButtonClicked'));
+        await settle();
+        assert(zmanimOpen(slow.m) === 0 && slow.m.text().includes('Football practice'), 'Back goes to the calendar');
+        slow.tg.calls.length = 0;
+        fireDocument('visibilitychange');
+        await settle();
+        assert(zmanimOpen(slow.m) === 0, 'open again on a return to the foreground');
+      } finally {
+        slow.m.unmount();
+      }
+      const again = await linked({ initData: `${LAUNCH}l2`, store });
+      assert(zmanimOpen(again.m) === 0, 'open again when the home was drawn again in the launch');
+      again.m.unmount();
+      const next = await linked({ initData: `${LAUNCH}l3`, store });
+      assert(zmanimOpen(next.m) === 1, 'a new launch in the same tab did not open it');
+      next.m.unmount();
+      // A browser: the address is used up as it opens
+      const web = await linked({ search: '?user_id=5550001&open=zmanim' });
+      try {
+        assert(zmanimOpen(web.m) === 1 && web.location.search === '?user_id=5550001', `the browser: ${zmanimOpen(web.m)}, ${String(web.location.search)}`);
+      } finally {
+        web.m.unmount();
+      }
+      // The Jewish calendar off: the normal home, and the link is used up
+      const off = await linked({ initData: `${LAUNCH}l4`, props: { jewish: false } });
+      const offStore = fakeWindow.sessionStorage as Row;
+      assert(zmanimOpen(off.m) === 0 && zmanimCalls.length === 0, 'the zmanim with the Jewish calendar off');
+      off.m.unmount();
+      const on = await linked({ initData: `${LAUNCH}l4`, store: offStore });
+      assert(zmanimOpen(on.m) === 0, 'opened later in the launch, once the Jewish calendar was on');
+      on.m.unmount();
+      // A sheet the person opened while the home loaded is not replaced
+      let releaseMenu = () => {};
+      const holdMenu = new Promise<void>((resolve) => (releaseMenu = resolve));
+      const busy = await linked({ initData: `${LAUNCH}l5`, hold: holdMenu });
+      try {
+        busy.m.click(byLabel(busy.m.container, 'Menu'));
+        releaseMenu();
+        await settle();
+        assert(byRole(busy.m.container, 'dialog').length === 1 && byRole(busy.m.container, 'dialog')[0].getAttribute('aria-label') !== 'Today’s zmanim', 'the menu was replaced');
+      } finally {
+        busy.m.unmount();
+      }
+    } finally {
+      delete fakeWindow.history;
+      delete fakeWindow.__homeLinkUsed;
+    }
+  });
+
   await check('#127a the sheet in Hebrew (RTL) over the home: the title, the place and the set, the Hebrew date, the hour line; and the states through the home: a failed request says so with Retry, no saved place shows the note whose link opens Settings and closes the sheet', async () => {
     const a = await editingHome('he', {}, { jewish: true });
     try {

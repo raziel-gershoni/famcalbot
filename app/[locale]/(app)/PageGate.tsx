@@ -21,7 +21,8 @@ import type { PageDataResult, PageName, PageNotice, PagePropsMap } from '@/src/l
 import { moveInApp } from '@/src/lib/locale-move';
 import type { CalendarHomeProps } from '@/src/lib/calendar-view/home-props';
 import type { GateLinks } from '@/src/lib/gate-links';
-import { closeMiniApp, startTelegramView } from '@/src/lib/telegram-ui';
+import { homeLinkQuery, pendingHomeLink } from '@/src/lib/home-link';
+import { closeMiniApp, openTelegramLink, startTelegramView } from '@/src/lib/telegram-ui';
 import { ensureTelegramSdk } from '@/src/lib/telegram-sdk';
 import { readInitData } from '@/src/lib/read-init-data';
 import { ensureSkyTimes } from '@/src/lib/sky/sky-times';
@@ -209,8 +210,10 @@ function Gate({ title, body, actions }: { title: string; body: string; actions: 
 }
 
 /**
- * The card for a page nobody has proved they may see. Inside Telegram the chat's buttons
- * reopen it with fresh initData, so it closes the Mini App. In a browser it says to sign in and
+ * The card for a page nobody has proved they may see. Inside Telegram its first button opens the
+ * bot's chat (a person with no account, who came by a shared t.me link, presses Start there; for
+ * anyone else the chat's buttons reopen the page with fresh initData), and its second closes the
+ * Mini App, back to the chat it was opened from. In a browser it says to sign in and
  * leads with Sign in (the web sign-in page, in the page's language; an account made on
  * famcal.bot has no chat to go back to, 6c-1), then WhatsApp ("settings" brings a fresh
  * magic link); a WhatsApp-only user who tapped the Telegram link would get a second, unlinked
@@ -221,14 +224,21 @@ export function NoCredentialCard({ inTelegram, links }: { inTelegram: boolean; l
   const t = useTranslations('pageGate');
   const locale = useLocale();
   if (inTelegram) {
-    // Closing takes Telegram's SDK; without it (it did not load, even on its one more try) the button would do nothing,
+    // Both take Telegram's SDK; without it (it did not load, even on its one more try) the buttons would do nothing,
     // so the card has none: Telegram's own close is in its header. Drawn on the client only, after that try.
-    const canClose = typeof window !== 'undefined' && Boolean(window.Telegram?.WebApp);
+    const hasSdk = typeof window !== 'undefined' && Boolean(window.Telegram?.WebApp);
     return (
       <Gate
         title={t('telegramTitle')}
         body={t('telegramBody')}
-        actions={canClose ? [{ label: t('close'), primary: true, onClick: () => void closeMiniApp() }] : []}
+        actions={
+          hasSdk
+            ? [
+                { label: t('openBotChat'), primary: true, onClick: () => void openTelegramLink(links.telegram) },
+                { label: t('close'), onClick: () => void closeMiniApp() },
+              ]
+            : []
+        }
       />
     );
   }
@@ -310,7 +320,8 @@ export default function PageGate({ page, userId, locale, notices = {}, links, fr
       if (sdkState === 'loaded') startMiniApp();
 
       if (next.kind === 'data' && next.data.kind === 'redirect') {
-        const to = next.data.to;
+        // A link to one of the home's screens (src/lib/home-link.ts) goes on to the home in the person's language
+        const to = page === 'dashboard' ? `${next.data.to}${homeLinkQuery(pendingHomeLink())}` : next.data.to;
         // Only an app path; the loader stays up while the page moves on (to another language: a full page load, so
         // Telegram's CSS variables on <html> survive; src/lib/locale-move.ts)
         if (to.startsWith('/') && !to.startsWith('//')) {

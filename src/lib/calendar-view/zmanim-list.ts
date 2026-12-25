@@ -59,6 +59,39 @@ export interface ZmanimListResponse {
   hours: ZmanimListHour[];
 }
 
+/**
+ * What a day is counted by, for the zmanim screen's drawing and its sentences (spec
+ * docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §3): exact instants, not rounded as the rows are, each null
+ * where the sun does not make it that day.
+ */
+export interface ZmanimDayCounts {
+  /** Where the set's own 12 hours start and end: not always the sunrise and sunset the rows show. */
+  start: string | null;
+  end: string | null;
+  /** The length of one of them in milliseconds, not rounded (`hours` rounds it to one). */
+  hourMs: number | null;
+  /** The Magen Avraham's day, for a set with his Shema; null for a set without it (Chabad). */
+  mga: { start: string | null; end: string | null; hourMs: number | null } | null;
+  midday: string | null;
+  /** The middle of the night that follows this day: often on the next date. */
+  midnight: string | null;
+  /** The set counts from the place's height, and it is known and above sea level. */
+  heightCounted: boolean;
+  /** By the place's zone, as the end of Shabbat is chosen. */
+  inIsrael: boolean;
+}
+
+/** One day of a range: the single day's answer with what it is counted by beside it; null where there is nothing to count from. */
+export type ZmanimCountedDay = ZmanimListResponse & { counts: ZmanimDayCounts | null };
+
+/** GET /api/zmanim?from=<yyyy-MM-dd>&days=<n>: that many days from `from`, in order. */
+export interface ZmanimDaysResponse {
+  days: ZmanimCountedDay[];
+}
+
+/** The most days one range request answers. */
+export const ZMANIM_RANGE_MAX_DAYS = 14;
+
 /** What a request came to, for the sheet to word. */
 export type ZmanimListOutcome = { kind: 'ok'; list: ZmanimListResponse } | { kind: 'failed'; status: number | null };
 

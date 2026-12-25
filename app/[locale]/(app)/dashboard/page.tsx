@@ -3,13 +3,14 @@ import { redirect } from 'next/navigation';
 import TelegramDashboardRedirect from './TelegramDashboardRedirect';
 import PageGate from '../PageGate';
 import { gateLinks } from '@/src/lib/gate-links';
+import { homeLinkQuery, readHomeLink } from '@/src/lib/home-link';
 import { SESSION_COOKIE_NAME, validateSessionToken } from '@/src/lib/session-auth';
 import { localeHref } from '@/src/site/zmanim/links';
 import { normalizeLocale } from '@/src/utils/locale';
 
 interface PageProps {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ user_id?: string }>;
+  searchParams: Promise<{ user_id?: string; open?: string; tgWebAppStartParam?: string }>;
 }
 
 export default async function DashboardPage({ params, searchParams }: PageProps) {
@@ -24,7 +25,11 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     // cookie with its answer, so a revoked one lands on the gate's card once and does not come back here signed in.
     const cookie = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
     const session = cookie ? validateSessionToken(cookie) : null;
-    if (session) redirect(localeHref(normalizeLocale(locale), `/dashboard?user_id=${session.userId}`));
+    if (session) {
+      // A link to one of the home's screens (?open=zmanim; Telegram writes ?tgWebAppStartParam) goes on with it
+      const link = homeLinkQuery(readHomeLink(searchParamsData.open || searchParamsData.tgWebAppStartParam));
+      redirect(localeHref(normalizeLocale(locale), `/dashboard?user_id=${session.userId}${link}`));
+    }
 
     // No session: the Telegram redirect reads initData, else shows the no-credential card
     return <TelegramDashboardRedirect locale={locale} links={gateLinks()} />;
