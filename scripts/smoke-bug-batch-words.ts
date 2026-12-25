@@ -643,9 +643,9 @@ async function fix2() {
   });
 
   await check('2: the batch-expired line is the approved text in all three languages', () => {
-    assertSame(botText('en', 'voice.batchExpired'), '⏰ This list has expired. Send a new voice message.', 'en');
-    assertSame(botText('he', 'voice.batchExpired'), '⏰ פג התוקף של הרשימה הזו. שלחו הודעה קולית חדשה.', 'he');
-    assertSame(botText('ru', 'voice.batchExpired'), '⏰ Срок действия этого списка истёк. Отправьте новое голосовое сообщение.', 'ru');
+    assertSame(botText('en', 'voice.batchExpired'), '⏰ This list has expired. Send your message again.', 'en');
+    assertSame(botText('he', 'voice.batchExpired'), '⏰ פג התוקף של הרשימה הזו. שלחו את ההודעה שוב.', 'he');
+    assertSame(botText('ru', 'voice.batchExpired'), '⏰ Срок действия этого списка истёк. Отправьте сообщение ещё раз.', 'ru');
   });
 
   await check('2: the old English literals are gone from the voice callbacks', () => {
@@ -703,9 +703,9 @@ async function fix3() {
         const out = sentTo('telegram').filter(s => s.chatId === String(tg));
         assert(out.length === 1, `expected one reminder, got ${out.length}`);
         const want = {
-          en: ['ends in 2 days', '1 text summary', '1 voice message', '2 voice-created events'],
-          he: ['מסתיים בעוד יומיים', 'סיכום טקסט אחד', 'הודעה קולית אחת', 'שני אירועים שנוצרו בקול'],
-          ru: ['закончится через 2 дня', '1 текстовую сводку', '1 голосовое сообщение', '2 события, созданных голосом'],
+          en: ['ends in 2 days', '1 text summary', '1 voice message', '2 events added through the bot'],
+          he: ['מסתיים בעוד יומיים', 'סיכום טקסט אחד', 'הודעה קולית אחת', 'שני אירועים שנוספו דרך הבוט'],
+          ru: ['закончится через 2 дня', '1 текстовую сводку', '1 голосовое сообщение', '2 события, добавленных через бота'],
         }[lang];
         for (const w of want) assert(out[0].text.includes(w), `${lang}: "${w}" is not in:\n${out[0].text}`);
         assert(!/renews|מתחדש|продлевается|\{/.test(out[0].text), `${lang}: a renewal claim or a raw placeholder in:\n${out[0].text}`);

@@ -3,7 +3,7 @@
 // 2026-12-17): scripts/lib/legal-questions.ts holds each sentence and its place, and this holds messages/<lang>.json to it.
 //
 // What it pins:
-//   - L1 the thirteen edits word for word, each in its place, the same places in en, he and ru;
+//   - L1 the fifteen edits word for word, each in its place, the same places in en, he and ru;
 //   - L2 no text still says a sentence the edits replaced;
 //   - L3 LEGAL_UPDATED is the day of the change or later for both texts, and not in the future;
 //   - L4 the Russian edits bind a one-letter word to the next, and a dash to the word before it, with a no-break space.
@@ -40,12 +40,12 @@ const strings = (node: unknown): string[] =>
   typeof node === 'string' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(strings) : [];
 
 async function main() {
-  await check('L1 each language holds the thirteen edits word for word, each in its place, the same places in en, he and ru', () => {
+  await check('L1 each language holds the fifteen edits word for word, each in its place, the same places in en, he and ru', () => {
     const places = (l: Locale) => show(QUESTIONS_LEGAL[l].map(op => [op.id, op.doc, op.path, op.kind]));
     assert(places('he') === places('en') && places('ru') === places('en'), 'the edits sit in different places in different languages');
     const problems: string[] = [];
     for (const locale of LOCALES) {
-      if (QUESTIONS_LEGAL[locale].length !== 13) problems.push(`${locale}: ${QUESTIONS_LEGAL[locale].length} edits, want 13`);
+      if (QUESTIONS_LEGAL[locale].length !== 15) problems.push(`${locale}: ${QUESTIONS_LEGAL[locale].length} edits, want 15`);
       for (const op of QUESTIONS_LEGAL[locale]) {
         const why = problem(op, MESSAGES[locale].legal[op.doc].sections);
         if (why) problems.push(`${locale} ${why}`);

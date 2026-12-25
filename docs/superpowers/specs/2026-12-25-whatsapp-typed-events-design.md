@@ -27,10 +27,20 @@ A photo or a document from a person who has an account, is not suspended or bloc
 ## 4. Words
 
 - The calendar home's empty-day hint for an account with WhatsApp and no Telegram names what works there: type it, send a voice message, or tap +.
-- **Legal lines that this release makes untrue. They change only on the owner's word, and the release waits for it:**
-  - Terms, "work only on Telegram": "adding events from typed messages, photos, PDFs and forwarded messages;" → "adding events from photos and PDFs;"
-  - Privacy, what we don't keep: "**Photos, PDFs and forwarded messages** (Telegram only)." → "**Photos and PDFs** (Telegram only) **and forwarded messages**."
-  - Untrue already, since 2026-12-17: Terms, "work only on Telegram": "asking the bot what's on your calendar and when;" moves to the general list.
+- **Legal and bot lines, approved by the owner 2026-12-25** (the three languages together, both legal pages dated the ship day). The first drafts said photos and PDFs work only on Telegram; Fill from text reads them in the browser too, so the texts were corrected before the approval.
+
+| Where | en | he | ru |
+|---|---|---|---|
+| Terms, "work only on Telegram" | adding events from photos and PDFs you send the bot; | הוספת אירועים מתמונות ומקובצי PDF ששולחים לבוט; | добавление событий по фото и PDF, отправленным боту; |
+| Privacy, what we don't keep | **Photos, PDFs and forwarded messages.** We send them to the AI to find events, and we don’t store them. What the AI found, and the text of a message you forward or type, are held for 10 minutes while you confirm. | **תמונות, קובצי PDF והודעות מועברות.** אנחנו שולחים אותם לבינה המלאכותית כדי למצוא בהם אירועים, ולא שומרים אותם. מה שהבינה המלאכותית מצאה, והטקסט של הודעה שהעברתם או הקלדתם, נשמרים 10 דקות, לזמן האישור שלכם. | **Фото, PDF и пересланные сообщения.** Мы отправляем их ИИ, чтобы найти в них события, и не храним их. То, что нашёл ИИ, и текст пересланного или набранного вами сообщения хранятся 10 минут, пока вы это подтверждаете. |
+| Terms, the general list (the calendar question leaves the Telegram one, untrue there since 2026-12-17) | answers questions about your calendar; | עונה על שאלות על היומן שלכם; | отвечает на вопросы о вашем календаре; |
+| Terms, what the AI understands (its start) | understand voice notes, typed messages, photos, PDFs and forwarded messages, | להבין הודעות קוליות, הודעות מוקלדות, תמונות, | понимать голосовые и текстовые сообщения, фото, |
+| Terms, in the browser (untrue since Fill from text, 2026-12-09) | In the browser you add events yourself, or, on Pro, ZeHayom’s assistant fills them in from text, photos or PDFs you give it. Voice notes and messages to the assistant work in the bots, and photos in the Telegram bot. | בדפדפן אתם מוסיפים את האירועים בעצמכם, או, במסלול Pro, העוזר של ״זה היום״ ממלא אותם מטקסט, מתמונות או מקובצי PDF שאתם נותנים לו. הודעות קוליות וכתובות לעוזר פועלות בבוטים, ותמונות בבוט בטלגרם. | В браузере вы добавляете события сами, или, на тарифе Pro, помощник ZeHayom заполняет их по тексту, фото или PDF, которые вы ему дадите. Голосовые и текстовые сообщения помощнику работают в ботах, а фото — в боте Telegram. |
+| Plan screen, events | Events added through the bot | אירועים שנוספו דרך הבוט | События, добавленные через бота |
+| Telegram's expired list | ⏰ This list has expired. Send your message again. | ⏰ פג התוקף של הרשימה הזו. שלחו את ההודעה שוב. | ⏰ Срок действия этого списка истёк. Отправьте сообщение ещё раз. |
+| The Pro line for typed text and questions | Adding events by message and asking about your calendar come with Pro. | הוספת אירועים בהודעה ושאלות על היומן כלולות במסלול Pro. | Добавление событий сообщением и вопросы о вашем календаре входят в тариф Pro. |
+
+The reminder that a plan is ending counts "events added through the bot" too.
 
 ## 5. Not in this release
 

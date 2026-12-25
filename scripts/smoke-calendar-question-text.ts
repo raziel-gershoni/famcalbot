@@ -136,7 +136,7 @@ async function main() {
         assert(holes(value) === holes(enKeys[key]), `${lang} ${key} placeholders differ`);
       }
     }
-    assert(enKeys.proOnly === 'Asking ZeHayom about your calendar comes with the Pro plan.', enKeys.proOnly);
+    assert(enKeys.proOnly === 'Adding events by message and asking about your calendar come with Pro.', enKeys.proOnly);
   });
 
   // The model's answer (spec §14.2 step 6)

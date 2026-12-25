@@ -1676,7 +1676,7 @@
       "tooManyDays": "I can list up to a month at a time. Ask about a shorter stretch.",
       "outOfRange": "I can look up to a year ahead and 3 months back.",
       "couldNotRead": "Couldn't make out the question. Try asking another way.",
-      "proOnly": "Asking ZeHayom about your calendar comes with the Pro plan.",
+      "proOnly": "Adding events by message and asking about your calendar come with Pro.",
       "plansButton": "See plans",
       "windowWeek": "the coming week",
       "windowYear": "the coming year",
@@ -1848,7 +1848,7 @@
       "allDay": "All day",
       "expired": "This event has expired. Please try again.",
       "expiredMessage": "❌ This event confirmation has expired. Please send your message again.",
-      "batchExpired": "⏰ This list has expired. Send a new voice message.",
+      "batchExpired": "⏰ This list has expired. Send your message again.",
       "cancelled": "Event cancelled",
       "cancelledMessage": "❌ Event creation cancelled.",
       "creating": "Creating event...",
@@ -2164,7 +2164,7 @@
       "textSummaries": "Text summaries",
       "voiceSummaries": "Voice summaries",
       "calendars": "Calendars",
-      "voiceEvents": "Events added by voice",
+      "voiceEvents": "Events added through the bot",
       "reminders": "Reminders and alerts",
       "plansLabel": "Plans",
       "perMonth": "/ month",
@@ -2194,7 +2194,7 @@
         "usage": "Your family has used:",
         "textUsage": "{count, plural, one {# text summary} other {# text summaries}}",
         "voiceUsage": "{count, plural, one {# voice message} other {# voice messages}}",
-        "eventUsage": "{count, plural, one {# voice-created event} other {# voice-created events}}",
+        "eventUsage": "{count, plural, one {# event added through the bot} other {# events added through the bot}}",
         "cta": "Keep the magic going for just ⭐{price}/month",
         "button": "💫 Renew Subscription"
       },
@@ -2583,7 +2583,7 @@
           "blocks": [
             [
               "**Voice notes.** We send them to the AI to understand them, then drop them. What the AI understood is held for 10 minutes while you confirm it. If the AI couldn’t make sense of a voice note, we hold the note for 5 minutes so your next message can complete it.",
-              "**Photos, PDFs and forwarded messages** (Telegram only). We send them to the AI to find events, and we don’t store them.",
+              "**Photos, PDFs and forwarded messages.** We send them to the AI to find events, and we don’t store them. What the AI found, and the text of a message you forward or type, are held for 10 minutes while you confirm.",
               "**A message you ask about in another chat** (Telegram only). When you reply to a message in another Telegram chat and mention our bot, Telegram sends us that message, which someone else may have written, and your mention. We send both to the AI only to find the day and time you’re asking about, and whose time, and we keep neither. The bot then answers in that chat, where everyone in it can see the answer: it shows only busy and free times, from the calendars you see in ZeHayom: yours, your family’s, and, by name, your partner’s and your children’s. It never shows what anyone’s events are.",
               "**Audio we make for you**: voice briefings, the voice show and spoken replies. Each file is deleted as soon as it’s sent.",
               "**Your device’s location.** If you tap “use my location” in Settings, your browser asks OpenStreetMap for the place name, and your device’s position never reaches our servers. We keep only the place name. On the zmanim pages, the city nearest you is found on your device, and your device’s position isn’t sent to us. We receive only the request for that city’s page.",
@@ -2874,6 +2874,7 @@
             [
               "keeps your family’s calendar;",
               "sends you briefings, in text and voice;",
+              "answers questions about your calendar;",
               "shows Hebrew dates, holidays and zmanim;",
               "can pause on Shabbat and Yom Tov;",
               "lets you send a copy of an event to anyone on Telegram;",
@@ -2883,14 +2884,13 @@
             "For now, some features work only on Telegram:",
             [
               "reminders and event alerts (an account made on zehayom.app can get them as notifications in the browser until it connects Telegram);",
-              "adding events from typed messages, photos, PDFs and forwarded messages;",
-              "asking the bot what’s on your calendar and when;",
+              "adding events from photos and PDFs you send the bot;",
               "asking when you’re free from another chat;",
               "sending a copy of an event;",
               "paying for a plan."
             ],
             "When you mention the bot in another Telegram chat, it answers in that chat, and everyone in it sees the answer: busy and free times on the day you asked about, from the calendars you see in ZeHayom: yours, your family’s, and, by name, your partner’s and your children’s. It never shows the events’ names. Mention it only where you’re happy for the people there to see that.",
-            "An account made on zehayom.app works in your browser without Telegram or WhatsApp. In the browser you add events yourself; ZeHayom’s assistant (voice notes, photos and messages) works in the bots. Reminders, event alerts, a short notification that lists the day’s events and a notice when your trial ends reach you on each phone or computer where you turn notifications on (on iPhone and iPad, after you add ZeHayom to the Home Screen). Once you connect Telegram, they come in Telegram instead, and the notifications stop."
+            "An account made on zehayom.app works in your browser without Telegram or WhatsApp. In the browser you add events yourself, or, on Pro, ZeHayom’s assistant fills them in from text, photos or PDFs you give it. Voice notes and messages to the assistant work in the bots, and photos in the Telegram bot. Reminders, event alerts, a short notification that lists the day’s events and a notice when your trial ends reach you on each phone or computer where you turn notifications on (on iPhone and iPad, after you add ZeHayom to the Home Screen). Once you connect Telegram, they come in Telegram instead, and the notifications stop."
           ]
         },
         "eligibility": {
@@ -3002,7 +3002,7 @@
           "blocks": [
             "ZeHayom uses AI to:",
             [
-              "understand voice notes, photos, PDFs and forwarded messages, the questions you ask the bot, and the day and the people you ask about in another chat;",
+              "understand voice notes, typed messages, photos, PDFs and forwarded messages, the questions you ask the bot, and the day and the people you ask about in another chat;",
               "write your briefings, the voice show and the bot’s answers to your questions;",
               "read them aloud. The voices in voice briefings, the voice show and spoken replies are made by AI."
             ],
