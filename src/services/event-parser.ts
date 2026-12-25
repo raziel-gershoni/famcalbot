@@ -53,6 +53,12 @@ export interface VoiceIntentResult {
   scope?: RecurrenceScope;       // For EDIT/DELETE: single instance, all, or this+following
   confidence: 'high' | 'medium' | 'low';
   error?: string;
+  /**
+   * The reader found nothing for the calendar (its "none", or an answer that names no create, edit or delete). Set only
+   * by parseGeminiEventResponse: `error` can't tell, since the model may write its own words there. A create with no
+   * event and without this mark is something new that couldn't be read (typed-route.ts asks when it is).
+   */
+  nothingFound?: true;
   needsClarification?: boolean;
   clarificationQuestion?: string;
   // A voice parse kept although the speech seemed not meant for the device (TV, radio):

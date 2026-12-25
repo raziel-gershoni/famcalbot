@@ -3,7 +3,9 @@
 // Typed text that isn't a command used to be dropped. Now a message with a reminder keyword,
 // from a user who has native reminders, goes to text-mode extraction marked as typed; every
 // create becomes a reminder card, edits and deletes take the chat flows, and nothing changes
-// for anyone else. The webhook, the typed route and text extraction (gemini-text with the
+// for anyone else. Other typed text goes to the 'change' mode, which acts on everything the reader finds: a card for what
+// is new, the chat flows for a change, one line for something new whose time can't be told, nothing for ordinary chat
+// (docs/superpowers/specs/2026-12-25-typed-events-design.md). The webhook, the typed route and text extraction (gemini-text with the
 // real prompt builder and parser) run for real; Gemini, Telegram, Redis, the user lookup, the
 // support gate, reminder resolution (Task 11's resolve.ts), the cards and the anchor
 // questions are faked. No network, no DB.
@@ -120,6 +122,8 @@ let deleted: Array<number | string> = [];
 let nextMessageId = 900;
 const fakeService = {
   sendMessage: async (chatId: number | string, text: string, options?: { format?: string }) => {
+    if (broken.send) throw new Error('the message was refused (smoke)');
+    order.push('message');
     sent.push({ chatId, text, format: options?.format });
     return nextMessageId++;
   },
@@ -132,12 +136,16 @@ const fakeService = {
 
 type Card = { chatId: number; messageId: number | undefined; event: ParsedEvent; transcription: string; user: UserConfig; inputModality: string };
 let cards: Card[] = [];
-let bulkCards: Array<{ chatId: number | string; intents: VoiceIntentResult[]; transcription: string }> = [];
+let bulkCards: Array<{ chatId: number | string; intents: VoiceIntentResult[]; transcription: string; inputModality: string }> = [];
 let changeFlows: Array<{ kind: 'edit' | 'delete'; chatId: number; messageId: number | undefined; result: VoiceIntentResult; transcription: string; list?: unknown }> = [];
 /** The reader's calendar list the fake read gives (calendar-list.ts), the reads asked, and whether a calendar is usable. */
 const TYPED_LIST = { events: [], lines: ['1. Sunday 2026-12-20 | 08:00-14:00 | Kindergarten LISTMARK'], firstDay: '2026-12-19', lastDay: '2027-01-01', cut: false };
 let listReads = 0;
 let usable = true;
+/** Sends that must fail: a single card, the bulk card, an edit or delete flow, a plain message, reminder resolution. */
+let broken: { card?: boolean; bulk?: boolean; change?: boolean; send?: boolean; resolve?: boolean } = {};
+/** Auto-creates asked for: the admin's switch is on here all along, and typed text must never reach it. */
+let autoCreates = 0;
 let pairAccepts: string[] = [];
 let commands: string[] = [];
 let supportChecks: number[] = [];
@@ -145,8 +153,11 @@ let resolveCalls: ParsedEvent[] = [];
 let resolveOptions: Array<{ selfOnly?: boolean } | undefined> = [];
 type Failure = { error: 'anchor_not_found' | 'anchor_ambiguous' | 'anchor_needs_time'; description: string };
 /** sendAnchorQuestions calls, with how many cards were already shown at the time. */
-let anchorCalls: Array<{ chatId: number | string; failures: Failure[]; language: string; service: unknown; cardsBefore: number }> = [];
+let anchorCalls: Array<{ chatId: number | string; failures: Failure[]; language: string; service: unknown; answered: boolean; cardsBefore: number }> = [];
 let captured: string[] = [];
+let captures: Array<{ context: string; extra: Record<string, unknown>; severity: string }> = [];
+/** What the person saw, in order: bulk, card, question, edit, delete, message. */
+let order: string[] = [];
 const locks = new Set<string>();
 
 /**
@@ -160,6 +171,7 @@ const fakeResolveIntents = async (
   _user: UserConfig, intents: VoiceIntentResult[], _timezone: string, options?: { selfOnly?: boolean }
 ) => {
   resolveOptions.push(options);
+  if (broken.resolve) throw new Error('the partner could not be read (smoke)');
   const failures: Failure[] = [];
   const resolved = intents.map((intent): VoiceIntentResult => {
     const event = intent.event;
@@ -224,7 +236,10 @@ const stubs: Record<string, object> = {
     prisma: new Proxy({}, { get: (_t, model) => { throw new Error(`the database was read (${String(model)})`); } }),
   },
   [`${SRC}/lib/error-capture.ts`]: {
-    captureError: (_err: unknown, context: string) => { captured.push(context); },
+    captureError: (_err: unknown, context: string, extra: Record<string, unknown> = {}, severity = 'error') => {
+      captured.push(context);
+      captures.push({ context, extra, severity });
+    },
     captureWarning: noop,
     captureInfo: noop,
   },
@@ -257,9 +272,12 @@ const stubs: Record<string, object> = {
     handleEditCallback: asyncNoop,
     handleDeleteCallback: asyncNoop,
     handleEditIntent: async (chatId: number, messageId: number | undefined, result: VoiceIntentResult, transcription: string, ...rest: unknown[]) => {
+      if (broken.change) throw new Error('the calendar could not be read (smoke)');
+      order.push('edit');
       changeFlows.push({ kind: 'edit', chatId, messageId, result, transcription, list: rest[3] });
     },
     handleDeleteIntent: async (chatId: number, messageId: number | undefined, result: VoiceIntentResult, transcription: string, ...rest: unknown[]) => {
+      order.push('delete');
       changeFlows.push({ kind: 'delete', chatId, messageId, result, transcription, list: rest[3] });
     },
   },
@@ -269,17 +287,37 @@ const stubs: Record<string, object> = {
     showEventConfirmation: async (
       chatId: number, messageId: number | undefined, event: ParsedEvent, transcription: string, user: UserConfig,
       _adminFooter: string | undefined, inputModality: string
-    ) => { cards.push({ chatId, messageId, event, transcription, user, inputModality }); },
-    sendAnchorQuestions: async (chatId: number | string, failures: Failure[], language: string, service: unknown) => {
-      anchorCalls.push({ chatId, failures, language, service, cardsBefore: cards.length + bulkCards.length });
+    ) => {
+      if (broken.card) throw new Error('the card was refused (smoke)');
+      order.push('card');
+      cards.push({ chatId, messageId, event, transcription, user, inputModality });
+    },
+    zmanParseQuestion: async (results: VoiceIntentResult[], language: string) => {
+      const refused = results.find(r => r.zmanParseError);
+      return refused ? `ZMANLINE ${refused.zmanParseError} ${language}` : null;
+    },
+    sendAnchorQuestions: async (chatId: number | string, failures: Failure[], language: string, service: unknown, _userId: number, answered: boolean) => {
+      if (failures.length > 0) order.push('question');
+      anchorCalls.push({ chatId, failures, language, service, answered, cardsBefore: cards.length + bulkCards.length });
     },
   },
   [`${SRC}/services/voice/bulk-confirmations.ts`]: {
-    showBulkConfirmation: async (chatId: number | string, intents: VoiceIntentResult[], _user: UserConfig, transcription: string) => {
-      bulkCards.push({ chatId, intents, transcription });
+    showBulkConfirmation: async (
+      chatId: number | string, intents: VoiceIntentResult[], _user: UserConfig, transcription: string,
+      _t: unknown, _service: unknown, _timezone: string, inputModality: string
+    ) => {
+      if (broken.bulk) throw new Error('the list was refused (smoke)');
+      order.push('bulk');
+      bulkCards.push({ chatId, intents, transcription, inputModality });
       return 'bulk:1';
     },
   },
+  // The admin's auto-create switch is on: voice would save a sure event at once
+  [`${SRC}/services/voice/auto-create.ts`]: {
+    isAutoCreateEnabled: async () => true,
+    autoCreateEvent: async () => { autoCreates++; return true; },
+  },
+  [`${SRC}/services/reminder-cache.ts`]: { getVoiceAutoCreateHighConf: async () => { autoCreates++; return true; } },
   [`${SRC}/services/voice/calendar-list.ts`]: {
     readCalendarList: async () => { listReads++; return TYPED_LIST; },
     calendarListBlock: (list: typeof TYPED_LIST) => `BEGIN ITEMS\n${list.lines.join('\n')}\nEND ITEMS`,
@@ -348,6 +386,10 @@ function reset() {
   resolveOptions = [];
   anchorCalls = [];
   captured = [];
+  captures = [];
+  order = [];
+  broken = {};
+  autoCreates = 0;
   listReads = 0;
   usable = true;
 }
@@ -695,12 +737,12 @@ async function main() {
   const { handleTypedReminderText } = await import('../src/services/native-reminders/typed-route');
   let typedMessageId = 5000;
   /** Runs the changes-only step for Raziel, the console's lines kept. */
-  const changeStep = async (text: string, voiceEvents: boolean | Error = true) => {
+  const changeStep = async (text: string, voiceEvents: boolean | Error = true, user: UserConfig = USERS[RAZIEL]) => {
     const lines: string[] = [];
     const { log, warn, error } = console;
     console.log = console.warn = console.error = (...args: unknown[]) => lines.push(args.map(String).join(' '));
     try {
-      await handleTypedReminderText(USERS[RAZIEL], RAZIEL, text, typedMessageId++, 'change', {
+      await handleTypedReminderText(user, user.telegramId!, text, typedMessageId++, 'change', {
         voiceEvents: async () => {
           if (voiceEvents instanceof Error) throw voiceEvents;
           return voiceEvents;
@@ -728,14 +770,257 @@ async function main() {
     assert(liveIntervals.size === 0, `${liveIntervals.size} typing interval(s) still running`);
   });
 
-  await check('change: a create or nothing gets no reply, no card and one [typed-change] line with no text', async () => {
-    for (const answer of [createAnswer({ title: 'Lunch', startDate: '2026-12-20', startTime: '13:00', endDate: '2026-12-20', endTime: '14:00' }), { intent: 'none', confidence: 'low' }]) {
+  // ---- Typed events (spec docs/superpowers/specs/2026-12-25-typed-events-design.md) ----
+  const LUNCH = createAnswer({ title: 'Lunch', startDate: '2026-12-20', startTime: '13:00', endDate: '2026-12-20', endTime: '14:00', location: 'Cafe Secret' });
+  const DENTIST = createAnswer({ title: 'Dentist', startDate: '2026-12-21', startTime: '09:00', endDate: '2026-12-21', endTime: '10:00' });
+  const CALL = createAnswer({ title: 'Call Dana', startDate: '2026-12-21', startTime: '17:00', kind: 'reminder' });
+  /** The reader meant a new event and gave no day. */
+  const NO_DAY = createAnswer({ title: 'Dentist', startDate: null, startTime: '09:00', endTime: '10:00' });
+  const LOST_ANCHOR = createAnswer({ title: 'Leave', kind: 'reminder', anchor: { description: 'dentist', offsetMinutes: -60 } });
+  const ZMAN_AND_CLOCK = createAnswer({ title: 'Candles', kind: 'reminder', startTime: '17:30', zman: { name: 'SHKIA', offsetMinutes: -10 } });
+  const MOVE = { intent: 'edit', confidence: 'high', eventReference: { type: 'by_description', description: 'kindergarten', item: 1 }, editRequest: { newEndTime: '12:00' } };
+  const DROP = { intent: 'delete', confidence: 'high', eventReference: { type: 'by_description', description: 'school' } };
+  const NOTHING = { intent: 'none', confidence: 'high', error: 'No calendar event information found in this message.' };
+  const unclear = (locale: string) => copy(locale, 'typed.eventUnclear');
+  const tryAgain = (locale: string) => copy(locale, 'typed.changeFailed');
+  const readLine = (counts: Partial<Record<'event' | 'reminder' | 'edit' | 'delete' | 'unreadable', number>>) =>
+    `[typed-change] user 1: read ${(['event', 'reminder', 'edit', 'delete', 'unreadable'] as const).map(k => `${k}=${counts[k] ?? 0}`).join(' ')}`;
+  /** No line and no report holds the text, a title, a place, a name or a chat id. */
+  const assertNoWords = (lines: string[]) => {
+    const said = lines.join('\n') + JSON.stringify(captures);
+    for (const word of ['Lunch', 'Dentist', 'Dana', 'Cafe', 'Leave', 'Candles', 'typed words', String(RAZIEL)]) assert(!said.includes(word), `${word} reached a log line or a report: ${said}`);
+  };
+  const several = (...intents: object[]) => ({ intents });
+
+  await check('typed event: one event gets the card, from text and as an event; nothing is saved, whatever the auto-create switch says', async () => {
+    reset();
+    geminiAnswers = [LUNCH];
+    const lines = await changeStep('typed words: lunch on Sunday at 13:00');
+    assert(cards.length === 1 && bulkCards.length === 0 && sent.length === 0 && order.join() === 'card', `seen: ${order.join()}`);
+    const { event, inputModality, transcription, chatId, messageId } = cards[0];
+    assert(inputModality === 'text' && transcription === 'typed words: lunch on Sunday at 13:00' && chatId === RAZIEL && messageId === undefined, JSON.stringify(cards[0]));
+    assert(event.kind === undefined && event.title === 'Lunch' && event.location === 'Cafe Secret' && event.calendarId === 'native:dana-cal', JSON.stringify(event));
+    assert(iso(event.startTime) === iso(at('2026-12-20T13:00:00')) && iso(event.endTime) === iso(at('2026-12-20T14:00:00')), `${iso(event.startTime)} - ${iso(event.endTime)}`);
+    assert(autoCreates === 0, 'the auto-create switch was asked');
+    assert(geminiPrompts.length === 1, `${geminiPrompts.length} model calls`);
+    assert(JSON.stringify(lines) === JSON.stringify([readLine({ event: 1 }), '[typed-change] user 1: sent card']), JSON.stringify(lines));
+    assertNoWords(lines);
+    assert(liveIntervals.size === 0, `${liveIntervals.size} typing interval(s) still running`);
+  });
+
+  await check('typed event: several get one bulk card, from text', async () => {
+    reset();
+    geminiAnswers = [several(LUNCH, DENTIST)];
+    const lines = await changeStep('typed words, twice');
+    assert(bulkCards.length === 1 && cards.length === 0 && sent.length === 0, `seen: ${order.join()}`);
+    assert(bulkCards[0].inputModality === 'text' && bulkCards[0].transcription === 'typed words, twice', JSON.stringify(bulkCards[0].inputModality));
+    assert(bulkCards[0].intents.map(i => `${i.event?.title}:${i.event?.kind}`).join() === 'Lunch:undefined,Dentist:undefined', JSON.stringify(bulkCards[0].intents));
+    assert(autoCreates === 0 && lines[0] === readLine({ event: 2 }), JSON.stringify(lines));
+    assertNoWords(lines);
+  });
+
+  await check('typed event: one item the model put in an "intents" list of its own is read like any other, whatever the top level says beside it', async () => {
+    for (const top of [{}, { intent: 'create', event: null }, { intent: 'none' }]) {
+      for (const [item, seen, counts] of [[LUNCH, 'card', { event: 1 }], [CALL, 'card', { reminder: 1 }], [MOVE, 'edit', { edit: 1 }], [DROP, 'delete', { delete: 1 }], [NO_DAY, 'message', { unreadable: 1 }]] as const) {
+        reset();
+        geminiAnswers = [{ ...top, ...several(item) }];
+        const lines = await changeStep('typed words');
+        assert(order.join() === seen && lines[0] === readLine(counts), `${JSON.stringify(top)} ${seen}: seen ${order.join()}; ${JSON.stringify(lines)}`);
+      }
+    }
+    // An empty item, or one that is "none", names nothing
+    for (const item of [NOTHING, {}]) {
+      reset();
+      geminiAnswers = [{ intent: 'none', ...several(item) }];
+      const lines = await changeStep('typed words');
+      assert(order.length === 0 && JSON.stringify(lines) === JSON.stringify(['[typed-change] user 1: read nothing; no reply']), `${JSON.stringify(item)}: seen ${order.join()}; ${JSON.stringify(lines)}`);
+    }
+    // What the top level names itself wins: the list only repeats it
+    reset();
+    geminiAnswers = [{ ...LUNCH, ...several(DENTIST) }];
+    await changeStep('typed words');
+    assert(cards.length === 1 && cards[0].event.title === 'Lunch', JSON.stringify(cards.map(c => c.event.title)));
+  });
+
+  await check('typed event: more than ten items are cut to ten, with one line that says how many there were', async () => {
+    const { extractIntents } = await import('../src/services/voice/gemini-voice');
+    const said: string[] = [];
+    const { log } = console;
+    console.log = (...args: unknown[]) => { said.push(args.map(String).join(' ')); };
+    try {
+      for (const n of [10, 12]) {
+        const read = extractIntents(several(...Array.from({ length: n }, () => LUNCH)), CALENDARS as never, IL);
+        assert(read.length === 10, `${n}: read ${read.length}`);
+      }
+    } finally {
+      console.log = log;
+    }
+    assert(JSON.stringify(said) === JSON.stringify(['[Gemini] the model listed 12 items; only the first 10 are read']), JSON.stringify(said));
+  });
+
+  await check('typed event: the kinds stay as read: an event stays an event beside a reminder, which is resolved as the person\'s own words', async () => {
+    reset();
+    geminiAnswers = [several(LUNCH, { ...CALL, event: { ...CALL.event, forPerson: 'partner' } })];
+    const lines = await changeStep('typed words with a call');
+    const [event, reminder] = bulkCards[0]?.intents.map(i => i.event) ?? [];
+    assert(event?.kind === undefined && iso(event?.endTime) === iso(at('2026-12-20T14:00:00')), JSON.stringify(event));
+    assert(reminder?.kind === 'reminder' && reminder.calendarId === 'native:raziel-cal' && reminder.forName === 'Dana', JSON.stringify(reminder));
+    assert(resolveOptions.length === 1 && !resolveOptions[0]?.selfOnly, JSON.stringify(resolveOptions));
+    assert(lines[0] === readLine({ event: 1, reminder: 1 }), JSON.stringify(lines));
+    assertNoWords(lines);
+  });
+
+  await check('typed event: a reminder read without a reminder word gets the reminder card', async () => {
+    reset();
+    geminiAnswers = [CALL];
+    const lines = await changeStep('call on Monday at 17:00');
+    assert(cards.length === 1 && cards[0].event.kind === 'reminder' && cards[0].event.calendarId === 'native:raziel-cal' && cards[0].inputModality === 'text', JSON.stringify(cards[0]?.event));
+    assert(lines[0] === readLine({ reminder: 1 }), JSON.stringify(lines));
+  });
+
+  await check('typed event: a person with no reminders gets an event as read, and no reminder is resolved', async () => {
+    reset();
+    geminiAnswers = [LUNCH];
+    await changeStep('lunch on Sunday at 13:00', true, USERS[NO_ACCESS]);
+    assert(cards.length === 1 && cards[0].event.kind === undefined && resolveOptions.length === 0, `cards ${cards.length}, resolved ${resolveOptions.length}`);
+  });
+
+  await check('typed event: an event the model gave with a remark in "error" still gets its card, as voice\'s does', async () => {
+    reset();
+    geminiAnswers = [{ ...LUNCH, error: 'The place may be wrong' }];
+    await changeStep('lunch on Sunday at 13:00');
+    assert(order.join() === 'card', `seen: ${order.join()}`);
+  });
+
+  await check('typed event: a new event beside a change gives both, the new one first; only the first change is acted on', async () => {
+    reset();
+    geminiAnswers = [several(MOVE, LUNCH, DROP)];
+    const lines = await changeStep('typed words, new and moved');
+    assert(order.join() === 'card,edit' && changeFlows[0].list === TYPED_LIST, `seen: ${order.join()}`);
+    assert(JSON.stringify(lines) === JSON.stringify([readLine({ event: 1, edit: 1, delete: 1 }), '[typed-change] user 1: sent card,edit']), JSON.stringify(lines));
+  });
+
+  await check('typed event: the change failing leaves the card: a warning of its own, and no word that anything failed', async () => {
+    reset();
+    broken = { change: true };
+    geminiAnswers = [several(LUNCH, MOVE)];
+    const lines = await changeStep('typed words, new and moved');
+    assert(order.join() === 'card', `seen: ${order.join()}`);
+    assert(JSON.stringify(captures) === JSON.stringify([{ context: 'typed-change-part', extra: { user_id: 1, part: 'edit' }, severity: 'warning' }]), JSON.stringify(captures));
+    assert(lines[1] === '[typed-change] user 1: sent card; failed edit (Error)', JSON.stringify(lines));
+    assertNoWords(lines);
+  });
+
+  await check('typed event: the card failing does not stop the change', async () => {
+    reset();
+    broken = { card: true };
+    geminiAnswers = [several(LUNCH, MOVE)];
+    const lines = await changeStep('typed words, new and moved');
+    assert(order.join() === 'edit' && captures.length === 1 && captures[0].severity === 'warning' && captures[0].extra.part === 'card', `seen: ${order.join()}; ${JSON.stringify(captures)}`);
+    assert(lines[1] === '[typed-change] user 1: sent edit; failed card (Error)', JSON.stringify(lines));
+  });
+
+  await check('typed event: reminders that can\'t be resolved do not stop the event beside them', async () => {
+    reset();
+    broken = { resolve: true };
+    geminiAnswers = [several(LUNCH, CALL, LOST_ANCHOR)];
+    await changeStep('typed words with a call');
+    assert(order.join() === 'card' && cards[0].event.title === 'Lunch' && cards[0].event.kind === undefined, `seen: ${order.join()}`);
+    assert(captures.length === 1 && captures[0].severity === 'warning' && captures[0].extra.part === 'resolve', JSON.stringify(captures));
+  });
+
+  await check('typed event: with nothing sent at all, the failure is one report and the try-again line', async () => {
+    for (const intents of [[LUNCH], [LUNCH, MOVE], [NO_DAY, MOVE]]) {
+      reset();
+      broken = { card: true, change: true };
+      geminiAnswers = [intents.length > 1 ? several(...intents) : intents[0]];
+      const lines = await changeStep('typed words');
+      assert(sent.length === 1 && sent[0].text === (await tryAgain('en')), JSON.stringify(sent.map(m => m.text)));
+      assert(captures.filter(c => c.context === 'typed-change' && c.severity === 'error').length === 1, JSON.stringify(captures));
+      assert(/^\[typed-change\] user 1: failed at (card|edit) \(Error\); answered with the try-again line$/.test(lines.at(-1)!), JSON.stringify(lines));
+      assertNoWords(lines);
+    }
+  });
+
+  await check('typed event: ordinary chat gets nothing: no card, no "On it…", no message, whatever words the model put in "error"', async () => {
+    for (const answer of [NOTHING, { intent: 'none', confidence: 'low' }, { intent: 'none', error: 'Missing date/time fields' }, { intent: 'question' }, several(NOTHING, NOTHING)]) {
       reset();
       geminiAnswers = [answer];
-      const lines = await changeStep('thanks, see you at lunch');
-      assert(sent.length === 0 && cards.length === 0 && bulkCards.length === 0 && changeFlows.length === 0 && anchorCalls.length === 0, `sent ${sent.length}, cards ${cards.length}`);
-      assert(lines.length === 1 && /^\[typed-change\] user 1: read (create|none), nothing to change$/.test(lines[0]), JSON.stringify(lines));
+      const lines = await changeStep('thanks, see you at the dentist');
+      assert(order.length === 0 && anchorCalls.length === 0 && deleted.length === 0, `seen: ${order.join()}`);
+      assert(JSON.stringify(lines) === JSON.stringify(['[typed-change] user 1: read nothing; no reply']), JSON.stringify(lines));
+      assert(liveIntervals.size === 0, `${liveIntervals.size} typing interval(s) still running`);
     }
+  });
+
+  await check('typed event: a new one with no day or an unreadable time gets the "couldn\'t tell when" line once, in en, he and ru', async () => {
+    const lines3 = await Promise.all(['en', 'he', 'ru'].map(unclear));
+    assert(new Set(lines3).size === 3 && lines3.every(l => !l.includes('eventUnclear')), JSON.stringify(lines3));
+    for (const [i, locale] of ['en', 'he', 'ru'].entries()) {
+      const bad = createAnswer({ title: 'Dentist', startDate: '2026-12-21', startTime: 'nine', endDate: '2026-12-21', endTime: 'ten' });
+      for (const answer of [NO_DAY, bad, { intent: 'create', confidence: 'low', event: null }, several(NO_DAY, bad)]) {
+        reset();
+        geminiAnswers = [answer];
+        const user = { ...USERS[RAZIEL], language: locale } as UserConfig;
+        const lines = await changeStep('dentist', true, user);
+        assert(sent.length === 1 && sent[0].text === lines3[i] && order.join() === 'message', `${locale}: ${JSON.stringify(sent.map(m => m.text))}`);
+        assert(lines[0] === readLine({ unreadable: 'intents' in answer ? 2 : 1 }) && lines[1] === '[typed-change] user 1: sent unclear', JSON.stringify(lines));
+        assert(captures.length === 0, JSON.stringify(captures));
+      }
+    }
+  });
+
+  await check('typed event: the "couldn\'t tell when" line is not sent when something else got an answer', async () => {
+    for (const [other, seen] of [[LUNCH, 'card'], [MOVE, 'edit'], [LOST_ANCHOR, 'question'], [ZMAN_AND_CLOCK, 'message']] as const) {
+      reset();
+      geminiAnswers = [several(NO_DAY, other)];
+      const lines = await changeStep('typed words');
+      assert(order.join() === seen && !sent.some(m => m.text.includes('Looks like an event')), `${seen}: seen ${order.join()} ${JSON.stringify(sent.map(m => m.text))}`);
+      assert(lines[0].includes('unreadable='), JSON.stringify(lines));
+    }
+  });
+
+  await check('typed event: a reminder that can\'t be placed gets its question, after the card of what could', async () => {
+    reset();
+    geminiAnswers = [several(LOST_ANCHOR, LUNCH)];
+    const lines = await changeStep('typed words, an hour before the dentist');
+    assert(order.join() === 'card,question' && askedAbout()[0].description === 'dentist' && anchorCalls[0].language === 'en', `seen: ${order.join()}`);
+    assert(sent.length === 0 && lines[1] === '[typed-change] user 1: sent card,question', JSON.stringify(lines));
+    assert(anchorCalls[0].answered === true, 'the question step was not told a card went out');
+    reset();
+    geminiAnswers = [LOST_ANCHOR];
+    await changeStep('typed words, an hour before the dentist');
+    assert(order.join() === 'question' && anchorCalls.at(-1)?.answered === false, `alone: ${order.join()}`);
+  });
+
+  await check('typed event: a zman the parser refused gets its one line, alone and beside an event\'s card', async () => {
+    reset();
+    geminiAnswers = [ZMAN_AND_CLOCK];
+    const lines = await changeStep('candles ten minutes before sunset at 17:30');
+    assert(sent.length === 1 && sent[0].text === 'ZMANLINE with_clock_time en' && order.join() === 'message', JSON.stringify(sent));
+    assert(lines[0] === readLine({ unreadable: 1 }) && lines[1] === '[typed-change] user 1: sent zman', JSON.stringify(lines));
+    reset();
+    geminiAnswers = [several(ZMAN_AND_CLOCK, LUNCH)];
+    await changeStep('typed words');
+    assert(order.join() === 'card,message' && sent[0].text === 'ZMANLINE with_clock_time en', `beside an event: ${order.join()}`);
+  });
+
+  await check('typed event: a Hebrew and a Russian person get the card in their own chat', async () => {
+    for (const user of [USERS[NOA], { ...USERS[NOA], language: 'ru' } as UserConfig]) {
+      reset();
+      geminiAnswers = [LUNCH];
+      await changeStep('ארוחת צהריים ביום ראשון ב-13:00', true, user);
+      assert(cards.length === 1 && cards[0].chatId === NOA && cards[0].user.language === user.language && sent.length === 0, `seen: ${order.join()}`);
+    }
+  });
+
+  await check('a long typed text reaches the reader, the cards and the search for a changed event whole: the cards cut their own quote (smoke-late-step-cards)', async () => {
+    const long = `Lunch on Sunday at 13:00. ${'and more '.repeat(440)}end`;
+    reset();
+    geminiAnswers = [several(LUNCH, MOVE)];
+    await changeStep(long);
+    assert(geminiPrompts[0].endsWith(long), 'the reader got a cut text');
+    assert(cards[0]?.transcription === long && changeFlows[0]?.transcription === long, `${cards[0]?.transcription.length}, ${changeFlows[0]?.transcription.length} of ${long.length}`);
   });
 
   await check('change: no voice_events or no usable calendar: no reader call, no reply, one line', async () => {

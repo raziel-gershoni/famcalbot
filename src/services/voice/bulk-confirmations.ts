@@ -44,6 +44,8 @@ interface BulkPendingPayload {
   intents: VoiceIntentResult[];
   user: UserConfig;
   transcription: string;
+  /** What the message was, kept for a card taken out of the list: only a voice note's result is spoken. */
+  inputModality?: 'voice' | 'text' | 'image';
 }
 
 export async function setPendingBatch(
@@ -115,7 +117,7 @@ export async function showBulkConfirmation(
   let pendingId: string | null = null;
   let cards = choosing;
   if (creates.length >= 2 || choosing.length === 0) {
-    pendingId = await showBulkList(chatId, creates, user, transcription, t, service, timezone);
+    pendingId = await showBulkList(chatId, creates, user, transcription, t, service, timezone, inputModality);
   } else {
     // What is left once the opinions to choose are out is one or none: not a batch any more, so a card of its own
     cards = [...creates, ...choosing];
@@ -156,7 +158,8 @@ async function showBulkList(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   t: any,
   service: IMessagingService,
-  timezone: string
+  timezone: string,
+  inputModality: 'voice' | 'text' | 'image'
 ): Promise<string> {
   const pendingId = `bulk:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
 
@@ -173,6 +176,7 @@ async function showBulkList(
     intents: serialized,
     user,
     transcription,
+    inputModality,
   });
 
   const language = user.language || 'en';
@@ -269,14 +273,14 @@ async function showBulkList(
 export async function popEventFromBatch(
   pendingId: string,
   index: number
-): Promise<{ user: UserConfig; event: ParsedEvent; transcription: string } | null> {
+): Promise<{ user: UserConfig; event: ParsedEvent; transcription: string; inputModality?: 'voice' | 'text' | 'image' } | null> {
   const pending = await getPendingBatch(pendingId);
   if (!pending) return null;
   if (index < 0 || index >= pending.intents.length) return null;
   await removePendingBatch(pendingId);
   const intent = pending.intents[index];
   if (intent.intent !== 'create' || !intent.event) return null;
-  return { user: pending.user, event: intent.event, transcription: pending.transcription };
+  return { user: pending.user, event: intent.event, transcription: pending.transcription, inputModality: pending.inputModality };
 }
 
 /**

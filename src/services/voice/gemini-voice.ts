@@ -471,15 +471,6 @@ REMINDER EXAMPLES:
 ${examples.join('\n\n')}`;
 }
 
-/**
- * Multi-event support (PR 11): if Gemini returned `intents` as an array of 2+
- * entries, split each one through parseGeminiEventResponse. Otherwise return a
- * single-element array containing the parsed primary intent. Callers that
- * always expect a single intent can read `[0]`.
- *
- * Caps at 10 entries per the locked product decision.
- * `remindersOn` and `now` as in parseGeminiEventResponse.
- */
 /** The model's eventReference, its `item` kept only as a whole number from 1 (findIntentTarget checks it is in the list). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw model JSON, read field by field
 function referenceOf(raw: any): EventReference | undefined {
@@ -498,6 +489,33 @@ ${calendarListBlock(list)}
 - A plan the user adds that is not in this list is new. An item on a day the list does not cover, earlier or later, is described as always, with no "item".`;
 }
 
+/** The most items of one message that are read, per the locked product decision. */
+const MAX_INTENTS = 10;
+
+/**
+ * The entries of the model's `intents` list that are the message's items, else none (the top-level fields are the item).
+ * The prompt asks for the list only from two items on, but the model may wrap a single one in it too: that entry counts
+ * when the top level names nothing itself, or the item would be lost as "nothing found".
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw model JSON, read field by field
+function listedIntents(parsed: any): object[] {
+  if (!Array.isArray(parsed.intents)) return [];
+  if (parsed.intents.length > 1) return parsed.intents;
+  const only = parsed.intents[0];
+  const topNames = parsed.intent !== 'none' && (parsed.event || parsed.eventReference || parsed.editRequest);
+  const onlyNames = only && typeof only === 'object' && only.intent !== 'none' && (only.intent || only.event);
+  return onlyNames && !topNames ? [only] : [];
+}
+
+/**
+ * Multi-event support (PR 11): if Gemini returned its items in the `intents` list
+ * (listedIntents), split each one through parseGeminiEventResponse. Otherwise return a
+ * single-element array containing the parsed primary intent. Callers that
+ * always expect a single intent can read `[0]`.
+ *
+ * Reads at most MAX_INTENTS entries.
+ * `remindersOn` and `now` as in parseGeminiEventResponse.
+ */
 export function extractIntents(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw model JSON, read field by field
   parsed: any,
@@ -506,13 +524,14 @@ export function extractIntents(
   remindersOn = false,
   now: Date = new Date()
 ): VoiceIntentResult[] {
-  if (Array.isArray(parsed.intents) && parsed.intents.length > 1) {
-    const capped = parsed.intents.slice(0, 10);
-    return capped.map((it: unknown) =>
+  const listed = listedIntents(parsed);
+  if (listed.length > MAX_INTENTS) console.log(`[Gemini] the model listed ${listed.length} items; only the first ${MAX_INTENTS} are read`);
+  if (listed.length > 0) {
+    return listed.slice(0, MAX_INTENTS).map((it) =>
       parseGeminiEventResponse(
         // Each intents[i] entry is a sibling shape — splice it onto the top-level
         // shape parseGeminiEventResponse expects.
-        { ...(it as object), transcription: parsed.transcription },
+        { ...it, transcription: parsed.transcription },
         calendars,
         timezone,
         remindersOn,
@@ -537,8 +556,7 @@ export function readVoiceAnswer(
   now: Date = new Date()
 ): { intentResult: VoiceIntentResult; intentResults?: VoiceIntentResult[]; question: string | null } {
   const question = typeof parsed.question === 'string' ? parsed.question.trim().slice(0, VOICE_QUESTION_MAX_CHARS) || null : null;
-  const severalIntents = Array.isArray(parsed.intents) && parsed.intents.length > 1;
-  if (question && parsed.intent === 'none' && !severalIntents) {
+  if (question && parsed.intent === 'none' && listedIntents(parsed).length === 0) {
     return { intentResult: { intent: 'create', confidence: 'low', error: QUESTION_ONLY }, question };
   }
   const intentResults = extractIntents(parsed, calendars, timezone, remindersOn, now);
@@ -831,6 +849,7 @@ export function parseGeminiEventResponse(
       intent: 'create',
       confidence: 'low',
       error: parsed.error || 'no_event_found',
+      nothingFound: true,
     };
   }
 
@@ -943,6 +962,8 @@ export function parseGeminiEventResponse(
       intent: 'create',
       confidence: 'low',
       error: parsed.error || 'Unknown intent',
+      // "create" with no event is something new that couldn't be read; any other answer named nothing to do
+      ...(parsed.intent === 'create' ? {} : { nothingFound: true as const }),
       needsClarification: parsed.needsClarification,
       clarificationQuestion: parsed.clarificationQuestion,
     };

@@ -633,6 +633,15 @@ async function fix2() {
     });
   }
 
+  await check('2: an expired card, a failed quick fix and a list that failed do not ask for a voice message: the card may be a typed text\'s or a photo\'s', () => {
+    for (const lang of LANGS) {
+      for (const key of ['expiredMessage', 'fixFailed', 'bulkAllFailed']) {
+        const line = botText(lang, `voice.${key}`);
+        assert(!/voice|dictate|קולית|להכתיב|голос/i.test(line), `${lang} ${key}: ${line}`);
+      }
+    }
+  });
+
   await check('2: the batch-expired line is the approved text in all three languages', () => {
     assertSame(botText('en', 'voice.batchExpired'), '⏰ This list has expired. Send a new voice message.', 'en');
     assertSame(botText('he', 'voice.batchExpired'), '⏰ פג התוקף של הרשימה הזו. שלחו הודעה קולית חדשה.', 'he');

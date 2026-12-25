@@ -6,7 +6,7 @@
 //  - N1 the trial: the Trial paragraph's only number is TRIAL_DURATION_DAYS.
 //  - N2 each plan's numbers (Free, Basic, Pro, in that order): its lines hold exactly the limits that aren't unlimited,
 //    text then voice summaries then calendars (an unlimited one is words, never a number).
-//  - N3 each plan's features: its last four lines are reminders, adding events (voice, photo, PDF, a forward), Copy
+//  - N3 each plan's features: its last four lines are reminders, adding events (voice, a typed message, photo, PDF, a forward), Copy
 //    to Google and asking (the askInChat flag: asking the bot about your calendar, since 2026-12-17, and asking from
 //    another chat, Pro only since 2026-11-20), each one "no ..." exactly when the plan table leaves it off; the asking
 //    line names both.

@@ -67,6 +67,8 @@ The rest is unchanged: `convertEditRequestToUpdates`, the edit and delete confir
 
 ### 2.5 Typed changes (decision 1b)
 
+> Replaced 2026-12-25 by `2026-12-25-typed-events-design.md`: the step now acts on new events and reminders too, not only on a change.
+
 Telegram typed text in a private chat goes first to the question reader, as today (`routeTypedTelegramText`). When that reader finds no question and the text has no reminder word, it now goes to a **typed change step** instead of being ignored.
 
 - **Who:** a person whose plan has `voice_events` (`checkFeatureAccess`, the voice plan gate) and who has a usable calendar. Anyone else gets today's silence, with one log line.
@@ -104,7 +106,7 @@ No log line or Sentry field holds the list, a title, a place, a name or the tran
   - a new "change or new?" button (today's confirmation card already asks before anything is saved);
   - an assistant that works in several steps (approach C, kept for later);
   - forwarded messages, photos and Fill from text (§2.4);
-  - typed new events (typed creates stay reminders, R4).
+  - typed new events (typed creates stay reminders, R4). Lifted 2026-12-25 by `2026-12-25-typed-events-design.md`.
 - **Anti-goals:**
   - a list that reaches a log;
   - a number the code trusts without checking it names an item of the list;

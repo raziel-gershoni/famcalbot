@@ -590,7 +590,7 @@
     },
     "empty": {
       "title": "Nothing planned",
-      "hintEvents": "To add an event, send the bot a voice message, forward it a message, or share a photo of an invitation.",
+      "hintEvents": "To add an event, just type it to the bot, send a voice message, forward a message, or share a photo of an invitation.",
       "hintReminders": "For a reminder, just tell the bot, like “Remind me to call Grandma at 6”.",
       "hintBrowser": "To add an event, tap +"
     },
@@ -1825,7 +1825,7 @@
       "bulkCancelAll": "❌ Cancel all",
       "bulkAllCreated": "✅ Created {count} events.",
       "bulkPartial": "⚠️ Created {ok} of {total}. Failures:\n{errors}",
-      "bulkAllFailed": "❌ Could not create the events. Please re-dictate.",
+      "bulkAllFailed": "❌ Could not create the events. Please try again.",
       "bulkCancelled": "❌ Batch cancelled.",
       "undo": "↩️ Undo (30s)",
       "undone": "↩️ <b>Event removed.</b>",
@@ -1837,7 +1837,7 @@
       "askTime": "What time? (reply with text or voice)",
       "askDay": "What day? (reply with text or voice)",
       "askCal": "Which calendar? (reply with text or voice)",
-      "fixFailed": "❌ I couldn't apply that — please tap the button again or send a fresh voice message.",
+      "fixFailed": "❌ I couldn't apply that — please tap the button again or send a new message.",
       "retryHint": " (You can also send a short clarification — I'll combine it with what I heard.)",
       "bulkSplitOff": "✏️ Editing #{n} only — the other events were not created.",
       "confirmTitle": "📅 <b>Create this event?</b>",
@@ -1846,7 +1846,7 @@
       "cancelButton": "❌ Cancel",
       "allDay": "All day",
       "expired": "This event has expired. Please try again.",
-      "expiredMessage": "❌ This event confirmation has expired. Please send a new voice message.",
+      "expiredMessage": "❌ This event confirmation has expired. Please send your message again.",
       "batchExpired": "⏰ This list has expired. Send a new voice message.",
       "cancelled": "Event cancelled",
       "cancelledMessage": "❌ Event creation cancelled.",
@@ -2096,7 +2096,8 @@
       "typed": {
         "processing": "⏰ On it…",
         "notUnderstood": "I couldn't find a reminder in that. Try: “remind me to call mom tomorrow at 5”.",
-        "changeFailed": "Couldn't read that right now. Try again in a minute."
+        "changeFailed": "Couldn't read that right now. Try again in a minute.",
+        "eventUnclear": "Looks like an event, but I couldn't tell when it is. Try: “Meeting with David tomorrow at 3pm”."
       },
       "anchor": {
         "notFound": "I couldn't find “{description}” in your calendar. Send it again with a time, like “remind me at 16:00 to …”.",
@@ -2605,7 +2606,7 @@
           "blocks": [
             [
               "To run the features you use: your calendar, reminders, briefings and the voice show, notifications in your browser, weather, Hebrew dates and zmanim, the Shabbat and Yom Tov pause, sharing with your partner, sending copies of events, and your Google connection.",
-              "To understand what you send the bot: voice notes, photos, PDFs, forwarded messages, typed reminders, changes and questions, and the message you ask about when you mention the bot in another chat.",
+              "To understand what you send the bot: voice notes, photos, PDFs, forwarded messages, typed events, reminders, changes and questions, and the message you ask about when you mention the bot in another chat.",
               "To apply your plan’s limits, and to handle payments and refunds.",
               "To answer you, fix problems, and keep ZeHayom safe from misuse."
             ],
@@ -2646,7 +2647,7 @@
               {
                 "text": "**Google Gemini (our AI).** It receives:",
                 "items": [
-                  "your voice notes, photos, PDFs, forwarded messages, typed reminders, changes and questions, and a message you ask about in another chat with your mention, so it can understand them;",
+                  "your voice notes, photos, PDFs, forwarded messages, typed events, reminders, changes and questions, and a message you ask about in another chat with your mention, so it can understand them;",
                   "your calendar names, your family members’ names and your events: with a voice note or a typed message, from a week back to two weeks ahead, or on the day you name, and reminders not yet done, so it can tell which event you mean; with a question, from three months back to a year ahead, so it can find what you ask about and write the answer;",
                   "for briefings and the voice show: your name, how to address you, your family members’ names, your events, your calendar culture, your notes for the AI and the day’s weather;",
                   "the text it reads aloud."
@@ -2879,7 +2880,7 @@
             "For now, some features work only on Telegram:",
             [
               "reminders and event alerts (an account made on zehayom.app can get them as notifications in the browser until it connects Telegram);",
-              "adding events from photos, PDFs and forwarded messages;",
+              "adding events from typed messages, photos, PDFs and forwarded messages;",
               "asking the bot what’s on your calendar and when;",
               "asking when you’re free from another chat;",
               "sending a copy of an event;",
@@ -2925,7 +2926,7 @@
                   "10 text briefings and 3 voice briefings a month;",
                   "up to 3 calendars;",
                   "no reminders;",
-                  "no adding events by voice, photo, PDF or forwarded message;",
+                  "no adding events by voice, typed message, photo, PDF or forwarded message;",
                   "no Copy to Google;",
                   "no asking the bot about your calendar, or when you’re free from another chat."
                 ]
@@ -2936,7 +2937,7 @@
                   "unlimited text and voice briefings;",
                   "up to 5 calendars;",
                   "no reminders;",
-                  "no adding events by voice, photo, PDF or forwarded message;",
+                  "no adding events by voice, typed message, photo, PDF or forwarded message;",
                   "no Copy to Google;",
                   "no asking the bot about your calendar, or when you’re free from another chat."
                 ]
@@ -2946,7 +2947,7 @@
                 "items": [
                   "unlimited briefings and calendars;",
                   "reminders;",
-                  "adding events by voice, photo, PDF or forwarded message;",
+                  "adding events by voice, typed message, photo, PDF or forwarded message;",
                   "Copy to Google;",
                   "asking the bot about your calendar, and when you’re free from another chat."
                 ]

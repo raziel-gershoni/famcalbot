@@ -125,7 +125,7 @@ export async function handleEventCorrection(
       return;
     }
 
-    const { event, user, transcription } = pending;
+    const { event, user, transcription, inputModality } = pending;
 
     // The same acoustic gate a new voice note passes (gemini-voice): the model invents words for
     // near-silence, so a quiet clip never reaches it. The pending confirmation stays, so the
@@ -291,8 +291,10 @@ export async function handleEventCorrection(
       : undefined;
 
     // Show updated confirmation — edits the original message in-place
-    // showEventConfirmation creates a new pending event + new reverse mapping
-    await showEventConfirmation(chatId, confirmationMessageId, correctedEvent, transcription, user, adminFooter);
+    // showEventConfirmation creates a new pending event + new reverse mapping. A correction said aloud is answered
+    // aloud; a typed one keeps what the card was made from.
+    const modality = 'audioBuffer' in correctionInput ? 'voice' : inputModality;
+    await showEventConfirmation(chatId, confirmationMessageId, correctedEvent, transcription, user, adminFooter, modality);
 
     trackActivityAsync(user.id, 'event_correction_applied', {
       language: user.language,

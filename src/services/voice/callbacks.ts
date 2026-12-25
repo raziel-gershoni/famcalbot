@@ -805,7 +805,7 @@ export async function handleBulkCallback(
   if (result.failureCount === 0) {
     summary = (t.voice?.bulkAllCreated || '✅ Created {count} events.').replace('{count}', String(result.successCount));
   } else if (result.successCount === 0) {
-    summary = (t.voice?.bulkAllFailed || '❌ Could not create the events. Please re-dictate.');
+    summary = (t.voice?.bulkAllFailed || '❌ Could not create the events. Please try again.');
   } else {
     const partialMsg = t.voice?.bulkPartial || '⚠️ Created {ok} of {total}. Failures:\n{errors}';
     summary = partialMsg
@@ -922,5 +922,5 @@ export async function handleBulkEditCallback(
   } catch (error) {
     captureError(error, 'voice-bulk-split', { user_id: popped.user.id }, 'warning');
   }
-  await showEventConfirmation(chatId, undefined, popped.event, popped.transcription, popped.user, undefined, 'voice');
+  await showEventConfirmation(chatId, undefined, popped.event, popped.transcription, popped.user, undefined, popped.inputModality);
 }

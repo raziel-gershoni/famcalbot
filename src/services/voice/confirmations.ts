@@ -701,6 +701,16 @@ export async function sendAnchorQuestions(
   }
 }
 
+/** The most of a message a card quotes: a typed one may be 4096 characters, as long as the whole card can be. */
+const QUOTE_MAX_CHARS = 2000;
+
+/** The person's words as a card quotes them (HTML). */
+function quoteOf(text: string): string {
+  // The cut may fall inside an emoji's two halves: a lone half goes
+  const quoted = text.length <= QUOTE_MAX_CHARS ? text : `${text.slice(0, QUOTE_MAX_CHARS - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
+  return escapeHtml(quoted);
+}
+
 /**
  * Show event creation confirmation with inline keyboard
  */
@@ -743,7 +753,7 @@ export async function showEventConfirmation(
 
   const confirmationMessage =
     `${body}\n\n` +
-    `<i>${t.voice.from} "${escapeHtml(transcription)}"</i>` +
+    `<i>${t.voice.from} "${quoteOf(transcription)}"</i>` +
     (adminFooter || '');
 
   // Quick-correction shortcut row (PR 10 polish): one tap re-prompts for just
@@ -871,7 +881,7 @@ export async function showEditConfirmation(
     `${currentInfo}${scopeInfo}\n\n` +
     `<b>${changesLabel}</b>\n` +
     `${changesInfo}\n\n` +
-    `<i>${fromLabel} "${escapeHtml(transcription)}"</i>` +
+    `<i>${fromLabel} "${quoteOf(transcription)}"</i>` +
     (adminFooter || '');
 
   const replyMarkup = {
@@ -950,7 +960,7 @@ export async function showDeleteConfirmation(
     `${deleteTitle}\n\n` +
     `📅 <b>${escapeHtml(event.summary)}</b>\n` +
     `${eventInfo}${scopeInfo}\n\n` +
-    `<i>${fromLabel} "${escapeHtml(transcription)}"</i>` +
+    `<i>${fromLabel} "${quoteOf(transcription)}"</i>` +
     (adminFooter || '');
 
   const replyMarkup = {

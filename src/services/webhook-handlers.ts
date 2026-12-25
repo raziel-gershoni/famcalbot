@@ -409,7 +409,7 @@ async function handleTelegramUpdate(
             const { getBotMessages } = await import('../lib/bot-messages');
             const t = await getBotMessages(pending.user.language || 'en');
             const { getBot } = await import('./telegram');
-            await getBot().sendMessage({ chat_id: chatId, text: t.voice?.fixFailed || "❌ I couldn't apply that — please tap the button again or send a fresh voice message." });
+            await getBot().sendMessage({ chat_id: chatId, text: t.voice?.fixFailed || "❌ I couldn't apply that — please tap the button again or send a new message." });
           }
           res.status(200).json({ ok: true });
           return;

@@ -1564,7 +1564,7 @@ async function main() {
     const empty = model([ok(answer())]);
     assert(empty.empty, 'the fixture week is empty');
     const all = textOf(renderAgenda('en', empty, { hints: { reminders: true, voiceEvents: true } }));
-    assertHas(all, ['Nothing planned', 'send the bot a voice message', 'Remind me to call Grandma at 6', 'Show next week'], 'both hints');
+    assertHas(all, ['Nothing planned', 'type it to the bot, send a voice message', 'Remind me to call Grandma at 6', 'Show next week'], 'both hints');
     assertLacks(all, ['Today', 'Tomorrow'], 'the empty state replaces the empty days');
     const remindersOnly = textOf(renderAgenda('en', empty, { hints: { reminders: true, voiceEvents: false } }));
     assertHas(remindersOnly, ['Remind me to call Grandma at 6'], 'reminders only');
@@ -1577,7 +1577,7 @@ async function main() {
     // To the Agenda that is an empty week like any other: the setup shape is gone (FamCal is everyone's).
     const unchosen = model([ok(googleAnswer({ calendars: [] }))]);
     assert(unchosen.empty, 'to the model, an ok answer with nothing chosen is empty');
-    assertHas(textOf(renderAgenda('en', unchosen)), ['Nothing planned', 'send the bot a voice message', 'Show next week'], 'an empty week, not a setup screen');
+    assertHas(textOf(renderAgenda('en', unchosen)), ['Nothing planned', 'type it to the bot, send a voice message', 'Show next week'], 'an empty week, not a setup screen');
     assertHas(textOf(renderAgenda('he', unchosen)), ['אין אירועים'], 'he');
     assertHas(textOf(renderAgenda('ru', unchosen)), ['Ничего не запланировано'], 'ru');
   });
@@ -12446,7 +12446,7 @@ async function main() {
     }
   });
 
-  await check('#139 the empty home with no chat says "To add an event, tap +" and names no bot (en, he, ru), in the Agenda and in the mounted home; with a chat (or not told) the home is as before: Send to chat, no Connect banner, Open FamCal in Telegram for WhatsApp-only, the bot\'s hints', async () => {
+  await check('#139 the empty home with no chat says "To add an event, tap +" and names no bot (en, he, ru), in the Agenda and in the mounted home; with a chat (or not told) the home is as before: Send to chat, no Connect banner, Open FamCal in Telegram for WhatsApp-only; the bot\'s hint, which starts with typing an event, needs Telegram, so a WhatsApp-only account gets the "+" one', async () => {
     const empty = model([ok(answer())]);
     for (const locale of LOCALES) {
       const t = messages[locale].calendarHome;
@@ -12472,8 +12472,19 @@ async function main() {
         assert(byLabel(w.container, messages.en.calendarHome.header.send).localName === 'button', `hasChat ${hasChat}: Send to chat`);
         assertLacks(w.html(), ['data-banner="connectTelegram"'], `hasChat ${hasChat}: no Connect banner`);
         assert(w.html().includes('data-banner="openInTelegram"'), `hasChat ${hasChat}: a WhatsApp-only account keeps Open FamCal in Telegram`);
-        assertHas(w.text(), [messages.en.calendarHome.empty.hintEvents], `hasChat ${hasChat}: the bot's hint`);
-        assertLacks(w.text(), [messages.en.calendarHome.empty.hintBrowser], `hasChat ${hasChat}: no browser hint`);
+        assertHas(w.text(), [messages.en.calendarHome.empty.hintBrowser], `hasChat ${hasChat}: the browser hint`);
+        assertLacks(w.text(), [messages.en.calendarHome.empty.hintEvents], `hasChat ${hasChat}: a typed event does not work on WhatsApp`);
+      } finally {
+        w.unmount();
+      }
+    }
+    for (const hasTelegram of [true, undefined]) {
+      resetHome();
+      answerFetch = (call) => answerFor(call);
+      const w = await mountHome('en', { hasTelegram, hasChat: true });
+      try {
+        assertHas(w.text(), [messages.en.calendarHome.empty.hintEvents], `hasTelegram ${hasTelegram}: the bot's hint`);
+        assertLacks(w.text(), [messages.en.calendarHome.empty.hintBrowser], `hasTelegram ${hasTelegram}: no browser hint`);
       } finally {
         w.unmount();
       }

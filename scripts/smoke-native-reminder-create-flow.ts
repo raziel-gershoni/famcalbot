@@ -938,6 +938,28 @@ async function main() {
     assert(e.startTime === at('2026-10-15 17:00').toISOString() && e.endTime === e.startTime, `times ${e.startTime} ${e.endTime}`);
   });
 
+  await check('correction: the card keeps what it was made from, so a typed one is not answered aloud after a reply', async () => {
+    const event: ParsedEvent = { title: 'Dentist', startTime: at('2026-10-15 10:00'), endTime: at('2026-10-15 11:00'), allDay: false, calendarId: 'native:main-1', calendarName: 'Dana', confidence: 'high' };
+    for (const modality of ['text', 'voice', 'image'] as const) {
+      await showEventConfirmation(555, undefined, event, 'dentist', dana, undefined, modality);
+      geminiText = JSON.stringify({ title: 'Dentist', startDate: '2026-10-15', startTime: '17:00', endDate: '2026-10-15', endTime: '18:00', allDay: false, calendarId: 'native:main-1', calendarName: 'Dana' });
+      await handleEventCorrection(555, 1001, pendingIdOf(lastBot(), 'event_create:'), 701, { text: 'make it 5pm' });
+      const pending = await fakeRedis.get(`voice:pending:event:${pendingIdOf(lastBot(), 'event_create:')}`);
+      assert(pending.inputModality === modality, `${modality} became ${pending.inputModality}`);
+    }
+  });
+
+  await check('correction: a voice note in reply to a typed or a photo card makes it one to answer aloud', async () => {
+    const event: ParsedEvent = { title: 'Dentist', startTime: at('2026-10-15 10:00'), endTime: at('2026-10-15 11:00'), allDay: false, calendarId: 'native:main-1', calendarName: 'Dana', confidence: 'high' };
+    for (const modality of ['text', 'image'] as const) {
+      await showEventConfirmation(555, undefined, event, 'dentist', dana, undefined, modality);
+      geminiText = JSON.stringify({ title: 'Dentist', startDate: '2026-10-15', startTime: '17:00', endDate: '2026-10-15', endTime: '18:00', allDay: false, calendarId: 'native:main-1', calendarName: 'Dana' });
+      await handleEventCorrection(555, 1001, pendingIdOf(lastBot(), 'event_create:'), 701, { audioBuffer: Buffer.from('OggS'), language: 'en' });
+      const pending = await fakeRedis.get(`voice:pending:event:${pendingIdOf(lastBot(), 'event_create:')}`);
+      assert(new Date(pending.event.startTime).getTime() === at('2026-10-15 17:00').getTime() && pending.inputModality === 'voice', `${modality} became ${pending.inputModality}, at ${pending.event.startTime}`);
+    }
+  });
+
   await check('correction: an event\'s prompt has no reminder line', async () => {
     const event: ParsedEvent = { title: 'Dentist', startTime: at('2026-10-15 10:00'), endTime: at('2026-10-15 11:00'), allDay: false, calendarId: 'native:main-1', calendarName: 'Dana', confidence: 'high' };
     await showEventConfirmation(555, undefined, event, 'dentist', dana);

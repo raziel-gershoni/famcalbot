@@ -216,8 +216,8 @@ export interface RouteDeps {
   /** Today's typed reminder route (webhook-handlers' routeTypedReminderText): it never throws. */
   reminderStep: (chatId: number, telegramUserId: number, text: string, messageId: number) => Promise<void>;
   /**
-   * Typed text that is no question and names no reminder: read for a change to the calendar (typed-route.ts, the
-   * 'change' mode; spec docs/superpowers/specs/2026-12-19-calendar-aware-reader-design.md §2.5). It never throws.
+   * Typed text that is no question and names no reminder: read for anything new and for a change to the calendar
+   * (typed-route.ts, the 'change' mode; spec docs/superpowers/specs/2026-12-25-typed-events-design.md). It never throws.
    */
   changeStep?: (user: UserConfig, chatId: number, text: string, messageId: number) => Promise<void>;
   userOf?: (telegramUserId: number) => Promise<UserConfig | null>;

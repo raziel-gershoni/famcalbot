@@ -435,6 +435,44 @@ async function main() {
     warned(['voice-bulk-split']);
   });
 
+  await check('7: a card taken out of a typed text\'s list stays "from text", so its Create says nothing aloud; one out of a voice note\'s list stays "from voice"', async () => {
+    for (const modality of ['text', 'voice'] as const) {
+      reset();
+      const intents = [event({ title: 'One' }), event({ title: 'Two' })].map(ev => ({ intent: 'create', confidence: 'high', event: ev }));
+      await showBulkConfirmation(555, intents as never, NOA, 'x', t, service as never, 'Asia/Jerusalem', modality);
+      const batchId = [...store.keys()].map(k => k.match(/bulk:.*/)?.[0]).find(Boolean)!;
+      await calm(() => callbacks.handleBulkEditCallback(555, 5, 'q', 1, batchId));
+      const button = (calls.at(-1)!.params.reply_markup.inline_keyboard as { callback_data: string }[][])[0][0].callback_data;
+      await calm(() => callbacks.handleEventCallback(555, 6, 'q', 'create', button.slice('event_create:'.length)));
+      await new Promise(resolve => setImmediate(resolve));
+      same([writes, spoken], [['create Two'], modality === 'voice' ? ['spoken line'] : []], modality);
+    }
+  });
+
+  // ---- A typed text as long as Telegram lets it be ----
+
+  await check('a text of 4096 characters: the new, edit and delete cards cut its quote to 2000, never inside an emoji, and fit in a message', async () => {
+    const { showEventConfirmation, showEditConfirmation, showDeleteConfirmation } = await import('../src/services/voice/confirmations');
+    const long = `Lunch on Sunday ${'😀'.repeat(2040)}`;
+    const cards: Record<string, (text: string) => Promise<void>> = {
+      create: text => showEventConfirmation(555, undefined, event(), text, NOA, undefined, 'text'),
+      edit: text => showEditConfirmation(555, undefined, calendarEvent as never, 'native:home1', { title: 'Dentist 2' }, text, NOA),
+      delete: text => showDeleteConfirmation(555, undefined, calendarEvent as never, 'native:home1', text, NOA),
+    };
+    same(long.length, 4096, 'the text');
+    for (const [name, showCard] of Object.entries(cards)) {
+      reset();
+      await showCard(long);
+      const card = lastText('sendMessage');
+      const quote = card.match(/"([^"]*)"<\/i>$/)?.[1] ?? '';
+      assert(card.length <= 4096, `${name}: the card is ${card.length} characters`);
+      assert(quote.length <= 2000 && quote.length > 1900 && quote.endsWith('…') && !/[\uD800-\uDBFF]…$/.test(quote) && long.startsWith(quote.slice(0, -1)), `${name}: a quote of ${quote.length}, ends ${show(quote.slice(-3))}`);
+      reset();
+      await showCard('x'.repeat(2000));
+      assert(lastText('sendMessage').includes(`"${'x'.repeat(2000)}"`), `${name}: a quote of 2000 was cut`);
+    }
+  });
+
   // ---- A spinner that can't be answered ----
 
   await check('a late tap on "Confirm all": the events are created and counted', async () => {

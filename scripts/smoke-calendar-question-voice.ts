@@ -79,6 +79,13 @@ async function main() {
     assert(read.question === 'when is the recital?', show(read.question));
   });
 
+  await check('a note that asks and has its one action in a list of its own keeps both; one whose list says "none" only asks', () => {
+    const both = voice.readVoiceAnswer({ transcription: 'x', intent: 'none', intents: [CREATE], question: 'when is the recital?' }, CALS, TZ, false, NOW);
+    assert(both.intentResult.event?.title === 'Dentist' && both.intentResults?.length === 1 && both.question === 'when is the recital?', show(both));
+    const asks = voice.readVoiceAnswer({ transcription: 'x', intent: 'none', intents: [{ intent: 'none' }], question: 'when is the recital?' }, CALS, TZ, false, NOW);
+    assert(asks.intentResult.error === voice.QUESTION_ONLY && asks.intentResults === undefined, show(asks));
+  });
+
   await check('"none" with no question stays today\'s not-understood result; a long or odd question is cut or dropped', () => {
     const none = voice.readVoiceAnswer({ transcription: 'done', intent: 'none', error: 'nothing to change' }, CALS, TZ, false, NOW);
     assert(none.intentResult.error !== voice.QUESTION_ONLY && none.question === null, show(none));
