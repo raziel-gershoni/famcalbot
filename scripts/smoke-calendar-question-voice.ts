@@ -16,6 +16,10 @@ import { MessagingPlatform } from '../src/services/messaging/types';
 import type { CalendarQuestion } from '../src/services/calendar-questions/types';
 import type * as GeminiVoice from '../src/services/voice/gemini-voice';
 import type * as Answer from '../src/services/calendar-questions/answer';
+import en from '../messages/en.json';
+
+/** The line for a plan without questions, as the messages hold it. */
+const PRO_LINE = en.bot.calendarQuestion.proOnly;
 
 // @hebcal/core is ESM-only and tsx loads src/ as CommonJS (smoke-hebrew-holidays.ts): point it at its ESM build first.
 const ROOT = path.resolve(__dirname, '..');
@@ -146,7 +150,7 @@ async function main() {
   await check('no plan for it: the Pro line once on Telegram; nothing on WhatsApp, today\'s reply follows', async () => {
     const tg = fakes({ allowed: false });
     const tgDone = await answer.answerVoiceQuestion('when is the dentist?', { user, platform: MessagingPlatform.TELEGRAM, chatId: 111 }, { answerDeps: tg.deps });
-    assert(tgDone && tg.sent.length === 1 && tg.sent[0].html.includes('Pro plan') && tg.reads.length === 0, show(tg.sent));
+    assert(tgDone && tg.sent.length === 1 && tg.sent[0].html === PRO_LINE && tg.reads.length === 0, show(tg.sent));
     const wa = fakes({ allowed: false });
     const waDone = await answer.answerVoiceQuestion('when is the dentist?', { user, platform: MessagingPlatform.WHATSAPP, chatId: 'wa' }, { answerDeps: wa.deps });
     assert(!waDone && wa.sent.length === 0, show(wa.sent));

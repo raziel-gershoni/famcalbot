@@ -15,6 +15,10 @@ import type { CalendarQuestion } from '../src/services/calendar-questions/types'
 import type { AnswerItem, FoundAnswer } from '../src/services/calendar-questions/find';
 import type { ModelReply } from '../src/services/calendar-questions/reply';
 import { answerCalendarQuestion, routeTypedTelegramText, type AnswerDeps } from '../src/services/calendar-questions/answer';
+import en from '../messages/en.json';
+
+/** The line for a plan without questions, as the messages hold it. */
+const PRO_LINE = en.bot.calendarQuestion.proOnly;
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
@@ -281,7 +285,7 @@ async function main() {
   await check('not allowed is unchanged: the Pro line, no change step', async () => {
     const r = routeFakes({ allowed: false });
     await r.route('the dentist is at 5 now');
-    assert(r.changes.length === 0 && r.sent.length === 1 && r.sent[0].html.includes('Pro plan'), show({ changes: r.changes, sent: r.sent.length }));
+    assert(r.changes.length === 0 && r.sent.length === 1 && r.sent[0].html === PRO_LINE, show({ changes: r.changes, sent: r.sent.length }));
   });
 
   await check('a question answered: no reminder step', async () => {
@@ -293,7 +297,7 @@ async function main() {
   await check('not allowed: "hi" gets the Pro line with the plans button; a reminder keyword the reminder step', async () => {
     const hi = routeFakes({ allowed: false });
     await hi.route('hi');
-    assert(hi.sent.length === 1 && hi.sent[0].html.includes('Pro plan') && hi.reminder.length === 0, show(hi.sent));
+    assert(hi.sent.length === 1 && hi.sent[0].html === PRO_LINE && hi.reminder.length === 0, show(hi.sent));
     const markup = hi.sent[0].options.replyMarkup as { inline_keyboard: { url?: string }[][] };
     assert((markup?.inline_keyboard?.[0]?.[0]?.url ?? '').endsWith('#plans'), show(markup));
     const remind = routeFakes({ allowed: false });
@@ -338,7 +342,7 @@ async function main() {
       proLine: async () => true,
       answerDeps: proNoSend,
     });
-    assert(got.slice(1).length === 1 && got[1].html.includes('Pro plan') && r.reports.length === 0, show({ got: got.length, reports: r.reports.map(String) }));
+    assert(got.slice(1).length === 1 && got[1].html === PRO_LINE && r.reports.length === 0, show({ got: got.length, reports: r.reports.map(String) }));
   });
 
   // Final review I1: Telegram redelivers an update it got no answer to; a slow question must not be answered twice
@@ -381,7 +385,7 @@ async function main() {
     await first.route('hi');
     const second = routeFakes({ allowed: false, shown });
     await second.route('thanks');
-    assert(first.sent.length === 1 && first.sent[0].html.includes('Pro plan'), show(first.sent));
+    assert(first.sent.length === 1 && first.sent[0].html === PRO_LINE, show(first.sent));
     assert(second.sent.length === 0 && second.reminder.length === 0, show({ sent: second.sent, reminder: second.reminder }));
     const remind = routeFakes({ allowed: false, shown });
     await remind.route('remind me to call mom');
