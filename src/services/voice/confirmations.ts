@@ -99,25 +99,27 @@ export async function removePendingEvent(pendingId: string) {
 }
 
 /**
- * Claim a pending event for the tap that creates (or cancels) it: read it and remove it, so that of several taps
- * delivered at once (Telegram may run the updates of one chat in parallel) exactly one gets it. Redis DEL answers how
- * many keys it removed, and only one of the callers that read the event removes it. The others get undefined, like an
- * expired card. Where Redis cannot be asked, the event is returned as before (logged), so a failure never blocks a tap.
+ * Claim a card for the tap that acts on it, once the tap has read it: remove it, so that of several taps delivered at
+ * once (Telegram may run the updates of one chat in parallel) exactly one gets it. Redis DEL answers how many keys it
+ * removed, and only one of the taps that read the card removes it: the others get false, and treat it as expired. Where
+ * Redis cannot be asked the tap has it (logged), so a failure never blocks one. Every card's take goes through here.
  */
+export async function claimPending(key: string, kind: 'event' | 'edit' | 'delete' | 'batch', pendingId: string): Promise<boolean> {
+  try {
+    if ((await redis.del(key)) !== 0) return true;
+    console.warn(`[Voice] pending ${kind} ${keyForLog(pendingId)} was taken by another tap at the same moment; this one is treated as expired`);
+    return false;
+  } catch (error) {
+    console.error(`[Voice] Error removing pending ${kind} from Redis:`, error);
+    captureError(error, 'voice-confirmations', {}, 'warning');
+    return true;
+  }
+}
+
+/** The pending event for the tap that creates (or cancels) it, taken (claimPending); undefined when it is gone. */
 export async function takePendingEvent(pendingId: string): Promise<PendingEventData | undefined> {
   const pending = await getPendingEvent(pendingId);
-  if (!pending) return undefined;
-  try {
-    const removed = await redis.del(REDIS_KEYS.pendingEvent(pendingId));
-    if (removed === 0) {
-      console.warn(`[Voice] pending event ${keyForLog(pendingId)} was taken by another tap at the same moment; this one is treated as expired`);
-      return undefined;
-    }
-  } catch (error) {
-    console.error('[Voice] Error removing pending event from Redis:', error);
-    captureError(error, 'voice-confirmations', {}, 'warning');
-  }
-  return pending;
+  return pending && (await claimPending(REDIS_KEYS.pendingEvent(pendingId), 'event', pendingId)) ? pending : undefined;
 }
 
 /**
@@ -180,16 +182,10 @@ export async function getPendingEdit(pendingId: string) {
   }
 }
 
-/**
- * Remove a pending edit by ID
- */
-export async function removePendingEdit(pendingId: string) {
-  try {
-    await redis.del(REDIS_KEYS.pendingEdit(pendingId));
-  } catch (error) {
-    console.error('[Voice] Error removing pending edit from Redis:', error);
-    captureError(error, 'voice-confirmations', {}, 'warning');
-  }
+/** The pending edit for the tap that confirms or cancels it, taken (claimPending); undefined when it is gone. */
+export async function takePendingEdit(pendingId: string): Promise<PendingEdit | undefined> {
+  const pending = await getPendingEdit(pendingId);
+  return pending && (await claimPending(REDIS_KEYS.pendingEdit(pendingId), 'edit', pendingId)) ? pending : undefined;
 }
 
 /**
@@ -218,16 +214,10 @@ export async function getPendingDelete(pendingId: string) {
   }
 }
 
-/**
- * Remove a pending delete by ID
- */
-export async function removePendingDelete(pendingId: string) {
-  try {
-    await redis.del(REDIS_KEYS.pendingDelete(pendingId));
-  } catch (error) {
-    console.error('[Voice] Error removing pending delete from Redis:', error);
-    captureError(error, 'voice-confirmations', {}, 'warning');
-  }
+/** The pending delete for the tap that confirms or cancels it, taken (claimPending); undefined when it is gone. */
+export async function takePendingDelete(pendingId: string): Promise<PendingDelete | undefined> {
+  const pending = await getPendingDelete(pendingId);
+  return pending && (await claimPending(REDIS_KEYS.pendingDelete(pendingId), 'delete', pendingId)) ? pending : undefined;
 }
 
 /**

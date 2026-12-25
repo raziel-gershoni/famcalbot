@@ -24,10 +24,8 @@ import {
   chooseZmanOpinion,
   getPendingEvent,
   takePendingEvent,
-  getPendingEdit,
-  removePendingEdit,
-  getPendingDelete,
-  removePendingDelete,
+  takePendingEdit,
+  takePendingDelete,
   escapeHtml,
   formatEventDateTime,
   formatReminderCreated,
@@ -305,7 +303,7 @@ export async function handleEditCallback(
 ): Promise<void> {
   const bot = getBot();
 
-  const pending = await getPendingEdit(pendingId);
+  const pending = await takePendingEdit(pendingId);
 
   if (!pending) {
     const t = await getBotMessagesForTelegramUser(chatId);
@@ -326,8 +324,6 @@ export async function handleEditCallback(
   const { originalEvent, calendarId, updates, user, scope } = pending;
   const t = await getBotMessages(user.language || 'en');
   const press = { userId: user.id, kind: 'edit' as const, platform: 'telegram' as const, eventId: originalEvent.eventId, scope, calendarId };
-
-  await removePendingEdit(pendingId);
 
   if (action === 'cancel') {
     logCardPress({ ...press, outcome: 'cancelled' });
@@ -506,7 +502,7 @@ export async function handleDeleteCallback(
 ): Promise<void> {
   const bot = getBot();
 
-  const pending = await getPendingDelete(pendingId);
+  const pending = await takePendingDelete(pendingId);
 
   if (!pending) {
     const t = await getBotMessagesForTelegramUser(chatId);
@@ -527,8 +523,6 @@ export async function handleDeleteCallback(
   const { event, calendarId, user, scope } = pending;
   const t = await getBotMessages(user.language || 'en');
   const press = { userId: user.id, kind: 'delete' as const, platform: 'telegram' as const, eventId: event.eventId, scope, calendarId };
-
-  await removePendingDelete(pendingId);
 
   if (action === 'cancel') {
     logCardPress({ ...press, outcome: 'cancelled' });

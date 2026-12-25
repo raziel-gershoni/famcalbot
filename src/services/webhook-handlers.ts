@@ -1848,8 +1848,8 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
       await removePendingEvent(pendingId);
       await waService.sendMessage(phone, `❌ ${wa.eventCancelled || 'Event creation cancelled.'}`);
     } else if (action === 'edit_confirm') {
-      const { getPendingEdit, removePendingEdit } = await import('./voice/confirmations');
-      const pending = await getPendingEdit(pendingId);
+      const { takePendingEdit } = await import('./voice/confirmations');
+      const pending = await takePendingEdit(pendingId);
       if (!pending) {
         await waService.sendMessage(phone, wa.eventExpired || 'This confirmation has expired.');
         return;
@@ -1862,7 +1862,6 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
         pending.originalEvent.eventId!,
         { ...pending.updates, scope: pending.scope, recurringEventId: pending.originalEvent.recurringEventId }
       );
-      await removePendingEdit(pendingId);
       logCardPress({ userId: pending.user.id, kind: 'edit', platform: 'whatsapp', outcome: result.success ? 'ok' : { failed: result.error ?? 'unknown' }, eventId: pending.originalEvent.eventId, scope: pending.scope, calendarId: pending.calendarId });
       if (result.success) {
         await waService.sendMessage(phone, `✅ ${wa.eventUpdated || 'Event updated!'}`);
@@ -1875,14 +1874,13 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
         await stripMovedPings(result.clearedPings, pending.originalEvent, pending.updates, pending.user);
       }
     } else if (action === 'edit_cancel') {
-      const { getPendingEdit, removePendingEdit } = await import('./voice/confirmations');
-      const pending = await getPendingEdit(pendingId);
+      const { takePendingEdit } = await import('./voice/confirmations');
+      const pending = await takePendingEdit(pendingId);
       if (pending) logCardPress({ userId: pending.user.id, kind: 'edit', platform: 'whatsapp', outcome: 'cancelled', eventId: pending.originalEvent.eventId, scope: pending.scope, calendarId: pending.calendarId });
-      await removePendingEdit(pendingId);
       await waService.sendMessage(phone, `❌ ${wa.editCancelled || 'Edit cancelled.'}`);
     } else if (action === 'delete_confirm') {
-      const { getPendingDelete, removePendingDelete } = await import('./voice/confirmations');
-      const pending = await getPendingDelete(pendingId);
+      const { takePendingDelete } = await import('./voice/confirmations');
+      const pending = await takePendingDelete(pendingId);
       if (!pending) {
         await waService.sendMessage(phone, wa.eventExpired || 'This confirmation has expired.');
         return;
@@ -1895,7 +1893,6 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
         pending.event.eventId!,
         pending.scope ? { scope: pending.scope, recurringEventId: pending.event.recurringEventId } : { recurringEventId: pending.event.recurringEventId }
       );
-      await removePendingDelete(pendingId);
       logCardPress({ userId: pending.user.id, kind: 'delete', platform: 'whatsapp', outcome: result.success ? 'ok' : { failed: result.error ?? 'unknown' }, eventId: pending.event.eventId, scope: pending.scope, calendarId: pending.calendarId });
       if (result.success) {
         await waService.sendMessage(phone, `✅ ${wa.eventDeleted || 'Event deleted!'}`);
@@ -1903,10 +1900,9 @@ async function handleWhatsAppVoiceCallback(phone: string, user: UserConfig, call
         await waService.sendMessage(phone, writeFailureText(result, t, 'delete', { userId: pending.user.id, calendarId: pending.calendarId }), { format: MessageFormat.HTML });
       }
     } else if (action === 'delete_cancel') {
-      const { getPendingDelete, removePendingDelete } = await import('./voice/confirmations');
-      const pending = await getPendingDelete(pendingId);
+      const { takePendingDelete } = await import('./voice/confirmations');
+      const pending = await takePendingDelete(pendingId);
       if (pending) logCardPress({ userId: pending.user.id, kind: 'delete', platform: 'whatsapp', outcome: 'cancelled', eventId: pending.event.eventId, scope: pending.scope, calendarId: pending.calendarId });
-      await removePendingDelete(pendingId);
       await waService.sendMessage(phone, `❌ ${wa.deleteCancelled || 'Delete cancelled.'}`);
     }
   } catch (error) {

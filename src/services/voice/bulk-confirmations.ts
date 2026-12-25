@@ -17,7 +17,7 @@ import type { CreateEventResult } from '../calendar-provider';
 import { recurrenceFields, recurrenceNotice, repeatInput, targetOf } from '../recurrence-fields';
 import { hebrewRepeatCard } from './hebrew-repeat-card';
 import { pushRecentEvent } from './recent-events-store';
-import { escapeHtml, formatEventDateTime, formatReminderWhenWithRule, showEventConfirmation } from './confirmations';
+import { claimPending, escapeHtml, formatEventDateTime, formatReminderWhenWithRule, showEventConfirmation } from './confirmations';
 import { reminderCreateFields, zmanAnalytics } from '../native-reminders/resolve';
 import { reminderZman } from '../native-reminders/zman-view';
 import { trackActivityAsync } from '../analytics-service';
@@ -79,8 +79,10 @@ export async function getPendingBatch(pendingId: string): Promise<BulkPendingPay
   return { ...data, user };
 }
 
-export async function removePendingBatch(pendingId: string): Promise<void> {
-  await redis.del(REDIS_KEYS.pendingBatch(pendingId));
+/** The batch for the tap that acts on it, taken (claimPending, as the single cards are); null when it is gone. */
+async function takePendingBatch(pendingId: string): Promise<BulkPendingPayload | null> {
+  const pending = await getPendingBatch(pendingId);
+  return pending && (await claimPending(REDIS_KEYS.pendingBatch(pendingId), 'batch', pendingId)) ? pending : null;
 }
 
 /**
@@ -277,7 +279,7 @@ export async function popEventFromBatch(
   const pending = await getPendingBatch(pendingId);
   if (!pending) return null;
   if (index < 0 || index >= pending.intents.length) return null;
-  await removePendingBatch(pendingId);
+  if (!(await claimPending(REDIS_KEYS.pendingBatch(pendingId), 'batch', pendingId))) return null;
   const intent = pending.intents[index];
   if (intent.intent !== 'create' || !intent.event) return null;
   return { user: pending.user, event: intent.event, transcription: pending.transcription, inputModality: pending.inputModality };
@@ -294,11 +296,10 @@ export async function handleBulkConfirmAll(pendingId: string): Promise<{
   failureCount: number;
   failureMessages: string[];
 }> {
-  const pending = await getPendingBatch(pendingId);
+  const pending = await takePendingBatch(pendingId);
   if (!pending) {
     throw new Error('bulk_pending_expired');
   }
-  await removePendingBatch(pendingId);
 
   // A failed event is listed with its reason in the person's language, never the provider's text or code
   const t = await getBotMessages(pending.user.language || 'en');
@@ -370,8 +371,5 @@ export async function handleBulkConfirmAll(pendingId: string): Promise<{
 }
 
 export async function handleBulkCancel(pendingId: string): Promise<UserConfig | null> {
-  const pending = await getPendingBatch(pendingId);
-  if (!pending) return null;
-  await removePendingBatch(pendingId);
-  return pending.user;
+  return (await takePendingBatch(pendingId))?.user ?? null;
 }

@@ -427,6 +427,45 @@ async function main() {
 
   // ---- 7 ----
 
+  // Two taps delivered at once: Telegram runs the updates of one chat in parallel, and both read the card before either
+  // removes it. One takes it; the other finds it expired (takePendingEvent and its siblings).
+  const twoTitles = () => [{ intent: 'create', confidence: 'high', event: event() }, { intent: 'create', confidence: 'high', event: event({ title: 'Lunch' }) }];
+  await check('two taps at once on "Confirm all": every event is created once', async () => {
+    await setPendingBatch('b2', { intents: twoTitles() as never, user: NOA, transcription: 'x' });
+    await calm(() => Promise.all([1, 2].map(() => callbacks.handleBulkCallback(555, 5, 'q', 'confirm', 'b2'))));
+    same(writes, [`create ${TITLE}`, 'create Lunch'], 'writes');
+    same(texts().filter(x => x === t.voice.expiredMessage).length, 1, 'taps told it expired');
+  });
+  await check('"Confirm all" and "Edit #1" at once, in either order: the list is created or the one card is shown, never both', async () => {
+    const confirm = () => callbacks.handleBulkCallback(555, 5, 'q', 'confirm', 'b3');
+    const one = () => callbacks.handleBulkEditCallback(555, 5, 'q', 0, 'b3');
+    for (const taps of [[confirm, one], [one, confirm]]) {
+      reset();
+      await setPendingBatch('b3', { intents: twoTitles() as never, user: NOA, transcription: 'x' });
+      await calm(() => Promise.all(taps.map(tap => tap())));
+      const cards = calls.filter(c => c.method === 'sendMessage' && String(c.params.text).includes(SAFE_TITLE)).length;
+      assert((writes.length === 2 && cards === 0) || (writes.length === 0 && cards === 1), `${writes.length} writes and ${cards} cards`);
+    }
+  });
+  await check('two taps at once on an edit or a delete card: one write, and the other tap is told it expired', async () => {
+    pendingEdit();
+    await calm(() => Promise.all([1, 2].map(() => callbacks.handleEditCallback(555, 5, 'q', 'confirm', 'e1'))));
+    same([writes, texts().filter(x => x === t.voice.expiredMessage).length], [['update'], 1], 'edit');
+    reset();
+    pendingDelete();
+    await calm(() => Promise.all([1, 2].map(() => callbacks.handleDeleteCallback(555, 5, 'q', 'confirm', 'd1'))));
+    same([writes, texts().filter(x => x === t.voice.expiredMessage).length], [['delete'], 1], 'delete');
+  });
+  await check('Redis cannot remove a card: the tap still goes through', async () => {
+    fail.redis = op => op === 'del';
+    await setPendingBatch('b4', { intents: twoTitles() as never, user: NOA, transcription: 'x' });
+    await calm(() => callbacks.handleBulkCallback(555, 5, 'q', 'confirm', 'b4'));
+    pendingEdit();
+    await calm(() => callbacks.handleEditCallback(555, 5, 'q', 'confirm', 'e1'));
+    pendingDelete();
+    await calm(() => callbacks.handleDeleteCallback(555, 5, 'q', 'confirm', 'd1'));
+    same(writes, [`create ${TITLE}`, 'create Lunch', 'update', 'delete'], 'writes');
+  });
   await check('7: the "Editing #N only" edit refused: the single card is sent all the same', async () => {
     await batch('One', 'Two');
     fail.bot = method => (method === 'editMessageText' ? REFUSED() : undefined);
