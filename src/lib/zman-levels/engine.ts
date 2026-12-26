@@ -21,7 +21,7 @@ import { HALF, levelDay, oneTurn, type LevelDay } from './day';
 import { clamp, ease, mix } from './maths';
 import { measureLevels } from './metrics';
 import { dateOf, Middle, upright } from './middle';
-import { advance, canOpen, choose, goNow, goToDay, landOnList, type Doing } from './motion';
+import { advance, canOpen, choose, goNow, goToDay, landOnCircle, landOnList, type Doing } from './motion';
 import { listen } from './pointer';
 import { collect, placeRows, renumber } from './rows';
 import { Scene, type CircleView } from './scene';
@@ -77,6 +77,8 @@ export interface ZmanLevelsOptions extends ZmanLevelsWants {
   now: number;
   dark: boolean;
   memory: ZmanLevelsMemory;
+  /** Open on the whole day's circle, with no way there; as soon as the screen is tall enough, unless the person did something first. */
+  circle?: boolean;
 }
 
 export interface ZmanLevels {
@@ -132,6 +134,8 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   const s: Scene = new Scene(stage, words, options.rtl, measure, timelineOf(options.days), options.now / 1000, options.dark, reducedMotion.matches);
   const middle = new Middle();
   let gone = false;
+  /** The circle is still to be opened by itself. */
+  let straight = options.circle ?? false;
 
   // ---- The first example in Study, once on a device: that a zman is a count ----
   let { taught } = options.memory;
@@ -448,6 +452,10 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
       s.font = font;
       measure.forget();
     }
+    if (straight && s.metrics.fits) {
+      straight = false;
+      landOnCircle(s, doing);
+    }
     refresh();
     if (!s.frame) frame(); // the first one at once, so the sheet does not come in empty
     if (!s.metrics.fits && (s.p > 0 || s.goal !== null)) landOnList(s, Math.round(s.day), doing);
@@ -506,6 +514,10 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
 
   const deaf = listen(s, {
     ...doing,
+    hush: () => { // the first thing a finger or a key does
+      straight = false;
+      hush();
+    },
     pickDate: () => {
       if (s.frame.title) options.onPickDate(s.timeline.days[s.frame.title.day].day);
     },

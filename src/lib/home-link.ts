@@ -1,7 +1,7 @@
 /**
  * A link that opens a screen of the calendar home (spec docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §5):
- * t.me/<bot>?startapp=zmanim in Telegram, /dashboard?open=zmanim in a browser. What a link may open is one fixed list; an
- * unknown value is ignored and logged by its length only.
+ * t.me/<bot>?startapp=zmanim in Telegram, /dashboard?open=zmanim in a browser: the zmanim, on the whole day's circle.
+ * What a link may open is one fixed list; an unknown value is ignored and logged by its length only.
  *
  * Where the value is, on the page that asks:
  * - Telegram puts the start parameter in the launch's signed initData (start_param), which every page of the launch can

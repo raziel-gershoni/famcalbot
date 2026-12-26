@@ -2,7 +2,7 @@
 // plain module, outside the 'use client' sheet (app/[locale]/(app)/dashboard/ZmanimSheet.tsx), as the other sheets' are.
 //
 // Until the drawing is there the list's sheet stands in its place, at the height the drawing will have it (LIST_SHEET_TOP), so
-// nothing moves when it comes. In the card of a wide window nothing of the phone's or Telegram's is over the drawing: its layer keeps
+// nothing moves when it comes; opened by a link, on the circle, it covers the window as the circle will. In the card of a wide window nothing of the phone's or Telegram's is over the drawing: its layer keeps
 // clear of them (.ch-sheet-card, components/app-ui/theme.ts).
 
 import { LIST_SHEET_TOP, TOP_INSET } from '../zman-levels/css';
@@ -135,6 +135,14 @@ export const ZMAN_SCREEN_CSS = `
 @media (max-height: 540px) {
   .ch-zs-sheet {
     inset-block-start: max(${TOP_INSET}, 16px);
+  }
+}
+/* The circle's title stands where the wheel's does: under Telegram's buttons, or a little down the window. A lower screen has the list only. */
+@media (min-height: 541px) {
+  .ch-zs-sheet.is-whole {
+    inset-block-start: 0;
+    padding-block-start: calc(max(${TOP_INSET}, clamp(40px, 6%, 52px)) + 10px);
+    border-radius: 0;
   }
 }
 /* With no place there is only a note: the sheet is as tall as it, at the bottom of a phone and in the middle of a wide window. */

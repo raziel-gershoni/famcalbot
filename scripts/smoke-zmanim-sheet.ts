@@ -350,6 +350,13 @@ const drawn = (s: Screen, name: string): DrawnRow => {
   assert(found.length > 0, `no row ${show(name)} in ${show(rowsOn(s).map((r) => r.said))}`);
   return found[0];
 };
+/** Where the screen is, by its two arrows. */
+const levelOf = (s: Screen): 'list' | 'wheel' | 'circle' => {
+  const arrows = byClass(s.m.container, 'zl-arrow');
+  assert(arrows.length === 2, `${arrows.length} arrows: nothing is drawn`);
+  const [back, open] = arrows.map((a) => a.getAttribute('aria-disabled') === 'true');
+  return back ? 'list' : open ? 'circle' : 'wheel';
+};
 const dialogOf = (s: Screen) => elements(s.m.container).filter((e) => e.getAttribute('role') === 'dialog')[0];
 const buttonNamed = (node: FakeNode, name: string) => elements(node).filter((e) => e.localName === 'button' && (e.getAttribute('aria-label') === name || textOf(e) === name));
 
@@ -1216,6 +1223,119 @@ async function runChecks(): Promise<void> {
     } finally {
       stage.size = { width: 390, height: 844 };
       s.m.unmount();
+    }
+  });
+
+  await check('opened by a link (circle): the whole day\'s circle from the first frame, with no way there, today, Watch or the view used last, in each language; the arrows go back to the wheel and the list; Escape and Telegram\'s Back close it; the wait before it covers the window as the circle will', async () => {
+    const good = rangeOf((day) => harish(day));
+    for (const locale of LOCALES) {
+      const s = await openScreen(locale, good, { props: { circle: true }, telegram: '8.0' });
+      try {
+        assert(levelOf(s) === 'circle' && s.one('zl-back').hasAttribute('hidden'), `${locale}: ${levelOf(s)}`);
+        assert(s.title() === flat(messages[locale].calendarHome.zmanimList.title), `${locale}: ${s.title()}`);
+        assert(elements(s.m.container).some((e) => e.getAttribute('role') === 'radio' && e.getAttribute('data-view') === 'watch' && e.getAttribute('aria-checked') === 'true'), `${locale}: not Watch`);
+        await s.press(s.arrow('back'));
+        assert(levelOf(s) === 'wheel', `${locale}: one back is ${levelOf(s)}`);
+        await s.press(s.arrow('back'));
+        assert(levelOf(s) === 'list' && /28/.test(s.date()), `${locale}: two back is ${levelOf(s)}, ${s.date()}`);
+      } finally {
+        s.m.unmount();
+      }
+    }
+    // The first thing drawn is the circle: before any frame was asked for
+    const slow = await openScreen('en', () => new Promise<ZmanimRangeOutcome>(() => undefined), { props: { circle: true } });
+    assert(slow.one('ch-zs-sheet').className.split(' ').includes('is-whole') && textOf(slow.one('ch-zs-title')) === 'Today’s zmanim', `the wait: ${slow.one('ch-zs-sheet').className}`);
+    slow.m.unmount();
+    const plain = await openScreen('en', () => new Promise<ZmanimRangeOutcome>(() => undefined));
+    assert(!plain.one('ch-zs-sheet').className.includes('is-whole'), 'the list\'s wait covers the window');
+    plain.m.unmount();
+    let answer: () => void = () => undefined;
+    const first = await openScreen('en', (from, days) => new Promise<ZmanimRangeOutcome>((resolve) => { answer = () => void Promise.resolve(good(from, days)).then(resolve); }), { props: { circle: true }, telegram: '8.0' });
+    first.calls.length = 0;
+    answer();
+    await settle();
+    assert(levelOf(first) === 'circle' && first.calls.filter((c) => c.startsWith('setHeaderColor')).length === 1, `before the first frame: ${levelOf(first)}, ${show(first.calls)}`);
+    first.cancelRef.current?.();
+    assert(show(first.events) === show(['close']), `Back: ${show(first.events)}`);
+    first.m.unmount();
+    fakeWindow.localStorage = memoryStorage(new Map([[ZMAN_CIRCLE_KEY, 'study taught']]));
+    const study = await openScreen('en', good, { props: { circle: true }, keep: true });
+    assert(levelOf(study) === 'circle' && byClass(study.m.container, 'zl-view').filter((b) => b.getAttribute('aria-checked') === 'true')[0].getAttribute('data-view') === 'study', 'the view used last');
+    study.m.unmount();
+    fakeWindow.localStorage = memoryStorage();
+  });
+
+  await check('opened by a link where the circle cannot be: a low screen has the list, and the circle once it is tall enough (Telegram still growing, a phone turned upright), unless the person did something first (a scroll, a tap, a key); a day with no sunrise and no sunset has the list for good; after the first request failed Retry opens the circle', async () => {
+    const good = rangeOf((day) => harish(day));
+    const tall = async () => {
+      stage.size = { width: 390, height: 844 };
+      await stage.resized();
+    };
+    try {
+      for (const first of ['nothing', 'a scroll', 'a tap', 'a key'] as const) {
+        stage.size = { width: 390, height: 420 };
+        const s = await openScreen('en', good, { props: { circle: true } });
+        assert(levelOf(s) === 'list' && /28 October/.test(s.date()), `low: ${levelOf(s)}`);
+        if (first === 'a scroll') await s.scroll(40);
+        if (first === 'a tap') { // it moves nothing: now is still followed
+          await stage.fire(s.one('zl'), 'pointerdown', { clientX: 200, clientY: 300 });
+          await stage.fire(s.one('zl'), 'pointerup', { clientX: 200, clientY: 300 });
+        }
+        if (first === 'a key') await stage.fire(s.one('zl-rows'), 'keydown', { key: 'ArrowDown' });
+        await s.calm();
+        await tall();
+        await s.calm();
+        assert(levelOf(s) === (first === 'nothing' ? 'circle' : 'list'), `${first}, then tall enough: ${levelOf(s)}`);
+        // Once it was there it is the arrows' again: low and tall again leaves the list
+        stage.size = { width: 844, height: 390 };
+        await stage.resized();
+        await s.calm();
+        await tall();
+        await s.calm();
+        assert(levelOf(s) === 'list', `${first}, turned and turned back: ${levelOf(s)}`);
+        s.m.unmount();
+      }
+      const dark = await openScreen('en', rangeOf((day) => ({ ...harish(day), rows: harish(day).rows.map((r) => (r.key === 'NETZ' || r.key === 'SHKIA' ? { ...r, at: null } : r)) })), { props: { circle: true } });
+      assert(levelOf(dark) === 'list', `no sunrise: ${levelOf(dark)}`);
+      dark.m.unmount();
+      let fail = true;
+      const failed = await openScreen('en', (from, days) => (fail ? { kind: 'failed', status: 500 } : good(from, days)), { props: { circle: true } });
+      fail = false;
+      failed.m.click(buttonNamed(failed.m.container, messages.en.calendarHome.actions.retry)[0]);
+      await failed.calm();
+      assert(failed.asked.length > 1 && levelOf(failed) === 'circle', `after Retry: ${levelOf(failed)}`);
+      failed.m.unmount();
+    } finally {
+      stage.size = { width: 390, height: 844 };
+    }
+  });
+
+  await check('the place changed while a link\'s circle is open: drawn again by the new place, still the circle, on the day it was on; and still the list for a person who went back to it', async () => {
+    let name = 'Harish';
+    let calls = 0;
+    const s = await openScreen('en', (from, days) => {
+      if (++calls === 2) name = 'Kyiv';
+      return rangeOf((day) => harish(day, { place: { source: 'saved', name } }))(from, days);
+    }, { props: { circle: true } });
+    try {
+      assert(textOf(s.one('zl-place')) === 'Kyiv · Sephardi' && levelOf(s) === 'circle' && s.one('zl-back').hasAttribute('hidden'), `${textOf(s.one('zl-place'))}: ${levelOf(s)}`);
+    } finally {
+      s.m.unmount();
+    }
+    name = 'Harish';
+    let release: () => void = () => undefined;
+    const by = rangeOf((day) => harish(day, { place: { source: 'saved', name } }));
+    const back = await openScreen('en', (from, days) => (from === '2026-11-07' ? new Promise<ZmanimRangeOutcome>((resolve) => { release = () => void Promise.resolve(by(from, days)).then(resolve); }) : by(from, days)), { props: { circle: true } });
+    try {
+      await back.press(back.arrow('back'));
+      await back.press(back.arrow('back'));
+      for (let i = 0; i < 4; i++) await back.scroll(560);
+      name = 'Kyiv';
+      release();
+      await back.calm();
+      assert(textOf(back.one('zl-place')) === 'Kyiv · Sephardi' && levelOf(back) === 'list', `after going back: ${textOf(back.one('zl-place'))}, ${levelOf(back)}`);
+    } finally {
+      back.m.unmount();
     }
   });
 

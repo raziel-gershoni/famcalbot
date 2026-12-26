@@ -192,6 +192,14 @@ export function landOnList(s: Scene, day: number, doing: Doing): void {
   doing.wake();
 }
 
+/** Straight to the circle on today, with no way there: a link opened the screen for it. Where it cannot open the list stays. */
+export function landOnCircle(s: Scene, doing: Doing): void {
+  if (!s.follow || s.today < 0 || !canOpen(s)) return;
+  s.snap = true;
+  arrive(s, 2, doing);
+  doing.wake();
+}
+
 /** Chooses a zman in the circle, or none. `example`: the drawing shows it by itself. */
 export function choose(s: Scene, key: string | null, doing: Doing, example = false): void {
   if (key && key === s.chosen && s.chosenTo) return;

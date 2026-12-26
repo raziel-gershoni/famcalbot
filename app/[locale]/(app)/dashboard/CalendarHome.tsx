@@ -508,6 +508,8 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   const [store, dispatch] = useReducer(reduceStore, undefined, () => emptyStore());
   const [weeks, setWeeks] = useState(1);
   const [sheet, setSheet] = useState<'send' | 'menu' | 'zmanim' | 'forecast' | null>(null);
+  /** The zmanim were opened by a link: on the whole day's circle, not on the list. */
+  const [zmanimCircle, setZmanimCircle] = useState(false);
   /** The row whose item sheet is open (AgendaView or the Month's MonthView renders it; the BackButton here closes it). */
   const [selected, setSelected] = useState<AgendaRow | null>(null);
   /** The sheet's reminder action in flight (one at a time), and the note after a tap that changed nothing. */
@@ -852,14 +854,21 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
   // The zmanim button (today's zmanim) is for the Jewish calendar setting, once the first answer has pinned the day.
   const canZmanim = jewish === true && facts !== null && card === null && blocked === null;
   // A link to the zmanim (t.me/<bot>?startapp=zmanim, /dashboard?open=zmanim; src/lib/home-link.ts) opens them once a
-  // launch, when the button is there; a sheet opened while the home loaded stays. With the Jewish calendar off the home
-  // is the normal one, and the link is used up all the same.
+  // launch, on the whole day's circle (the button opens the list), when the button is there; a sheet opened while the home
+  // loaded stays. With the Jewish calendar off the home is the normal one, and the link is used up all the same.
   useEffect(() => {
     if (jewish === true && !canZmanim) return;
     const link = takeHomeLink();
+    if (link !== 'zmanim' || !canZmanim) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the link is read and used up in the launch and the address, outside React, so not in a render
-    if (link === 'zmanim' && canZmanim) setSheet((open) => open ?? 'zmanim');
+    setZmanimCircle(true);
+    setSheet((open) => open ?? 'zmanim');
   }, [jewish, canZmanim]);
+
+  const openZmanim = () => {
+    setZmanimCircle(false);
+    setSheet('zmanim');
+  };
 
   useEffect(() => {
     if (canZmanim) loadZmanim().catch(() => {}); // the tap tries again
@@ -1796,7 +1805,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           onMenu={() => setSheet('menu')}
           onAdd={canAdd ? openAdd : undefined}
           addOpen={editor?.mode === 'create'}
-          onZmanim={canZmanim ? () => setSheet('zmanim') : undefined}
+          onZmanim={canZmanim ? openZmanim : undefined}
           zmanimOpen={sheet === 'zmanim'}
           weather={hasLocation && homeUsable ? weather : null}
           onWeather={hasLocation && homeUsable && weather !== null && weather !== 'loading' ? openForecast : undefined}
@@ -1839,6 +1848,7 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
           weekStart={monthFacts.weekStart}
           hebrewDates={monthFacts.hebrewDates}
           pickerMode={monthMode}
+          circle={zmanimCircle}
           load={deps.zmanim.range}
           clock={deps}
           onOpenSettings={() => navigate(`/${locale}/settings?user_id=${userId}`)}

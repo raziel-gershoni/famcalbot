@@ -16,6 +16,8 @@
 //   now" and a day that is there already let go of the far one. Days by another place make the drawing again, on the day it was on.
 // - With no saved place the zone stands in for its name, and the editor's note with its way to Settings is over the date in the list;
 //   with no place at all there is that note alone, in a sheet as tall as it is, and no drawing.
+// - A link to the zmanim opens the whole day's circle straight away (`circle`; the button opens the list). Until the first answer the
+//   empty sheet covers the window as the circle will. Where there is no circle (a low screen, no sunrise that day) it is the list.
 // - The clock is the home's: once a minute, not while the page is hidden, and at once when it shows again. The drawing passes
 //   midnight by itself.
 // - The date opens the home's date sheet over the screen. The circle's view (Watch or Study) is remembered on the device.
@@ -59,6 +61,8 @@ export interface ZmanimSheetProps {
   weekStart: WeekStart;
   hebrewDates: boolean;
   pickerMode: PickerMode;
+  /** Opened by a link: on the whole day's circle, not on the list. */
+  circle?: boolean;
   /** The request for a range of days: the real one, or a smoke's. */
   load: ZmanimApi['range'];
   /** The home's clock and timers. */
@@ -77,7 +81,7 @@ const CARD_QUERY = '(min-width: 600px)';
 /** Telegram is told a new header colour at most this often: the sky under a sun in the hand is another one in every frame. */
 const HEADER_MS = 120;
 
-export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pickerMode, load, clock, onOpenSettings, onClose, onBroken, cancelRef }: ZmanimSheetProps) {
+export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pickerMode, circle = false, load, clock, onOpenSettings, onClose, onBroken, cancelRef }: ZmanimSheetProps) {
   const t = useTranslations('calendarHome');
   const dark = useAppScheme() === 'dark';
   const isCard = useMediaQuery(CARD_QUERY);
@@ -94,6 +98,8 @@ export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pic
   const [held, setHeld] = useState<'before' | 'after' | null>(null);
   /** The day a drawing that was taken away was on (another place, another language); null while it followed now. */
   const left = useRef<DayKey | null>(null);
+  /** The next drawing opens on the circle: a link asks for the first one, and one drawn again stays where it was. */
+  const onCircle = useRef(circle);
   const [broken, setBroken] = useState(false);
   const [picking, setPicking] = useState<{ day: DayKey; today: DayKey } | null>(null);
 
@@ -134,6 +140,7 @@ export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pic
       now: homeClock.now(),
       dark,
       memory: readZmanCircle(),
+      circle: onCircle.current,
       onView: (view) => later(() => loader.current?.view(view)),
       onWantDay: (day) => later(() => (day === null ? loader.current?.dismiss() : loader.current?.open(day === 'now' ? dayNow(tz) : day))),
       onRetry: (side) => loader.current?.retry(side),
@@ -173,6 +180,7 @@ export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pic
       setDrawing(null);
       setHeld(null);
       left.current = made.at;
+      onCircle.current = made.level === 2;
       made.destroy();
       circleTop.current = null;
       header.set(null);
@@ -244,7 +252,7 @@ export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pic
             ) : null}
           </>
         ) : (
-          <div className={noPlace ? 'ch-zs-sheet is-note' : failed ? 'ch-zs-sheet' : 'ch-zs-sheet is-wait'}>
+          <div className={noPlace ? 'ch-zs-sheet is-note' : failed ? 'ch-zs-sheet' : circle ? 'ch-zs-sheet is-wait is-whole' : 'ch-zs-sheet is-wait'}>
             <div className="ch-zs-head">
               <h2 className="ch-zs-title">{t('zmanimList.title')}</h2>
               {close}

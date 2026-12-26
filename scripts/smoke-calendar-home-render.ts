@@ -12036,6 +12036,15 @@ async function main() {
         const a = await linked({ locale, initData: `${LAUNCH}l1${locale}` });
         try {
           assert(zmanimOpen(a.m) === 1 && byRole(a.m.container, 'dialog')[0].getAttribute('aria-label') === title, `${locale}: ${zmanimOpen(a.m)} dialogs`);
+          // Straight to the whole day's circle (owner 2026-12-26); closed, the button opens the list as always
+          await drawn();
+          assert(zmanScreen(a.m).level === 'circle', `${locale}: the link opened the ${zmanScreen(a.m).level}`);
+          React.act(() => a.tg.fire('backButtonClicked'));
+          await settle();
+          assert(zmanimOpen(a.m) === 0, `${locale}: Back goes to the calendar`);
+          a.m.click(sunButton(a.m, messages[locale].calendarHome.header.zmanim)[0]);
+          await drawn();
+          assert(zmanScreen(a.m).level === 'list', `${locale}: the button opened the ${zmanScreen(a.m).level}`);
         } finally {
           a.m.unmount();
         }
