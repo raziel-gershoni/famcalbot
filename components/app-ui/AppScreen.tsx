@@ -19,7 +19,8 @@
 //   top insets high, or down to the screen's header (ScreenHeader puts --ch-sky-h on the root).
 //   `sun` marks the home's band. `fallbackSky` is for the pages that are not the person's own (the
 //   connect pages, invite: spec §6.1): the fallback day, and the device's stored times (another
-//   account's, on a shared browser) are never read. Before the client knows the clock (the server,
+//   account's, on a shared browser) are never read; `ownSky` is for a page that brings the times itself (the zmanim of
+//   someone without an account), and there they are never read either. Before the client knows the clock (the server,
 //   a hydration) there is no ink and no colour, so both render the same markup.
 // - What covers the whole window with its own colour says so through useTopColour() while it does, and Telegram's header follows it.
 // - useAppScheme() gives a part of a screen the scheme the root renders ('light' | 'dark').
@@ -28,7 +29,7 @@
 
 import { createContext, useContext, useState, type ReactNode, type Ref } from 'react';
 import { useLocale } from 'next-intl';
-import { SkyContext, useScreenSky } from '@/src/lib/sky/use-sky';
+import { SkyContext, useScreenSky, type OwnSky } from '@/src/lib/sky/use-sky';
 import { useTelegramBackButton, useTelegramTheme } from '@/src/lib/telegram-ui';
 import { APP_SCREEN_CSS } from './screen';
 import { SkyBand } from './SkyBand';
@@ -73,12 +74,14 @@ export interface AppScreenProps {
   sun?: boolean;
   /** A page that is not the person's own (the connect pages, invite): the fallback sky, the stored times unread. Default false. */
   fallbackSky?: boolean;
+  /** The page's own times and zone for the sky, null until it has them (the fallback day); given, null too, the stored times are unread. */
+  ownSky?: OwnSky | null;
   children: ReactNode;
 }
 
-export function AppScreen({ className, ground = 'plain', onBack, rootRef, sun = false, fallbackSky = false, children }: AppScreenProps) {
+export function AppScreen({ className, ground = 'plain', onBack, rootRef, sun = false, fallbackSky = false, ownSky, children }: AppScreenProps) {
   const locale = useLocale();
-  const sky = useScreenSky({ fallback: fallbackSky });
+  const sky = useScreenSky({ fallback: fallbackSky, own: ownSky });
   const [covered, setCovered] = useState<string | null>(null);
   const scheme = useTelegramTheme(ground, covered ?? sky?.top ?? null);
   useTelegramBackButton(onBack != null, onBack ?? noop);

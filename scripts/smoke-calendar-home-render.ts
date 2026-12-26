@@ -12010,7 +12010,7 @@ async function main() {
     }
   });
 
-  await check('#127z a link to the zmanim (t.me/<bot>?startapp=zmanim, /dashboard?open=zmanim; zmanim-levels spec §5) opens them over the home once the first answer is in, with no saved place and in each language; Back closes them to the calendar and they stay closed: the home drawn again, a reload in the launch, a return to the foreground; with the Jewish calendar off the home is the normal one, and turning it on later in the launch opens nothing', async () => {
+  await check('#127z a link to the zmanim (t.me/<bot>?startapp=zmanim, /dashboard?open=zmanim; zmanim-levels spec §5) opens them over the home once the first answer is in, with no saved place and in each language; Back closes them to the calendar and they stay closed: the home drawn again, a reload in the launch, a return to the foreground; with the Jewish calendar off the link opens the circle all the same (owner 2026-12-26), with no clock button before or after, not on a home that could not load, and Back leaves the home', async () => {
     const LAUNCH = 'query_id=AAE&user=%7B%22id%22%3A5550001%7D&auth_date=1792000000&start_param=zmanim&hash=';
     const zmanimOpen = (m: Home) => byRole(m.container, 'dialog').length;
     /** A home opened by a link: in Telegram (its initData) or in a browser (its address), on the tab's storage. */
@@ -12082,14 +12082,30 @@ async function main() {
       } finally {
         web.m.unmount();
       }
-      // The Jewish calendar off: the normal home, and the link is used up
-      const off = await linked({ initData: `${LAUNCH}l4`, props: { jewish: false } });
-      const offStore = fakeWindow.sessionStorage as Row;
-      assert(zmanimOpen(off.m) === 0 && zmanimCalls.length === 0, 'the zmanim with the Jewish calendar off');
-      off.m.unmount();
-      const on = await linked({ initData: `${LAUNCH}l4`, store: offStore });
-      assert(zmanimOpen(on.m) === 0, 'opened later in the launch, once the Jewish calendar was on');
-      on.m.unmount();
+      // The Jewish calendar off (or not told): whoever pressed the link asked for the zmanim, so they open at the account's own place
+      for (const [n, jewish] of [false, undefined].entries()) {
+        const off = await linked({ initData: `${LAUNCH}l4${n}`, props: { jewish } });
+        const offStore = fakeWindow.sessionStorage as Row;
+        try {
+          await drawn();
+          assert(zmanimOpen(off.m) === 1 && zmanScreen(off.m).level === 'circle' && zmanRanges().length > 0 && zmanimCalls.every((c) => c.query.get('user_id') === '5550001' && c.query.has('from')), `jewish ${String(jewish)}: ${zmanimOpen(off.m)} dialogs, ${show(zmanimCalls.map((c) => c.url))}`);
+          assert(sunButton(off.m).length === 0 && byClass(off.m.container, 'ch-head-zman').length === 0, `jewish ${String(jewish)}: a clock button under it`);
+          React.act(() => off.tg.fire('backButtonClicked'));
+          await settle();
+          assert(zmanimOpen(off.m) === 0 && off.m.text().includes('Football practice') && sunButton(off.m).length === 0, `jewish ${String(jewish)}: closing leaves the home`);
+        } finally {
+          off.m.unmount();
+        }
+        const later = await linked({ initData: `${LAUNCH}l4${n}`, store: offStore });
+        assert(zmanimOpen(later.m) === 0, 'opened a second time in the launch');
+        later.m.unmount();
+      }
+      // A home that could not load shows its card, and nothing over it
+      resetHome();
+      const broken = await linked({ initData: `${LAUNCH}l6`, props: { jewish: false }, hold: Promise.reject(new Error('no answer')) });
+      assert(zmanimOpen(broken.m) === 0 && zmanimCalls.length === 0, 'the zmanim over the retry card');
+      assert(!broken.tg.calls.some((c) => c.startsWith('BackButton.show')) && !fakeWindow.__homeLinkUsed, `the link was used up under the card: ${show(broken.tg.calls)}`);
+      broken.m.unmount();
       // A sheet the person opened while the home loaded is not replaced
       let releaseMenu = () => {};
       const holdMenu = new Promise<void>((resolve) => (releaseMenu = resolve));

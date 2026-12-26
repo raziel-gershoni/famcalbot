@@ -13,8 +13,10 @@ import type { ZmanimCountedDay, ZmanimListRow } from '../calendar-view/zmanim-li
 export interface DrawingWords {
   /** The screen's title: "Today's zmanim" on today, "Zmanim" on another day. */
   title: (today: boolean) => string;
-  /** The place and the community under it. */
+  /** The place and the community under it; and, where they can be changed there, the end of it that a narrow line never cuts, and what a press does, for a screen reader. */
   place: string;
+  placeEnd?: string;
+  changePlace?: string;
   /** A day's name ("Thursday, 24 December") and its Hebrew date. */
   dayName: (day: DayKey) => string;
   hebrewDate: (day: DayKey) => string;
@@ -77,16 +79,18 @@ export const lower = (text: string): string => text.charAt(0).toLowerCase() + te
 const factsOf = (day: ZmanimCountedDay): ZmanDayFacts | null => (day.counts ? { community: day.community, ...day.counts } : null);
 
 /**
- * The words from the home's translator (`useTranslations('calendarHome')`). `place` is the line under the title ("Tel Aviv · Sephardi");
- * `hebrewMonths` are the Hebrew months after a day where the
+ * The words from the home's translator (`useTranslations('calendarHome')`). `place` is the line under the title ("Tel Aviv · Sephardi"),
+ * `changePlace` what a press on it does and `placeEnd` its end that is never cut, the custom (none on the home's screen, where it is no button); `hebrewMonths` are the Hebrew months after a day where the
  * language declines them (Russian, calendarHome.hebrewMonthGenitive).
  */
-export function drawingWords(t: ZmanWordsT, locale: string, tz: string, more: { place: string; hebrewMonths?: readonly string[] }): DrawingWords {
+export function drawingWords(t: ZmanWordsT, locale: string, tz: string, more: { place: string; placeEnd?: string; changePlace?: string; hebrewMonths?: readonly string[] }): DrawingWords {
   const levels = zmanLevelsWords(t, locale, tz);
   const relative = new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: 'auto' });
   return {
     title: (today) => t(today ? 'zmanimList.title' : 'zmanimList.titleOther'),
     place: more.place,
+    placeEnd: more.placeEnd,
+    changePlace: more.changePlace,
     dayName: (day) => formatDayLong(day, locale),
     hebrewDate: (day) => hebrewFullDate(day, locale, more.hebrewMonths),
     clock: (ms) => formatTime(new Date(ms).toISOString(), tz, locale),

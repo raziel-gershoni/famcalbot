@@ -12,7 +12,7 @@ Owner 2026-12-24: the screen should explain how zmanim work, not only list them.
 - **Back** (Telegram's, the browser's, Close) goes to the calendar from any level.
 - **The sentences** say "the day begins / ends", never "the day's 12 hours"; one line under the circle says there are 12. Hours are "halachic hours". They cover Sephardi, Ashkenazi and Chabad, in he, en and ru, and state each set's own rule (`src/services/zmanim/sets.ts`).
 - **"A halachic hour has 60 halachic minutes"** shows with the zmanim counted in halachic minutes. That times round to the strict side ("30 minutes after" can show as 31) is not explained.
-- **Direct links** (A, for people with an account): Telegram `t.me/<bot>?startapp=zmanim`, web `/dashboard?open=zmanim`. They open straight on the whole day's circle (owner 2026-12-26); the Clock button opens the list. B, the same screen for people without one (they choose a place and a community, with a way to join), comes later.
+- **Direct links** (A, for people with an account): Telegram `t.me/<bot>?startapp=zmanim`, web `/dashboard?open=zmanim`. They open straight on the whole day's circle (owner 2026-12-26); the Clock button opens the list. B, the same screen for people without one (they choose a city and a custom, with a way to join): docs/superpowers/specs/2026-12-26-zmanim-visitor-design.md.
 
 ## 2. The screen
 
@@ -43,8 +43,8 @@ All of it comes from `src/services/zmanim` (never counted in the client or the r
 - One list of what a link may open (`zmanim` only). An unknown value is ignored and logged by its length only.
 - Telegram: the Main Mini App's start parameter (`start_param` in the launch data, and `tgWebAppStartParam` in the address). Web: `?open=zmanim`. Every step on the way keeps it: `/dashboard`'s redirects, the page gate's language move, the browser session.
 - It opens on the circle at once, with no way there from the list, in the view used last; while the first days load, or when they fail, the empty sheet covers the window as the circle will, with Telegram's header in its colour. On a screen too low for the circle it is the list, and the circle as soon as the screen is tall enough (Telegram still growing), unless the person did something first. On a day with no sunrise or sunset it is the list. Drawn again for another place, it stays in the circle and on its day.
-- It opens the zmanim screen once per launch: not again after it is closed, on a reload in the same launch, or when the home is drawn again. A person with the Jewish calendar off gets the normal home.
-- In Telegram, a person with no account who opens the link sees today's card with a button that opens the bot's chat, so they can press Start.
+- It opens the zmanim screen once per launch: not again after it is closed, on a reload in the same launch, or when the home is drawn again. A person with the Jewish calendar off gets it too, at their own place (owner 2026-12-26).
+- A person with no account who opens the link sees the same screen as a page of its own, with a listed city and a way to join (version B: docs/superpowers/specs/2026-12-26-zmanim-visitor-design.md); a suspended account sees today's card.
 - Web sign-in is still off in production, so the web link works in a browser that is signed in already. Coming back to the link after a sign-in is for when it is on.
 
 ## 6. Order
@@ -54,4 +54,4 @@ All of it comes from `src/services/zmanim` (never counted in the client or the r
 
 ## 7. Not in this work
 
-B (no account), the public zmanim pages, reminders set from this screen, sounds, sharing.
+The public zmanim pages, reminders set from this screen, sounds, sharing.

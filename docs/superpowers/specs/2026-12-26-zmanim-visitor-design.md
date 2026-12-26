@@ -71,6 +71,8 @@ visitor?: {
   onPickPlace: () => void;
   /** Stands where Close would. */
   end: ReactNode;
+  /** Stands over the drawing at every level, in the ink of the sky under it: the brand's name, in a browser. */
+  top?: ReactNode;
   /** The date sheet opened or closed: the page shows Telegram's Back while one is open (cancelRef closes it). */
   onPicking: (isOpen: boolean) => void;
 }                                                                              // given: a page, not a dialog; onClose and onOpenSettings are not
@@ -105,6 +107,21 @@ Near me's other lines are the public page's (`zmanimSite.near`: button, locating
 
 ## 5. Legal texts
 
-The Privacy Policy and the Terms name only the zmanim pages. The lines that change go to the owner in all three languages, with a new
-`LEGAL_UPDATED`, before anything is pushed. Everything the screen does is held to them: the position never leaves the device, the
-choice is kept on the device only, and an address is counted in memory for one minute.
+The owner approved six lines on 2026-12-26, in all three languages, live with this screen (`LEGAL_UPDATED` 2026-12-27): the Privacy Policy
+names the screen beside the zmanim pages (what the request says and how it is counted, the nearest city, what is kept in the browser)
+and says what opening the web app in Telegram without an account uses; the Terms name it in who may use it and in how exact the times
+are. Everything the screen does is held to them: the position never leaves the device, the choice is kept on the device only, an address
+is counted in memory for one minute, and a Telegram id that proves no account reaches no log (`verifyUserAuth`'s 401) and no other
+request (the days are asked for with no Referer).
+
+## 6. As built, after the review (2026-12-27)
+
+- **A wide window:** the sheet rises on the page's own sky with no shade (`setShade`), and a card's; a low one (to 620 px) keeps all its
+  room, with the brand over the card's own empty top, so there is a circle wherever `CIRCLE_QUERY` says so.
+- **A narrow line** draws the place smaller (11 px at least) and then cuts the city, never the custom. In a short phone's circle the
+  place, the date under it and the brand over it share the height: about 42, 31 and 32 px.
+- **The sky** is by the city's today. When a far day was on the screen as the city was picked, today alone is asked for, once a city.
+- **The choice is always built on the latest one:** the device's answer to "Find the nearest city" can come after a custom was picked.
+- **The day on the screen stays** when the same city's days are asked for again and do not hold it; it is asked for (`engine.ts` setDays).
+- **Telegram without its script:** the launch's signed data is only in the address's hash. The page remembers it (`readInitData`) and a full
+  page load carries it on (`launchHash`), so an account is not taken for a visitor.

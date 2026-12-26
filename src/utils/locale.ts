@@ -26,25 +26,25 @@ export function guessLanguageFromText(text: string): Locale {
   return 'en';
 }
 
-/**
- * The first app locale a browser asks for in its Accept-Language header, by q-value
- * ('he-IL' counts as 'he'; 'iw' is the old code for Hebrew), else 'en'.
- */
+/** The app locale a language tag names ('he-IL' is 'he'; 'iw' is the old code for Hebrew), or null: another language, or none. */
+export function localeOfTag(tag: string | null | undefined): Locale | null {
+  const lang = (tag ?? '').trim().toLowerCase().split(/[-_]/)[0];
+  const code = lang === 'iw' ? 'he' : lang;
+  return VALID_LOCALES.find((locale) => locale === code) ?? null;
+}
+
+/** The first app locale a browser asks for in its Accept-Language header, by q-value, else 'en'. */
 export function localeFromAcceptLanguage(header: string | null | undefined): Locale {
   const ranked = (header ?? '')
     .split(',')
     .map((part, i) => {
       const [tag, ...params] = part.trim().split(';');
       const q = params.map(p => p.trim()).find(p => p.startsWith('q='));
-      return { lang: tag.trim().toLowerCase().split('-')[0], q: q ? Number(q.slice(2)) : 1, i };
+      return { locale: localeOfTag(tag), q: q ? Number(q.slice(2)) : 1, i };
     })
-    .filter(r => r.lang && r.q > 0)
+    .filter(r => r.q > 0)
     .sort((a, b) => b.q - a.q || a.i - b.i);
-  for (const { lang } of ranked) {
-    const code = lang === 'iw' ? 'he' : lang;
-    if (VALID_LOCALES.includes(code as Locale)) return code as Locale;
-  }
-  return 'en';
+  return ranked.find(r => r.locale !== null)?.locale ?? 'en';
 }
 
 /**

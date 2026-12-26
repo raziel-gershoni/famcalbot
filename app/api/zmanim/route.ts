@@ -22,26 +22,15 @@ import { requestInitData } from '@/src/lib/request-init-data';
 import { captureError } from '@/src/lib/error-capture';
 import { loggable } from '@/src/lib/oauth-state';
 import { resolveUserTimezone } from '@/src/lib/timezone';
-import { PICKER_MAX_DAY, PICKER_MIN_DAY, isDayKey } from '@/src/lib/calendar-view/picker-model';
-import { ZMANIM_RANGE_MAX_DAYS, type ZmanimDaysResponse } from '@/src/lib/calendar-view/zmanim-list';
+import { PICKER_MAX_DAY, PICKER_MIN_DAY } from '@/src/lib/calendar-view/picker-model';
+import type { ZmanimDaysResponse } from '@/src/lib/calendar-view/zmanim-list';
+import { RANGE_DETAIL, isPickerDay, rangeOf } from '@/src/lib/zmanim-range';
 import { zmanDayList, zmanDayRange } from '@/src/services/zmanim/reminder-times';
-import { addDaysToDate, localDate } from '@/src/utils/day-events';
+import { localDate } from '@/src/utils/day-events';
 import { authFailure, json } from '@/src/services/calendar-write/respond';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-
-/** A day the picker offers. */
-const isPickerDay = (day: string): boolean => isDayKey(day) && day >= PICKER_MIN_DAY && day <= PICKER_MAX_DAY;
-
-/** The range a request asks for: null when it asks for none, 'bad' when it is not one. */
-function rangeOf(params: URLSearchParams): { from: string; days: number } | 'bad' | null {
-  const [from, count] = [params.get('from'), params.get('days')];
-  if (from === null && count === null) return null;
-  const days = count !== null && /^\d{1,2}$/.test(count) ? Number(count) : 0;
-  if (from === null || params.has('date') || days < 1 || days > ZMANIM_RANGE_MAX_DAYS) return 'bad';
-  return isPickerDay(from) && isPickerDay(addDaysToDate(from, days - 1)) ? { from, days } : 'bad';
-}
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -53,7 +42,7 @@ export async function GET(request: NextRequest) {
   if (range === 'bad') {
     const asked = ['from', 'days', 'date'].map((name) => `${name}=${params.has(name) ? loggable(params.get(name) ?? '') : 'none'}`).join(' ');
     console.warn(`[zmanim] user ${user.id} asked for days that are not a range (${asked}): refused`);
-    return json({ error: 'bad_request', detail: `from is a yyyy-MM-dd day and days a whole number from 1 to ${ZMANIM_RANGE_MAX_DAYS}, with no date, all between ${PICKER_MIN_DAY} and ${PICKER_MAX_DAY}` }, 400);
+    return json({ error: 'bad_request', detail: RANGE_DETAIL }, 400);
   }
   const date = params.get('date');
   if (date !== null && !isPickerDay(date)) {

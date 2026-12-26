@@ -192,11 +192,11 @@ export function landOnList(s: Scene, day: number, doing: Doing): void {
   doing.wake();
 }
 
-/** Straight to the circle, with no way there: a link opened the screen for it. Where it cannot open the list stays. */
-export function landOnCircle(s: Scene, doing: Doing): void {
+/** Straight to the wheel or the circle, with no way there: a link opened the screen for it, or the drawing was made again. Where it cannot open the list stays. */
+export function landOn(s: Scene, level: number, doing: Doing): void {
   if (!canOpen(s)) return;
   s.snap = true;
-  arrive(s, 2, doing);
+  arrive(s, level, doing);
   doing.wake();
 }
 

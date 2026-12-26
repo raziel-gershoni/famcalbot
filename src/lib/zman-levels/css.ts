@@ -85,6 +85,45 @@ export const ZMAN_LEVELS_CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The place as a button: the same words in the same place, with an arrow after them; the city is cut in a narrow line, the custom never. It answers in 44 px, over the title and a little
+   under its own line, and ends where the date's button begins (engine.ts PLACE_FOOT). */
+.zl-place.zl-picks {
+  overflow: visible;
+}
+.zl .zl-place-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  border-radius: 6px;
+}
+.zl-place-pick::after {
+  content: '';
+  position: absolute;
+  inset-block: -21px -4px;
+  inset-inline: -4px;
+}
+.zl-place-pick span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zl .zl-place-pick span + span {
+  flex: none;
+  white-space: pre;
+}
+.zl-place-pick svg {
+  flex: none;
+  margin-inline-start: 2px;
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .zl-head-end {
   position: absolute;
   inset-inline-end: 10px;

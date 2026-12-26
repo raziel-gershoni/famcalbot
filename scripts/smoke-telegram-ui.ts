@@ -282,6 +282,7 @@ async function withEnv(
   fakeWindow.location = { hash: o.hash ?? '' };
   fakeWindow.sessionStorage = o.storage ?? { getItem: () => null, setItem: noop };
   delete fakeWindow.__tgFullscreenAsked; // a new page load: its own memory starts empty
+  delete fakeWindow.__launch; // and so does what it remembers of a launch without the SDK (read-init-data.ts)
   if (o.matchMedia) fakeWindow.matchMedia = o.matchMedia;
   else delete fakeWindow.matchMedia;
   delete fakeWindow.open;
@@ -298,6 +299,7 @@ async function withEnv(
     fakeWindow.location = { hash: '' };
     fakeWindow.sessionStorage = { getItem: () => null, setItem: noop };
     delete fakeWindow.__tgFullscreenAsked;
+    delete fakeWindow.__launch;
   }
 }
 

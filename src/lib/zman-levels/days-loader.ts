@@ -9,8 +9,11 @@
 import type { ZmanimCountedDay, ZmanimRangeOutcome } from '../calendar-view/zmanim-list';
 import { askAround, askNear, dismiss, edgeOf, emptyDays, receive, retry, type AskKind, type DaysAsk, type DaysState, type DaysView, type EdgeStatus } from './days';
 
+/** What tells a place from another of its kind: the person's own words for it, or the listed city's slug. */
+const placeName = (place: ZmanimCountedDay['place']): string | null => (place?.source === 'saved' ? place.name : place?.source === 'city' ? place.slug : null);
+
 /** What the days are counted by: the days of one list have it in common. */
-export const countedBy = (day: ZmanimCountedDay): string => JSON.stringify([day.tz, day.community, day.place?.source ?? null, day.place?.source === 'saved' ? day.place.name : null]);
+export const countedBy = (day: ZmanimCountedDay): string => JSON.stringify([day.tz, day.community, day.place?.source ?? null, placeName(day.place)]);
 
 /** What the screen draws from. */
 export interface DaysNow {

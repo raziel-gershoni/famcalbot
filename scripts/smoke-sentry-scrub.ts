@@ -457,9 +457,9 @@ async function main() {
     assert(show(run(other)) === show(other), `another update changed: ${show(run(other))}`);
   });
 
-  await check('#17 the Jewish times API\'s place: lat, lon and city scrubbed from url, query_string (string, object any case, pairs), the nextjs request path, breadcrumbs and the transaction name; names that only contain them (flat, citycode) and the rest kept', () => {
-    const query = 'city=jerusalem&from=2026-11-13&lat=31.7690&lon=35.2163&flat=1&citycode=7&lang=he';
-    const want = 'city=[scrubbed]&from=2026-11-13&lat=[scrubbed]&lon=[scrubbed]&flat=1&citycode=7&lang=he';
+  await check('#17 the place and the custom a request for zmanim names (the Jewish times API, a visitor\'s zmanim screen, the city pages): lat, lon, city and community scrubbed from url, query_string (string, object any case, pairs), the nextjs request path, breadcrumbs and the transaction name; names that only contain them (flat, citycode) and the rest kept', () => {
+    const query = 'city=jerusalem&community=chabad&from=2026-11-13&lat=31.7690&lon=35.2163&flat=1&citycode=7&lang=he';
+    const want = 'city=[scrubbed]&community=[scrubbed]&from=2026-11-13&lat=[scrubbed]&lon=[scrubbed]&flat=1&citycode=7&lang=he';
     const out = scrub.scrubServerEvent({ request: { url: `https://zehayom.app/api/v1/shabbat?${query}`, query_string: query }, contexts: { nextjs: { request_path: `/api/v1/shabbat?${query}` } } });
     assert(out.request.url === `https://zehayom.app/api/v1/shabbat?${want}`, `url ${out.request.url}`);
     assert(out.request.query_string === want, `query_string ${out.request.query_string}`);
@@ -471,9 +471,25 @@ async function main() {
     const crumb = scrub.scrubServerBreadcrumb({ category: 'http', message: `GET /api/v1/day?${query}`, data: { url: `/api/v1/day?${query}` } });
     const tx = scrub.scrubServerTransaction({ type: 'transaction', transaction: `GET /api/v1/day?${query}` });
     for (const [label, value] of [['breadcrumb', crumb], ['transaction', tx]] as [string, Row][]) {
-      assert(!/31\.769|35\.2163|jerusalem/.test(show(value)), `${label} still has the place: ${show(value)}`);
+      assert(!/31\.769|35\.2163|jerusalem|chabad/.test(show(value)), `${label} still has the place: ${show(value)}`);
     }
     assert(scrub.scrubUrl(scrub.scrubUrl(`/api/v1/day?${query}`)) === scrub.scrubUrl(`/api/v1/day?${query}`), 'a second scrub changes the URL');
+  });
+
+  await check('#17b a click\'s or a key\'s breadcrumb in the browser names the element by its kind, never by its words: aria-label, title, alt and name leave the selector (a city and a custom, an event\'s title), quotes in them too; its classes and type stay, and so do other breadcrumbs', () => {
+    const at = (category: string, message: string) => scrub.scrubBreadcrumb({ category, message }).message;
+    for (const [message, want] of [
+      ['main > p.zl-place > button.zl-place-pick[aria-label="Change the city or custom: Haifa · Chabad"][type="button"]', 'main > p.zl-place > button.zl-place-pick[aria-label="[scrubbed]"][type="button"]'],
+      ['button.row[aria-label="Dana "the dentist" at 9"] > span', 'button.row[aria-label="[scrubbed]"] > span'],
+      ['img[title="Noa"][alt="Noa at school"]', 'img[title="[scrubbed]"][alt="[scrubbed]"]'],
+      ['input[type="text"][name="place"]', 'input[type="text"][name="[scrubbed]"]'],
+      ['ul.ch-zp-list > li > button.ch-zp-row[type="button"]', 'ul.ch-zp-list > li > button.ch-zp-row[type="button"]'],
+    ]) {
+      for (const category of ['ui.click', 'ui.input']) assert(at(category, message) === want, `${category}: ${at(category, message)}`);
+      const event = scrub.scrubBrowserEvent({ breadcrumbs: [{ category: 'ui.click', message }] });
+      assert(event.breadcrumbs[0].message === want, `in an event: ${event.breadcrumbs[0].message}`);
+    }
+    assert(at('console', 'a[aria-label="x"]') === 'a[aria-label="x"]', 'another kind of breadcrumb');
   });
 
   await check('#18 a Google calendar\'s id (a person\'s email address, for their primary calendar or one shared with them) scrubbed from the Calendar API\'s paths and a move\'s destination in urls, breadcrumbs, the transaction name, span descriptions and an error\'s message, encoded or not; a second scrub changes nothing; the host, the rest of the path, the event id and other Google paths kept', () => {

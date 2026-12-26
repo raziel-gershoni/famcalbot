@@ -21,7 +21,7 @@ import { HALF, levelDay, oneTurn, type LevelDay } from './day';
 import { clamp, ease, mix } from './maths';
 import { measureLevels } from './metrics';
 import { dateOf, Middle, upright } from './middle';
-import { advance, canOpen, choose, goNow, goToDay, landOnCircle, landOnList, type Doing } from './motion';
+import { advance, canOpen, choose, goNow, goToDay, landOn, landOnList, type Doing } from './motion';
 import { listen } from './pointer';
 import { collect, placeRows, renumber } from './rows';
 import { Scene, type CircleView } from './scene';
@@ -60,6 +60,8 @@ export interface ZmanLevelsWants {
   onHeld: (side: 'before' | 'after' | null) => void;
   /** The date was pressed: open the picker on this day, then goToDay. */
   onPickDate: (day: DayKey) => void;
+  /** The place was pressed. Given: its line is a button (words.changePlace says what for), and stays in sight in the circle of a short phone too. */
+  onPickPlace?: () => void;
   /** The home over the sheet was tapped. */
   onOutside: () => void;
   onRemember: (memory: ZmanLevelsMemory) => void;
@@ -79,8 +81,8 @@ export interface ZmanLevelsOptions extends ZmanLevelsWants {
   memory: ZmanLevelsMemory;
   /** Open on this day; now is followed when it is today's, and when it is not among the days (or there is none). */
   at?: DayKey | null;
-  /** Open on the whole day's circle, with no way there; as soon as the screen is tall enough, unless the person did something first. */
-  circle?: boolean;
+  /** Open on the wheel (1) or on the whole day's circle (2), with no way there; as soon as the screen is tall enough, unless the person did something first. */
+  level?: number;
 }
 
 export interface ZmanLevels {
@@ -91,7 +93,7 @@ export interface ZmanLevels {
   readonly headNote: HTMLElement;
   /** 0 the list, 1 the wheel, 2 the circle: where the screen is, or is going. */
   readonly level: number;
-  /** The day at the title; null while now is followed. */
+  /** The day at the title, or the one that is on its way there; null while now is followed. */
   readonly at: DayKey | null;
   /** Other days: more on either side, fewer, or a window elsewhere. What is on the screen stays where it is. */
   setDays: (days: readonly ZmanimCountedDay[]) => void;
@@ -101,6 +103,8 @@ export interface ZmanLevels {
   giveUp: () => void;
   setNow: (ms: number) => void;
   setDark: (dark: boolean) => void;
+  /** Whether the sheet throws a shade on what is over it (it does until told otherwise). */
+  setShade: (shade: boolean) => void;
   goToDay: (day: DayKey) => void;
   goToNow: () => void;
   focus: () => void;
@@ -111,13 +115,25 @@ export interface ZmanLevels {
 
 /** Between the screen's note and the date under it. */
 const NOTE_GAP = 6;
+/** Where a place that is a button ends to answer, from the head's top (css.ts): the date's button begins there. In a short phone's circle it is this much higher, in the title's line. */
+const PLACE_FOOT = 58;
+const PLACE_UP = 24;
+/** The title's size (css.ts), and the smallest it is drawn at beside what the screen put at the end of its line. */
+const TITLE_PX = 18;
+const TITLE_LEAST = 14;
+/** The same for a place that is a button, with the arrow after its words. */
+const PLACE_PX = 14;
+const PLACE_LEAST = 11;
+const PLACE_ARROW = 18;
+/** In a short phone's circle the place takes the upper part of the date's target: the date answers this much lower instead, where nothing else is pressed. */
+const DATE_FOOT = 5;
 const FONT_SAMPLE = 'אבAbЖж12';
 const WEIGHTS = [400, 500, 600] as const;
 const REDUCED = '(prefers-reduced-motion: reduce)';
 
 export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions): ZmanLevels {
   const { words } = options;
-  const stage = makeStage(host, words, options.rtl);
+  const stage = makeStage(host, words, options.rtl, options.onPickPlace !== undefined);
   const { doc, root } = stage;
   const win = doc.defaultView as Window & typeof globalThis;
   const reducedMotion = win.matchMedia(REDUCED);
@@ -136,8 +152,8 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   const s: Scene = new Scene(stage, words, options.rtl, measure, timelineOf(options.days), options.now / 1000, options.dark, reducedMotion.matches);
   const middle = new Middle();
   let gone = false;
-  /** The circle is still to be opened by itself. */
-  let straight = options.circle ?? false;
+  /** The level that is still to be opened by itself. */
+  let straight = options.level ?? 0;
 
   // ---- The first example in Study, once on a device: that a zman is a count ----
   let { taught } = options.memory;
@@ -229,6 +245,8 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   let footY = 0;
   let footBack: number | null = null;
   let arrowReach = { up: 0, down: 0 };
+  /** The width of what the screen put at the end of the title's line. */
+  let endRoom = 0;
 
   function frame(): void {
     s.findToday();
@@ -284,14 +302,30 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
     const day = s.timeline.days[view.n];
     // from midnight to the night's midpoint the day that ends is not "today" any more
     const isToday = view.n === s.today && dateOf(s, s.now) === day.day;
-    stage.head.style.transform = `translateY(${q ? m.titleY - 10 : top}px)`;
+    const headY = q ? m.titleY - 10 : top;
+    stage.head.style.transform = `translateY(${headY}px)`;
     stage.head.style.color = q ? css(inkTop.text) : '';
     const noted = m.note ? 1 - ease(g.p, 0, 0.4) : 0; // the note is the list's: the wheel and the circle have no room for it
     stage.headNote.style.opacity = String(noted);
     stage.headNote.style.visibility = noted ? '' : 'hidden';
     stage.place.style.color = q ? css(inkTop.muted) : '';
-    stage.place.style.opacity = String(m.small ? 1 - ease(q, 0.02, 0.15) : 1);
+    // on a short phone the date takes the place's line in the circle: the place goes out before it comes; one that is a button moves up
+    // into the title's line instead, once the title is out of sight (it is still read out)
+    const picks = stage.pickPlace !== null;
+    const up = m.small && picks ? PLACE_UP * ease(q, 0.06, 0.3) : 0;
+    stage.place.style.opacity = String(m.small && !picks ? 1 - ease(q, 0.02, 0.15) : 1);
+    if (picks) {
+      stage.place.style.transform = up ? `translateY(${-up}px)` : '';
+      stage.title.style.opacity = String(m.small ? 1 - ease(q, 0, 0.14) : 1);
+      // both are drawn smaller where the corner's button leaves them too little
+      const room = m.width - m.nameX - 16 - endRoom;
+      const fitted = (text: string, weight: 400 | 600, px: number, least: number, more = 0): string =>
+        `${Math.floor(clamp(((room - more) * BASE) / s.measure.width(text, weight), least, px) * 10) / 10}px`;
+      stage.title.style.fontSize = fitted(words.title(isToday), 600, TITLE_PX, TITLE_LEAST);
+      stage.place.style.fontSize = fitted(words.place, 400, PLACE_PX, PLACE_LEAST, PLACE_ARROW);
+    }
     write(stage.title, words.title(isToday));
+    if (m.endUp) stage.headEnd.style.transform = `translateY(${-m.endUp * ease(q, 0.06, 0.3)}px)`;
 
     const at = sunPlace(s);
     const [x, y] = s.point(at.a, at.out);
@@ -355,9 +389,10 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
       const t = g.title;
       const key = s.timeline.days[t.day].day;
       stage.date.style.left = `${s.seen(t.x, t.w)}px`;
-      stage.date.style.top = `${t.y}px`;
+      const over = picks ? Math.max(0, headY + PLACE_FOOT - up - t.y) : 0; // what is the place's to answer
+      stage.date.style.top = `${t.y + over}px`;
       stage.date.style.width = `${t.w}px`;
-      stage.date.style.height = `${t.h}px`;
+      stage.date.style.height = `${t.h - over + (picks && m.small ? DATE_FOOT * ease(q, 0.9, 1) : 0)}px`;
       attr(stage.date, 'aria-label', words.pickDate(words.dayName(key)));
     }
     edges();
@@ -447,16 +482,18 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
       stage.canvas.width = Math.round(width * dpr);
       stage.canvas.height = Math.round(height * dpr);
     }
+    endRoom = end;
     root.style.setProperty('--zl-end', `${end}px`);
-    s.metrics = measureLevels({ width, height, top: stage.insets.top.offsetHeight, bottom: stage.insets.bottom.offsetHeight, endRoom: end, note: stage.headNote.offsetHeight ? stage.headNote.offsetHeight + NOTE_GAP : 0 });
+    s.metrics = measureLevels({ width, height, top: stage.insets.top.offsetHeight, bottom: stage.insets.bottom.offsetHeight, endRoom: end, endHeight: stage.headEnd.offsetHeight, note: stage.headNote.offsetHeight ? stage.headNote.offsetHeight + NOTE_GAP : 0 });
     const font = win.getComputedStyle(root).fontFamily;
     if (font !== s.font) {
       s.font = font;
       measure.forget();
     }
     if (straight && s.metrics.fits) {
-      straight = false;
-      landOnCircle(s, doing);
+      const to = straight;
+      straight = 0;
+      landOn(s, to, doing);
     }
     refresh();
     if (!s.frame) frame(); // the first one at once, so the sheet does not come in empty
@@ -476,10 +513,14 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   };
 
   // ---- From outside ----
+  /** The day on the screen; null while now is followed, and on the way back to it. */
+  const here = (): DayKey | null => (s.follow || s.homing || !s.frame ? null : s.timeline.days[s.p > 1 ? Math.round(s.dayGoal ?? s.day) : s.frame.day].day);
   let given = options.days;
   function setDays(days: readonly ZmanimCountedDay[]): void {
     if (gone || days.length === 0 || days === given) return;
     given = days;
+    // The day on the screen, for a window that does not hold it: nobody asked to leave it
+    const seen = wanted === null && here() !== null ? here() : null;
     const kept = s.setTimeline(timelineOf(days));
     s.forget();
     renumber(s);
@@ -489,7 +530,8 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
       Object.assign(s, { hold: null, dayGoal: null, daySpeed: 0, keep: null, homing: false, uSpeed: 0, give: 0, sunU: null, snap: true });
       endPointer();
       s.findToday();
-      const day = wanted && wanted !== 'now' ? s.timeline.indexOf(wanted) : s.today;
+      const goal = wanted ?? seen;
+      const day = goal && goal !== 'now' ? s.timeline.indexOf(goal) : s.today;
       const to = clamp(day, 0, s.timeline.days.length - 1);
       wanted = null;
       s.day = to;
@@ -499,10 +541,11 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
         s.u = s.timeline.start[to];
       }
       if (s.level() > 0 && !s.timeline.days[to].sunny) landOnList(s, to, doing);
+      if (seen && day < 0) doing.want(seen);
     } else if (wanted) {
       const day = wanted;
-      const here = day === 'now' ? s.today >= 0 : s.timeline.indexOf(day) >= 0;
-      if (here) {
+      const isThere = day === 'now' ? s.today >= 0 : s.timeline.indexOf(day) >= 0;
+      if (isThere) {
         wanted = null;
         if (day === 'now') goNow(s, doing);
         else goToDay(s, day, doing);
@@ -517,7 +560,7 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   const deaf = listen(s, {
     ...doing,
     hush: () => { // the first thing a finger or a key does
-      straight = false;
+      straight = 0;
       hush();
     },
     pickDate: () => {
@@ -531,6 +574,7 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
     arrowReach: () => arrowReach,
   });
   const off = new AbortController();
+  stage.pickPlace?.addEventListener('click', () => options.onPickPlace?.(), { signal: off.signal });
   for (const side of ['before', 'after'] as const) stage.edges[side].retry.addEventListener('click', () => options.onRetry(side), { signal: off.signal });
   reducedMotion.addEventListener('change', () => {
     s.reduced = reducedMotion.matches;
@@ -564,7 +608,8 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
       return s.level();
     },
     get at() {
-      return s.follow || !s.frame ? null : s.timeline.days[s.p > 1 ? Math.round(s.dayGoal ?? s.day) : s.frame.day].day;
+      if (wanted) return wanted === 'now' ? null : wanted;
+      return here();
     },
     setDays,
     setEdges: (next) => {
@@ -588,6 +633,11 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
       s.sky = null;
       s.snap = true;
       refresh();
+    },
+    setShade: (shade) => {
+      if (s.shade === shade) return;
+      s.shade = shade;
+      wake();
     },
     goToDay: (day) => goToDay(s, day, doing),
     goToNow: () => goNow(s, doing),

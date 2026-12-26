@@ -35,9 +35,11 @@ export function draw(s: Scene): void {
   ctx.clearRect(0, 0, ww, hh);
   ctx.save();
   sheet();
-  ctx.shadowColor = SHEET_SHADE;
-  ctx.shadowBlur = 24 * dpr * (1 - q);
-  ctx.shadowOffsetY = -6 * dpr;
+  if (s.shade) {
+    ctx.shadowColor = SHEET_SHADE;
+    ctx.shadowBlur = 24 * dpr * (1 - q);
+    ctx.shadowOffsetY = -6 * dpr;
+  }
   ctx.fillStyle = css(page);
   ctx.fill();
   ctx.restore();

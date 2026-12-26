@@ -17,6 +17,8 @@
 //    its words in messages (zmanimSite.limit), lang and dir right, no external CSS or JS, no emoji.
 //  - Z7 the minute's end: the first counted request of a minute schedules ONE unref'd cleanup timer for the minute's
 //    end, which clears the addresses, so none outlives its minute (the Privacy Policy says "for one minute").
+//  - Z8 a listed city's days (GET /api/zmanim/city) are counted apart, by the same code: 300 a minute, their own state, timer
+//    and line, while the pages keep 60 and theirs. The route's side is in smoke-zmanim-city-days.ts.
 //
 // Pure code and the real proxy (next-intl's middleware over i18n/routing.ts). No network, no DB.
 //
@@ -67,7 +69,7 @@ const OTHER = '198.51.100.20';
 const T0 = Date.UTC(2026, 10, 6, 12, 0, 20);
 
 async function main() {
-  const { cityPageVerdict, CITY_PAGE_LIMIT, CITY_PAGE_WINDOW_MS } = await load('src/lib/page-limit.ts');
+  const { cityPageVerdict, cityDaysVerdict, CITY_DAYS_LIMIT, CITY_PAGE_LIMIT, CITY_PAGE_WINDOW_MS } = await load('src/lib/page-limit.ts');
   const fresh = () => ({ window: -1, counts: new Map<string, number>(), refused: 0, timer: null });
   const city = (address: string | null, path = '/zmanim/jerusalem') => ({ path, address });
   /**
@@ -319,6 +321,30 @@ async function main() {
     quiet(() => shared.timers[0].fn());
     assert(sharedState.counts.size === 0, 'the timer did not clear the shared state');
     delete (globalThis as Row).__zmanimPageLimit;
+  });
+
+  await check('Z8 a city\'s days are counted apart by the same code: 300 a minute from one address, a state, a cleanup timer and a line of their own; the pages keep their 60 and theirs', () => {
+    delete (globalThis as Row).__zmanimPageLimit;
+    delete (globalThis as Row).__zmanimDaysLimit;
+    assert(CITY_DAYS_LIMIT === 300, `the limit ${CITY_DAYS_LIMIT}`);
+    const run = quiet(() => {
+      for (let i = 1; i <= 300; i++) assert(cityDaysVerdict(ADDRESS, T0 + i).ok, `request ${i} refused`);
+      const refused = cityDaysVerdict(ADDRESS, T0 + 400);
+      assert(!refused.ok && refused.retryAfterS === 40, `the 301st: ${show(refused)}`);
+      assert(cityDaysVerdict(OTHER, T0 + 401).ok && cityDaysVerdict(null, T0 + 402).ok, 'another address, or none');
+      for (let i = 1; i <= 60; i++) assert(cityPageVerdict(city(ADDRESS), T0 + 500 + i).ok, `page ${i} refused by the days' count`);
+      assert(!cityPageVerdict(city(ADDRESS), T0 + 600).ok, 'the 61st page passed');
+    });
+    const [days, pages] = [(globalThis as Row).__zmanimDaysLimit, (globalThis as Row).__zmanimPageLimit];
+    assert(days.counts.get(ADDRESS) === 301 && pages.counts.get(ADDRESS) === 61, `the counts ${show([[...days.counts], [...pages.counts]])}`);
+    assert(run.timers.length === 2 && run.timers.every((t) => t.unref) && run.timers[0].ms === 39_999, `the timers ${show(run.timers.map((t) => t.ms))}`);
+    const fired = quiet(() => run.timers.forEach((t) => t.fn()));
+    assert(days.counts.size === 0 && pages.counts.size === 0, 'an address outlived its minute');
+    assert(show(fired.lines) === show(["[zmanim-limit] refused 1 requests for a city's days in the minute from 2026-11-06T12:00:00.000Z", '[zmanim-limit] refused 1 requests in the minute from 2026-11-06T12:00:00.000Z']), `the lines ${show(fired.lines)}`);
+    const next = quiet(() => assert(cityDaysVerdict(ADDRESS, T0 + 40_000).ok, 'the next minute did not start over'));
+    assert(next.lines.length === 0, `logged twice: ${show(next.lines)}`);
+    delete (globalThis as Row).__zmanimPageLimit;
+    delete (globalThis as Row).__zmanimDaysLimit;
   });
 
   finish();

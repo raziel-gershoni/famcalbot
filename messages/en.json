@@ -449,6 +449,19 @@
           "hourLabel": "A halachic hour on this day",
           "dayLength": "From sunrise to sunset"
         }
+      },
+      "visitor": {
+        "join": "Join",
+        "changePlace": "Change the city or custom",
+        "title": "City and custom",
+        "custom": "Custom",
+        "search": "Find a city",
+        "noMatch": "No city by that name. You can pick one nearby.",
+        "privacy": "Your position stays on this device.",
+        "deniedTelegram": "Telegram can’t see your location. Allow it in your phone’s settings, or pick a city from the list.",
+        "pickTitle": "Which city’s zmanim?",
+        "pickBody": "Pick a city to see its whole day as a circle.",
+        "pickButton": "Pick a city"
       }
     },
     "zmanimList": {
@@ -2701,7 +2714,7 @@
             },
             [
               "Our server logs record what happened and when. A log line carries your ZeHayom or Telegram id, and sometimes your name or WhatsApp number. Secret values, such as keys and passwords, are removed before anything is written. Our host deletes logs after 90 days.",
-              "When you open zehayom.app or the web app, our host receives your request, with your IP address and browser, as any website does. The request includes the page’s address: on the zmanim pages, that is the city, and any day or custom you pick there. To keep automated overuse off the site, our server counts each IP address’s requests to these pages, in memory only and for one minute. Visiting the site creates no account or profile. To stop misuse of sign-in, we also count sign-in attempts and new accounts in Upstash per IP address, per email address and, when you add an email, per account, under scrambled keys, for up to a day.",
+              "When you open zehayom.app or the web app, our host receives your request, with your IP address and browser, as any website does. The request includes the page’s address: on the zmanim pages, and on the zmanim screen without an account, that is the city, and any day or custom you pick there. To keep automated overuse off the site, our server counts these requests from each IP address, in memory only and for one minute. Visiting the site creates no account or profile. If you open the web app in Telegram without an account, we use your Telegram user id only to check whether you have one, and we don’t keep it. To stop misuse of sign-in, we also count sign-in attempts and new accounts in Upstash per IP address, per email address and, when you add an email, per account, under scrambled keys, for up to a day.",
               "When something breaks, an error report goes to Sentry. It carries your id, your first name and technical details, such as the features you used just before. Sometimes it also carries the content of the request that failed, which can include a message you sent or an event’s details. Sentry deletes reports after at most 90 days."
             ]
           ]
@@ -2714,7 +2727,7 @@
               "**Photos, PDFs and forwarded messages.** We send them to the AI to find events, and we don’t store them. What the AI found, and the text of a message you forward or type, are held for 10 minutes while you confirm.",
               "**A message you ask about in another chat** (Telegram only). When you reply to a message in another Telegram chat and mention our bot, Telegram sends us that message, which someone else may have written, and your mention. We send both to the AI only to find the day and time you’re asking about, and whose time, and we keep neither. The bot then answers in that chat, where everyone in it can see the answer: it shows only busy and free times, from the calendars you see in ZeHayom: yours, your family’s, and, by name, your partner’s and your children’s. It never shows what anyone’s events are.",
               "**Audio we make for you**: voice briefings, the voice show and spoken replies. Each file is deleted as soon as it’s sent.",
-              "**Your device’s location.** If you tap “use my location” in Settings, your browser asks OpenStreetMap for the place name, and your device’s position never reaches our servers. We keep only the place name. On the zmanim pages, the city nearest you is found on your device, and your device’s position isn’t sent to us. We receive only the request for that city’s page.",
+              "**Your device’s location.** If you tap “use my location” in Settings, your browser asks OpenStreetMap for the place name, and your device’s position never reaches our servers. We keep only the place name. On the zmanim pages, and on the zmanim screen without an account, the city nearest you is found on your device, and your device’s position isn’t sent to us. We receive only the request for that city.",
               "**Card or bank details.**",
               "**Notifications in your browser.** We write each one when we send it, and don’t store it. It stays on your device until it’s cleared there, and your device’s settings decide whether it shows on the lock screen."
             ],
@@ -2854,7 +2867,7 @@
               "While you sign in or create an account, `famcal_signin` holds a one-time check for 10 minutes.",
               "`NEXT_LOCALE` remembers the site’s language until you close your browser."
             ],
-            "The web app also saves a few view choices in your browser, such as which tab you were on. If you turn notifications on, it also installs a small ZeHayom program in your browser (a service worker): it only shows ZeHayom’s notifications and opens the app when you tap one, and it saves no pages. Your browser then keeps the subscription its push service made for ZeHayom. All of these are needed for the site and the app to work. We use no ad or tracking cookies."
+            "The web app also saves a few view choices in your browser, such as which tab you were on, and, without an account, the city and custom you picked for zmanim. If you turn notifications on, it also installs a small ZeHayom program in your browser (a service worker): it only shows ZeHayom’s notifications and opens the app when you tap one, and it saves no pages. Your browser then keeps the subscription its push service made for ZeHayom. All of these are needed for the site and the app to work. We use no ad or tracking cookies."
           ]
         },
         "retention": {
@@ -3024,7 +3037,7 @@
         "eligibility": {
           "heading": "Who can use ZeHayom",
           "blocks": [
-            "To use the bots or the web app, you must be 18 or older, and you need your own Telegram or WhatsApp account, or your own Google account or email address to create an account on zehayom.app. A partner you link with needs their own account, and must be 18 or older too. Anyone may use zehayom.app’s public pages, such as the zmanim pages, without an account."
+            "To use the bots or the web app, you must be 18 or older, and you need your own Telegram or WhatsApp account, or your own Google account or email address to create an account on zehayom.app. A partner you link with needs their own account, and must be 18 or older too. Anyone may use zehayom.app’s public pages, such as the zmanim pages, and the zmanim screen, without an account."
           ]
         },
         "account": {
@@ -3135,7 +3148,7 @@
               "read them aloud. The voices in voice briefings, the voice show and spoken replies are made by AI."
             ],
             "AI makes mistakes. It can mishear a name, get a date or a time wrong, or leave something out. Check what the bot made of your message, and check anything important against its source.",
-            "Zmanim, candle lighting, Hebrew dates, holidays and the times of the Shabbat and Yom Tov pause are all computed from your place and your community’s set. They can be off, for example when your place is set wrong. On zehayom.app’s zmanim pages, they are computed for the centre of each city, so they can differ from the times where you are. **For a halachic time that matters, check a reliable source.**",
+            "Zmanim, candle lighting, Hebrew dates, holidays and the times of the Shabbat and Yom Tov pause are all computed from your place and your community’s set. They can be off, for example when your place is set wrong. On zehayom.app’s zmanim pages, and on the zmanim screen without an account, they are computed for the centre of each city, so they can differ from the times where you are. **For a halachic time that matters, check a reliable source.**",
             "Weather is a forecast."
           ]
         },

@@ -59,8 +59,8 @@ function linkValue(initData: string): string | null {
   return query.get(OPEN_PARAM) || (initData !== '' && (query.get(START_PARAM) || hash.get(START_PARAM))) || null;
 }
 
-/** What the mark names: the launch, by its initData's hash, or the browser's page. */
-function launchOf(initData: string): string {
+/** What a once-a-launch mark names: the launch, by its initData's hash, or the browser's page. */
+export function launchOf(initData: string): string {
   return initData === '' ? 'browser' : new URLSearchParams(initData).get('hash') || 'telegram';
 }
 

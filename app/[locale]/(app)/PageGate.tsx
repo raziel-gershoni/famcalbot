@@ -5,7 +5,8 @@
 // magic-link session rides along as the same-origin cookie), then renders the page's
 // own client component with the same props it always had. A locale mismatch becomes a
 // full page load in the person's language (moveInApp), a notice renders the page's static notice, and 401/403/404 show the
-// pageGate card instead of anyone's data, with a way back to the chat. The dashboard is
+// pageGate card instead of anyone's data, with a way back to the chat; for a link to the zmanim (home-link.ts), 401 and 404
+// show the zmanim screen of someone without an account instead (ZmanimVisitor), in their Telegram's language. The dashboard is
 // the calendar home, inside its own chunk-load boundary. Every page is drawn in the app's own look (the home's tokens, no
 // colour of ours on Telegram's chrome); Settings', Subscription's, Pair's, Calendars' and Select calendars' sit on the
 // grouped ground.
@@ -26,6 +27,7 @@ import { closeMiniApp, openTelegramLink, startTelegramView } from '@/src/lib/tel
 import { ensureTelegramSdk } from '@/src/lib/telegram-sdk';
 import { readInitData } from '@/src/lib/read-init-data';
 import { ensureSkyTimes } from '@/src/lib/sky/sky-times';
+import { takeVisitorLanguage } from '@/src/lib/visitor-language';
 import { signInHref } from '@/src/site/signin';
 import { CHUNK_RELOAD_KEY, isChunkLoadError, reloadOnce } from '@/src/lib/calendar-view/reload-guard';
 
@@ -73,6 +75,8 @@ const groupedAppLoader = () => <PageLoader ground="grouped" />;
 // Each page's existing client component, loaded only once its data has arrived.
 // The calendar home (spec §7.1), behind the dashboard's own loader; it applies its look on mount.
 const CalendarHome = dynamic(() => import('./dashboard/CalendarHome'), { loading: appLoader });
+// The zmanim screen for someone without an account, in place of the card.
+const ZmanimVisitor = dynamic(() => import('./dashboard/ZmanimVisitor'), { loading: appLoader });
 const Settings = dynamic(() => import('./settings/SettingsClient'), { loading: groupedAppLoader });
 const SelectCalendars = dynamic(() => import('./select-calendars/SelectCalendarsClient'), { loading: groupedAppLoader });
 const Subscription = dynamic(() => import('./subscription/SubscriptionClient'), { loading: groupedAppLoader });
@@ -255,9 +259,24 @@ export function NoCredentialCard({ inTelegram, links }: { inTelegram: boolean; l
   );
 }
 
+/** What a link to the zmanim shows someone nobody has proved: the zmanim screen by itself, inside the home's chunk-load boundary. */
+export function VisitorZmanim({ locale, inTelegram, links }: { locale: string; inTelegram: boolean; links: GateLinks }) {
+  return (
+    <HomeChunkBoundary>
+      <ZmanimVisitor locale={locale} inTelegram={inTelegram} links={links} />
+    </HomeChunkBoundary>
+  );
+}
+
+/**
+ * Whether a refused dashboard shows the visitor's zmanim instead of the card: a link to the zmanim was pressed, and the answer was
+ * "nobody" (401) or "no such account" (404). A 403 is an account that may not (suspended, or another person's): always the card.
+ */
+const isForVisitor = (page: PageName, status: number): boolean => page === 'dashboard' && (status === 401 || status === 404) && pendingHomeLink() === 'zmanim';
+
 type Outcome =
   | { key: string; kind: 'data'; data: PageDataResult }
-  | { key: string; kind: 'gate'; inTelegram: boolean }
+  | { key: string; kind: 'gate'; status: number; inTelegram: boolean }
   | { key: string; kind: 'error' };
 
 interface PageGateProps {
@@ -306,7 +325,7 @@ export default function PageGate({ page, userId, locale, notices = {}, links, fr
         if (res.ok) {
           next = { key, kind: 'data', data: (await res.json()) as PageDataResult };
         } else if (res.status === 401 || res.status === 403 || res.status === 404) {
-          next = { key, kind: 'gate', inTelegram: Boolean(initData) };
+          next = { key, kind: 'gate', status: res.status, inTelegram: Boolean(initData) };
         } else {
           next = { key, kind: 'error' };
         }
@@ -329,6 +348,14 @@ export default function PageGate({ page, userId, locale, notices = {}, links, fr
           return;
         }
         next = { key, kind: 'error' };
+      }
+      if (next.kind === 'gate' && isForVisitor(page, next.status)) {
+        // BotFather's link opens /en for everybody: once, to the language of the person's Telegram, before the screen is drawn
+        const language = takeVisitorLanguage(locale);
+        if (language !== null) {
+          moveInApp(router, `/${language}/dashboard?user_id=${userId}${homeLinkQuery('zmanim')}`, locale, 'replace');
+          return;
+        }
       }
       setOutcome(next);
     })();
@@ -355,6 +382,7 @@ export default function PageGate({ page, userId, locale, notices = {}, links, fr
   if (outcome.kind === 'error') return errorCard;
 
   if (outcome.kind === 'gate') {
+    if (isForVisitor(page, outcome.status)) return <VisitorZmanim locale={locale} inTelegram={outcome.inTelegram} links={links} />;
     return <NoCredentialCard inTelegram={outcome.inTelegram} links={links} />;
   }
 

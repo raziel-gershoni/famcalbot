@@ -277,6 +277,9 @@ export class Scene {
     public reduced: boolean,
   ) {}
 
+  /** The sheet throws a shade on what is over it; not where the screen's own edge would cut it off square (setShade). */
+  shade = true;
+
   // ---- Placing ----
 
   /** The left edge on the screen of a thing `w` wide that stands at x in the drawing; and the same for a part, from its row's own place. */

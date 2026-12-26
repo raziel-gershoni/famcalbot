@@ -48,6 +48,24 @@ export const ZMAN_SCREEN_CSS = `
 .ch-zs-sheet.is-wait .ch-zs-title {
   padding-inline-start: 92px;
 }
+/* On a visitor's page a wider button stands beside the title: the title keeps to one line, as the drawing fits it. */
+main .ch-zs-sheet.is-wait .ch-zs-title {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 389px) {
+  main .ch-zs-sheet.is-wait .ch-zs-title {
+    font-size: 16px;
+  }
+}
+/* And where the circle of a short phone (metrics.ts, under 620 px of room) will have that button 14 px higher, it waits there. */
+@media (max-width: 599px) {
+  main .ch-zs-sheet.is-whole .ch-zs-head > a {
+    transform: translateY(clamp(-14px, (100dvh - max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)) - max(${TOP_INSET}, clamp(40px, 6dvh, 52px)) - 620px) * 100, 0px));
+  }
+}
 .ch-zs-close {
   display: grid;
   place-items: center;
@@ -138,7 +156,27 @@ export const ZMAN_SCREEN_CSS = `
   outline-offset: -3px;
   border-radius: var(--ch-r-pill);
 }
+/* What a visitor's page has over the drawing (the brand in a browser): in the strip over the wheel's sheet, over the drawing itself. */
+.ch-zs-top {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: ${WHEEL_SHEET_TOP};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ch-sky-text);
+  pointer-events: none;
+}
+.ch-zs-top > * {
+  pointer-events: auto;
+}
 @media (max-height: 540px) {
+  /* The list alone takes nearly all of a low screen. */
+  .ch-zs-top {
+    display: none;
+  }
   .ch-zs-sheet {
     inset-block-start: max(${TOP_INSET}, 16px);
   }
@@ -167,6 +205,28 @@ export const ZMAN_SCREEN_CSS = `
   }
   .ch-zs-sheet {
     padding-block-end: 16px;
+  }
+  /* The visitor's page (its <main>): the sheet rises on the page's own sky, with no shade that the card's edges would cut off. */
+  main.ch-sheet-card .ch-zs-sheet:not(.is-whole) {
+    box-shadow: none;
+  }
+  /* The card has the room that is left under what stands over it. */
+  .ch-zs-top {
+    position: relative;
+    flex: none;
+    block-size: 44px;
+  }
+  main.ch-sheet-card > .ch-zs-top + .ch-sheet-clear.ch-sheet {
+    flex: 0 1 860px;
+    block-size: auto;
+    min-block-size: 0;
+  }
+}
+/* A low card keeps all its room, or the circle would not fit: the brand stands over the card's own empty top. */
+@media (min-width: 600px) and (max-height: 620px) {
+  .ch-zs-top {
+    position: absolute;
+    block-size: 32px;
   }
 }
 `;

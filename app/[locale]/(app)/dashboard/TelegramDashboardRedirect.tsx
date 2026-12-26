@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { NoCredentialCard, PageLoader, startMiniApp } from '../PageGate';
+import { NoCredentialCard, PageLoader, startMiniApp, VisitorZmanim } from '../PageGate';
 import type { GateLinks } from '@/src/lib/gate-links';
 import { homeLinkQuery, pendingHomeLink } from '@/src/lib/home-link';
 import { initDataUserId, readInitData } from '@/src/lib/read-init-data';
@@ -16,7 +16,7 @@ interface TelegramDashboardRedirectProps {
 
 export default function TelegramDashboardRedirect({ locale, links }: TelegramDashboardRedirectProps) {
   const router = useRouter();
-  // No Telegram user to send on: PageGate's card, in a browser or inside Telegram
+  // No Telegram user to send on: PageGate's card, in a browser or inside Telegram; for a link to the zmanim, the zmanim themselves
   const [gate, setGate] = useState<'browser' | 'telegram' | null>(null);
 
   useEffect(() => {
@@ -56,6 +56,7 @@ export default function TelegramDashboardRedirect({ locale, links }: TelegramDas
   }, [router, locale]);
 
   if (gate) {
+    if (pendingHomeLink() === 'zmanim') return <VisitorZmanim locale={locale} inTelegram={gate === 'telegram'} links={links} />;
     return <NoCredentialCard inTelegram={gate === 'telegram'} links={links} />;
   }
 

@@ -75,7 +75,8 @@
 //   (import()): PageGate preloads this file's chunk on every /dashboard open. The chunk
 //   is fetched once the first answer is in,
 //   and the Month shows its placeholders until it is there;
-// - the zmanim screen (ZmanimSheet, its drawing, the date sheet) is a chunk of its own as well, loaded once its button shows;
+// - the zmanim screen (ZmanimSheet, its drawing, the date sheet) is a chunk of its own as well, loaded once its button shows (or a link
+//   opens it);
 // - editing (home editing spec §2, §4): the editor info (what the user can add, where, for
 //   whom) is asked once for a FamCal user, and the header's "+" shows by it; the open
 //   FamCal item's edit info is asked when its sheet opens, and the sheet shows its pencil
@@ -112,6 +113,7 @@ import { deviceTimeZone, isPastDay, msUntilAheadCheck, msUntilDayCheck, zoneDiff
 import { createHomeLoader, type HomeLoader } from '@/src/lib/calendar-view/home-loader';
 import type { CalendarHomeProps, HomeHints } from '@/src/lib/calendar-view/home-props';
 import { readConnectBannerClosed, readHomeView, writeConnectBannerClosed, writeHomeView, type HomeTab, type HomeView } from '@/src/lib/calendar-view/home-storage';
+import { reportToSentry } from '@/src/lib/calendar-view/report';
 import { SHORT_QUERY, SHORT_UPRIGHT_QUERY, WIDE_QUERY } from '@/src/lib/calendar-view/month-layout';
 import { useMediaQuery } from '@/src/lib/calendar-view/use-media';
 import { clampFocus, dayNotices, dayRows, focusInMode, focusJump, focusMonth, focusToday, focusWeek, initialFocus, monthModels, selectDay, wantedFocusMonths, weekModels, type MonthFocus } from '@/src/lib/calendar-view/month';
@@ -230,16 +232,6 @@ export interface HomeDeps {
   fill?: FillApi;
   /** A failure worth a report (a drop that could not be saved): to the console and to Sentry, with this context (no titles). */
   report: (error: unknown, context: string, extra: Record<string, unknown>) => void;
-}
-
-/**
- * The real report: error-capture's one console line and Sentry, loaded on the first report so the
- * home's graph holds no server module (@sentry/nextjs reaches OpenTelemetry and Prisma's instrumentation).
- */
-function reportToSentry(error: unknown, context: string, extra: Record<string, unknown>): void {
-  import('@/src/lib/error-capture')
-    .then((m) => m.captureError(error, context, extra, 'warning'))
-    .catch((err: unknown) => console.error(`[${context}] The report could not be sent:`, err, error, extra));
 }
 
 const REAL_DEPS: HomeDeps = {
@@ -851,20 +843,23 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
     reminder: !!editorInfo?.kinds.reminder && hints.reminders,
   };
   const canAdd = editorInfo !== null && (kinds.event || kinds.reminder) && facts !== null && card === null && blocked === null;
-  // The zmanim button (today's zmanim) is for the Jewish calendar setting, once the first answer has pinned the day.
-  const canZmanim = jewish === true && facts !== null && card === null && blocked === null;
+  // The first answer has pinned the day, and nothing stands in the home's place.
+  const homeUsable = facts !== null && card === null && blocked === null;
+  // The zmanim button (today's zmanim) is for the Jewish calendar setting.
+  const canZmanim = jewish === true && homeUsable;
   // A link to the zmanim (t.me/<bot>?startapp=zmanim, /dashboard?open=zmanim; src/lib/home-link.ts) opens them once a
-  // launch, on the whole day's circle (the button opens the list), when the button is there; a sheet opened while the home
-  // loaded stays. With the Jewish calendar off the home is the normal one, and the link is used up all the same.
+  // launch, on the whole day's circle (the button opens the list), as soon as the home is usable; a sheet opened while the
+  // home loaded stays. With the Jewish calendar off too (the owner's decision, 2026-12-26: whoever pressed the link asked for
+  // them): there is no button there, and closing them leaves the home.
   useEffect(() => {
-    if (jewish === true && !canZmanim) return;
-    const link = takeHomeLink();
-    if (link !== 'zmanim' || !canZmanim) return;
+    if (!homeUsable || takeHomeLink() !== 'zmanim') return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the link is read and used up in the launch and the address, outside React, so not in a render
     setZmanimCircle(true);
     setSheet((open) => open ?? 'zmanim');
-  }, [jewish, canZmanim]);
+  }, [homeUsable]);
 
+  /** The zmanim screen's days: the person's own. */
+  const loadZmanimDays = useCallback((from: string, days: number) => deps.zmanim.range(userId, from, days), [deps, userId]);
   const openZmanim = () => {
     setZmanimCircle(false);
     setSheet('zmanim');
@@ -876,7 +871,6 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
 
   // Today's weather in the header, for a person with a saved place, once the home is usable (the sun's conditions besides
   // the Jewish calendar). Asked again when the server's today moves on (the midnight reset); a failure shows nothing.
-  const homeUsable = facts !== null && card === null && blocked === null;
   const weatherDay = facts?.today ?? null;
   const [weather, setWeather] = useState<'loading' | HomeWeather | null>('loading');
   /** When the held answer arrived (the home's clock): opening the forecast asks again once it is FORECAST_STALE_MS old. */
@@ -1842,14 +1836,13 @@ export function CalendarHomeContainer({ deps: depsIn, ...props }: CalendarHomeCo
         // The held facts through a store drop, so midnight and a return after hours leave the screen where it is
         <Suspense fallback={null}>
         <ZmanimSheet
-          userId={userId}
           locale={locale}
           today={monthFacts.today}
           weekStart={monthFacts.weekStart}
           hebrewDates={monthFacts.hebrewDates}
           pickerMode={monthMode}
           circle={zmanimCircle}
-          load={deps.zmanim.range}
+          load={loadZmanimDays}
           clock={deps}
           onOpenSettings={() => navigate(`/${locale}/settings?user_id=${userId}`)}
           onClose={closeSheet}

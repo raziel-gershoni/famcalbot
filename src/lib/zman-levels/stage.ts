@@ -14,6 +14,8 @@ export interface Stage {
   head: HTMLElement;
   title: HTMLElement;
   place: HTMLElement;
+  /** The place as a button, where the screen lets it be changed: its words with a small arrow, in the same line. */
+  pickPlace: HTMLButtonElement | null;
   /** An empty box at the far end of the title's line, at every level: the screen's own Close goes here. */
   headEnd: HTMLElement;
   /** An empty box between the place and the date, in the list only: the screen's own note goes here. */
@@ -43,14 +45,14 @@ export interface Stage {
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
-/** Lucide's ChevronLeft and ChevronRight. */
-const CHEVRON = { left: 'm15 18-6-6 6-6', right: 'm9 18 6-6-6-6' } as const;
+/** Lucide's ChevronLeft, ChevronRight and ChevronDown. */
+const CHEVRON = { left: 'm15 18-6-6 6-6', right: 'm9 18 6-6-6-6', down: 'm6 9 6 6 6-6' } as const;
 /** Its LoaderCircle. */
 const LOADER = 'M21 12a9 9 0 1 1-6.219-8.56';
 
 let made = 0;
 
-export function makeStage(host: HTMLElement, words: DrawingWords, rtl: boolean): Stage {
+export function makeStage(host: HTMLElement, words: DrawingWords, rtl: boolean, picksPlace = false): Stage {
   const doc = host.ownerDocument;
   const add = <K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, cls: string, text = ''): HTMLElementTagNameMap[K] => {
     const el = doc.createElement(tag);
@@ -83,7 +85,15 @@ export function makeStage(host: HTMLElement, words: DrawingWords, rtl: boolean):
   const head = add(root, 'div', 'zl-head');
   const titles = add(head, 'div', 'zl-titles');
   const title = add(titles, 'h2', 'zl-title', words.title(true));
-  const place = add(titles, 'p', 'zl-place', words.place);
+  const place = add(titles, 'p', picksPlace ? 'zl-place zl-picks' : 'zl-place', picksPlace ? '' : words.place);
+  const pickPlace = picksPlace ? add(place, 'button', 'zl-place-pick') : null;
+  if (pickPlace) {
+    const end = words.placeEnd ?? '';
+    add(pickPlace, 'span', '', words.place.slice(0, words.place.length - end.length));
+    if (end) add(pickPlace, 'span', '', end);
+    pickPlace.append(icon(CHEVRON.down));
+    pickPlace.setAttribute('aria-label', words.changePlace ? `${words.changePlace}: ${words.place}` : words.place);
+  }
   const headEnd = add(head, 'div', 'zl-head-end');
   const headNote = add(head, 'div', 'zl-head-note');
 
@@ -153,5 +163,5 @@ export function makeStage(host: HTMLElement, words: DrawingWords, rtl: boolean):
   add(back, 'span', '', words.backToNow);
   back.hidden = true;
 
-  return { doc, root, canvas, ctx, dpr: 1, head, title, place, headEnd, headNote, rows, middle: new Part(middle), middleIn, status, sun, foot, sentence, hint, mode, modeThumb, modes, date, arrows, less, more, back, edges, insets };
+  return { doc, root, canvas, ctx, dpr: 1, head, title, place, pickPlace, headEnd, headNote, rows, middle: new Part(middle), middleIn, status, sun, foot, sentence, hint, mode, modeThumb, modes, date, arrows, less, more, back, edges, insets };
 }

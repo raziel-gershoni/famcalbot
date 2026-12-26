@@ -312,33 +312,33 @@ async function main() {
     }
   });
 
-  await check('P7 the Privacy Policy and the Terms cover the public zmanim pages in en, he and ru: the age and account rules are for the bots and the web app and anyone may use the public pages; a city page\'s times are for its centre; a page\'s address reaches the host with the IP address, the counting is said, and a visit makes no profile; the nearest city is found on the device', () => {
+  await check('P7 the Privacy Policy and the Terms cover the public zmanim pages in en, he and ru: the age and account rules are for the bots and the web app and anyone may use the public pages; a city page\'s times are for its centre; a page\'s address reaches the host with the IP address, the counting is said, and a visit makes no profile; the nearest city is found on the device; the zmanim screen without an account is in each of these, and what opening it in Telegram uses', () => {
     const all = (node: unknown): string[] => (typeof node === 'string' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(all) : []);
     // Russian binds its one-letter words with a no-break space (smoke-site-truth T6): read here as a plain one
     const read = (locale: Locale, doc: 'privacy' | 'terms', section: string) => all(messages[locale].legal[doc].sections[section]).join(' ').replace(/\u00a0/g, ' ');
     const want: Record<Locale, ['privacy' | 'terms', string, string][]> = {
       en: [
         ['terms', 'eligibility', 'To use the bots or the web app, you must be 18 or older'],
-        ['terms', 'eligibility', 'Anyone may use zehayom.app’s public pages, such as the zmanim pages, without an account.'],
-        ['terms', 'ai', 'On zehayom.app’s zmanim pages, they are computed for the centre of each city, so they can differ from the times where you are. **For a halachic time that matters, check a reliable source.**'],
-        ['privacy', 'keep', 'The request includes the page’s address: on the zmanim pages, that is the city, and any day or custom you pick there. To keep automated overuse off the site, our server counts each IP address’s requests to these pages, in memory only and for one minute. Visiting the site creates no account or profile.'],
-        ['privacy', 'notKeep', 'On the zmanim pages, the city nearest you is found on your device, and your device’s position isn’t sent to us. We receive only the request for that city’s page.'],
+        ['terms', 'eligibility', 'Anyone may use zehayom.app’s public pages, such as the zmanim pages, and the zmanim screen, without an account.'],
+        ['terms', 'ai', 'On zehayom.app’s zmanim pages, and on the zmanim screen without an account, they are computed for the centre of each city, so they can differ from the times where you are. **For a halachic time that matters, check a reliable source.**'],
+        ['privacy', 'keep', 'The request includes the page’s address: on the zmanim pages, and on the zmanim screen without an account, that is the city, and any day or custom you pick there. To keep automated overuse off the site, our server counts these requests from each IP address, in memory only and for one minute. Visiting the site creates no account or profile. If you open the web app in Telegram without an account, we use your Telegram user id only to check whether you have one, and we don’t keep it.'],
+        ['privacy', 'notKeep', 'On the zmanim pages, and on the zmanim screen without an account, the city nearest you is found on your device, and your device’s position isn’t sent to us. We receive only the request for that city.'],
         ['privacy', 'children', 'You must be 18 or older to use the bots or the web app.'],
       ],
       he: [
         ['terms', 'eligibility', 'כדי להשתמש בבוטים או באפליקציית הרשת צריך להיות בגיל 18 ומעלה'],
-        ['terms', 'eligibility', 'הדפים הציבוריים של zehayom.app, כמו דפי זמני היום, פתוחים לכולם, גם בלי חשבון.'],
-        ['terms', 'ai', 'בדפי זמני היום ב־zehayom.app הם מחושבים לפי מרכז העיר, ולכן הם עלולים להיות שונים מהזמנים במקום שבו אתם נמצאים. **זמן הלכתי שחשוב לכם, בדקו מול מקור אמין.**'],
-        ['privacy', 'keep', 'הבקשה כוללת את כתובת הדף: בדפי זמני היום זו העיר, וגם היום או המנהג שבחרתם שם. כדי להגן על האתר מעומס אוטומטי, השרת שלנו סופר את הבקשות לדפים האלה מכל כתובת IP, בזיכרון בלבד ולמשך דקה. ביקור באתר לא יוצר חשבון או פרופיל.'],
-        ['privacy', 'notKeep', 'בדפי זמני היום, העיר הקרובה אליכם מחושבת במכשיר שלכם, והמיקום של המכשיר לא נשלח אלינו. אלינו מגיעה רק הבקשה לדף של העיר הזו.'],
+        ['terms', 'eligibility', 'הדפים הציבוריים של zehayom.app, כמו דפי זמני היום, וגם מסך זמני היום, פתוחים לכולם, גם בלי חשבון.'],
+        ['terms', 'ai', 'בדפי זמני היום ב־zehayom.app, ובמסך זמני היום כשאין חשבון, הם מחושבים לפי מרכז העיר, ולכן הם עלולים להיות שונים מהזמנים במקום שבו אתם נמצאים. **זמן הלכתי שחשוב לכם, בדקו מול מקור אמין.**'],
+        ['privacy', 'keep', 'הבקשה כוללת את כתובת הדף: בדפי זמני היום, ובמסך זמני היום כשאין חשבון, זו העיר, וגם היום או המנהג שבחרתם שם. כדי להגן על האתר מעומס אוטומטי, השרת שלנו סופר את הבקשות האלה מכל כתובת IP, בזיכרון בלבד ולמשך דקה. ביקור באתר לא יוצר חשבון או פרופיל. אם פותחים את אפליקציית הרשת בטלגרם בלי חשבון, אנחנו משתמשים במזהה המשתמש שלכם בטלגרם רק כדי לבדוק אם יש לכם חשבון, ולא שומרים אותו.'],
+        ['privacy', 'notKeep', 'בדפי זמני היום, ובמסך זמני היום כשאין חשבון, העיר הקרובה אליכם מחושבת במכשיר שלכם, והמיקום של המכשיר לא נשלח אלינו. אלינו מגיעה רק הבקשה לזמנים של העיר הזו.'],
         ['privacy', 'children', 'השימוש בבוטים או באפליקציית הרשת מותר רק מגיל 18 ומעלה.'],
       ],
       ru: [
         ['terms', 'eligibility', 'Чтобы пользоваться ботами или веб-приложением, вам должно быть не меньше 18 лет'],
-        ['terms', 'eligibility', 'Публичные страницы zehayom.app, например страницы зманим, открыты для всех, и аккаунт для них не нужен.'],
-        ['terms', 'ai', 'На страницах зманим сайта zehayom.app они рассчитываются для центра каждого города, поэтому могут отличаться от времени там, где вы находитесь. **Важное галахическое время проверяйте по надёжному источнику.**'],
-        ['privacy', 'keep', 'В запросе есть адрес страницы: на страницах зманим это город, а также день или обычай, если вы их выбрали. Чтобы защитить сайт от автоматической перегрузки, наш сервер считает запросы к этим страницам с каждого IP-адреса, только в памяти и в течение минуты. Посещение сайта не создаёт ни аккаунта, ни профиля.'],
-        ['privacy', 'notKeep', 'На страницах зманим ближайший к вам город определяется на вашем устройстве, и координаты устройства нам не отправляются. К нам приходит только запрос страницы этого города.'],
+        ['terms', 'eligibility', 'Публичные страницы zehayom.app, например страницы зманим, а также экран зманим открыты для всех, и аккаунт для них не нужен.'],
+        ['terms', 'ai', 'На страницах зманим сайта zehayom.app, а без аккаунта и на экране зманим, они рассчитываются для центра каждого города, поэтому могут отличаться от времени там, где вы находитесь. **Важное галахическое время проверяйте по надёжному источнику.**'],
+        ['privacy', 'keep', 'В запросе есть адрес страницы: на страницах зманим, а без аккаунта и на экране зманим, это город, а также день или обычай, если вы их выбрали. Чтобы защитить сайт от автоматической перегрузки, наш сервер считает такие запросы с каждого IP-адреса, только в памяти и в течение минуты. Посещение сайта не создаёт ни аккаунта, ни профиля. Если вы открываете веб-приложение в Telegram без аккаунта, мы используем ваш идентификатор пользователя Telegram только для проверки, есть ли у вас аккаунт, и не храним его.'],
+        ['privacy', 'notKeep', 'На страницах зманим, а без аккаунта и на экране зманим, ближайший к вам город определяется на вашем устройстве, и координаты устройства нам не отправляются. К нам приходит только запрос для этого города.'],
         ['privacy', 'children', 'Пользоваться ботами или веб-приложением можно только с 18 лет.'],
       ],
     };

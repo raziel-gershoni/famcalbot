@@ -4,15 +4,19 @@
 //   the Agenda (decision 2B) while a reload inside a session keeps the view;
 // - the Connect Telegram banner's close (6c-1), in localStorage: closed on this device for this account;
 // - the zmanim screen's circle (zmanim-levels spec §1), in localStorage: Watch or Study, the one used last on this device, and
-//   that the first example in Study was shown. It is the device's, for whoever uses it, so its key has no user_id.
+//   that the first example in Study was shown. It is the device's, for whoever uses it, so its key has no user_id;
+// - the city and the custom someone without an account picked for that screen (zmanim-visitor spec §1), in localStorage: kept
+//   here only, never on the server, and with no user_id either.
 // The first two keys end with the page's own user_id as it is (a Telegram id or a DB id, never
 // swapped for the other), so two accounts on one device keep their own. Every access is
 // in try/catch: storage can be missing, blocked (private mode, a WebView's settings), full,
 // or throw on the property read itself. A read then gives its default, and a write does
 // nothing: the memory is a convenience.
 //
-// Pure, no React and no imports; nothing touches window at import, so the server render
+// Pure, no React and no imports but types; nothing touches window at import, so the server render
 // can import it (a read there gives the default).
+
+import type { CityAsk } from './zmanim-list';
 
 /** The calendar home's two panels: the Agenda and the Month (the wide buttons; the loader's windows). */
 export type HomeTab = 'agenda' | 'month';
@@ -33,6 +37,9 @@ export function homeViewKey(userId: number): string {
 
 /** The localStorage key for the zmanim screen's circle. */
 export const ZMAN_CIRCLE_KEY = 'zehayom:zmanCircle:v1';
+
+/** The localStorage key for the city and the custom a visitor picked for the zmanim screen. */
+export const ZMAN_PLACE_KEY = 'zehayom:zmanPlace:v1';
 
 /** The localStorage key for the Connect Telegram banner's close. */
 export function connectBannerKey(userId: number): string {
@@ -99,4 +106,20 @@ export function readZmanCircle(): ZmanCircleMemory {
 /** Remembers how the circle was left. Never throws. */
 export function writeZmanCircle({ view, taught }: ZmanCircleMemory): void {
   writeKey('localStorage', ZMAN_CIRCLE_KEY, taught ? `${view} taught` : view);
+}
+
+/**
+ * The city a visitor last picked on this device and the custom, null if none was picked (the city's default); null with no
+ * window, a throw or a value of another form. Whether the city is still a listed one is the caller's to check.
+ */
+export function readZmanPlace(): CityAsk | null {
+  const [slug, community, ...rest] = (readKey('localStorage', ZMAN_PLACE_KEY) ?? '').split(' ');
+  if (!/^[a-z\d-]+$/i.test(slug) || rest.length > 0) return null;
+  if (community === undefined) return { slug, community: null };
+  return community === 'sephardi' || community === 'ashkenazi' || community === 'chabad' ? { slug, community } : null;
+}
+
+/** Remembers the city and the custom on this device. Never throws. */
+export function writeZmanPlace({ slug, community }: CityAsk): void {
+  writeKey('localStorage', ZMAN_PLACE_KEY, community ? `${slug} ${community}` : slug);
 }

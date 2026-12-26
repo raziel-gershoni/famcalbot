@@ -12,6 +12,7 @@
  */
 
 import { routing } from '@/i18n/routing';
+import { launchHash } from './read-init-data';
 
 type AppRouter = { push: (href: string) => void; replace: (href: string) => void };
 
@@ -25,8 +26,10 @@ function languageOf(to: string): string | null {
 export function moveInApp(router: AppRouter, to: string, pageLocale: string, how: 'push' | 'replace' = 'push'): void {
   const language = languageOf(to);
   if (language !== null && language !== pageLocale) {
-    if (how === 'replace') window.location.replace(to);
-    else window.location.assign(to);
+    // Without Telegram's SDK the launch's signed data is in the address alone (read-init-data.ts)
+    const hash = launchHash();
+    if (how === 'replace') window.location.replace(to + hash);
+    else window.location.assign(to + hash);
     return;
   }
   router[how](to);

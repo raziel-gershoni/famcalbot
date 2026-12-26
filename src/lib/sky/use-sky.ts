@@ -8,8 +8,9 @@
 //   in after. Nothing loops and nothing is asked of the network.
 // - The sky (useScreenSky): skyAt over that minute and the device's stored times (sky-times.ts), the fallback day with
 //   none. A page that is not the person's own (the connect pages, invite: spec §6.1) asks for the fallback day and
-//   never reads the store, so a browser shared with another account never shows that person's day. AppScreen puts it
-//   in SkyContext; useSky reads it (null before the client knows the clock).
+//   never reads the store, so a browser shared with another account never shows that person's day; one with times of its
+//   own (`own`: the zmanim of someone without an account, at the city they picked) draws those, the fallback day until it
+//   has them, and never reads the store either. AppScreen puts it in SkyContext; useSky reads it (null before the client knows the clock).
 // - The band's height (useSkyHeight, publishSkyHeight): ScreenHeader's bottom edge from its screen's top goes on the
 //   root as --ch-sky-h, the insets in CSS (so a change of Telegram's safe areas needs no new measure) and its own part
 //   in px, with a sheet's radius under it (the horizon's corners, SKY_UNDER_HORIZON), on every commit and on its own resize (fonts, a rotation), and is taken back when the header goes. With it
@@ -20,7 +21,7 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from 'react';
 import { onTelegramEvent } from '../telegram-ui';
-import { SKY_TOP_INSETS, SKY_UNDER_HORIZON, skyAt, type SkyState } from './sky';
+import { SKY_TOP_INSETS, SKY_UNDER_HORIZON, skyAt, type SkyState, type SkyTimes } from './sky';
 import { useStoredSky } from './sky-times';
 
 const MINUTE = 60_000;
@@ -110,17 +111,26 @@ export function useSkyNow(clock: SkyClock = DOM_SKY_CLOCK): number | null {
   return useSyncExternalStore<number | null>(store.subscribe, store.getSnapshot, noClock);
 }
 
+/** A sky that is not the device's stored one: a day's instants and the zone they are in. */
+export interface OwnSky {
+  times: SkyTimes;
+  zone: string;
+}
+
 export interface ScreenSkyOptions {
   /** A page that is not the person's own: the fallback day, and the device's stored times are never read. */
   fallback?: boolean;
+  /** The page's own sky, null until it has one (the fallback day): given, null too, the device's stored times are never read. */
+  own?: OwnSky | null;
   clock?: SkyClock;
 }
 
-/** The sky now, from the device's stored times (the fallback day with none, or with `fallback`); null before the client knows the clock. */
-export function useScreenSky({ fallback = false, clock = DOM_SKY_CLOCK }: ScreenSkyOptions = {}): SkyState | null {
-  const stored = useStoredSky(!fallback);
+/** The sky now, from the device's stored times or the page's own (the fallback day with none, or with `fallback`); null before the client knows the clock. */
+export function useScreenSky({ fallback = false, own, clock = DOM_SKY_CLOCK }: ScreenSkyOptions = {}): SkyState | null {
+  const stored = useStoredSky(!fallback && own === undefined);
   const now = useSkyNow(clock);
-  return useMemo(() => (now === null ? null : skyAt(now, stored?.times ?? null, stored?.zone ?? null)), [now, stored]);
+  const { times = null, zone = null } = (own === undefined ? stored : own) ?? {};
+  return useMemo(() => (now === null ? null : skyAt(now, times, zone)), [now, times, zone]);
 }
 
 /** The sky of the screen (AppScreen provides it). */

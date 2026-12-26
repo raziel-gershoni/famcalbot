@@ -62,6 +62,7 @@ const EXEMPT_DIRS: Record<string, string> = {
 const ALLOWED: Record<string, string> = {
   'bot.imageEvent.partsUnreadable': '"השאר" is the noun "the rest" ("עברתי על השאר", I went over the rest), not the imperative "leave"',
   'cities.petah-tikva': '"פתח" is the first word of the city\'s name, Petah Tikva, not the imperative "open"',
+  "site/city-names.ts:'petah-tikva': ['Petah Tikva', 'פתח תקווה', 'Петах-Тиква'],": 'the same city, in the names\' table written from the messages',
   'bot.eventCopy.cardHint': '„הפעל” quotes the label of Telegram\'s own Start button in its Hebrew pack; the line itself addresses the person in the plural ("לחצו")',
   'bot.eventCopy.linkHint': '„הפעל” quotes the label of Telegram\'s own Start button in its Hebrew pack; the line itself addresses the person in the plural ("פתחו", "לחצו")',
 };

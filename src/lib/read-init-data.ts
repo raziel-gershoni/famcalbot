@@ -1,3 +1,5 @@
+type WindowOfLaunch = Window & { __launch?: { hash: string; initData: string } };
+
 /**
  * The Mini App's signed initData, read in the browser (PageGate, /refresh-token). No
  * imports, so client components can use it. In order:
@@ -9,6 +11,9 @@
  *    dashboard's push to /refresh-token (a different root layout), or /refresh-token's
  *    move on to select-calendars. This copy still has the launch initData.
  *
+ * With no SDK (it did not load) there is only the hash, and the router's first move takes it away: the page remembers it
+ * (before 3, which can be an older launch's), and launchHash() hands it to a full page load.
+ *
  * '' outside Telegram, where the WhatsApp session cookie is the credential.
  */
 export function readInitData(): string {
@@ -17,10 +22,15 @@ export function readInitData(): string {
   if (fromSdk) return fromSdk;
   try {
     const fromHash = new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData');
-    if (fromHash) return fromHash;
+    if (fromHash) {
+      (window as WindowOfLaunch).__launch = { hash: window.location.hash, initData: fromHash };
+      return fromHash;
+    }
   } catch {
-    // No usable hash; try the SDK's copy
+    // No usable hash; try what is kept
   }
+  const kept = (window as WindowOfLaunch).__launch;
+  if (kept) return kept.initData;
   try {
     const stored: unknown = JSON.parse(window.sessionStorage.getItem('__telegram__initParams') ?? 'null');
     const fromStorage = (stored as { tgWebAppData?: unknown } | null)?.tgWebAppData;
@@ -29,6 +39,16 @@ export function readInitData(): string {
     // sessionStorage blocked or not JSON
   }
   return '';
+}
+
+/**
+ * The launch's hash as Telegram wrote it, for a full page load inside the webview while the SDK, which keeps it otherwise,
+ * is not there; '' with the SDK or in a browser.
+ */
+export function launchHash(): string {
+  if (typeof window === 'undefined' || window.Telegram?.WebApp) return '';
+  readInitData();
+  return (window as WindowOfLaunch).__launch?.hash ?? '';
 }
 
 /**

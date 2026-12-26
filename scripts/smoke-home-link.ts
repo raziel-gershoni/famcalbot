@@ -8,6 +8,9 @@
 //   (Telegram Web keeps one sessionStorage for the tab, so the mark names the launch); with a sessionStorage that cannot
 //   keep it, once per page load; in a browser the address itself is used up;
 // - the proxy keeps the query on every language redirect.
+// - someone without an account (spec 2026-12-26-zmanim-visitor §1): their Telegram's language is taken once a launch, and only where
+//   the tab keeps the mark (src/lib/visitor-language.ts), and the link outlives the move.
+// Which answers show them the zmanim in place of the card: smoke-miniapp-gate #21-#23.
 // The other steps on the way: page.tsx's session redirect (smoke-web-session #8b), TelegramDashboardRedirect and PageGate's
 // language move (smoke-app-ui #9e, #9f), the home itself (smoke-calendar-home-render #127z).
 //
@@ -200,6 +203,37 @@ async function main() {
     assertSame(to('/dashboard?open=zmanim', 'en'), null, 'the web link, English: no redirect');
     assertSame(to('/en/dashboard?tgWebAppStartParam=zmanim', 'he'), null, 'Telegram\'s: no redirect');
     assertSame(to('/en/dashboard?user_id=5&open=zmanim', 'he'), null, 'an English account\'s: no redirect');
+  });
+
+  await check('#12 the language of a person without an account: once a launch, by a mark that names it, written before the move; nothing without a mark that stays, outside Telegram, without its script, or for a language that is not ours or is the page\'s; the link is not used up by it, and still there on the page after', async () => {
+    const { takeVisitorLanguage } = (await import(path.join(ROOT, 'src/lib/visitor-language.ts'))) as typeof import('../src/lib/visitor-language');
+    const { pendingHomeLink } = await load();
+    /** The page of a launch by a person whose Telegram is in `language`. */
+    const open = (hash: string, language: string | undefined, store = storage()) => {
+      page('/en/dashboard?user_id=5550001', { store, initData: launch(hash, 'zmanim') });
+      const { Telegram } = (globalThis as Row).window as { Telegram: { WebApp: Row } };
+      Telegram.WebApp.initDataUnsafe = { user: { id: 5550001, ...(language === undefined ? {} : { language_code: language }) } };
+      return store;
+    };
+    const store = open('a1', 'he');
+    assertSame([takeVisitorLanguage('en'), pendingHomeLink(), [...store.map]], ['he', 'zmanim', [['visitor-language-moved', 'a1']]], 'the first page');
+    open('a1', 'he', store);
+    assertSame([takeVisitorLanguage('en'), takeVisitorLanguage('ru'), pendingHomeLink()], [null, null, 'zmanim'], 'the page after the move, wherever it is');
+    open('b2', 'he', store);
+    assertSame(takeVisitorLanguage('en'), 'he', 'a new launch in the tab');
+    for (const language of ['en', 'en-US', 'fr', 'uk', '', undefined, 'hebrew']) {
+      const at = open('a1', language);
+      assertSame([takeVisitorLanguage('en'), at.map.size], [null, 0], `for ${language}`);
+    }
+    for (const mode of ['full', 'blocked'] as const) {
+      open('a1', 'he', storage(mode));
+      const lines = await logged(() => assertSame(takeVisitorLanguage('en'), null, mode));
+      if (lines.length !== 1 || !lines[0].startsWith('[visitor-language] the mark is unavailable') || /a1|5550001/.test(lines[0])) throw new Error(`${mode}: ${show(lines)}`);
+    }
+    page('/dashboard?open=zmanim', { initData: '' });
+    assertSame(takeVisitorLanguage('en'), null, 'a browser');
+    page(`/dashboard?open=zmanim#tgWebAppData=${encodeURIComponent(launch('a1', 'zmanim'))}`);
+    assertSame(takeVisitorLanguage('en'), null, 'without Telegram\'s script');
   });
 
   let failed = 0;

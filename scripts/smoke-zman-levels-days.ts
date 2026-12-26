@@ -464,6 +464,9 @@ async function main(): Promise<void> {
     assert(count(nowOf(h.loader).days) === 14 && nowOf(h.loader).days.every((d) => d.place?.source === 'saved' && d.place.name === 'B'), 'two places in one list');
     const a = place('A')(serve({ id: 1, kind: 'after', from: TODAY, days: 1 })[0]);
     assert(countedBy(a) !== countedBy({ ...a, community: 'chabad' }) && countedBy(a) !== countedBy({ ...a, tz: 'Europe/Kyiv' }) && countedBy(a) === countedBy({ ...a, day: '2030-01-01' }), 'what days are counted by');
+    // A listed city (someone without an account): its slug tells it from another in the same zone and custom, and from a place saved by that name
+    const city = (slug: string): ZmanimCountedDay => ({ ...a, place: { source: 'city', slug } });
+    assert(countedBy(city('haifa')) !== countedBy(city('eilat')) && countedBy(city('haifa')) === countedBy({ ...city('haifa'), day: '2030-01-01' }) && countedBy(city('A')) !== countedBy(a), 'the listed city');
     h.loader.open('2027-05-01');
     const told = count(h.told);
     h.loader.dispose();

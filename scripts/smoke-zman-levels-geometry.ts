@@ -270,7 +270,14 @@ check('G8 the sizes: everything under Telegram’s buttons and over the home ind
   const tl = new Timeline(days('telAviv', 'sephardi', '2026-12-15'));
   const leadOf = (m: Metrics, e: number): number => placeList(tl, m, e, { u: 5, sunU: 5, follow: null, keep: null, give: 0 }).lead;
   assert(near(leadOf(bare, 0) - leadOf(noted, 0), 90 * 0.34) && near(leadOf(bare, 1), leadOf(noted, 1)), 'the date over the rows keeps clear of the note in the list alone');
-  assert(measureLevels({ width: 360, height: 640, top: 0, bottom: 0, endRoom: 44 }).titleEnd === 306, 'the title does not keep clear of a Close');
+  const endOf = (endHeight?: number): number => measureLevels({ width: 360, height: 640, top: 0, bottom: 0, endRoom: 44, endHeight }).titleEnd;
+  assert(endOf() === 306 && endOf(44) === 306, 'the date in the title’s lines does not keep clear of a Close');
+  // it begins 10 px under the head's top, and the date's words 36 px under it
+  const { dateY, titleY } = measureLevels({ width: 360, height: 640, top: 0, bottom: 0, endRoom: 44 });
+  assert(dateY - titleY + 10 - 8.5 === 36 && endOf(26) === 350, `a small button that ends over the date: ${endOf(26)}`);
+  // one up to 14 px taller goes up by as much in the circle, over the date again; a taller one, or on a phone with a line for the date, stays
+  const upOf = (endHeight: number, height = 640): number => measureLevels({ width: 360, height, top: 0, bottom: 0, endRoom: 44, endHeight }).endUp;
+  assert(show([26, 27, 40, 41, 44].map((h) => [upOf(h), endOf(h)])) === '[[0,350],[1,350],[14,350],[0,306],[0,306]]' && upOf(40, 844) === 0, `a taller one: ${show([26, 27, 40, 41, 44].map((h) => [upOf(h), endOf(h)]))}`);
   let last = -1;
   for (let x = 0; x <= 2.0001; x += 0.01) {
     const level = Math.min(2, x);

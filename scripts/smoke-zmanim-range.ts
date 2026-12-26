@@ -160,6 +160,8 @@ async function run(): Promise<void> {
     assert(!wrong({ mga: { start: null, end: null, hourMs: null } }) && !wrong({ mga: null }), 'his day may have no instants, and may not be (Chabad)');
     assert(!isZmanimCountedDay({ ...day, rows: [{ key: 'NETZ', opinion: null, at: 'noon' }] }), 'a row\'s time that does not parse');
     assert(!isZmanimCountedDay({ ...day, tz: 5 }) && !isZmanimCountedDay({ ...day, community: 'other' }) && !isZmanimCountedDay({ ...day, hours: [{ opinion: 'x', ms: 1 }] }), 'the single form\'s fields');
+    assert(isZmanimCountedDay({ ...day, place: { source: 'zone' } }) && isZmanimCountedDay({ ...day, place: { source: 'city', slug: 'haifa' } }), 'the other kinds of place');
+    for (const place of [{ source: 'city' }, { source: 'city', slug: '' }, { source: 'city', slug: 5 }, { source: 'city', name: 'Haifa' }, { source: 'saved', slug: 'haifa' }, { source: 'town', slug: 'haifa' }, {}]) assert(!isZmanimCountedDay({ ...day, place }), `a place of no kind: ${show(place)}`);
     assert(!isZmanimCountedDay(null) && !isZmanimCountedDay([]) && !isZmanimCountedDay('2026-12-25'), 'not an object');
     // And inside an answer
     answer = reply(200, { days: [{ ...day, counts: { ...counts(), hourMs: 'long' } }] });

@@ -54,7 +54,7 @@ export function listen(s: Scene, wants: PointerWants): () => void {
 
   on(root, 'pointerdown', (e) => {
     const target = targetOf(e);
-    if (!target || target.closest('.zl-head-end,.zl-head-note,.zl-edge')) return;
+    if (!target || target.closest('.zl-head-end,.zl-head-note,.zl-place-pick,.zl-edge')) return;
     const one = s.drag;
     if (one && e.pointerId !== one.id && one.zone === 'sky' && (one.mode === 'wait' || one.mode === 'days') && !target.closest('button')) { // two fingers are not a swipe
       if (one.mode === 'days') {
@@ -303,7 +303,7 @@ export function listen(s: Scene, wants: PointerWants): () => void {
   on(root, 'keydown', (e) => {
     const start = s.mirrored ? -1 : 1; // sideways the way the time runs
     const step = { ArrowRight: start, ArrowDown: 1, ArrowLeft: -start, ArrowUp: -1 }[e.key];
-    if (!step || targetOf(e)?.closest('.zl-head-end,.zl-head-note,input')) return;
+    if (!step || targetOf(e)?.closest('.zl-head-end,.zl-head-note,.zl-place-pick,input')) return;
     wants.hush();
     e.preventDefault();
     if (s.p > 1.98 && e.target === stage.sun) {

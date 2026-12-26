@@ -972,8 +972,8 @@ export interface SegmentOption<T extends string> extends ChoiceOption<T> {
   icon?: ReactNode;
 }
 
-/** A segmented control of two or more choices (the Event | Reminder switch; the Repeat sheet's Ends; the date sheet's Gregorian | Hebrew, with icons). */
-export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: SegmentOption<T>[]; onChange: (value: T) => void }) {
+/** A segmented control of two or more choices (the Event | Reminder switch; the Repeat sheet's Ends; the date sheet's Gregorian | Hebrew, with icons); null while none is chosen. */
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T | null; options: SegmentOption<T>[]; onChange: (value: T) => void }) {
   return (
     <div className="ch-segmented" role="radiogroup" aria-label={label} style={options.length > 2 ? { gridTemplateColumns: `repeat(${options.length}, 1fr)` } : undefined}>
       {options.map((o) => (

@@ -677,8 +677,18 @@ async function main() {
 
   await check('#19 [guard] initData 25 hours old is 401', async () => {
     seed();
-    const res = await postSettings(111111111, { initData: initDataFor(111111111, 25 * 3600) });
+    const lines: string[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+    let res: Response;
+    try {
+      res = await postSettings(111111111, { initData: initDataFor(111111111, 25 * 3600) });
+    } finally {
+      console.warn = warn;
+    }
     assert(res.status === 401, `status ${res.status} ${await bodyOf(res)}`);
+    // Nobody was proved: the Telegram id may be of a person without an account, and the Privacy Policy says it is not kept
+    assert(lines.some((line) => line.includes('no valid credential')) && !lines.some((line) => line.includes('111111111')), `the lines: ${show(lines)}`);
     assert(userWrites.length === 0, `writes: ${show(userWrites)}`);
   });
 

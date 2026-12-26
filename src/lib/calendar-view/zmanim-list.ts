@@ -1,5 +1,5 @@
-// The day's zmanim list, as the Mini App reads it (GET /api/zmanim): the answer's shape, the request, and the one
-// way an hour's length is written. Client-safe and pure apart from fetch: it imports nothing from src/services/zmanim,
+// The day's zmanim list, as the Mini App reads it (GET /api/zmanim, and GET /api/zmanim/city for someone without an
+// account): the answer's shape, the requests, and the one way an hour's length is written. Client-safe and pure apart from fetch: it imports nothing from src/services/zmanim,
 // which is server only (the keys here are plain strings, as in zman-spec.ts). The client words everything; the server
 // sends no strings.
 //
@@ -52,12 +52,22 @@ export interface ZmanimListResponse {
   community: 'sephardi' | 'ashkenazi' | 'chabad';
   /**
    * Where the times are counted. 'saved': the person's own place, named by `name` (what they typed). 'zone': none
-   * saved, their zone's main city stands in. null: nothing to count from (no rows).
+   * saved, their zone's main city stands in. 'city': a listed city (src/site/cities.ts) that someone without an account
+   * asked for, by its slug; the client words it. null: nothing to count from (no rows).
    */
-  place: { source: 'saved'; name: string } | { source: 'zone' } | null;
+  place: { source: 'saved'; name: string } | { source: 'zone' } | { source: 'city'; slug: string } | null;
   rows: ZmanimListRow[];
   /** The halachic hour under the opinions the set counts the day by: GRA and Magen Avraham, or the Baal HaTanya's for Chabad. */
   hours: ZmanimListHour[];
+}
+
+/** A set the times are counted by. */
+export type ZmanCommunity = ZmanimListResponse['community'];
+
+/** What someone without an account asks the days by: a listed city, and a custom, null for the city's default. */
+export interface CityAsk {
+  slug: string;
+  community: ZmanCommunity | null;
 }
 
 /**
@@ -85,7 +95,7 @@ export interface ZmanimDayCounts {
 /** One day of a range: the single day's answer with what it is counted by beside it; null where there is nothing to count from. */
 export type ZmanimCountedDay = ZmanimListResponse & { counts: ZmanimDayCounts | null };
 
-/** GET /api/zmanim?from=<yyyy-MM-dd>&days=<n>: that many days from `from`, in order. */
+/** GET /api/zmanim?from=<yyyy-MM-dd>&days=<n>, and GET /api/zmanim/city: that many days from `from`, in order. */
 export interface ZmanimDaysResponse {
   days: ZmanimCountedDay[];
 }
@@ -117,7 +127,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 export function isZmanimList(value: unknown): value is ZmanimListResponse {
   if (!isObject(value)) return false;
   const place = value.place;
-  const placeOk = place === null || (isObject(place) && (place.source === 'zone' || (place.source === 'saved' && typeof place.name === 'string')));
+  const placeOk = place === null || (isObject(place) && (place.source === 'zone' || (place.source === 'saved' && typeof place.name === 'string') || (place.source === 'city' && typeof place.slug === 'string' && place.slug !== '')));
   return (
     typeof value.day === 'string' &&
     typeof value.tz === 'string' &&
@@ -165,42 +175,75 @@ export function isZmanimCountedDay(value: unknown): value is ZmanimCountedDay {
 /** A real yyyy-MM-dd day. */
 const isDayText = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value) && addDaysToKey(value, 0) === value;
 
+/** A request for a range, and how its console lines speak of it. */
+interface RangeRequest {
+  url: string;
+  init: RequestInit;
+  /** The days as a line names them. */
+  days: string;
+  /** What a line says of an error. */
+  error: (error: unknown) => unknown;
+}
+
 /**
- * The days from `from` (yyyy-MM-dd), `days` of them (1 to ZMANIM_RANGE_MAX_DAYS): GET /api/zmanim?from=&days=. The answer is
- * ok only when it is exactly those days in order, each whole (isZmanimCountedDay); anything else is `failed`, with the status
- * or null where nothing came back. A range that cannot be asked is failed with no request. Never throws; the console lines
- * name the days asked for, the status and a count, never a place or a time. The init data goes in the header only.
+ * The one reader of a range's answer, signed or a city's. It is ok only when it is exactly the days asked for, in order, each
+ * whole (isZmanimCountedDay); anything else is `failed`, with the status or null where nothing came back. A range that cannot
+ * be asked is failed with no request. Never throws.
  */
-export async function fetchZmanimRange(userId: number, from: string, days: number): Promise<ZmanimRangeOutcome> {
+async function readRange(from: string, days: number, { url, init, days: named, error: shown }: RangeRequest): Promise<ZmanimRangeOutcome> {
   if (!Number.isInteger(days) || days < 1 || days > ZMANIM_RANGE_MAX_DAYS || !isDayText(from)) {
-    console.error(`[zmanim-list] a range that cannot be asked for was refused: ${days} days from ${from.slice(0, 12)}`);
+    console.error(`[zmanim-list] a range that cannot be asked for was refused: ${named}`);
     return { kind: 'failed', status: null };
   }
   let res: Response;
-  const params = new URLSearchParams({ user_id: String(userId), from, days: String(days) });
   try {
-    res = await fetch(`/api/zmanim?${params}`, {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: initDataHeaders(),
-    });
+    res = await fetch(url, init);
   } catch (error) {
-    console.error('[zmanim-list] the request for days did not reach the server:', error);
+    console.error('[zmanim-list] the request for days did not reach the server:', shown(error));
     return { kind: 'failed', status: null };
   }
   let body: unknown = null;
   try {
     body = await res.json();
   } catch (error) {
-    console.error(`[zmanim-list] the answer for days (${res.status}) was not JSON:`, error);
+    console.error(`[zmanim-list] the answer for days (${res.status}) was not JSON:`, shown(error));
   }
   const list = isObject(body) ? body.days : null;
   if (res.status === 200 && Array.isArray(list) && list.length === days && list.every((d, i) => isZmanimCountedDay(d) && d.day === addDaysToKey(from, i))) {
     return { kind: 'ok', days: list as ZmanimCountedDay[] };
   }
-  console.error(`[zmanim-list] ${days} days from ${from} were not delivered: status ${res.status}${res.status === 200 ? ' (not the days asked for)' : ''}`);
+  console.error(`[zmanim-list] ${named} were not delivered: status ${res.status}${res.status === 200 ? ' (not the days asked for)' : ''}`);
   return { kind: 'failed', status: res.status };
+}
+
+/**
+ * The person's days from `from` (yyyy-MM-dd), `days` of them (1 to ZMANIM_RANGE_MAX_DAYS): GET /api/zmanim?from=&days=, read by
+ * readRange. The console lines name the days asked for, the status and a count, never a place or a time. The init data goes in
+ * the header only.
+ */
+export function fetchZmanimRange(userId: number, from: string, days: number): Promise<ZmanimRangeOutcome> {
+  return readRange(from, days, {
+    url: `/api/zmanim?${new URLSearchParams({ user_id: String(userId), from, days: String(days) })}`,
+    init: { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: initDataHeaders() },
+    days: `${days} days from ${from.slice(0, 12)}`,
+    error: (error) => error,
+  });
+}
+
+/**
+ * A listed city's days, for someone without an account: GET /api/zmanim/city, read by readRange. The request says nothing of who
+ * asks (no init data, no cookie) and leaves the browser's cache to work: a city's days do not change. The console lines name no
+ * city, custom or day, and an error by its kind only: its words can quote the address asked for.
+ */
+export function fetchCityZmanimRange(ask: CityAsk, from: string, days: number): Promise<ZmanimRangeOutcome> {
+  const params = new URLSearchParams({ city: ask.slug, from, days: String(days) });
+  if (ask.community !== null) params.set('community', ask.community);
+  return readRange(from, days, {
+    url: `/api/zmanim/city?${params}`,
+    init: { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer' },
+    days: `${days} days of a listed city`,
+    error: (error) => (error instanceof Error ? error.name : typeof error),
+  });
 }
 
 /**

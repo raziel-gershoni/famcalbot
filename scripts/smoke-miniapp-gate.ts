@@ -23,6 +23,9 @@
 // smoke's #40, in real React (next/dynamic under tsx is the pages-router loadable, which
 // never throws on a failed import).
 //
+// A link to the zmanim with nobody proved (spec 2026-12-26-zmanim-visitor; #21-#23): the zmanim screen of someone without an account
+// in place of the card, for "nobody" and "no such account" only, and in Telegram once in the person's own language.
+//
 // The pages, PageGate's cards and its dashboard branch, the magic-link route and its
 // service run for real. Faked at the boundaries: Redis (in memory), Prisma (the one user
 // lookup the magic route makes), the calendar home (a placeholder that records its
@@ -113,6 +116,9 @@ const fakeRedis = new Proxy(redisImpl, {
   get: (t, p) => (typeof p !== 'string' || p === 'then' ? undefined : t[p] ?? (async () => null)),
 });
 
+/** What the gates rendered in place of the card for a link to the zmanim: the visitor's screen, a placeholder too (#21-#23). */
+const visitors: Row[] = [];
+
 /** What PageGate's dashboard branch rendered: the home's placeholder records its props (#16-#17). */
 const rendered: { props: Row }[] = [];
 
@@ -124,6 +130,13 @@ function installStubs() {
     default: function CalendarHome(props: Row) {
       rendered.push({ props });
       return 'smoke:CalendarHome';
+    },
+  });
+  stub('app/[locale]/(app)/dashboard/ZmanimVisitor.tsx', {
+    __esModule: true,
+    default: function ZmanimVisitor(props: Row) {
+      visitors.push(props);
+      return 'smoke:ZmanimVisitor';
     },
   });
   stub('src/utils/redis.ts', { redis: fakeRedis });
@@ -415,7 +428,7 @@ async function main() {
     assert(bare.includes(asHtml(he.pageGate.telegramTitle)) && !bare.includes(asHtml(he.pageGate.close)) && !bare.includes('<button') && !bare.includes('<a '), `the card without the SDK: ${bare.slice(0, 300)}`);
   });
 
-  await check('#9 PageGate\'s gate outcome renders the shared card with the page\'s links', () => {
+  await check('#9 PageGate\'s gate outcome renders the shared card with the page\'s links (or the visitor\'s zmanim: #21)', () => {
     const src = readSource('app/[locale]/(app)/PageGate.tsx');
     const gate = src.slice(src.indexOf("if (outcome.kind === 'gate')"), src.indexOf('const data = outcome.data'));
     assert(/<NoCredentialCard[^>]*inTelegram=\{outcome\.inTelegram\}[^>]*links=\{links\}/.test(gate), `the gate branch: ${gate.trim()}`);
@@ -683,6 +696,168 @@ async function main() {
       if (/NoticeDetail|\bdetail\b/.test(code)) problems.push(`${rel} still carries a notice detail`);
     }
     assert(problems.length === 0, problems.join('; '));
+  });
+
+  // ---- A link to the zmanim, and nobody proved ----
+
+  const HASH = 'f00d';
+  /** A launch's signed data; `language` is the person's in Telegram. */
+  const launchOf = (o: { link?: string; user?: boolean; hash?: string } = {}) =>
+    new URLSearchParams({ ...(o.user === false ? {} : { user: '{"id":5550001}' }), auth_date: '1792000000', ...(o.link === undefined ? {} : { start_param: o.link }), hash: o.hash ?? HASH }).toString();
+  interface GateRun {
+    page?: string;
+    locale?: string;
+    /** The answer of /api/page-data. */
+    status?: number;
+    search?: string;
+    /** In Telegram: the launch's data, and the language of the person's Telegram; without its script `sdk` is false. */
+    initData?: string;
+    language?: string;
+    sdk?: boolean;
+    /** The tab's own storage, which outlives a page; it can keep nothing. */
+    tab?: Map<string, string>;
+    keeps?: boolean;
+  }
+  const fakeDom = await import(path.join(ROOT, 'scripts/lib/fake-dom.ts')) as Row;
+  /** PageGate, or with `redirect` /dashboard without a user, mounted as a page: what it draws, and where it moves. */
+  const runGate = async (o: GateRun, redirect = false): Promise<{ text: string; moves: string[]; visitor: Row | null; lines: string[] }> => {
+    const React = nodeRequire('react');
+    const { NextIntlClientProvider } = nodeRequire('next-intl');
+    const { AppRouterContext } = nodeRequire('next/dist/shared/lib/app-router-context.shared-runtime');
+    const { default: PageGate } = await load('app/[locale]/(app)/PageGate.tsx');
+    const { default: Redirect } = await load('app/[locale]/(app)/dashboard/TelegramDashboardRedirect.tsx');
+    fakeDom.installWindow();
+    const { fakeWindow } = fakeDom;
+    const moves: string[] = [];
+    const lines: string[] = [];
+    const tab = o.tab ?? new Map<string, string>();
+    const locale = o.locale ?? 'en';
+    fakeWindow.sessionStorage = { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void (o.keeps === false ? undefined : tab.set(k, v)), removeItem: (k: string) => void tab.delete(k) };
+    fakeWindow.location = { hash: '', search: o.search ?? '', replace: (to: string) => void moves.push(to), assign: (to: string) => void moves.push(`assign ${to}`) };
+    const tg = fakeDom.fakeTelegram([], '8.0');
+    tg.initData = o.initData ?? '';
+    tg.initDataUnsafe = o.initData?.includes('user=') ? { user: { id: 5550001, ...(o.language ? { language_code: o.language } : {}) } } : {};
+    fakeWindow.Telegram = o.sdk === false ? undefined : { WebApp: tg };
+    const kept = { fetch: globalThis.fetch, warn: console.warn, error: console.error };
+    const keep = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+    Object.assign(console, { warn: keep, error: keep });
+    globalThis.fetch = (async () => new Response('{"error":"no"}', { status: o.status ?? 401 })) as typeof fetch;
+    visitors.length = 0;
+    const router = { push: (to: string) => void moves.push(`push ${to}`), replace: (to: string) => void moves.push(`router ${to}`), prefetch: () => undefined, back: () => undefined, forward: () => undefined, refresh: () => undefined };
+    const el = redirect
+      ? React.createElement(Redirect, { locale, links: LINKS })
+      : React.createElement(PageGate, { page: o.page ?? 'dashboard', userId: 5550001, locale, links: LINKS });
+    try {
+      const m = fakeDom.mount(React.createElement(AppRouterContext.Provider, { value: router }, React.createElement(NextIntlClientProvider, { locale, messages: JSON.parse(readSource(`messages/${locale}.json`)), timeZone: 'Asia/Jerusalem' }, el)));
+      await React.act(async () => {
+        for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 2));
+      });
+      const text = m.container.textContent.replace(/<style>.*?<\/style>/g, '');
+      m.unmount();
+      return { text, moves, visitor: visitors.at(-1) ?? null, lines };
+    } finally {
+      globalThis.fetch = kept.fetch;
+      Object.assign(console, { warn: kept.warn, error: kept.error });
+      fakeWindow.Telegram = undefined;
+      delete (globalThis as Row).window;
+      delete (globalThis as Row).document;
+    }
+  };
+  const en = JSON.parse(readSource('messages/en.json')).pageGate;
+  const CARD = { browser: en.signInTitle, telegram: en.telegramTitle };
+  const shows = (got: { text: string; visitor: Row | null }): string => (got.text.includes('smoke:ZmanimVisitor') ? 'visitor' : got.text.includes(CARD.browser) ? 'browser card' : got.text.includes(CARD.telegram) ? 'telegram card' : got.text.includes(en.errorTitle) ? 'error' : 'loader');
+
+  await check('#21 PageGate, with a link to the zmanim: "nobody" (401) and "no such account" (404) show the visitor\'s screen, in Telegram and in a browser, with the page\'s language and links and whether it is Telegram; a 403 (a suspended account), a failure and every page but the dashboard keep their card, and so does everything with no link or an unknown one; looking uses nothing up, so a reload shows the screen again', async () => {
+    const link = '?user_id=5550001&open=zmanim';
+    const signed = launchOf({ link: 'zmanim' });
+    const cases: [string, GateRun, string][] = [
+      ['a browser, 401', { status: 401, search: link }, 'visitor'],
+      ['a browser, 404', { status: 404, search: link }, 'visitor'],
+      ['Telegram, 401', { status: 401, initData: signed }, 'visitor'],
+      ['Telegram, 404, the address\'s link', { status: 404, initData: launchOf(), search: link }, 'visitor'],
+      ['a browser, 403', { status: 403, search: link }, 'browser card'],
+      ['Telegram, 403', { status: 403, initData: signed }, 'telegram card'],
+      ['a failure', { status: 500, search: link }, 'error'],
+      ['settings', { page: 'settings', status: 401, search: link }, 'browser card'],
+      ['settings in Telegram', { page: 'settings', status: 404, initData: signed }, 'telegram card'],
+      ['no link', { status: 401, search: '?user_id=5550001' }, 'browser card'],
+      ['no link in Telegram', { status: 404, initData: launchOf() }, 'telegram card'],
+      ['an unknown link', { status: 401, search: '?user_id=5550001&open=other' }, 'browser card'],
+    ];
+    const { VisitorZmanim, HomeChunkBoundary } = await load('app/[locale]/(app)/PageGate.tsx');
+    assert(VisitorZmanim({ locale: 'en', inTelegram: false, links: LINKS }).type === HomeChunkBoundary, 'its chunk is outside the boundary that reloads once');
+    for (const [name, o, want] of cases) {
+      for (let visit = 0, tab = new Map<string, string>(); visit < 2; visit++) {
+        const got = await runGate({ ...o, tab });
+        assert(shows(got) === want && got.moves.length === 0, `${name}, visit ${visit + 1}: ${shows(got)} ${show(got.moves)}`);
+        if (want === 'visitor') assert(show(got.visitor) === show({ locale: 'en', inTelegram: Boolean(o.initData), links: LINKS }), `${name}: ${show(got.visitor)}`);
+        assert(got.lines.length === 0, `${name}: ${show(got.lines)}`);
+      }
+    }
+  });
+
+  await check('#22 /dashboard with no user to send on (TelegramDashboardRedirect): with a link to the zmanim the visitor\'s screen, in a browser and in a launch without a user; without one the card; a Telegram user goes on to the dashboard with the link as before', async () => {
+    const at = async (o: GateRun) => runGate(o, true);
+    const browser = await at({ search: '?open=zmanim', locale: 'en' });
+    assert(shows(browser) === 'visitor' && show(browser.visitor) === show({ locale: 'en', inTelegram: false, links: LINKS }), `a browser: ${shows(browser)}`);
+    const nobody = await at({ initData: launchOf({ link: 'zmanim', user: false }) });
+    assert(shows(nobody) === 'visitor' && nobody.visitor?.inTelegram === true, `no user: ${shows(nobody)}`);
+    assert(shows(await at({})) === 'browser card' && shows(await at({ initData: launchOf({ user: false }) })) === 'telegram card' && shows(await at({ search: '?open=other' })) === 'browser card', 'no link: always the card');
+    const user = await at({ initData: launchOf({ link: 'zmanim' }), language: 'he' });
+    assert(show(user.moves) === show(['push /en/dashboard?user_id=5550001&open=zmanim']) && user.visitor === null, `a user: ${show(user.moves)}`);
+  });
+
+  await check('#22b in Telegram without its script the launch\'s signed data is in the address\'s hash alone: the page remembers it when the router takes the hash away, and a full page load into another language carries it on, so an account is not taken for nobody; with the script, or in a browser, no address carries it', async () => {
+    const { readInitData, launchHash } = await load('src/lib/read-init-data.ts');
+    const { moveInApp } = await load('src/lib/locale-move.ts');
+    const signed = launchOf({ link: 'zmanim' });
+    const hash = `#tgWebAppData=${encodeURIComponent(signed)}&tgWebAppVersion=8.0`;
+    const moves: string[] = [];
+    const location = { hash, replace: (to: string) => void moves.push(to), assign: (to: string) => void moves.push(to) };
+    const older = JSON.stringify({ tgWebAppData: 'an=older&hash=launch' });
+    const page: Row = { location, sessionStorage: { getItem: () => older } };
+    (globalThis as Row).window = page;
+    try {
+      assert(readInitData() === signed, `from the hash: ${readInitData()}`);
+      location.hash = '';
+      assert(readInitData() === signed, `after the router's move: ${readInitData()}`);
+      moveInApp({ push: () => undefined, replace: () => undefined }, '/he/dashboard?user_id=5550001', 'en', 'replace');
+      page.Telegram = { WebApp: { initData: signed } };
+      moveInApp({ push: () => undefined, replace: () => undefined }, '/he/dashboard?user_id=5550001', 'en', 'replace');
+      assert(show(moves) === show([`/he/dashboard?user_id=5550001${hash}`, '/he/dashboard?user_id=5550001']) && launchHash() === '', `moves: ${show(moves)}`);
+    } finally {
+      delete (globalThis as Row).window;
+    }
+  });
+
+  await check('#23 the visitor\'s language in Telegram: one full page load to the person\'s own (a region cut off, iw is Hebrew), before anything is drawn, with the user and the link; never a second in the launch, whatever language the server serves there; none to a language that is not ours, the page\'s own or an unknown one, in a browser, with no link, for a card, without Telegram\'s script, or in a tab that cannot remember it', async () => {
+    const signed = launchOf({ link: 'zmanim' });
+    for (const [language, to] of [['he', 'he'], ['iw', 'he'], ['he-IL', 'he'], ['ru', 'ru'], ['RU-ru', 'ru']]) {
+      const tab = new Map<string, string>();
+      const got = await runGate({ status: 404, initData: signed, language, tab });
+      assert(show(got.moves) === show([`/${to}/dashboard?user_id=5550001&open=zmanim`]) && shows(got) === 'loader' && got.visitor === null, `${language}: ${show(got.moves)}, ${shows(got)}`);
+      // The page after it: in that language, or in English again, or in the third one
+      for (const locale of [to, 'en', to === 'ru' ? 'he' : 'ru']) {
+        const next = await runGate({ status: 404, initData: launchOf(), search: '?user_id=5550001&open=zmanim', language, locale, tab });
+        assert(next.moves.length === 0 && next.visitor?.locale === locale, `${language}, served in ${locale}: ${show(next.moves)}`);
+      }
+      const again = await runGate({ status: 404, initData: launchOf({ link: 'zmanim', hash: 'beef' }), language, tab });
+      assert(again.moves.length === 1, `${language}: a new launch in the same tab stays in English`);
+    }
+    const stays: [string, GateRun, string][] = [
+      ['French', { language: 'fr' }, 'visitor'],
+      ['no language', {}, 'visitor'],
+      ['the page\'s own', { language: 'en-GB' }, 'visitor'],
+      ['a 403', { language: 'he', status: 403 }, 'telegram card'],
+      ['no link', { language: 'he', initData: launchOf() }, 'telegram card'],
+      ['a tab that keeps nothing', { language: 'he', keeps: false }, 'visitor'],
+      ['no script', { language: 'he', sdk: false, search: '?open=zmanim', initData: undefined }, 'visitor'],
+      ['a browser', { language: 'he', initData: '', search: '?open=zmanim' }, 'visitor'],
+    ];
+    for (const [name, o, want] of stays) {
+      const got = await runGate({ status: 401, initData: signed, ...o });
+      assert(got.moves.length === 0 && shows(got) === want, `${name}: ${show(got.moves)}, ${shows(got)}`);
+    }
   });
 
   let failed = 0;

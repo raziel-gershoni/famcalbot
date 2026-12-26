@@ -24,8 +24,8 @@
  * push services' URL paths (FCM's, Apple's, Mozilla's, WNS's) leave every URL, breadcrumb, name and description
  * (web-push/config.ts PUSH_SERVICE_HOSTS are the hosts a device may use; smoke-sentry-scrub #15 holds the two together).
  *
- * The Jewish times API's place (spec 2026-11-07-zmanim-api §3.6): the lat, lon and city query values leave URLs and
- * queries, so an error event of /api/v1/* holds no place.
+ * The place a request for zmanim names (the Jewish times API, spec 2026-11-07-zmanim-api §3.6; a visitor's zmanim screen; the
+ * city pages), and its custom: the lat, lon, city and community query values leave URLs and queries.
  *
  * The account a request names, `user_id`: in the Mini App it is the person's Telegram id. Its value leaves URLs, queries, the
  * Referer and breadcrumbs, on the server and in the browser; a report names the person by an extra, tag or Sentry's user
@@ -82,10 +82,11 @@ const SECRET_PARAM_NAMES = ['secret', 'sig', 'hub.verify_token', 'code', 'state'
 const SECRET_PARAM = /(^|[?&])(secret|sig|hub\.verify_token|code|state|token|id_token|email|invite|destination)=[^&#]*/gi;
 /**
  * The Jewish times API's place (spec 2026-11-07-zmanim-api §3.6): /api/v1/*?city=…&lat=…&lon=… names a place, and no
- * Sentry field holds one. Its own rule beside the secret query values: URLs and queries, as SECRET_PARAM.
+ * Sentry field holds one. A visitor's zmanim screen (/api/zmanim/city) and the city pages name a city the same way, and a custom
+ * (community), which can show a person's religious practice. Its own rule beside the secret query values: URLs and queries, as SECRET_PARAM.
  */
-const PLACE_PARAM_NAMES = ['lat', 'lon', 'city'];
-const PLACE_PARAM = /(^|[?&])(lat|lon|city)=[^&#]*/gi;
+const PLACE_PARAM_NAMES = ['lat', 'lon', 'city', 'community'];
+const PLACE_PARAM = /(^|[?&])(lat|lon|city|community)=[^&#]*/gi;
 /**
  * The account a request names: every Mini App call and page carries `?user_id=<Telegram id>` (verifyUserAuth), and no Sentry
  * field holds a person's Telegram id. A browser session's is the account's own id, scrubbed with it: the URL can't tell.
@@ -409,8 +410,15 @@ export function scrubServerBreadcrumb<B extends ScrubbableBreadcrumb>(breadcrumb
   return breadcrumb;
 }
 
-/** Client `beforeBreadcrumb`: navigation, fetch and xhr URLs without their #fragment. */
+/**
+ * A click's or a key's breadcrumb is the selector of the element, with the words of its attributes: an event's title in a row's
+ * aria-label, a visitor's city and custom in the zmanim screen's. The words go; the tag, the classes and the type say which button it was.
+ */
+const WORDS_OF_ELEMENT = /\[(aria-label|title|alt|name)="[\s\S]*?"\](?=\[| > |$)/g;
+
+/** Client `beforeBreadcrumb`: navigation, fetch and xhr URLs without their #fragment, and a click's element without its words. */
 export function scrubBreadcrumb<B extends ScrubbableBreadcrumb>(breadcrumb: B): B {
+  if (breadcrumb.category?.startsWith('ui.') && breadcrumb.message) breadcrumb.message = breadcrumb.message.replace(WORDS_OF_ELEMENT, `[$1="${SCRUBBED}"]`);
   const data = breadcrumb.data;
   if (!data) return breadcrumb;
   const keys = breadcrumb.category === 'navigation' ? ['from', 'to']

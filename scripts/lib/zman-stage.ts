@@ -22,6 +22,8 @@ export interface Stage {
   size: { width: number; height: number };
   /** What the screen keeps clear at the top (Telegram's buttons), in px. */
   top: number;
+  /** How many frames drew the sheet with its shade. */
+  shades: number;
   /** Runs the animation frames there are, and the ones they ask for, up to `most` (60 a second), inside act. */
   frames: (most?: number) => Promise<void>;
   /** Calls every live ResizeObserver, after `size` changed. */
@@ -40,7 +42,7 @@ const kebab = (key: string): string => key.replace(/[A-Z]/g, (c) => `-${c.toLowe
 
 export function openStage({ FakeElement, document, window }: StageOptions): Stage {
   const proto = FakeElement.prototype;
-  const stage = { size: { width: 390, height: 844 }, top: 0 };
+  const stage = { size: { width: 390, height: 844 }, top: 0, shades: 0 };
   const has = (el: any, cls: string): boolean => (el.className ?? '').split(' ').includes(cls);
 
   // ---- The element's own ----
@@ -86,7 +88,7 @@ export function openStage({ FakeElement, document, window }: StageOptions): Stag
   own('tabIndex', { get(this: any) { return Number(this.getAttribute('tabindex') ?? -1); }, set(this: any, v: number) { this.setAttribute('tabindex', v); } });
   own('dir', { get(this: any) { return this.getAttribute('dir') ?? ''; }, set(this: any, v: string) { this.setAttribute('dir', v); } });
   own('innerHTML', { get() { return ''; }, set() { /* the sun's own drawing: nothing here reads it */ } });
-  own('getContext', { value: () => canvasContext() });
+  own('getContext', { value: () => canvasContext(() => void stage.shades++) });
   own('setPointerCapture', { value: () => undefined });
 
   // ---- Sizes: the drawing's root is the screen; its insets; words are not measured to the pixel here ----
@@ -96,13 +98,16 @@ export function openStage({ FakeElement, document, window }: StageOptions): Stag
   };
   size('clientWidth', 'width');
   size('clientHeight', 'height');
+  /** What the screen put at the end of the title's line: a Close of 44 px, or what the smoke says it is. */
+  const inCorner = (el: any, side: 'data-w' | 'data-h'): number => (el.childNodes.length ? Number(el.childNodes[0].getAttribute?.(side) ?? 44) : 0);
   own('offsetHeight', {
     get(this: any) {
       if (has(this, 'zl-inset-top')) return stage.top;
+      if (has(this, 'zl-head-end')) return inCorner(this, 'data-h');
       return has(this, 'zl-foot') || has(this, 'zl-sentence') ? 20 : has(this, 'zl-head-note') && this.childNodes.length ? 90 : 0;
     },
   });
-  own('offsetWidth', { get(this: any) { return has(this, 'zl-head-end') && this.childNodes.length ? 44 : 0; } });
+  own('offsetWidth', { get(this: any) { return has(this, 'zl-head-end') ? inCorner(this, 'data-w') : 0; } });
 
   // ---- Listeners that end with their signal ----
   const listen = proto.addEventListener ?? Object.getPrototypeOf(proto).addEventListener;
@@ -207,7 +212,7 @@ export function openStage({ FakeElement, document, window }: StageOptions): Stag
 }
 
 /** A 2d context that draws nothing: every word 7.6 px a letter. */
-function canvasContext(): any {
+function canvasContext(onShade: () => void): any {
   const gradient = { addColorStop: () => undefined };
   return new Proxy({} as Row, {
     get: (t, key) => {
@@ -216,7 +221,11 @@ function canvasContext(): any {
       if (String(key).startsWith('create')) return () => gradient;
       return () => undefined;
     },
-    set: (t, key, value) => ((t[key as string] = value), true),
+    set: (t, key, value) => {
+      if (key === 'shadowColor') onShade();
+      t[key as string] = value;
+      return true;
+    },
     has: () => true,
   });
 }

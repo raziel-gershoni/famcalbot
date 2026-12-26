@@ -16,6 +16,8 @@
 //   published height); a height that cannot be measured, at once or later, takes both back (the title in the page's ink).
 // - fallback-sky: an AppScreen with fallbackSky (a page that is not the person's own) draws the fallback day and never
 //   reads the device's stored times, which are there; the person's own screen on the same device draws them.
+// - own-sky: an AppScreen with ownSky (the zmanim of someone without an account) draws those times, the fallback day while they
+//   are null, follows a change of them, and neither reads the device's stored times nor listens for them.
 // - fallback-pages: every screen of the connect pages and invite passes fallbackSky, and no other page does.
 // - boundary: src/lib/sky imports nothing from components/; the band's top insets are the model's (SKY_TOP_INSETS).
 // - stops: the band carries the stored sky's three stops, the root its ink (data-sky-ink and the --ch-sky-* tokens), the
@@ -542,6 +544,41 @@ async function main() {
     } finally {
       mine.unmount();
       fakeWindow.localStorage = saved;
+      fakeWindow.Telegram = undefined;
+    }
+  });
+
+  // ---- own-sky ----
+  await check('own-sky: an AppScreen given its own times draws them, the fallback day while they are null, and another city\'s when they change; the device\'s stored times are neither read nor listened to, though they are there and change', async () => {
+    store();
+    const saved = fakeWindow.localStorage as Row;
+    let reads = 0;
+    fakeWindow.localStorage = { ...saved, getItem: (k: string) => (k === SKY_STORAGE_KEY ? (reads++, saved.getItem(k)) : saved.getItem(k)) };
+    const listened: string[] = [];
+    const realListen = fakeWindow.addEventListener;
+    fakeWindow.addEventListener = (type: string, ...rest: unknown[]) => (listened.push(type), realListen?.call(fakeWindow, type, ...rest));
+    const now = at(`${DAY}T09:00:40`);
+    // Another city's day, hours later than the stored one's
+    const later = (h: number) => Object.fromEntries(Object.entries(TIMES).map(([k, v]) => [k, v === null ? null : v + h * 3_600_000])) as typeof TIMES;
+    const want = (times: typeof TIMES | null) => gradient(skyAt(minuteOf(now), times, times && TLV).stops);
+    assert(new Set([want(null), want(TIMES), want(later(3)), want(later(7))]).size === 4, 'two of the days agree here: a weak check');
+    const { calls } = telegram();
+    const el = (ownSky: { times: typeof TIMES; zone: string } | null) => inIntl('en', createElement(Screen, { ownSky }, createElement('p', null, 'x')));
+    const m = await atClock(now, () => mount(el(null)));
+    try {
+      const band = () => bands(m.container)[0].style.backgroundImage;
+      assert(band() === want(null), `no times yet: ${band()}`);
+      for (const h of [3, 7]) {
+        const ownSky = { times: later(h), zone: TLV };
+        await atClock(now, () => m.render(el(ownSky)));
+        assert(band() === want(ownSky.times), `${h} hours later: ${band()}`);
+        assert(calls.at(-1) !== undefined && calls.includes(`setHeaderColor(${skyAt(minuteOf(now), ownSky.times, TLV).top})`), `Telegram's header: ${show(calls)}`);
+      }
+      assert(reads === 0 && !listened.includes('storage'), `the store: read ${reads} times, listened to ${show(listened)}`);
+    } finally {
+      m.unmount();
+      fakeWindow.localStorage = saved;
+      fakeWindow.addEventListener = realListen;
       fakeWindow.Telegram = undefined;
     }
   });
