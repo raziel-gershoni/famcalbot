@@ -30,6 +30,8 @@ import { assert, check, elementsOf, expand, finish, LOCALES, load, messages, rea
 const LOCALE_DIR = 'app/[locale]';
 const SITE_PAGES = ['page.tsx', 'blog', 'privacy', 'terms', 'share', 'zmanim', 'signin', 'signup'];
 const APP_PAGES = ['PageGate.tsx', 'not-found.tsx', '[...rest]', 'admin-panel', 'calendars', 'dashboard', 'feedback', 'invite', 'pair', 'select-calendars', 'settings', 'share-story', 'subscription'];
+/** The zmanim link's page, in the app's look and without Telegram's script. */
+const LINK_PAGES = ['zman'];
 /** The namespaces the spec lets reach the site's client (§6.1, plan Task 2): the site's own, and what the live parts read. */
 const SITE_NAMESPACES = ['site', 'landing', 'legal', 'blog', 'share'];
 
@@ -46,13 +48,14 @@ async function main() {
   await check('L1 the split: one root layout per group under app/[locale] and none above them; the public pages in (site), the Mini App pages, PageGate, the 404 and the catch-all in (app)', () => {
     assert(!fs.existsSync(path.join(ROOT, 'app/layout.tsx')) && !fs.existsSync(path.join(ROOT, `${LOCALE_DIR}/layout.tsx`)), 'a layout above the groups');
     const layouts = layoutsUnder(LOCALE_DIR).sort();
-    assert(show(layouts) === show([`${LOCALE_DIR}/(app)/layout.tsx`, `${LOCALE_DIR}/(site)/layout.tsx`]), `layouts: ${show(layouts)}`);
+    assert(show(layouts) === show([`${LOCALE_DIR}/(app)/layout.tsx`, `${LOCALE_DIR}/(link)/layout.tsx`, `${LOCALE_DIR}/(site)/layout.tsx`]), `layouts: ${show(layouts)}`);
     const top = fs.readdirSync(path.join(ROOT, LOCALE_DIR)).sort();
-    assert(show(top) === show(['(app)', '(site)']), `app/[locale] holds ${show(top)}`);
+    assert(show(top) === show(['(app)', '(link)', '(site)']), `app/[locale] holds ${show(top)}`);
     for (const page of SITE_PAGES) assert(fs.existsSync(path.join(ROOT, `${LOCALE_DIR}/(site)/${page}`)), `(site) has no ${page}`);
     for (const page of APP_PAGES) assert(fs.existsSync(path.join(ROOT, `${LOCALE_DIR}/(app)/${page}`)), `(app) has no ${page}`);
     const strays = fs.readdirSync(path.join(ROOT, `${LOCALE_DIR}/(app)`)).filter((name) => ![...APP_PAGES, 'layout.tsx'].includes(name));
     assert(strays.length === 0, `(app) also holds ${show(strays)}`);
+    assert(show(fs.readdirSync(path.join(ROOT, `${LOCALE_DIR}/(link)`)).sort()) === show(['layout.tsx', ...LINK_PAGES]), '(link) holds more than its page');
     assert(fs.existsSync(path.join(ROOT, 'app/(connect)/layout.tsx')), 'the connect pages lost their root layout');
   });
 
@@ -91,6 +94,24 @@ async function main() {
       assert(/input, select, textarea \{\s*font-size: 16px !important;/.test(style) && /html \{\s*touch-action: manipulation;/.test(style), `${locale}: the zoom rules: ${style}`);
       const provider = providerOf(els);
       assert(provider && (provider.props as Row).messages === messages[locale], `${locale}: the provider is not handed the whole catalogue`);
+    }
+  });
+
+  await check('L2a the zmanim link\'s layout is the Mini App\'s but for Telegram\'s script, which its page must not wait for (where telegram.org never answers Next would not start the page at all): the same viewport, zoom rules, catalogue and noindex, no script in the head but the launch theme, and nothing that reports the script as missing', async () => {
+    const link = await load(`${LOCALE_DIR}/(link)/layout.tsx`);
+    assert(show(link.viewport) === show(appViewport) && show(link.generateStaticParams()) === show(LOCALES.map((locale) => ({ locale }))), `viewport ${show(link.viewport)}`);
+    const src = readSource(`${LOCALE_DIR}/(link)/layout.tsx`).replace(/^\s*\/\/.*$/gm, '');
+    assert(!/next\/script|TELEGRAM_SDK_URL|TelegramSdkCheck/.test(src), 'it loads or asks for the script');
+    for (const locale of LOCALES) {
+      request.locale = locale;
+      assert((await link.generateMetadata({ params: Promise.resolve({ locale }) })).robots?.index === false, `${locale}: open to search`);
+      const els = await tree(link.default, locale);
+      const html = els[0];
+      assert(html.type === 'html' && (html.props as Row).lang === locale && (html.props as Row).dir === (locale === 'he' ? 'rtl' : 'ltr'), `${locale}: <html> ${show(html.props)}`);
+      const own = await tree(AppLayout, locale);
+      const styleOf = (all: ReactElement[]) => String((all.find((e) => e.type === 'style')?.props as Row | undefined)?.children ?? '');
+      assert(!els.some(isScript) && styleOf(els) === styleOf(own) && styleOf(els) !== '', `${locale}: the head`);
+      assert((providerOf(els)?.props as Row).messages === messages[locale], `${locale}: the catalogue`);
     }
   });
 

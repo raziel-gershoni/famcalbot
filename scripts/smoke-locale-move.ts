@@ -184,11 +184,13 @@ async function main() {
     assert(wrong.length === 0, `${wrong.length} ways: ${wrong.slice(0, 4).join(' | ')}`);
   });
 
-  await check("#6 an app page under /en is served there, in English, with NEXT_LOCALE=en for the bare links that follow, for every page of app/[locale]/(app); the website's English pages keep one address, the bare one", () => {
-    const pages = fs
-      .readdirSync(path.join(ROOT, 'app/[locale]/(app)'), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('['))
-      .map((entry) => entry.name);
+  await check("#6 an app page under /en is served there, in English, with NEXT_LOCALE=en for the bare links that follow, for every page of app/[locale]/(app) and (link); the website's English pages keep one address, the bare one", () => {
+    const pages = ['(app)', '(link)'].flatMap((group) =>
+      fs
+        .readdirSync(path.join(ROOT, 'app/[locale]', group), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('['))
+        .map((entry) => entry.name),
+    );
     assert(pages.includes('dashboard') && pages.length >= 10, `the app's pages: ${show(pages)}`);
     const ask = (to: string, prefers = 'he') => proxy(new NextRequest(`${HOST}${to}`, { headers: { 'accept-language': prefers } }));
     for (const page of pages) {

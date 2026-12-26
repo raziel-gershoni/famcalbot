@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import Script from 'next/script';
 import { locales, type Locale } from '@/i18n';
 import type { Metadata, Viewport } from 'next';
+import { DOCUMENT_CSS } from '@/components/app-ui/document-css';
 import { APP_TOKENS } from '@/components/app-ui/tokens';
 import { TelegramSdkCheck } from '@/components/app-ui/TelegramSdkCheck';
 import { LAUNCH_THEME_SCRIPT, TELEGRAM_SDK_URL } from '@/src/lib/telegram-sdk';
@@ -62,16 +63,7 @@ export default async function AppLayout({ children, params }: { children: React.
       <head>
         <script dangerouslySetInnerHTML={{ __html: LAUNCH_THEME_SCRIPT }} />
         <Script src={TELEGRAM_SDK_URL} strategy="beforeInteractive" />
-        <style>{`
-          /* Prevent iOS auto-zoom on input focus (requires 16px minimum) */
-          input, select, textarea {
-            font-size: 16px !important;
-          }
-          /* Disable touch manipulation zoom */
-          html {
-            touch-action: manipulation;
-          }
-        `}</style>
+        <style>{DOCUMENT_CSS}</style>
       </head>
       <body>
         <TelegramSdkCheck />

@@ -114,18 +114,25 @@ async function main() {
     assert(r.sitemap === `${SITE}/sitemap.xml`, `the sitemap ${r.sitemap}`);
   });
 
-  await check('S4 the share image answers per language: a 1200 x 630 PNG for en, he and ru, built statically; a 404 for anything else', async () => {
+  await check('S4 the share images, the site\'s and the zmanim link\'s, answer per language: a 1200 x 630 PNG for en, he and ru, built statically; a 404 for anything else', async () => {
     const route = await load('app/og/[file]/route.tsx');
     assert(route.dynamic === 'force-static' && route.dynamicParams === false, `the route is not static: ${route.dynamic}, ${route.dynamicParams}`);
-    assert(show(route.generateStaticParams()) === show(LOCALES.map((l) => ({ file: `${l}.png` }))), `its files ${show(route.generateStaticParams())}`);
-    for (const locale of LOCALES) {
+    assert(show(route.generateStaticParams()) === show([...LOCALES.map((l) => ({ file: `${l}.png` })), ...LOCALES.map((l) => ({ file: `zman-${l}.png` }))]), `its files ${show(route.generateStaticParams())}`);
+    for (const locale of ['', 'zman-'].flatMap((kind) => LOCALES.map((l) => `${kind}${l}`))) {
       const res: Response = await route.GET(new Request(`${SITE}/og/${locale}.png`), { params: Promise.resolve({ file: `${locale}.png` }) });
       const body = Buffer.from(await res.arrayBuffer());
       assert(res.status === 200 && res.headers.get('content-type') === 'image/png', `${locale}: ${res.status} ${res.headers.get('content-type')}`);
       assert(body.subarray(1, 4).toString() === 'PNG' && body.readUInt32BE(16) === 1200 && body.readUInt32BE(20) === 630, `${locale}: not a 1200 x 630 PNG`);
     }
-    const res: Response = await route.GET(new Request(`${SITE}/og/fr.png`), { params: Promise.resolve({ file: 'fr.png' }) });
-    assert(res.status === 404, `fr: ${res.status}`);
+    for (const file of ['fr.png', 'zman-fr.png', 'zman-.png', 'zman-zman-en.png']) {
+      const res: Response = await route.GET(new Request(`${SITE}/og/${file}`), { params: Promise.resolve({ file }) });
+      assert(res.status === 404, `${file}: ${res.status}`);
+    }
+    // The circle in the picture is the screen's: clockwise, and Hebrew its mirror; no time and no city in it
+    const { zmanRingSvg } = await load('src/site/og-zman.tsx');
+    const [plain, mirror] = [zmanRingSvg(false), zmanRingSvg(true)];
+    const sun = (svg: string) => Number(/translate\((-?[\d.]+) /.exec(svg)?.[1]);
+    assert(sun(plain) > 50 && sun(mirror) === -sun(plain) && !/<text/.test(plain), `the sun at ${sun(plain)} and ${sun(mirror)}`);
   });
 
   finish();

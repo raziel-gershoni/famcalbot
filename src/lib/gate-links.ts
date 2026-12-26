@@ -6,6 +6,8 @@
 export interface GateLinks {
   whatsapp: string;
   telegram: string;
+  /** The zmanim screen inside Telegram, for someone who has an account there (src/lib/home-link.ts). */
+  zmanim: string;
 }
 
 // The fallbacks for an unset TELEGRAM_BOT_USERNAME / WHATSAPP_PHONE_NUMBER, also used by
@@ -15,11 +17,14 @@ export const DEFAULT_BOT_USERNAME = 'family_calendar_telegram_bot';
 // line the card's only action is the Telegram one, which splits a WhatsApp-only account.
 export const DEFAULT_WA_NUMBER = '972548524687';
 
+export const zmanimAppLink = (botUsername: string): string => `https://t.me/${botUsername}?startapp=zmanim`;
+
 export function gateLinks(): GateLinks {
   const botUsername = process.env.TELEGRAM_BOT_USERNAME || DEFAULT_BOT_USERNAME;
   const waNumber = process.env.WHATSAPP_PHONE_NUMBER || DEFAULT_WA_NUMBER;
   return {
     whatsapp: `https://wa.me/${waNumber}?text=settings`,
     telegram: `https://t.me/${botUsername}?start=dashboard`,
+    zmanim: zmanimAppLink(botUsername),
   };
 }

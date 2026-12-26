@@ -18,8 +18,8 @@ import { limitPage } from './src/lib/page-limit-page';
 const intl = createMiddleware(routing);
 const intlAsWritten = createMiddleware({ ...routing, localePrefix: 'always' });
 
-/** The app's pages: the folders of app/[locale]/(app) (held equal by scripts/smoke-locale-move.ts). */
-const APP_PAGES = ['admin-panel', 'calendars', 'dashboard', 'feedback', 'invite', 'pair', 'select-calendars', 'settings', 'share-story', 'subscription'];
+/** The app's pages: the folders of app/[locale]/(app) and (link) (held equal by scripts/smoke-locale-move.ts). */
+const APP_PAGES = ['admin-panel', 'calendars', 'dashboard', 'feedback', 'invite', 'pair', 'select-calendars', 'settings', 'share-story', 'subscription', 'zman'];
 const ENGLISH_APP_PAGE = new RegExp(`^/${routing.defaultLocale}/(?:${APP_PAGES.join('|')})(?:/|$)`);
 
 export default function proxy(request: NextRequest) {

@@ -52,6 +52,8 @@ process.env.CRON_SECRET ||= 'test-cron';
 
 type Result = { name: string; ok: boolean; reason?: string };
 const results: Result[] = [];
+/** The browser's cookies, as next/headers gives them to a page; empty but where a check signs in. */
+const jar = new Map<string, string>();
 
 async function check(name: string, fn: () => void | Promise<void>) {
   try {
@@ -164,10 +166,10 @@ function installStubs() {
       signInIdentity: { findMany: async () => [] },
     },
   });
-  // /dashboard with no user_id reads the session cookie through next/headers, which refuses outside a request: no cookie.
+  // /dashboard with no user_id reads the session cookie through next/headers, which refuses outside a request: `jar`.
   stub(path.relative(ROOT, nodeRequire.resolve('next/headers')), {
     __esModule: true,
-    cookies: async () => ({ get: () => undefined }),
+    cookies: async () => ({ get: (name: string) => (jar.has(name) ? { value: jar.get(name) } : undefined) }),
     headers: async () => new Headers(),
   });
 }
@@ -196,7 +198,7 @@ function treeOf(component: (props: Row) => unknown, props: Row, locale: string):
 const asHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
-const LINKS = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+const LINKS = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard', zmanim: 'https://t.me/test_bot?startapp=zmanim' };
 
 /** Call a page server component as Next does. */
 async function callPage(rel: string, locale: string, userId?: string): Promise<Row> {
@@ -356,7 +358,7 @@ async function main() {
 
   // ---- Ways back from the "open this from the bot" cards ----
 
-  await check('#5 gateLinks: wa.me with "settings" and t.me/<bot>?start=dashboard from env; both fall back to the public number and bot the landing pages use', async () => {
+  await check('#5 gateLinks: wa.me with "settings" and t.me/<bot>?start=dashboard, and ?startapp=zmanim for the zmanim screen, from env; all fall back to the public number and bot the landing pages use', async () => {
     const { gateLinks } = await load('src/lib/gate-links.ts');
     process.env.TELEGRAM_BOT_USERNAME = 'test_bot';
     process.env.WHATSAPP_PHONE_NUMBER = '972500000000';
@@ -369,7 +371,7 @@ async function main() {
     const landingNumber = readSource('src/site/config.ts').match(/const WA_PHONE = '(\d+)'/)?.[1];
     assert(landingNumber, 'the public site (src/site/config.ts) no longer names its WhatsApp number');
     assert(unset.whatsapp === `https://wa.me/${landingNumber}?text=settings`, `no WA number: ${show(unset)}`);
-    assert(unset.telegram === 'https://t.me/family_calendar_telegram_bot?start=dashboard', `no bot username: ${show(unset)}`);
+    assert(unset.telegram === 'https://t.me/family_calendar_telegram_bot?start=dashboard' && unset.zmanim === 'https://t.me/family_calendar_telegram_bot?startapp=zmanim', `no bot username: ${show(unset)}`);
   });
 
   await check('#6 every gated page hands PageGate the links from the server, and /dashboard with no user_id hands them to TelegramDashboardRedirect', async () => {
@@ -714,13 +716,18 @@ async function main() {
     initData?: string;
     language?: string;
     sdk?: boolean;
+    /** What Telegram's apps put on the window of a page: its bridge, under either name. */
+    bridge?: 'TelegramWebviewProxy' | 'TelegramWebview';
+    /** The address's hash, and the browser's own name. */
+    hash?: string;
+    agent?: string;
     /** The tab's own storage, which outlives a page; it can keep nothing. */
     tab?: Map<string, string>;
     keeps?: boolean;
   }
   const fakeDom = await import(path.join(ROOT, 'scripts/lib/fake-dom.ts')) as Row;
   /** PageGate, or with `redirect` /dashboard without a user, mounted as a page: what it draws, and where it moves. */
-  const runGate = async (o: GateRun, redirect = false): Promise<{ text: string; moves: string[]; visitor: Row | null; lines: string[] }> => {
+  const runGate = async (o: GateRun, redirect: boolean | 'zmanim' = false): Promise<{ text: string; moves: string[]; visitor: Row | null; lines: string[] }> => {
     const React = nodeRequire('react');
     const { NextIntlClientProvider } = nodeRequire('next-intl');
     const { AppRouterContext } = nodeRequire('next/dist/shared/lib/app-router-context.shared-runtime');
@@ -733,7 +740,12 @@ async function main() {
     const tab = o.tab ?? new Map<string, string>();
     const locale = o.locale ?? 'en';
     fakeWindow.sessionStorage = { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void (o.keeps === false ? undefined : tab.set(k, v)), removeItem: (k: string) => void tab.delete(k) };
-    fakeWindow.location = { hash: '', search: o.search ?? '', replace: (to: string) => void moves.push(to), assign: (to: string) => void moves.push(`assign ${to}`) };
+    for (const name of ['TelegramWebviewProxy', 'TelegramWebview']) delete fakeWindow[name];
+    if (o.bridge) fakeWindow[o.bridge] = {};
+    fakeWindow.navigator = { userAgent: o.agent ?? 'Mozilla/5.0 (iPhone) Version/19.0 Mobile/15E148 Safari/604.1' };
+    delete fakeWindow.__zmanAppOpened;
+    delete fakeWindow.__launch;
+    fakeWindow.location = { hash: o.hash ?? '', search: o.search ?? '', replace: (to: string) => void moves.push(to), assign: (to: string) => void moves.push(`assign ${to}`) };
     const tg = fakeDom.fakeTelegram([], '8.0');
     tg.initData = o.initData ?? '';
     tg.initDataUnsafe = o.initData?.includes('user=') ? { user: { id: 5550001, ...(o.language ? { language_code: o.language } : {}) } } : {};
@@ -745,7 +757,7 @@ async function main() {
     visitors.length = 0;
     const router = { push: (to: string) => void moves.push(`push ${to}`), replace: (to: string) => void moves.push(`router ${to}`), prefetch: () => undefined, back: () => undefined, forward: () => undefined, refresh: () => undefined };
     const el = redirect
-      ? React.createElement(Redirect, { locale, links: LINKS })
+      ? React.createElement(Redirect, { locale, links: LINKS, ...(redirect === 'zmanim' ? { opens: 'zmanim' } : {}) })
       : React.createElement(PageGate, { page: o.page ?? 'dashboard', userId: 5550001, locale, links: LINKS });
     try {
       const m = fakeDom.mount(React.createElement(AppRouterContext.Provider, { value: router }, React.createElement(NextIntlClientProvider, { locale, messages: JSON.parse(readSource(`messages/${locale}.json`)), timeZone: 'Asia/Jerusalem' }, el)));
@@ -805,6 +817,73 @@ async function main() {
     assert(shows(await at({})) === 'browser card' && shows(await at({ initData: launchOf({ user: false }) })) === 'telegram card' && shows(await at({ search: '?open=other' })) === 'browser card', 'no link: always the card');
     const user = await at({ initData: launchOf({ link: 'zmanim' }), language: 'he' });
     assert(show(user.moves) === show(['push /en/dashboard?user_id=5550001&open=zmanim']) && user.visitor === null, `a user: ${show(user.moves)}`);
+  });
+
+  await check('#22a /zman, the one short address: a signed-in browser goes on to its own home on the circle; without a session the visitor\'s screen with nothing in the address, and a Telegram user on to the dashboard with the link; its preview is its own (title, words, the picture of the circle, the address it is shared by) in each language, and it is kept out of search', async () => {
+    const { default: Page, generateMetadata } = await load('app/[locale]/(link)/zman/page.tsx');
+    const S = await load('src/lib/session-auth.ts');
+    for (const [locale, prefix] of [['he', '/he'], ['en', ''], ['ru', '/ru']]) {
+      jar.set(S.SESSION_COOKIE_NAME, S.createSessionToken(42, 'google', Date.now() - 1000));
+      let went = '';
+      try {
+        await Page({ params: Promise.resolve({ locale }) });
+      } catch (err) {
+        went = String((err as Row).digest ?? err);
+      }
+      assert(went.includes(`;${prefix}/dashboard?user_id=42&open=zmanim;`), `${locale}: ${went}`);
+      jar.delete(S.SESSION_COOKIE_NAME);
+      const el = await Page({ params: Promise.resolve({ locale }) });
+      assert(el.props.opens === 'zmanim' && el.props.locale === locale && el.props.links.zmanim.endsWith('?startapp=zmanim'), `${locale}: ${show(el.props)}`);
+      const words = JSON.parse(readSource(`messages/${locale}.json`)).zmanimSite.link;
+      const meta = await generateMetadata({ params: Promise.resolve({ locale }) });
+      const image = meta.openGraph.images[0];
+      assert(meta.title.absolute === words.title && meta.openGraph.title === words.title && meta.openGraph.description === words.description, `${locale}: ${show(meta.title)}`);
+      assert(image.url === `/og/zman-${locale}.png` && image.alt === words.imageAlt && image.width === 1200 && meta.twitter.images[0].url === image.url, `${locale}: ${show(image)}`);
+      // Added to the Home Screen it opens here again, by a manifest of its own (the site's starts at the calendar)
+      const { GET, generateStaticParams } = await load('app/zman-manifest/[file]/route.ts');
+      const file = String(meta.manifest).split('/').pop() ?? '';
+      const manifest = (await (await GET(new Request('https://zehayom.app'), { params: Promise.resolve({ file }) })).json()) as Row;
+      assert(meta.manifest === `/zman-manifest/${locale}.webmanifest` && generateStaticParams().some((p: Row) => p.file === file), `${locale}: ${meta.manifest}`);
+      assert(manifest.start_url === `/${locale}/zman` && manifest.id === manifest.start_url && manifest.name === JSON.parse(readSource(`messages/${locale}.json`)).calendarHome.zmanimList.titleOther && manifest.icons.length === 3 && manifest.display === 'standalone', `${locale}: ${show(manifest)}`);
+      assert((await GET(new Request('https://zehayom.app'), { params: Promise.resolve({ file: 'fr.webmanifest' }) })).status === 404, 'a language that is not ours');
+      assert(String(meta.metadataBase) === 'https://zehayom.app/' && meta.openGraph.url === `https://zehayom.app${prefix}/zman` && meta.alternates.canonical === meta.openGraph.url && meta.robots.index === false, `${locale}: ${show(meta.alternates)}`);
+    }
+    const browser = await runGate({ locale: 'en' }, 'zmanim');
+    assert(shows(browser) === 'visitor' && browser.moves.length === 0 && browser.visitor?.inTelegram === false, `a browser: ${shows(browser)}, ${show(browser.moves)}`);
+    const user = await runGate({ initData: launchOf(), language: 'he' }, 'zmanim');
+    assert(show(user.moves) === show(['push /en/dashboard?user_id=5550001&open=zmanim']), `a Telegram user: ${show(user.moves)}`);
+  });
+
+  await check('#22c in Telegram\'s own browser (a link tapped in a chat; its bridge under the new name or the old one) the link moves into the app there, once in a tab, with the visitor\'s circle drawn under it; never from inside a Mini App, whose launch is told by its hash, by what its script kept or by Android\'s name for it, never in another browser, and never for a page without the link', async () => {
+    const app = 'https://t.me/test_bot?startapp=zmanim';
+    for (const bridge of ['TelegramWebviewProxy', 'TelegramWebview'] as const) {
+      for (const [name, o, redirect] of [['/zman', {}, 'zmanim'], ['/dashboard?open=zmanim', { search: '?open=zmanim' }, true]] as [string, GateRun, true | 'zmanim'][]) {
+        const tab = new Map<string, string>();
+        const got = await runGate({ ...o, bridge, tab }, redirect);
+        assert(show(got.moves) === show([app]) && shows(got) === 'visitor' && got.visitor?.inTelegram === false, `${name}, ${bridge}: ${show(got.moves)}, ${shows(got)}`);
+        const again = await runGate({ ...o, bridge, tab }, redirect);
+        assert(again.moves.length === 0 && shows(again) === 'visitor', `${name}: a reload moves again`);
+      }
+    }
+    // A session that was ended comes here by way of the dashboard (the cookie looked good): page-data refuses it, and the move is the same
+    const ended = await runGate({ bridge: 'TelegramWebviewProxy', status: 401, search: '?user_id=5550001&open=zmanim' });
+    assert(show(ended.moves) === show([app]) && shows(ended) === 'visitor', `an ended session: ${show(ended.moves)}`);
+    // A tab that keeps nothing moves all the same, once on this page
+    assert((await runGate({ bridge: 'TelegramWebviewProxy', keeps: false }, 'zmanim')).moves.length === 1, 'a tab that keeps nothing');
+    const stays: [string, GateRun, boolean | 'zmanim'][] = [
+      ['another browser', {}, 'zmanim'],
+      ['a launch in the hash', { bridge: 'TelegramWebviewProxy', hash: '#tgWebAppVersion=8.0&tgWebAppPlatform=ios' }, 'zmanim'],
+      ['a launch its script kept', { bridge: 'TelegramWebviewProxy', tab: new Map([['__telegram__initParams', '{"tgWebAppVersion":"8.0"}']]) }, 'zmanim'],
+      ['a Mini App on Android', { bridge: 'TelegramWebviewProxy', agent: 'Mozilla/5.0 (Linux; Android 16) Chrome/143.0 Mobile Safari/537.36 Telegram-Android/13.4.6 (Google Pixel; Android 16; SDK 36; HIGH)' }, 'zmanim'],
+      ['no link', { bridge: 'TelegramWebviewProxy' }, true],
+    ];
+    for (const [name, o, redirect] of stays) {
+      const got = await runGate(o, redirect);
+      assert(got.moves.length === 0, `${name}: ${show(got.moves)}`);
+    }
+    // What the script writes on an ordinary page is no launch
+    const plain = await runGate({ bridge: 'TelegramWebviewProxy', tab: new Map([['__telegram__initParams', '{}']]) }, 'zmanim');
+    assert(show(plain.moves) === show([app]), `an ordinary page: ${show(plain.moves)}`);
   });
 
   await check('#22b in Telegram without its script the launch\'s signed data is in the address\'s hash alone: the page remembers it when the router takes the hash away, and a full page load into another language carries it on, so an account is not taken for nobody; with the script, or in a browser, no address carries it', async () => {

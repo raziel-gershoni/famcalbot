@@ -102,6 +102,8 @@ the answer was "no Telegram user" or 401/404 (never 403). They only look at the 
 | pickTitle | באיזו עיר להציג את זמני היום? | Which city’s zmanim? | Зманим какого города показать? |
 | pickBody | בחרו עיר כדי לראות את כל היום בעיגול. | Pick a city to see its whole day as a circle. | Выберите город, чтобы увидеть весь его день на круге. |
 | pickButton | בחירת עיר | Pick a city | Выбрать город |
+| hasAccount | כבר משתמשים ב״זה היום״? | Already use ZeHayom? | Уже пользуетесь ZeHayom? |
+| openInTelegram | לפתוח בטלגרם | Open in Telegram | Открыть в Telegram |
 
 Near me's other lines are the public page's (`zmanimSite.near`: button, locating, near, none, denied, unavailable, unsupported).
 

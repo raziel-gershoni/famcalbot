@@ -13,6 +13,8 @@
 //   results from the first touch until its X, and does not go back by itself when the keyboard closes: a row under a finger would
 //   move. With the keyboard open the sheet stands in what is left of the window, which iOS tells through the visual viewport only.
 // - The cities by country as on the public index (cityGroups), the chosen one marked.
+// - In a browser one line for a person who has an account in Telegram: the same screen there, at their own place. They find it here, where
+//   a wrong city brings them, and the drawing stays clean.
 //
 // Client component: it never imports the zmanim service. Its CSS is src/lib/calendar-view/zman-visitor-css.ts.
 
@@ -57,12 +59,14 @@ export interface ZmanPlaceSheetProps {
   /** The custom the times are counted by; null while it is not known yet. */
   community: ZmanCommunity | null;
   inTelegram: boolean;
+  /** The screen inside Telegram, for a person who has an account there and finds a guessed city here; null inside Telegram. */
+  appHref: string | null;
   onPickCity: (slug: string) => void;
   onPickCustom: (community: ZmanCommunity) => void;
   onClose: () => void;
 }
 
-export function ZmanPlaceSheet({ locale, slug, community, inTelegram, onPickCity, onPickCustom, onClose }: ZmanPlaceSheetProps) {
+export function ZmanPlaceSheet({ locale, slug, community, inTelegram, appHref, onPickCity, onPickCustom, onClose }: ZmanPlaceSheetProps) {
   const t = useTranslations('calendarHome');
   const tNear = useTranslations('zmanimSite.near');
   const tCity = useTranslations('cities');
@@ -138,6 +142,11 @@ export function ZmanPlaceSheet({ locale, slug, community, inTelegram, onPickCity
             <div className="ch-zp-answer" role="status">
               {answer}
             </div>
+            {appHref ? (
+              <a className="ch-zp-app" href={appHref}>
+                {t('zmanim.visitor.hasAccount')} <span>{t('zmanim.visitor.openInTelegram')}</span>
+              </a>
+            ) : null}
           </div>
           <div className="ch-zp-search">
             <div className="ch-zp-field">

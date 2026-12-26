@@ -546,7 +546,7 @@ async function main() {
 
   await check("#7c PageGate's gate card in the app look (NoCredentialCard): in Telegram its first button opens the bot's chat inside Telegram and its second closes the Mini App; in a browser it links to Sign in first (filled), then WhatsApp and Telegram (quiet); both are an AppScreen with the card's h1 and no BackButton", () => {
     installWindow();
-    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard', zmanim: 'https://t.me/test_bot?startapp=zmanim' };
     const calls: string[] = [];
     fakeWindow.Telegram = { WebApp: fakeTelegram(calls, '7.7') };
     const card = (inTelegram: boolean) => inIntl('he', createElement(NoCredentialCard, { inTelegram, links }));
@@ -593,7 +593,7 @@ async function main() {
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const pushes: string[] = [];
     const router = { push: (href: string) => void pushes.push(href), replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
-    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard', zmanim: 'https://t.me/test_bot?startapp=zmanim' };
     const el = () =>
       createElement(AppRouterContext.Provider, { value: router }, inIntl('he', createElement(TelegramDashboardRedirect as unknown as (props: Row) => ReactElement, { locale: 'he', links })));
     // AppScreen gives Telegram the sky's top (a hex) and the page's ground; no page of its own sets a colour (the old purple was #667eea)
@@ -655,7 +655,7 @@ async function main() {
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const pushes: string[] = [];
     const router = { push: (href: string) => void pushes.push(href), replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
-    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard', zmanim: 'https://t.me/test_bot?startapp=zmanim' };
     const el = () =>
       createElement(AppRouterContext.Provider, { value: router }, inIntl('he', createElement(TelegramDashboardRedirect as unknown as (props: Row) => ReactElement, { locale: 'he', links })));
     const added: Row[] = [];
@@ -724,7 +724,7 @@ async function main() {
     installWindow();
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const router = { push: noop, replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
-    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard', zmanim: 'https://t.me/test_bot?startapp=zmanim' };
     const GateProbe = PageGate as unknown as (props: Row) => ReactElement;
     const added: Row[] = [];
     const hadHead = 'head' in fakeDocument;
@@ -783,7 +783,7 @@ async function main() {
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const pushes: string[] = [];
     const router = { push: (href: string) => void pushes.push(href), replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
-    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard', zmanim: 'https://t.me/test_bot?startapp=zmanim' };
     const plain = '/en/dashboard?user_id=5550001';
     const cases: [string, string, string, string | null, string][] = [
       ['the signed start_param', '', '&start_param=zmanim', null, `${plain}&open=zmanim`],
@@ -819,7 +819,7 @@ async function main() {
     installWindow();
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const router = { push: noop, replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
-    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard', zmanim: 'https://t.me/test_bot?startapp=zmanim' };
     const GateProbe = PageGate as unknown as (props: Row) => ReactElement;
     const origFetch = globalThis.fetch;
     const session = fakeWindow.sessionStorage;
@@ -1391,7 +1391,7 @@ async function main() {
     installWindow();
     const { AppRouterContext } = createRequire(__filename)('next/dist/shared/lib/app-router-context.shared-runtime');
     const router = { push: noop, replace: noop, prefetch: noop, back: noop, forward: noop, refresh: noop };
-    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard' };
+    const links = { whatsapp: 'https://wa.me/972500000000?text=settings', telegram: 'https://t.me/test_bot?start=dashboard', zmanim: 'https://t.me/test_bot?startapp=zmanim' };
     const inRouter = (el: ReactElement) => createElement(AppRouterContext.Provider, { value: router }, inIntl('en', el));
     const GateProbe = PageGate as unknown as (props: Row) => ReactElement;
     const origFetch = globalThis.fetch;

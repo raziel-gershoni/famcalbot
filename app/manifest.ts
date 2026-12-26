@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
-import { APP_TOKENS } from '@/components/app-ui/tokens';
 import { BRAND_NAME } from '@/src/config/brand';
+import { webManifest } from '@/src/site/manifest';
 
 // FamCal as a web app a person can add to the Home Screen or install (web push spec 2026-11-05 §3.3): on an iPhone or iPad
 // notifications work only for an app added there, and Android and desktop browsers install it from the same file.
@@ -18,18 +18,5 @@ import { BRAND_NAME } from '@/src/config/brand';
 //   at 16-48 px: app/favicon.ico holds the simpler versions of docs/brand (zehayom-16, -32 and -48.svg), and the browser
 //   picks the frame for its size.
 export default function manifest(): MetadataRoute.Manifest {
-  return {
-    name: BRAND_NAME,
-    short_name: BRAND_NAME,
-    start_url: '/dashboard',
-    scope: '/',
-    display: 'standalone',
-    background_color: APP_TOKENS.light.bg,
-    theme_color: APP_TOKENS.light.bg,
-    icons: [
-      { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-    ],
-  };
+  return webManifest({ name: BRAND_NAME, startUrl: '/dashboard' });
 }

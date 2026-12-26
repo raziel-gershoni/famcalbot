@@ -133,7 +133,7 @@ import { isStale, nextWeatherChange } from '@/src/lib/calendar-view/forecast-vie
 import { allOfThem, createBody, crossesKinds, editItemForm, isNativeCalendar, newItemForm, updateBody, type EditorForm } from '@/src/lib/calendar-view/editor-model';
 import type { EditScope, EditorInfoResponse, ItemEditInfoResponse } from '@/src/lib/calendar-view/editor-types';
 import type { DayKey, ItemDTO, ItemReminderDTO, SourceName } from '@/src/lib/calendar-view/types';
-import { DEFAULT_BOT_USERNAME, DEFAULT_WA_NUMBER, type GateLinks } from '@/src/lib/gate-links';
+import { DEFAULT_BOT_USERNAME, DEFAULT_WA_NUMBER, zmanimAppLink, type GateLinks } from '@/src/lib/gate-links';
 import { takeHomeLink } from '@/src/lib/home-link';
 import { sendEventCopy, type SendCopyOutcome } from '@/src/lib/calendar-view/copy-client';
 import { hapticError, hapticImpact, hapticSelection, hapticSuccess, hapticWarning, isInTelegram, onTelegramEvent } from '@/src/lib/telegram-ui';
@@ -213,6 +213,7 @@ const ZmanimSheet = lazy(() => (zmanimModule ? atOnce(zmanimModule.ZmanimSheet) 
 const CLIENT_GATE_LINKS: GateLinks = {
   whatsapp: `https://wa.me/${DEFAULT_WA_NUMBER}?text=settings`,
   telegram: `https://t.me/${DEFAULT_BOT_USERNAME}?start=dashboard`,
+  zmanim: zmanimAppLink(DEFAULT_BOT_USERNAME),
 };
 
 /** The clock, the timers and the device's zone: the real ones, or a smoke's. */

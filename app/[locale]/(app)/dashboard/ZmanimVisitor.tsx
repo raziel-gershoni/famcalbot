@@ -186,6 +186,7 @@ export default function ZmanimVisitor({ locale, links, inTelegram, clock = DOM_S
           slug={place.slug}
           community={place.community ?? (counted?.by === keyOf(place) ? counted.community : null)}
           inTelegram={inTelegram}
+          appHref={inTelegram ? null : links.zmanim}
           onPickCity={pickCity}
           onPickCustom={(community) => choose({ ...chosen.current, community })}
           onClose={() => setIsPickingCity(false)}

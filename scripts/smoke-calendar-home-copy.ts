@@ -484,6 +484,8 @@ const KEYS: Record<string, readonly string[]> = {
   'zmanim.visitor.pickTitle': [],
   'zmanim.visitor.pickBody': [],
   'zmanim.visitor.pickButton': [],
+  'zmanim.visitor.hasAccount': [],
+  'zmanim.visitor.openInTelegram': [],
   'zmanim.levels.how.ALOT.sephardi': [],
   'zmanim.levels.how.ALOT.ashkenazi': [],
   'zmanim.levels.how.ALOT.chabad': [],

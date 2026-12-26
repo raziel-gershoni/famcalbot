@@ -29,6 +29,8 @@ export function siteMetadata(a: {
   description: string;
   /** The share image's alt text: landing.meta.ogImageAlt. */
   imageAlt: string;
+  /** Another share image than the site's: its address (/og/zman-<locale>.png). */
+  image?: string;
   /** The product's name in the page's language (common.appName), Open Graph's site name. */
   siteName: string;
   /** The landing's title stands alone (no "| ZeHayom"). */
@@ -38,7 +40,7 @@ export function siteMetadata(a: {
   type?: 'website' | 'article';
 }): Metadata {
   const url = pageUrl(a.locale, a.path);
-  const image = { url: `/og/${a.locale}.png`, ...OG_SIZE, alt: a.imageAlt };
+  const image = { url: a.image ?? `/og/${a.locale}.png`, ...OG_SIZE, alt: a.imageAlt };
   return {
     title: a.absoluteTitle ? { absolute: a.title } : a.title,
     description: a.description,

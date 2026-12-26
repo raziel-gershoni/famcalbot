@@ -137,6 +137,7 @@ fakeWindow.matchMedia = (media: string) => {
 };
 
 const TELEGRAM = 'https://t.me/test_bot?start=dashboard';
+const IN_TELEGRAM = 'https://t.me/test_bot?startapp=zmanim';
 /** 14:00 in Israel on Wednesday 28 October 2026 (UTC+2 since the 25th), 08:00 in New York, 23:00 in Sydney. */
 const NOON = Date.UTC(2026, 9, 28, 12, 0, 0);
 const TODAY = '2026-10-28';
@@ -191,7 +192,7 @@ async function open(locale: Locale, o: OpenOptions = {}) {
   server.asked.length = 0;
   const clock = fakeClock(o.at ?? NOON);
   const provider = { locale, messages: messages[locale], timeZone: 'Asia/Jerusalem' } as ComponentProps<typeof NextIntlClientProvider>;
-  const page = () => createElement(NextIntlClientProvider, provider, createElement(ZmanimVisitor, { locale, links: { telegram: TELEGRAM, whatsapp: 'https://wa.me/1' }, inTelegram: o.telegram !== undefined, clock }));
+  const page = () => createElement(NextIntlClientProvider, provider, createElement(ZmanimVisitor, { locale, links: { telegram: TELEGRAM, whatsapp: 'https://wa.me/1', zmanim: IN_TELEGRAM }, inTelegram: o.telegram !== undefined, clock }));
   const m = mount(page());
   const calm = async () => {
     for (let i = 0; i < 4; i++) {
@@ -572,6 +573,23 @@ async function main() {
     assert(/\.ch-zv-join \{[^}]*block-size: 36px;/.test(ZMAN_VISITOR_CSS) && /\.ch-zv-join::after \{[^}]*inset-block: -8px 0;/.test(ZMAN_VISITOR_CSS), 'Join is 36 px tall and answers in 44');
   });
 
+  await check('V10b a person who has an account in Telegram finds the way to it where a wrong city brings them: one line in the city sheet, in a browser only, a plain link to this screen there', async () => {
+    await inZone('Asia/Jerusalem', async () => {
+      for (const locale of LOCALES) {
+        await visit(locale, {}, async (p) => {
+          assert(p.all('ch-zp-app').length === 0, `${locale}: on the circle`);
+          await p.openSheet();
+          const line = p.one('ch-zp-app');
+          assert(line.localName === 'a' && line.getAttribute('href') === IN_TELEGRAM && textOf(line) === flat(`${words(locale).hasAccount} ${words(locale).openInTelegram}`), `${locale}: ${textOf(line)} ${line.getAttribute('href')}`);
+        });
+        await visit(locale, { telegram: '8.0' }, async (p) => {
+          await p.openSheet();
+          assert(p.all('ch-zp-app').length === 0, `${locale}: inside Telegram`);
+        });
+      }
+    });
+  });
+
   await check('V11 the sky is the city\'s own: day over New York while it is night in Sydney at the same moment, the city picked next turns it, and after midnight it is the next day\'s; the person\'s times another account left on the device are never read or changed', async () => {
     const stored = show({ userId: 7, day: TODAY, zone: 'Asia/Jerusalem', times: { dawn: 1, sunrise: 2, midday: 3, sunset: 4, nightfall: 5 } });
     const read: string[] = [];
@@ -676,7 +694,7 @@ async function main() {
   await check('V13 the words are the spec\'s table (§4) in the three languages, Russian with its no-break spaces; the names\' table is what the messages say (scripts/build-city-names.ts writes it); the CSS: the lint, and only tokens that exist; the page\'s own files import nothing of the server\'s zmanim and no message catalogue', () => {
     const spec = readSource('docs/superpowers/specs/2026-12-26-zmanim-visitor-design.md');
     const table = [...spec.matchAll(/^\| (\w+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$/gm)].filter(([, key]) => key !== 'Key');
-    assert(table.length === 11, `${table.length} rows in the spec`);
+    assert(table.length === 13, `${table.length} rows in the spec`);
     for (const [, key, he, en, ru] of table) {
       assert(words('he')[key] === he.trim() && words('en')[key] === en.trim() && words('ru')[key].replace(/\u00a0/g, ' ') === ru.trim(), `${key}: ${show([words('he')[key], words('en')[key], words('ru')[key]])}`);
       assert(!/(?<!\S)[вскоуиая] /iu.test(words('ru')[key]), `${key}: a one-letter word can end a line`);

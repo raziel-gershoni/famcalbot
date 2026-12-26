@@ -143,6 +143,26 @@ export const ZMAN_PLACE_CSS = `
 .ch-zp-answer:empty {
   display: none;
 }
+/* The whole line answers, in 44 px; only its end looks like a link. */
+.ch-zp-app {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 6px;
+  min-block-size: 44px;
+  margin-block: -6px;
+  font-size: 14px;
+  color: var(--ch-muted);
+  text-decoration: none;
+  touch-action: manipulation;
+}
+.ch-zp-app span {
+  color: var(--ch-accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .ch-zp-city {
   position: relative;
   padding: 0;
@@ -271,6 +291,7 @@ export const ZMAN_PLACE_CSS = `
   font-size: 15px;
   color: var(--ch-muted);
 }
+.ch-zp-app:focus-visible,
 .ch-zp-cancel:focus-visible,
 .ch-zp-row:focus-visible,
 .ch-zp-city:focus-visible {

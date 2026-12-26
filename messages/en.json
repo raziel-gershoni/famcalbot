@@ -461,7 +461,9 @@
         "deniedTelegram": "Telegram can’t see your location. Allow it in your phone’s settings, or pick a city from the list.",
         "pickTitle": "Which city’s zmanim?",
         "pickBody": "Pick a city to see its whole day as a circle.",
-        "pickButton": "Pick a city"
+        "pickButton": "Pick a city",
+        "hasAccount": "Already use ZeHayom?",
+        "openInTelegram": "Open in Telegram"
       }
     },
     "zmanimList": {
@@ -3627,6 +3629,11 @@
     "shareFailed": "Couldn't share. Try again."
   },
   "zmanimSite": {
+    "link": {
+      "title": "The day’s zmanim in one circle",
+      "description": "Every zman of the day in your city, and how each one is counted.",
+      "imageAlt": "A circle of the whole day, with the sun and the zmanim on it"
+    },
     "index": {
       "metaTitle": "Shabbat times and zmanim by city",
       "description": "Candle lighting, the end of Shabbat and Yom Tov, the week’s parasha, the Hebrew calendar and the day’s zmanim for {count, plural, one {# city} other {# cities}} in Israel and around the world.",

@@ -6,6 +6,7 @@ import { APP_TOKENS } from '@/components/app-ui/tokens';
 import { routing } from '@/i18n/routing';
 import { wrapAndBidi } from '@/src/lib/bidi-lines';
 import { OG_SIZE } from '@/src/site/seo';
+import { zmanImage } from '@/src/site/og-zman';
 import { BRAND } from '@/src/site/site-css';
 
 // The public site's share image, one per language (spec 2026-10-28-public-website §6.4): /og/en.png, /og/he.png,
@@ -14,13 +15,14 @@ import { BRAND } from '@/src/site/site-css';
 // visual order first (satori knows no bidi). The colours are the app's own palette and the typeface its Rubik (the sky
 // revamp, decision D1), in bold: @fontsource/rubik's Latin, Hebrew and Cyrillic files (woff: satori reads no woff2), the
 // package the pages serve.
+// /og/zman-<locale>.png is the zmanim link's own (src/site/og-zman.tsx), in the same type and size.
 // A path with a dot, so the proxy adds no locale.
 
 export const dynamic = 'force-static';
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return routing.locales.map((locale) => ({ file: `${locale}.png` }));
+  return ['', 'zman-'].flatMap((kind) => routing.locales.map((locale) => ({ file: `${kind}${locale}.png` })));
 }
 
 const fonts = () => {
@@ -36,11 +38,13 @@ const fonts = () => {
 
 export async function GET(_request: Request, { params }: { params: Promise<{ file: string }> }) {
   const { file } = await params;
-  const locale = file.replace(/\.png$/, '');
+  const isZman = file.startsWith('zman-');
+  const locale = file.replace(/^zman-/, '').replace(/\.png$/, '');
   if (!routing.locales.includes(locale as (typeof routing.locales)[number])) {
     return new Response('Not found', { status: 404 });
   }
   const t = await getTranslations({ locale });
+  if (isZman) return new ImageResponse(zmanImage({ locale, title: t('calendarHome.zmanimList.titleOther'), ...OG_SIZE }), { ...OG_SIZE, fonts: fonts() });
   const rtl = locale === 'he';
   const lines = wrapAndBidi(t('landing.meta.ogImageAlt'), locale, 30).split('\n');
   const logo = `data:image/png;base64,${readFileSync(join(process.cwd(), 'public', 'icon.png')).toString('base64')}`;
