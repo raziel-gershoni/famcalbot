@@ -14,8 +14,9 @@
 // - a session's end can be kept (a WhatsApp link's cookie after Remove);
 // - every landing and every /signin?status= is written in the person's language by the one path builder src/site/signin.ts,
 //   and the absolute redirects carry an explicit locale prefix for every language, English included (an unknown language
-//   is English), so next-intl redirects /en/... once to the bare path and pins NEXT_LOCALE instead of re-routing by
-//   Accept-Language; client links (signInHref) stay unprefixed for English;
+//   is English), so the proxy serves an app page under /en/... in English and sends the website's /en/signin once to the
+//   bare path, both with NEXT_LOCALE pinned, instead of routing by Accept-Language; client links (signInHref) stay
+//   unprefixed for English;
 // - no log line holds a cookie.
 //
 // session-auth, api-auth, web-session, src/site/signin, user-service, user-moderation, subscription-service, magic-link,
@@ -817,7 +818,7 @@ async function main() {
     assert(imports.length > 0 && bad.length === 0, `src/site/signin.ts imports ${show(bad)}`);
   });
 
-  await check('#19 [RF5] every absolute landing is in the person\'s language with an explicit locale prefix for every language, English included (/en/...; an unknown language is English), so next-intl redirects once and pins NEXT_LOCALE: the dashboard and Select calendars after a sign-in, the JSON redirect, a refusal\'s /signin?status=, and the WhatsApp link\'s fresh landing and a stale link\'s card (the page\'s own redirect for /dashboard with no user_id stays in the locale the request already has)', async () => {
+  await check('#19 [RF5] every absolute landing is in the person\'s language with an explicit locale prefix for every language, English included (/en/...; an unknown language is English), which pins NEXT_LOCALE (#20): the dashboard and Select calendars after a sign-in, the JSON redirect, a refusal\'s /signin?status=, and the WhatsApp link\'s fresh landing and a stale link\'s card (the page\'s own redirect for /dashboard with no user_id stays in the locale the request already has)', async () => {
     seed();
     const acct = (language: string, suspendedAt: Date | null = null) => ({ id: 5, language, suspendedAt, telegramId: null, whatsappPhone: null });
     const places: [string, string][] = [['he', '/he'], ['en', '/en'], ['ru', '/ru'], ['xx', '/en'], ['', '/en']];
@@ -860,12 +861,12 @@ async function main() {
     jar.delete(NAME);
   });
 
-  await check('#20 [RF5] proxy.ts lets /en/... reach next-intl, which redirects it once to the bare path and pins NEXT_LOCALE=en for a browser whose Accept-Language says another language, where the bare path is routed by Accept-Language (why the landings write /en)', async () => {
+  await check('#20 [RF5] proxy.ts serves an app page under /en/... in English, with NEXT_LOCALE=en for the bare links that follow, and sends the website\'s /en/signin once to the bare path with the same cookie, for a browser whose Accept-Language says another language, where the bare path is routed by Accept-Language (why the landings write /en)', async () => {
     const proxy = (await load('proxy.ts')).default as (request: InstanceType<typeof NextRequest>) => Response;
-    for (const [path, bare] of [['/en/dashboard?user_id=9', '/dashboard?user_id=9'], ['/en/select-calendars?user_id=9', '/select-calendars?user_id=9'], ['/en/signin?status=failed', '/signin?status=failed']] as const) {
+    for (const [path, location] of [['/en/dashboard?user_id=9', null], ['/en/select-calendars?user_id=9', null], ['/en/signin?status=failed', `${BASE}/signin?status=failed`]] as const) {
       for (const language of ['he', 'ru', 'en']) {
         const res = proxy(new NextRequest(`${BASE}${path}`, { headers: { 'accept-language': language } }));
-        assert(res.status === 307 && res.headers.get('location') === `${BASE}${bare}`, `${path} (${language}): ${res.status} ${res.headers.get('location')}`);
+        assert(res.status === (location ? 307 : 200) && res.headers.get('location') === location, `${path} (${language}): ${res.status} ${res.headers.get('location')}`);
         assert(language === 'en' || (res.headers.get('set-cookie') ?? '').includes('NEXT_LOCALE=en'), `${path} (${language}): the locale cookie is not pinned: ${res.headers.get('set-cookie')}`);
       }
     }

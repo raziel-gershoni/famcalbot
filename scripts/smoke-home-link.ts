@@ -192,14 +192,14 @@ async function main() {
     assertSame([takeHomeLink(), pendingHomeLink()], [null, null], 'on the server');
   });
 
-  await check('#11 the proxy keeps the link on every language redirect: ?open=zmanim, and the ?tgWebAppStartParam Telegram adds to BotFather\'s /en/dashboard', async () => {
+  await check('#11 the proxy keeps the link on every language redirect, and serves BotFather\'s /en/dashboard where it is, with the ?tgWebAppStartParam Telegram adds to it', async () => {
     const proxy = (await import(path.join(ROOT, 'proxy.ts'))).default as (request: NextRequest) => Response;
     const to = (address: string, language: string) => proxy(new NextRequest(`https://zehayom.app${address}`, { headers: { 'accept-language': language } })).headers.get('location');
     assertSame(to('/dashboard?open=zmanim', 'he'), 'https://zehayom.app/he/dashboard?open=zmanim', 'the web link, Hebrew');
     assertSame(to('/dashboard?open=zmanim', 'ru'), 'https://zehayom.app/ru/dashboard?open=zmanim', 'the web link, Russian');
     assertSame(to('/dashboard?open=zmanim', 'en'), null, 'the web link, English: no redirect');
-    assertSame(to('/en/dashboard?tgWebAppStartParam=zmanim', 'he'), 'https://zehayom.app/dashboard?tgWebAppStartParam=zmanim', 'Telegram\'s');
-    assertSame(to('/en/dashboard?user_id=5&open=zmanim', 'he'), 'https://zehayom.app/dashboard?user_id=5&open=zmanim', 'an English account\'s');
+    assertSame(to('/en/dashboard?tgWebAppStartParam=zmanim', 'he'), null, 'Telegram\'s: no redirect');
+    assertSame(to('/en/dashboard?user_id=5&open=zmanim', 'he'), null, 'an English account\'s: no redirect');
   });
 
   let failed = 0;

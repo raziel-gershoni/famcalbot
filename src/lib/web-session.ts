@@ -45,9 +45,9 @@ export interface SignInAccount {
 }
 
 /**
- * An absolute landing URL always carries its locale prefix, English included (/en/dashboard, /en/signin): next-intl
- * ('as-needed' with detection on, i18n/routing.ts) then redirects /en/... once to the bare path and pins the
- * NEXT_LOCALE cookie, where a bare path would be routed by the browser's Accept-Language (an English speaker with a
+ * An absolute landing URL always carries its locale prefix, English included (/en/dashboard, /en/signin): the proxy
+ * serves an app page there and sends the website's /en/signin once to the bare path, both with the NEXT_LOCALE cookie
+ * pinned (proxy.ts), where a bare path would be routed by the browser's Accept-Language (an English speaker with a
  * Hebrew browser would land on /he/... and bounce back). Client links stay relative and unprefixed for English
  * (signInHref).
  */

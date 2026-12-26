@@ -126,6 +126,90 @@ async function main() {
     );
   });
 
+  // ---- The way to the calendar settles in the person's language, whatever the browser prefers and keeps ----
+  // Telegram Web shows the Mini App in a frame on another site, where a browser keeps no NEXT_LOCALE cookie of ours. The
+  // proxy used to send /en/dashboard to the bare /dashboard and to count on that cookie: without it a browser that
+  // prefers Hebrew was sent to /he/dashboard, the page gate moved an English account back to /en/dashboard, and so on
+  // with no end.
+
+  const LANGUAGES = ['en', 'he', 'ru'] as const;
+  const { NextRequest } = (await import('next/server')) as Row;
+  const proxy = ((await import(path.join(ROOT, 'proxy.ts'))) as Row).default as (request: unknown) => Response;
+  const HOST = 'https://zehayom.app';
+
+  /** One browser: the language it prefers, and whether it keeps our cookies. `open` follows the proxy's redirects to the page that is served. */
+  function browser(prefers: string, keepsCookies: boolean) {
+    const jar = new Map<string, string>();
+    return {
+      open(to: string): { language: string; redirects: number; url: string } {
+        let url = new URL(to, HOST);
+        for (let redirects = 0; redirects < 6; redirects++) {
+          const headers: Record<string, string> = { 'accept-language': prefers };
+          if (jar.size > 0) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+          const res = proxy(new NextRequest(url.toString(), { headers }));
+          const set = /^([^=]+)=([^;]*)/.exec(res.headers.get('set-cookie') ?? '');
+          if (keepsCookies && set) jar.set(set[1], set[2]);
+          const location = res.headers.get('location');
+          if (!location) {
+            // The page drawn: where the proxy rewrote to, else the path itself; its first segment is the page's language
+            const served = new URL(res.headers.get('x-middleware-rewrite') ?? url.toString());
+            return { language: served.pathname.split('/')[1], redirects, url: url.toString() };
+          }
+          url = new URL(location, url);
+        }
+        throw new Error(`${to} is still redirected after 6 answers of the proxy (at ${url.pathname})`);
+      },
+    };
+  }
+
+  await check("#5 opened from any link, by a browser that prefers any language, with our cookies kept or not, the dashboard settles in the account's language after one move of the page gate at most", () => {
+    const wrong: string[] = [];
+    for (const account of LANGUAGES) {
+      for (const prefers of LANGUAGES) {
+        for (const keeps of [true, false]) {
+          for (const start of ['/dashboard?user_id=5550001', ...LANGUAGES.map((l) => `/${l}/dashboard?user_id=5550001`)]) {
+            const b = browser(prefers, keeps);
+            let page = b.open(start);
+            let moves = 0;
+            // The page gate (page-data.ts): a page in another language than the account's moves to the account's
+            while (page.language !== account && moves < 5) {
+              page = b.open(`/${account}/dashboard?user_id=5550001`);
+              moves++;
+            }
+            if (page.language !== account || moves > 1) wrong.push(`${account} account, browser prefers ${prefers}, cookies ${keeps ? 'kept' : 'not kept'}, from ${start}: ${page.language !== account ? 'never settles' : `${moves} moves`}`);
+          }
+        }
+      }
+    }
+    assert(wrong.length === 0, `${wrong.length} ways: ${wrong.slice(0, 4).join(' | ')}`);
+  });
+
+  await check("#6 an app page under /en is served there, in English, with NEXT_LOCALE=en for the bare links that follow, for every page of app/[locale]/(app); the website's English pages keep one address, the bare one", () => {
+    const pages = fs
+      .readdirSync(path.join(ROOT, 'app/[locale]/(app)'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('['))
+      .map((entry) => entry.name);
+    assert(pages.includes('dashboard') && pages.length >= 10, `the app's pages: ${show(pages)}`);
+    const ask = (to: string, prefers = 'he') => proxy(new NextRequest(`${HOST}${to}`, { headers: { 'accept-language': prefers } }));
+    for (const page of pages) {
+      for (const to of [`/en/${page}?user_id=5550001`, `/en/${page}/abc`]) {
+        const res = ask(to);
+        const rewrite = res.headers.get('x-middleware-rewrite');
+        assert(res.headers.get('location') === null, `${to} is sent to ${res.headers.get('location')}`);
+        assert(rewrite === null || new URL(rewrite).pathname === new URL(to, HOST).pathname, `${to} is served from ${rewrite}`);
+        assert(res.headers.get('x-middleware-request-x-next-intl-locale') === 'en', `${to} is not told its language: ${res.headers.get('x-middleware-request-x-next-intl-locale')}`);
+        assert((res.headers.get('set-cookie') ?? '').includes('NEXT_LOCALE=en'), `${to} does not keep the language: ${res.headers.get('set-cookie')}`);
+      }
+    }
+    // A page of the website, one that only begins like an app page, and the home page
+    for (const [to, bare] of [['/en/zmanim', '/zmanim'], ['/en/signin?status=failed', '/signin?status=failed'], ['/en/invitees', '/invitees'], ['/en', '/']]) {
+      assert(ask(to).headers.get('location') === `${HOST}${bare}`, `${to}: ${ask(to).headers.get('location')} (want ${bare})`);
+    }
+    // The bare path still goes by the browser, and English there is served as it is
+    assert(ask('/dashboard?user_id=5550001').headers.get('location') === `${HOST}/he/dashboard?user_id=5550001`, 'the bare path in a Hebrew browser');
+    assert(ask('/dashboard?user_id=5550001', 'en').headers.get('location') === null, 'the bare path in an English browser is redirected');
+  });
+
   let failed = 0;
   for (const r of results) {
     console.log(`${r.ok ? 'OK' : 'FAIL'}  ${r.name}${r.ok ? '' : ` — ${r.reason}`}`);
