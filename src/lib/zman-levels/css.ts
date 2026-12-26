@@ -9,8 +9,9 @@ import { THUMB } from './colours';
 
 /** What the drawing keeps clear at the top: Telegram's buttons and the phone's edge, or what the screen says. */
 export const TOP_INSET = `var(--zl-top, calc(${SKY_TOP_INSETS}))`;
-/** The top of the list's sheet as measureLevels (metrics.ts) has it, for a sheet that stands there before the drawing does. */
-export const LIST_SHEET_TOP = `calc(max(${TOP_INSET}, clamp(40px, 6%, 52px)) + clamp(20px, (100% - 560px) * 0.18, 48px))`;
+/** The tops of the wheel's and the list's sheets as measureLevels (metrics.ts) has them, for a sheet that stands there before the drawing does (an inset: its percents are of the height). */
+export const WHEEL_SHEET_TOP = `max(${TOP_INSET}, clamp(40px, 6%, 52px))`;
+export const LIST_SHEET_TOP = `calc(${WHEEL_SHEET_TOP} + clamp(20px, (100% - 560px) * 0.18, 48px))`;
 
 export const ZMAN_LEVELS_CSS = `
 .zl {

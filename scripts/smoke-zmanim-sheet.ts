@@ -52,9 +52,10 @@ import { ZmanimSheet, type ZmanimSheetProps } from '../app/[locale]/(app)/dashbo
 import { AppScreen } from '../components/app-ui/AppScreen';
 import { ZmanimRows } from '../components/app-ui/ZmanimRows';
 import { ZMANIM_SHEET_CSS } from '../src/lib/calendar-view/zmanim-sheet-css';
-import { ZMAN_SCREEN_CSS } from '../src/lib/calendar-view/zman-screen-css';
+import { CIRCLE_QUERY, ZMAN_SCREEN_CSS } from '../src/lib/calendar-view/zman-screen-css';
+import { APP_TOKENS } from '../components/app-ui/tokens';
 import { ZMAN_CIRCLE_KEY } from '../src/lib/calendar-view/home-storage';
-import { LIST_SHEET_TOP, TOP_INSET } from '../src/lib/zman-levels/css';
+import { LIST_SHEET_TOP, TOP_INSET, WHEEL_SHEET_TOP } from '../src/lib/zman-levels/css';
 import { measureLevels } from '../src/lib/zman-levels/metrics';
 import { addDaysToKey } from '../src/lib/calendar-view/store';
 import { fastName, zmanLineName, zmanRowName, type ZmanWordsT } from '../src/lib/calendar-view/zman-words';
@@ -336,6 +337,19 @@ async function openScreen(locale: Locale, answer: RangeAnswer, o: OpenOptions = 
   };
 }
 type Screen = Awaited<ReturnType<typeof openScreen>>;
+
+/** While `run` runs, a media query is answered by the stage's size, as a browser does (the fake window answers no to all). */
+async function withMedia(run: () => Promise<void>): Promise<void> {
+  const was = fakeWindow.matchMedia;
+  const one = (query: string): boolean => [...query.matchAll(/\((min|max)-(width|height): ([\d.]+)px\)/g)].every(([, end, side, px]) => (end === 'min' ? stage.size[side as 'width'] >= Number(px) : stage.size[side as 'width'] <= Number(px)));
+  fakeWindow.matchMedia = (query: string) => ({ ...was(query), matches: query.includes('width') || query.includes('height') ? query.split(',').some(one) : false });
+  try {
+    await run();
+  } finally {
+    fakeWindow.matchMedia = was;
+  }
+}
+const isWhole = (s: Screen) => s.one('ch-zs-sheet').className.split(' ').includes('is-whole');
 
 /** A row of the list as it is drawn and as it is read out. */
 interface DrawnRow { said: string; time: string; name: string; under: string; accent: boolean; day: boolean }
@@ -1226,7 +1240,7 @@ async function runChecks(): Promise<void> {
     }
   });
 
-  await check('opened by a link (circle): the whole day\'s circle from the first frame, with no way there, today, Watch or the view used last, in each language; the arrows go back to the wheel and the list; Escape and Telegram\'s Back close it; the wait before it covers the window as the circle will', async () => {
+  await check('opened by a link (circle): the whole day\'s circle from the first frame, with no way there, today, Watch or the view used last, in each language; the arrows go back to the wheel and the list; what Telegram\'s Back does closes it', async () => {
     const good = rangeOf((day) => harish(day));
     for (const locale of LOCALES) {
       const s = await openScreen(locale, good, { props: { circle: true }, telegram: '8.0' });
@@ -1243,12 +1257,6 @@ async function runChecks(): Promise<void> {
       }
     }
     // The first thing drawn is the circle: before any frame was asked for
-    const slow = await openScreen('en', () => new Promise<ZmanimRangeOutcome>(() => undefined), { props: { circle: true } });
-    assert(slow.one('ch-zs-sheet').className.split(' ').includes('is-whole') && textOf(slow.one('ch-zs-title')) === 'Today’s zmanim', `the wait: ${slow.one('ch-zs-sheet').className}`);
-    slow.m.unmount();
-    const plain = await openScreen('en', () => new Promise<ZmanimRangeOutcome>(() => undefined));
-    assert(!plain.one('ch-zs-sheet').className.includes('is-whole'), 'the list\'s wait covers the window');
-    plain.m.unmount();
     let answer: () => void = () => undefined;
     const first = await openScreen('en', (from, days) => new Promise<ZmanimRangeOutcome>((resolve) => { answer = () => void Promise.resolve(good(from, days)).then(resolve); }), { props: { circle: true }, telegram: '8.0' });
     first.calls.length = 0;
@@ -1265,22 +1273,29 @@ async function runChecks(): Promise<void> {
     fakeWindow.localStorage = memoryStorage();
   });
 
-  await check('opened by a link where the circle cannot be: a low screen has the list, and the circle once it is tall enough (Telegram still growing, a phone turned upright), unless the person did something first (a scroll, a tap, a key); a day with no sunrise and no sunset has the list for good; after the first request failed Retry opens the circle', async () => {
+  await check('opened by a link where the circle cannot be: a low screen has the list, and the circle once it is tall enough (Telegram still growing, a phone turned upright), unless the person did something first (a scroll, a tap, a mouse wheel, a key); a day with no sunrise and no sunset has the list for good; after the first request failed Retry opens the circle', async () => {
     const good = rangeOf((day) => harish(day));
+    const open: Screen[] = [];
+    const opened = async (...args: Parameters<typeof openScreen>): Promise<Screen> => {
+      const s = await openScreen(...args);
+      open.push(s);
+      return s;
+    };
     const tall = async () => {
       stage.size = { width: 390, height: 844 };
       await stage.resized();
     };
     try {
-      for (const first of ['nothing', 'a scroll', 'a tap', 'a key'] as const) {
+      for (const first of ['nothing', 'a scroll', 'a tap', 'a key', 'a mouse wheel'] as const) {
         stage.size = { width: 390, height: 420 };
-        const s = await openScreen('en', good, { props: { circle: true } });
+        const s = await opened('en', good, { props: { circle: true } });
         assert(levelOf(s) === 'list' && /28 October/.test(s.date()), `low: ${levelOf(s)}`);
         if (first === 'a scroll') await s.scroll(40);
         if (first === 'a tap') { // it moves nothing: now is still followed
           await stage.fire(s.one('zl'), 'pointerdown', { clientX: 200, clientY: 300 });
           await stage.fire(s.one('zl'), 'pointerup', { clientX: 200, clientY: 300 });
         }
+        if (first === 'a mouse wheel') await stage.fire(s.one('zl'), 'wheel', { deltaY: 3 });
         if (first === 'a key') await stage.fire(s.one('zl-rows'), 'keydown', { key: 'ArrowDown' });
         await s.calm();
         await tall();
@@ -1293,20 +1308,114 @@ async function runChecks(): Promise<void> {
         await tall();
         await s.calm();
         assert(levelOf(s) === 'list', `${first}, turned and turned back: ${levelOf(s)}`);
-        s.m.unmount();
       }
-      const dark = await openScreen('en', rangeOf((day) => ({ ...harish(day), rows: harish(day).rows.map((r) => (r.key === 'NETZ' || r.key === 'SHKIA' ? { ...r, at: null } : r)) })), { props: { circle: true } });
+      const dark = await opened('en', rangeOf((day) => ({ ...harish(day), rows: harish(day).rows.map((r) => (r.key === 'NETZ' || r.key === 'SHKIA' ? { ...r, at: null } : r)) })), { props: { circle: true } });
       assert(levelOf(dark) === 'list', `no sunrise: ${levelOf(dark)}`);
-      dark.m.unmount();
       let fail = true;
-      const failed = await openScreen('en', (from, days) => (fail ? { kind: 'failed', status: 500 } : good(from, days)), { props: { circle: true } });
+      const failed = await opened('en', (from, days) => (fail ? { kind: 'failed', status: 500 } : good(from, days)), { props: { circle: true } });
       fail = false;
       failed.m.click(buttonNamed(failed.m.container, messages.en.calendarHome.actions.retry)[0]);
       await failed.calm();
       assert(failed.asked.length > 1 && levelOf(failed) === 'circle', `after Retry: ${levelOf(failed)}`);
-      failed.m.unmount();
     } finally {
+      for (const s of open) s.m.unmount();
       stage.size = { width: 390, height: 844 };
+    }
+  });
+
+  await check('the wait of a link: the empty sheet covers the window as the circle will, with Telegram\'s header in its colour, and so does a first load that failed and the one Retry asks; a low screen, and the button, have the list\'s; not in a card for the header; closed in the wait, the header is the home\'s again', async () => {
+    const realNow = Date.now;
+    Date.now = () => Date.parse('2026-10-28T23:00:00Z'); // the home's sky is at night: another colour than the page's
+    const headers = (s: Screen) => s.calls.filter((c) => c.startsWith('setHeaderColor')).map((c) => c.slice(15, -1));
+    const never = () => new Promise<ZmanimRangeOutcome>(() => undefined);
+    const at = (width: number, height: number) => { stage.size = { width, height }; };
+    try {
+      await withMedia(async () => {
+        const s = await openScreen('en', never, { props: { circle: true }, telegram: '8.0' });
+        const [home] = headers(s);
+        assert(isWhole(s) && textOf(s.one('ch-zs-title')) === 'Today’s zmanim', s.one('ch-zs-sheet').className);
+        assert(headers(s).at(-1) === APP_TOKENS.light.bg && home !== APP_TOKENS.light.bg, `the header in the wait: ${show(headers(s))}`);
+        s.m.render(createElement(NextIntlClientProvider, { locale: 'en', messages: messages.en, timeZone: TZ } as ComponentProps<typeof NextIntlClientProvider>, createElement(AppScreen, null, createElement('i'))));
+        assert(headers(s).at(-1) === home, `closed in the wait: ${show(headers(s))}`);
+        s.m.unmount();
+
+        let fail = true;
+        let release: () => void = () => undefined;
+        const good = rangeOf((day) => harish(day));
+        const failed = await openScreen('en', (from, days) => (fail ? { kind: 'failed', status: 500 } : new Promise<ZmanimRangeOutcome>((resolve) => { release = () => void Promise.resolve(good(from, days)).then(resolve); })), { props: { circle: true }, telegram: '8.0' });
+        assert(isWhole(failed) && byClass(failed.m.container, 'ch-home-card').length === 1 && headers(failed).at(-1) === APP_TOKENS.light.bg, `failed: ${failed.one('ch-zs-sheet').className}`);
+        fail = false;
+        failed.m.click(buttonNamed(failed.m.container, messages.en.calendarHome.actions.retry)[0]);
+        await failed.calm();
+        assert(isWhole(failed) && byClass(failed.m.container, 'ch-home-card').length === 0, 'Retry\'s wait');
+        release();
+        await failed.calm();
+        await failed.clock.pass(200);
+        assert(levelOf(failed) === 'circle' && ![home, APP_TOKENS.light.bg].includes(headers(failed).at(-1) as string), `then the circle's: ${show(headers(failed))}`);
+        failed.m.unmount();
+
+        const button = await openScreen('en', never, { telegram: '8.0' });
+        assert(!isWhole(button) && show(headers(button)) === show([home]), 'the button\'s wait');
+        button.m.unmount();
+        at(844, 390);
+        const low = await openScreen('en', never, { props: { circle: true }, telegram: '8.0' });
+        assert(!isWhole(low) && show(headers(low)) === show([home]), 'the wait on a low screen');
+        low.m.unmount();
+        at(1280, 800);
+        const card = await openScreen('en', never, { props: { circle: true }, telegram: '8.0' });
+        assert(isWhole(card) && show(headers(card)) === show([home]), `the wait in a card: ${show(headers(card))}`);
+        card.m.unmount();
+      });
+    } finally {
+      at(390, 844);
+      Date.now = realNow;
+    }
+  });
+
+  await check('a link on a device whose clock is days off: the circle, on the home\'s today', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)), { props: { today: '2026-10-28', circle: true }, today: '2027-02-01' });
+    try {
+      assert(levelOf(s) === 'circle' && s.date() === 'Pick a date: Wednesday, 28 October', `${levelOf(s)}, ${s.date()}`);
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('the place changed while the circle shows a day far from now: drawn again on that day, still the circle, with no way there', async () => {
+    let name = 'Harish';
+    const s = await openScreen('en', (from, days) => {
+      if (from === '2026-10-22') name = 'Kyiv'; // the days before the picked one's
+      return rangeOf((day) => harish(day, { place: { source: 'saved', name } }))(from, days);
+    }, { props: { circle: true, pickerMode: 'hebrew' } });
+    try {
+      await s.press(s.one('zl-date'));
+      s.m.click(elements(s.m.container).filter((e) => e.getAttribute('data-day') === '2026-11-09')[0]);
+      // On every frame, from the first of the new drawing on, the title is that day's
+      const seen = new Set<string>();
+      for (let i = 0; i < 40; i++) {
+        await settle();
+        await stage.frames(1);
+        if (byClass(s.m.container, 'zl').length && textOf(s.one('zl-place')).startsWith('Kyiv')) seen.add(`${levelOf(s)} ${s.date()}`);
+      }
+      await s.calm();
+      assert(show([...seen]) === show(['circle Pick a date: Monday, 9 November']) && levelOf(s) === 'circle' && !s.one('zl-back').hasAttribute('hidden'), `${show([...seen])}, ${show(s.asked.map((a) => a[1]))}`);
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('a chosen zman is a pressed button for a screen reader, the others are not, and pressed again it is let go', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)), { props: { circle: true } });
+    const pressed = () => byClass(s.m.container, 'zl-rows').flatMap((r) => elements(r)).filter((e) => e.localName === 'button' && !e.hasAttribute('hidden')).map((e) => `${e.getAttribute('data-key')}:${e.getAttribute('aria-pressed')}`);
+    try {
+      assert(pressed().length >= 8 && pressed().every((p) => p.endsWith(':false')), show(pressed()));
+      const shma = () => elements(s.m.container).find((e) => e.localName === 'button' && e.getAttribute('data-key') === 'SOF_SHMA_GRA' && !e.hasAttribute('hidden')) as FakeElement;
+      await s.press(shma());
+      assert(show(pressed().filter((p) => p.endsWith(':true'))) === show(['SOF_SHMA_GRA:true']), show(pressed()));
+      await s.press(shma());
+      assert(pressed().every((p) => p.endsWith(':false')), `let go: ${show(pressed())}`);
+    } finally {
+      s.m.unmount();
     }
   });
 
@@ -1501,8 +1610,8 @@ async function runChecks(): Promise<void> {
     assert(problems.length === 0, problems.join('; '));
     const defined = new Set(cssBlocks(APP_THEME_CSS).flatMap(([, body]) => customProps(body).map(([name]) => name)));
     for (const [, token] of ZMAN_SCREEN_CSS.matchAll(/var\((--ch-[\w-]+)/g)) assert(defined.has(token), `${token} is not a theme token`);
-    const css = (height: number, top: number): number => {
-      const js = LIST_SHEET_TOP.replace(TOP_INSET, `${top}`)
+    const css = (height: number, top: number, from = LIST_SHEET_TOP): number => {
+      const js = from.replace(TOP_INSET, `${top}`)
         .replace(/calc\(/g, '(').replace(/(\d+)%/g, (_, n) => `${(Number(n) / 100) * height}`).replace(/px/g, '').replace(/clamp\(/g, 'clamp(').replace(/max\(/g, 'Math.max(');
       return new Function('clamp', `return ${js}`)((a: number, v: number, b: number) => Math.min(b, Math.max(a, v))) as number;
     };
@@ -1510,9 +1619,28 @@ async function runChecks(): Promise<void> {
     for (const [height, top] of [[640, 0], [640, 92], [700, 24], [844, 0], [844, 100], [932, 116], [768, 0], [860, 0]]) {
       const want = measureLevels({ width: 390, height, top, bottom: 0, endRoom: 0 }).sheetTop[0];
       assert(Math.abs(css(height, top) - want) < 0.01, `${height} px with ${top} at the top: ${css(height, top)} against ${want}`);
+      // A link's covers the window: its title stands where the wheel's and the circle's do
+      const wheel = measureLevels({ width: 390, height, top, bottom: 0, endRoom: 0 }).sheetTop[1];
+      assert(Math.abs(css(height, top, WHEEL_SHEET_TOP) - wheel) < 0.01, `the wheel's: ${css(height, top, WHEEL_SHEET_TOP)} against ${wheel}`);
     }
+    assert(/\.ch-zs-sheet\.is-whole \{\s*inset-block-start: /.test(ZMAN_SCREEN_CSS) && ZMAN_SCREEN_CSS.includes(`inset-block-start: ${WHEEL_SHEET_TOP};`), 'a link\'s wait does not stand there');
   });
 
+
+  await check('CIRCLE_QUERY, which says where a link\'s wait covers the window, agrees with the drawing\'s own rule (measureLevels fits) with nothing of Telegram\'s over it: on a phone, and in the card of a wide window', async () => {
+    const was = stage.size;
+    try {
+      await withMedia(async () => {
+        for (const width of [390, 599, 600, 1280]) for (const height of [390, 539, 540, 541, 571, 572, 573, 640, 844, 1000]) {
+          stage.size = { width, height };
+          const room = width >= 600 ? Math.min(860, height - 32) : height; // the card: theme.ts, 16 px over and under it
+          assert(fakeWindow.matchMedia(CIRCLE_QUERY).matches === measureLevels({ width: Math.min(width, 480), height: room, top: 0, bottom: 0, endRoom: 44 }).fits, `${width}x${height}`);
+        }
+      });
+    } finally {
+      stage.size = was;
+    }
+  });
 
   await check('the sheet\'s CSS: nothing under 11 px, every size in px, logical properties only, no hover, no colour literal; every colour is a theme token that exists, and its text pairs are ones the design smoke holds to 4.5:1', () => {
     const problems = lintCss(ZMANIM_SHEET_CSS);

@@ -192,9 +192,9 @@ export function landOnList(s: Scene, day: number, doing: Doing): void {
   doing.wake();
 }
 
-/** Straight to the circle on today, with no way there: a link opened the screen for it. Where it cannot open the list stays. */
+/** Straight to the circle, with no way there: a link opened the screen for it. Where it cannot open the list stays. */
 export function landOnCircle(s: Scene, doing: Doing): void {
-  if (!s.follow || s.today < 0 || !canOpen(s)) return;
+  if (!canOpen(s)) return;
   s.snap = true;
   arrive(s, 2, doing);
   doing.wake();

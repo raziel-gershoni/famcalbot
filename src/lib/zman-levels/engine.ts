@@ -77,6 +77,8 @@ export interface ZmanLevelsOptions extends ZmanLevelsWants {
   now: number;
   dark: boolean;
   memory: ZmanLevelsMemory;
+  /** Open on this day; now is followed when it is today's, and when it is not among the days (or there is none). */
+  at?: DayKey | null;
   /** Open on the whole day's circle, with no way there; as soon as the screen is tall enough, unless the person did something first. */
   circle?: boolean;
 }
@@ -538,12 +540,13 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   const sizes = new win.ResizeObserver(resize);
   for (const el of [root, stage.headEnd, stage.headNote, stage.insets.top, stage.insets.bottom]) sizes.observe(el);
 
-  // where the person starts: on now, or on the first day given when now is not among them
+  // where the person starts: on the day asked for, on now, or on the first day given when now is not among them
   s.findToday();
-  s.day = Math.max(0, s.today);
-  s.follow = s.today >= 0;
-  s.u = s.timeline.uOf(s.now);
-  if (!s.follow) s.keep = 0;
+  const asked = options.at ? s.timeline.indexOf(options.at) : -1;
+  s.day = asked >= 0 ? asked : Math.max(0, s.today);
+  s.follow = s.day === s.today;
+  s.u = s.follow ? s.timeline.uOf(s.now) : s.timeline.start[s.day];
+  if (!s.follow) s.keep = s.day;
   resize();
   if (doc.fonts) {
     doc.fonts.addEventListener('loadingdone', fontsCame, { signal: off.signal });

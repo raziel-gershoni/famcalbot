@@ -270,6 +270,7 @@ export function listen(s: Scene, wants: PointerWants): () => void {
   on(root, 'wheel', (e) => {
     e.preventDefault();
     if (s.p >= 1.01 || s.level() >= 2) return;
+    wants.hush();
     s.follow = false;
     s.homing = false;
     s.keep = null;

@@ -39,6 +39,7 @@ export class RowEl {
   // on its way (motion.ts)
   readonly flips: Flips = new Map();
   strong = false;
+  chosen: boolean | null = null;
   waitText = '';
   /** On the wheel: whether the whole name has room on one line. */
   oneLine: boolean | null = null;
@@ -128,6 +129,8 @@ export class RowEl {
     }
   }
   setChosen(on: boolean): void {
+    if (this.chosen === on) return;
+    this.chosen = on;
     this.button?.el.setAttribute('aria-pressed', String(on));
   }
   /** The words that are drawn. */

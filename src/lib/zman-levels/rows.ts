@@ -177,6 +177,7 @@ export function placeRows(s: Scene): void {
     const wheelEdge = mix(1, Math.abs(a) > 1.45 && !label ? 0 : ease(at[0], 2, 34), e * (1 - ease(q, 0, 0.3)));
     const alpha = (q && !label ? clamp(1 - q * 16, 0, 1) : 1) * s.topFade(at[1]) * s.lowFade(at[1]) * wheelEdge * (label ? label.fade : 1);
     el.setStrong(row.accent || (counted ? chosen : next));
+    el.setChosen(mine && row.key === s.chosen);
     el.setWait(next && row.t !== null ? s.words.until(row.t * 1000, s.shownTime * 1000) : el.note);
     const ink = s.inkAt(at[1]);
     const list = q === 0 && e < 1 ? listForm(s, el, next) : null;

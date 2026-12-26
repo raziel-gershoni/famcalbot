@@ -5,7 +5,13 @@
 // nothing moves when it comes; opened by a link, on the circle, it covers the window as the circle will. In the card of a wide window nothing of the phone's or Telegram's is over the drawing: its layer keeps
 // clear of them (.ch-sheet-card, components/app-ui/theme.ts).
 
-import { LIST_SHEET_TOP, TOP_INSET } from '../zman-levels/css';
+import { LIST_SHEET_TOP, TOP_INSET, WHEEL_SHEET_TOP } from '../zman-levels/css';
+
+/**
+ * Where the circle has room (measureLevels fits): the window, or the card of a wide one, which keeps 16 px over and under it. What
+ * Telegram takes at the top is not counted: a window so low that it matters is no phone's.
+ */
+export const CIRCLE_QUERY = '(min-height: 540px) and (max-width: 599px), (min-height: 572px)';
 
 export const ZMAN_SCREEN_CSS = `
 .ch-zs-host {
@@ -137,13 +143,11 @@ export const ZMAN_SCREEN_CSS = `
     inset-block-start: max(${TOP_INSET}, 16px);
   }
 }
-/* The circle's title stands where the wheel's does: under Telegram's buttons, or a little down the window. A lower screen has the list only. */
-@media (min-height: 541px) {
-  .ch-zs-sheet.is-whole {
-    inset-block-start: 0;
-    padding-block-start: calc(max(${TOP_INSET}, clamp(40px, 6%, 52px)) + 10px);
-    border-radius: 0;
-  }
+/* The circle covers the window, with its title where the wheel's is: the ground over the sheet is its shadow, one flat piece. */
+.ch-zs-sheet.is-whole {
+  inset-block-start: ${WHEEL_SHEET_TOP};
+  border-radius: 0;
+  box-shadow: 0 -240px 0 0 var(--ch-bg);
 }
 /* With no place there is only a note: the sheet is as tall as it, at the bottom of a phone and in the middle of a wide window. */
 .ch-zs-sheet.is-note {

@@ -16,8 +16,8 @@
 //   now" and a day that is there already let go of the far one. Days by another place make the drawing again, on the day it was on.
 // - With no saved place the zone stands in for its name, and the editor's note with its way to Settings is over the date in the list;
 //   with no place at all there is that note alone, in a sheet as tall as it is, and no drawing.
-// - A link to the zmanim opens the whole day's circle straight away (`circle`; the button opens the list). Until the first answer the
-//   empty sheet covers the window as the circle will. Where there is no circle (a low screen, no sunrise that day) it is the list.
+// - A link to the zmanim opens the whole day's circle straight away (`circle`; the button opens the list). Until it is
+//   drawn the empty sheet covers the window as the circle will. Where there is no circle (a low screen, no sunrise that day) it is the list.
 // - The clock is the home's: once a minute, not while the page is hidden, and at once when it shows again. The drawing passes
 //   midnight by itself.
 // - The date opens the home's date sheet over the screen. The circle's view (Watch or Study) is remembered on the device.
@@ -37,11 +37,11 @@ import type { PickerMode } from '@/src/lib/calendar-view/picker-model';
 import type { DayKey, WeekStart } from '@/src/lib/calendar-view/types';
 import { useMediaQuery } from '@/src/lib/calendar-view/use-media';
 import { MIN_YEAR_BIRTH } from '@/src/lib/calendar-view/year-limits';
-import { ZMAN_SCREEN_CSS } from '@/src/lib/calendar-view/zman-screen-css';
+import { CIRCLE_QUERY, ZMAN_SCREEN_CSS } from '@/src/lib/calendar-view/zman-screen-css';
 import type { ZmanimApi, ZmanimCountedDay } from '@/src/lib/calendar-view/zmanim-list';
 import { pacedColour } from '@/src/lib/sky/paced-colour';
 import { DOM_SKY_CLOCK, useSkyNow, type SkyClock } from '@/src/lib/sky/use-sky';
-import { hasTelegramBackButton } from '@/src/lib/telegram-ui';
+import { groundHex, hasTelegramBackButton } from '@/src/lib/telegram-ui';
 import { countedBy, createDaysLoader, NO_DAYS, type DaysLoader, type DaysNow } from '@/src/lib/zman-levels/days-loader';
 import { createZmanLevels, ZMAN_LEVELS_CSS, type ZmanLevels } from '@/src/lib/zman-levels/engine';
 import { drawingWords } from '@/src/lib/zman-levels/words';
@@ -83,8 +83,10 @@ const HEADER_MS = 120;
 
 export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pickerMode, circle = false, load, clock, onOpenSettings, onClose, onBroken, cancelRef }: ZmanimSheetProps) {
   const t = useTranslations('calendarHome');
-  const dark = useAppScheme() === 'dark';
+  const scheme = useAppScheme();
+  const dark = scheme === 'dark';
   const isCard = useMediaQuery(CARD_QUERY);
+  const hasCircle = useMediaQuery(CIRCLE_QUERY);
   const setTopColour = useTopColour();
   const [ownBack] = useState(hasTelegramBackButton);
   const [openedOn] = useState(today);
@@ -122,8 +124,12 @@ export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pic
   /** The colour at the top of the circle, for Telegram's header; in the card of a wide window the page is there. */
   const circleTop = useRef<string | null>(null);
   const [header] = useState(() => pacedColour(setTopColour, homeClock.setTimer, HEADER_MS));
-  const showTop = useEffectEvent(() => header.set(isCard ? null : circleTop.current));
-  useEffect(() => showTop(), [isCard]);
+  /** Opened by a link: until the circle is drawn the empty sheet covers the window as it will, in the page's own ground. */
+  const isWhole = circle && hasCircle && drawing === null && (first === undefined || place !== null);
+  const ground = isWhole ? groundHex('plain', scheme) : null;
+  const showTop = useEffectEvent(() => header.set(isCard ? null : (circleTop.current ?? ground)));
+  useEffect(() => showTop(), [isCard, ground]);
+  useEffect(() => () => header.set(null), [header]);
 
   const draw = useEffectEvent((el: HTMLDivElement, days: DaysNow['days']): ZmanLevels => {
     const { tz, community, place: at } = days[0];
@@ -140,6 +146,7 @@ export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pic
       now: homeClock.now(),
       dark,
       memory: readZmanCircle(),
+      at: left.current,
       circle: onCircle.current,
       onView: (view) => later(() => loader.current?.view(view)),
       onWantDay: (day) => later(() => (day === null ? loader.current?.dismiss() : loader.current?.open(day === 'now' ? dayNow(tz) : day))),
@@ -171,9 +178,8 @@ export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pic
       setBroken(true);
       return;
     }
-    // A device whose clock is days off the server's: the screen opens on the home's today all the same
-    if (made.scene.today < 0) made.goToDay(openedOn);
-    if (left.current) made.goToDay(left.current);
+    // The day may be out of the days there are: it is asked for. A device whose clock is days off the server's opens on the home's today
+    if (left.current || made.scene.today < 0) made.goToDay(left.current ?? openedOn);
     if (!el.contains(document.activeElement)) made.focus();
     setDrawing(made);
     return () => {
@@ -252,7 +258,7 @@ export function ZmanimSheet({ userId, locale, today, weekStart, hebrewDates, pic
             ) : null}
           </>
         ) : (
-          <div className={noPlace ? 'ch-zs-sheet is-note' : failed ? 'ch-zs-sheet' : circle ? 'ch-zs-sheet is-wait is-whole' : 'ch-zs-sheet is-wait'}>
+          <div className={`ch-zs-sheet${noPlace ? ' is-note' : failed ? '' : ' is-wait'}${isWhole ? ' is-whole' : ''}`}>
             <div className="ch-zs-head">
               <h2 className="ch-zs-title">{t('zmanimList.title')}</h2>
               {close}
