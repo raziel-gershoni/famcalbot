@@ -28,6 +28,7 @@
 //    under reduced motion.
 //  - G16 Questions: the question and its answer read as one chat, with the sample family's dentist on the card's own day and hours.
 //  - G17 what the channel table says of typing, asking and the summaries on WhatsApp, and every row of it on the page.
+//  - G18 an address that is no language draws without throwing, so the layout's 404 stands.
 //  - G14 the Jewish calendar group's list ends with a row that links to the zmanim pages (/zmanim in the page's
 //    language), in its own words, right before the Settings line (G11's anchor holds).
 //
@@ -509,6 +510,15 @@ async function main() {
       assert(show(cells[rows.text.label]) === show([rows.voice.telegram, rows.voice.whatsapp]), `${locale}: typing ${show(cells[rows.text.label])}`);
       assert(show(cells[rows.ask.label]) === show([yes, yes]) && show(cells[rows.photo.label]) === show([yes, no]), `${locale}: asking and photos`);
       assert(rows.summaries.whatsapp.includes('24'), `${locale}: the summary on WhatsApp ${rows.summaries.whatsapp}`);
+    }
+  });
+
+  await check('G18 an address that is no language (a scanner\'s /.env, /i.php: a path with a dot passes the language step by, so the page is drawn beside the layout that answers 404) draws without throwing, and so stays a 404 (it was a 500, 2026-12-27)', async () => {
+    for (const asked of ['.env', 'i.php', 'wp-login.php', 'x_y']) {
+      const el = (await LandingPage({ params: Promise.resolve({ locale: asked }) })) as ReactElement;
+      const intl = h(NextIntlClientProvider, { locale: 'en', timeZone: 'Asia/Jerusalem', messages: { site: messages.en.site } } as never, el) as unknown as ReactElement;
+      const html = await render(h(AppRouterContext.Provider, { value: router }, intl));
+      assert(html.includes('id="features-asking"'), `${asked}: the page is not drawn whole`);
     }
   });
 

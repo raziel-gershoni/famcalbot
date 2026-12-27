@@ -170,14 +170,16 @@ export const request: { locale: Locale } = { locale: 'en' };
 /** next-intl/server over the real messages: getTranslations, getMessages, getLocale, setRequestLocale. */
 export function stubIntlServer() {
   const { createTranslator } = nodeRequire('next-intl');
-  const translator = (locale: Locale, namespace?: string) => createTranslator({ locale, namespace, messages: messages[locale] });
+  // An address that names no language of ours reads English, as i18n/request.ts answers it
+  const known = (locale?: string): Locale => (LOCALES.includes(locale as Locale) ? (locale as Locale) : 'en');
+  const translator = (asked: string, namespace?: string) => createTranslator({ locale: known(asked), namespace, messages: messages[known(asked)] });
   stub(nodeRequire.resolve('next-intl/server'), {
     __esModule: true,
     getTranslations: async (arg?: string | { locale?: string; namespace?: string }) => {
       if (typeof arg === 'string' || arg === undefined) return translator(request.locale, arg);
-      return translator((arg.locale as Locale) ?? request.locale, arg.namespace);
+      return translator(arg.locale ?? request.locale, arg.namespace);
     },
-    getMessages: async (arg?: { locale?: string }) => messages[(arg?.locale as Locale) ?? request.locale],
+    getMessages: async (arg?: { locale?: string }) => messages[known(arg?.locale ?? request.locale)],
     getLocale: async () => request.locale,
     setRequestLocale: (locale: string) => {
       request.locale = locale as Locale;
