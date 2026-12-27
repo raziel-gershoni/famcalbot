@@ -9,9 +9,10 @@ import { siteMetadata } from '@/src/site/seo';
 import { cityGroups } from '@/src/site/zmanim/city-groups';
 import { cityPath, localeHref } from '@/src/site/zmanim/links';
 import { nearWords } from '@/src/site/zmanim/near-words';
+import { ZMAN_LINK_PATH } from '@/src/site/zman-link';
 
-// The zmanim index (spec 2026-10-30-public-zmanim §4.1): the title and one line, Near me (the page's only script), and the
-// city list: Israel first, then the countries, each sorted by name in the page's language, each city a 44 px link to its
+// The zmanim index (spec 2026-10-30-public-zmanim §4.1): the title and one line, a link to the day's circle (/zman), Near me
+// (the page's only script), and the city list: Israel first, then the countries, each sorted by name in the page's language, each city a 44 px link to its
 // clean page (a plain anchor: a prefetching list of city pages would spend a reader's request allowance). Static per
 // locale. The sources at the bottom, as on a city's page.
 
@@ -36,6 +37,11 @@ export default async function ZmanimIndexPage({ params }: Props) {
         <div className="site-wrap site-narrow">
           <h1 className="site-h1 site-page-title">{t('zmanimSite.index.title')}</h1>
           <p className="site-lead">{t('zmanimSite.index.lead', { count: CITIES.length })}</p>
+          <p className="site-zm-circle">
+            <a href={localeHref(locale, ZMAN_LINK_PATH)} className="site-list-link">
+              {t('zmanimSite.index.circle')}
+            </a>
+          </p>
           <section className="site-zm-near" aria-labelledby="near-title">
             <h2 id="near-title" className="site-h3">
               {t('zmanimSite.near.title')}

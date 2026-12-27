@@ -19,7 +19,7 @@
 //    the sheet holds the links and the switcher.
 //  - H5 the chrome's CSS: the kit's lint (sizes in px, logical properties only, no hover, colours only in token
 //    blocks), every tap target (the chrome's, the landing's zmanim row and the pages' links and buttons, the zmanim pages' too) at least 44 px, the wide and phone parts
-//    swap at one width, the header tightens its spacing (only) between 960 and 1140 px so its four links, the switcher
+//    swap at one width, the header tightens its spacing (only) from 1030 px on so its four links, the switcher
 //    and the two buttons fit on one row, the sheet doesn't slide, and the page's scroll padding keeps an anchor or a
 //    focused element clear of the sticky header.
 //
@@ -210,7 +210,7 @@ async function main() {
     const problems = lintCss(own);
     assert(problems.length === 0, show(problems));
     const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(own)?.[1];
-    for (const selector of ['.site-logo', '.site-nav a', '.site-langs a', '.site-jump', '.site-signin-header', '.site-start', '.site-starts-compact .site-start', '.site-menu-list a', '.site-footer-links a', '.site-cancel-link', '.site-back a', '.site-post-card a', '.site-more a', '.site-copy', '.site-list-link', '.site-zm-arrow', '.site-zm-today a', '.site-zm-switch a', '.site-zm-cell', '.site-zm-sources a', '.site-zm-near-button', '.site-zm-near-list', '.site-zm-near-status a', '.site-zm-cities a', '.site-signin-way', '.site-signin-link', '.site-field']) {
+    for (const selector of ['.site-logo', '.site-nav a', '.site-langs a', '.site-jump', '.site-signin-header', '.site-start', '.site-starts-compact .site-start', '.site-menu-list a', '.site-footer-links a', '.site-cancel-link', '.site-back a', '.site-post-card a', '.site-more a', '.site-zman-open', '.site-copy', '.site-list-link', '.site-zm-arrow', '.site-zm-today a', '.site-zm-switch a', '.site-zm-cell', '.site-zm-sources a', '.site-zm-near-button', '.site-zm-near-list', '.site-zm-near-status a', '.site-zm-cities a', '.site-signin-way', '.site-signin-link', '.site-field']) {
       const body = rule(selector);
       assert(body, `no rule ${selector}`);
       const min = /min-block-size:\s*(\d+)px/.exec(body);
@@ -225,14 +225,15 @@ async function main() {
     // The English notice is a block, and says nothing about its alignment: its dir="ltr" makes the default start the left edge
     const notice = rule('.site-footer-notice');
     assert(notice && /display:\s*block/.test(notice) && !/text-align/.test(notice), `the Copernicus notice's block: ${notice}`);
-    assert(/@media \(max-width: 959\.98px\) \{\s*\.site-wide-only \{\s*display: none !important;/.test(own) && /@media \(min-width: 960px\) \{\s*\.site-phone-only \{\s*display: none !important;/.test(own), 'the swap');
-    // The wide header holds four links, the language switcher and two buttons: between 960 and 1140 px it tightens its
-    // gaps and inline padding so the row fits on one line (the Russian one is the longest: its "Как это работает" wrapped
-    // from 1100 to 1119 px at the base spacing, measured on a real render, final review F5), the links never wrap (a
-    // wrapped label is a cut one), and nothing else changes: the tap targets keep their 44 px block size, and the one
-    // hidden thing is the switcher's decorative globe
-    const band = /@media \(min-width: 960px\) and \(max-width: 1139\.98px\) \{\n([\s\S]*?)\n\}\n/.exec(own)?.[1];
-    assert(band, 'no tightened header band between 960 and 1140 px');
+    assert(/@media \(max-width: 1029\.98px\) \{\s*\.site-wide-only \{\s*display: none !important;/.test(own) && /@media \(min-width: 1030px\) \{\s*\.site-phone-only \{\s*display: none !important;/.test(own), 'the swap');
+    // The wide header holds four links, the language switcher, Sign in and two buttons in a row that stops growing with the page's
+    // 1120 px. At the base spacing the row needs 1173 px in Russian and 1115 in English (measured in Chrome, 2026-12-27) and has
+    // 1056, so its links broke into two and three lines on every computer once the site took Rubik (2026-12-21): the tight spacing
+    // (1029 px of window in Russian: the wide header starts at 1030, where 960 let the page slide sideways) holds at every wide width, with no upper bound, the links never wrap (a wrapped label is a cut one), and nothing else
+    // changes: the tap targets keep their 44 px block size, and the one hidden thing is the switcher's decorative globe
+    const band = /@media \(min-width: 1030px\) \{\n(  \.site-header-row \{[\s\S]*?)\n\}\n/.exec(own)?.[1];
+    assert(band, 'no tightened header from 1030 px on');
+    assert(!/@media \(min-width: 1030px\) and/.test(own), 'the tight header ends at a width');
     const bandRule = (selector: string) => new RegExp(`\\n  ${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(`\n${band}`)?.[1];
     const px = (body: string | undefined, property: string) => Number(new RegExp(`(?:^|[\\s;])${property}:\\s*(\\d+)(?:px)?\\b`).exec(body ?? '')?.[1] ?? NaN);
     // [the band's selector, the wide header's rule it tightens, the property]: the footer's switcher shares the language rules, so the band's are the header's

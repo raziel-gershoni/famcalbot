@@ -4,6 +4,7 @@ import { HeroDemo } from '@/components/site/HeroDemo';
 import { Channels, Features, Founder, HowItWorks, Plans, StartAgain } from '@/components/site/LandingSections';
 import { SitePage } from '@/components/site/SitePage';
 import { HonestLine, StartButtons, startWords } from '@/components/site/StartButtons';
+import { ZmanCircle } from '@/components/site/ZmanCircle';
 import { SITE_URL } from '@/src/site/config';
 import { browserStartHref } from '@/src/services/web-signin/signup-open';
 import { pageUrl, siteMetadata } from '@/src/site/seo';
@@ -11,7 +12,7 @@ import { buildSampleWeek, sampleWords } from '@/src/site/sample-week';
 
 // The landing (spec 2026-10-28-public-website §3.2): the hero (the headline, the line under it, the two start buttons
 // with the honest line, and the voice note becoming an event, built from the app's live parts), then How it works,
-// What it does, Telegram or WhatsApp, Plans, From the founder and Start again.
+// the day's zmanim in one circle (spec 2026-12-27-site-features), What it does, Telegram or WhatsApp, Plans, From the founder and Start again.
 //
 // Static: rendered per locale at build time, and again once a day (revalidate) so the sample week's Thursday is
 // always the coming one. It reads nothing on the server beyond the plan table (src/config/plans.ts), messages and
@@ -89,7 +90,8 @@ export default async function LandingPage({ params }: Props) {
           </div>
         </section>
         <HowItWorks t={t} />
-        <Features t={t} />
+        <ZmanCircle t={t} locale={locale} />
+        <Features t={t} locale={locale} thursday={week.thursday} />
         <Channels t={t} />
         <Plans t={t} locale={locale} />
         <Founder t={t} />

@@ -6,8 +6,8 @@
 // - the summaries: both limits unlimited is one bullet; otherwise each limit is its own (a count, or unlimited);
 // - the calendars: up to N, or unlimited;
 // - a plan that holds everything of the plan below it (Pro over Basic) says so first, then only what it adds;
-// - one bullet for each feature the plan turns on: reminders, adding events by voice (and photo or PDF on
-//   Telegram), Copy to Google, asking from another chat (Ask FamCal in a chat).
+// - the bullets of each feature the plan turns on: reminders, adding events by voice or text (and photo or PDF on
+//   Telegram), Copy to Google, asking (about one's own calendar, and from another chat).
 // Client-safe: it imports only the plan table, which imports nothing.
 
 import { PLAN_CONFIGS, type PlanConfig, type PlanId, type PlanLimits } from '@/src/config/plans';
@@ -29,11 +29,12 @@ type Translate = (key: string, values?: Record<string, string | number>) => stri
 const ORDER: PlanId[] = ['FREE', 'BASIC', 'PRO'];
 /** The plan a card sums up as "Everything in <plan>": Pro over Basic. */
 const INCLUDES: Partial<Record<PlanId, PlanId>> = { PRO: 'BASIC' };
+/** Each switch of the plan table and the bullets it brings: one switch opens both ways of asking (`checkFeatureAccess(…, 'ask_in_chat')`). */
 const FLAGS = [
-  ['reminders', 'reminders'],
-  ['voiceEvents', 'voiceEvents'],
-  ['googleSync', 'googleCopy'],
-  ['askInChat', 'askInChat'],
+  ['reminders', ['reminders']],
+  ['voiceEvents', ['voiceEvents']],
+  ['googleSync', ['googleCopy']],
+  ['askInChat', ['askCalendar', 'askInChat']],
 ] as const;
 const COUNTS = ['textSummaries', 'voiceSummaries', 'calendars'] as const;
 
@@ -54,7 +55,7 @@ function covers(plan: PlanLimits, base: PlanLimits): boolean {
   return COUNTS.every((k) => plan[k] >= base[k]) && FLAGS.every(([flag]) => plan[flag] || !base[flag]);
 }
 
-/** A feature the plan table turns on or off: reminders, adding events by voice (photo, PDF, a forward), Copy to Google, asking from another chat. */
+/** A feature the plan table turns on or off: reminders, adding events (voice, text, a forward, photo, PDF), Copy to Google, asking. */
 export type PlanFlag = (typeof FLAGS)[number][0];
 
 /**
@@ -76,10 +77,10 @@ export function planCards(t: Translate, configs: Record<PlanId, PlanConfig> = PL
       const summaryChanged = limits.textSummaries !== base.limits.textSummaries || limits.voiceSummaries !== base.limits.voiceSummaries;
       if (summaryChanged) bullets.push(...summaryBullets(t, limits));
       if (limits.calendars !== base.limits.calendars) bullets.push(calendarBullet(t, limits));
-      for (const [flag, word] of FLAGS) if (limits[flag] && !base.limits[flag]) bullets.push(t(`landing.plans.bullets.${word}`));
+      for (const [flag, words] of FLAGS) if (limits[flag] && !base.limits[flag]) bullets.push(...words.map((word) => t(`landing.plans.bullets.${word}`)));
     } else {
       bullets.push(...summaryBullets(t, limits), calendarBullet(t, limits));
-      for (const [flag, word] of FLAGS) if (limits[flag]) bullets.push(t(`landing.plans.bullets.${word}`));
+      for (const [flag, words] of FLAGS) if (limits[flag]) bullets.push(...words.map((word) => t(`landing.plans.bullets.${word}`)));
     }
     return {
       id,

@@ -2403,7 +2403,7 @@
       "whatsappShort": "WhatsApp",
       "browser": "Use in the browser",
       "browserShort": "Browser",
-      "honest": "Reminders, adding from a photo and paying for a plan are on Telegram for now."
+      "honest": "Reminders, sending the bot a photo and paying for a plan are on Telegram for now."
     },
     "footer": {
       "navLabel": "Site links",
@@ -2444,9 +2444,9 @@
       "keywords": "family calendar, family calendar bot, Telegram bot, WhatsApp bot, Hebrew calendar, Hebrew date, zmanim, Shabbat, Jewish holidays, voice notes, reminders, morning summary"
     },
     "jsonLd": {
-      "description": "A family calendar assistant in Telegram and WhatsApp. Add events by voice note, get morning and evening summaries with a two-host voice show, and keep Hebrew dates, Jewish holidays, zmanim and a Shabbat and Yom Tov pause in one place. Reminders work on Telegram.",
+      "description": "A family calendar assistant in Telegram and WhatsApp. Add events by voice note, by typing or by forwarding a message, ask what’s on your calendar in your own words, get morning and evening summaries with a two-host voice show, and keep Hebrew dates, Jewish holidays, zmanim and a Shabbat and Yom Tov pause in one place. Reminders work on Telegram.",
       "offer": "Free plan. Basic and Pro are monthly, paid with Telegram Stars.",
-      "features": ["Family calendar with several coloured calendars", "Weather at the top of the calendar", "Adding events by voice note", "Adding events from photos and PDFs on Telegram", "Morning and evening summaries", "Voice summary as a two-host radio show", "Voice summary in one calm voice", "Reminders with Done and Snooze on Telegram", "Reminders by zman on Telegram", "Hebrew dates, Jewish holidays and Israel’s national days", "Hebrew months in the Month view", "Daf Yomi in the calendar", "Shabbat and Yom Tov pause", "Partner calendar sharing", "Sending a copy of an event on Telegram", "Asking when you’re free from another chat on Telegram", "Optional Google Calendar connection", "Hebrew, English and Russian"]
+      "features": ["Family calendar with several coloured calendars", "Weather in the calendar, with an hourly and a nine-day forecast", "Adding events by voice note", "Adding events by typing or forwarding a message", "Changing and deleting events by voice or text on Telegram", "Adding events from photos and PDFs on Telegram", "Morning and evening summaries", "Voice summary as a two-host radio show", "Voice summary in one calm voice", "Reminders with Done and Snooze on Telegram", "Reminders by zman on Telegram", "The day’s zmanim as a list and on one circle", "Hebrew dates, Jewish holidays and Israel’s national days", "Hebrew months in the Month view", "Daf Yomi in the calendar", "Shabbat and Yom Tov pause", "Partner calendar sharing", "Event addresses that open in Waze, Google Maps or Apple Maps", "Sending a copy of an event on Telegram", "Questions about your calendar in your own words, typed or by voice", "Asking when you’re free from another chat on Telegram", "Optional Google Calendar connection", "Hebrew, English and Russian"]
     },
     "notFound": {
       "home": "Back to the home page"
@@ -3242,8 +3242,8 @@
         "body": "Open ZeHayom in Telegram or WhatsApp (on WhatsApp, choose your language first) and add your city when it asks, for the weather and zmanim. Your family calendar is ready."
       },
       "step2": {
-        "title": "Add things by voice",
-        "body": "Send a voice note, like “Swimming for Ari every Tuesday at five”, and ZeHayom puts it on the calendar. On Telegram, a photo or PDF of an invitation works too. Adding by voice, photo or PDF is part of Pro, and every new account starts with {days, plural, one {# day} other {# days}} of Pro."
+        "title": "Say it or type it",
+        "body": "Send a voice note, like “Swimming for Ari every Tuesday at five”, type it, or forward a message you got, and ZeHayom puts it on the calendar. On Telegram, a photo or PDF of an invitation works too. This is part of Pro, and every new account starts with {days, plural, one {# day} other {# days}} of Pro."
       },
       "step3": {
         "title": "Get the morning summary",
@@ -3251,35 +3251,48 @@
       },
       "google": "Already use Google Calendar? Connect it, and its calendars show up next to ZeHayom’s. You don’t need it to start."
     },
+    "circle": {
+      "body": "Every zman of the day in your city, and how each one is counted. Open to everyone, with no sign-up.",
+      "open": "Open the circle"
+    },
     "features": {
       "title": "What ZeHayom does",
       "telegramTag": "On Telegram",
       "calendar": {
         "title": "Calendar",
-        "own": "ZeHayom’s own calendar, with repeating events and one-day changes. No Google account needed.",
+        "own": "ZeHayom’s own calendar: a list, a week or a month on one screen, with repeating events and one-day changes. No Google account needed.",
         "colours": "Separate calendars for each parent, the kids and birthdays, each in its own colour.",
         "partner": "Pair with your partner to see each other’s calendars. Any calendar can be kept private.",
-        "weather": "The weather for the next few days at the top of the calendar.",
-        "sendCopy": "Send a copy of an event to someone. They choose which of their ZeHayom calendars it goes on.",
-        "askInChat": "In any chat, ask ZeHayom when you or the family are free. It answers with busy and free times only, never what the events are."
+        "partnerNotes": "When your partner adds something to your calendar, moves it or deletes it, you get a message.",
+        "weather": "Your city’s weather at the top of the calendar. Tap it for the forecast by the hour and for nine days, with warnings of sharav (a hot, dry desert wind) and dust storms.",
+        "maps": "Tap an event’s address to open it in Waze, Google Maps or Apple Maps.",
+        "sendCopy": "Send a copy of an event to someone. They choose which of their ZeHayom calendars it goes on."
       },
       "jewish": {
         "title": "Jewish calendar",
         "dates": "The Hebrew date next to every day.",
         "hebrewMonths": "The Month view in Hebrew months, with one tap.",
         "holidays": "Jewish holidays, plus Yom HaShoah, Yom HaZikaron, Yom HaAtzma’ut and Yom Yerushalayim.",
-        "hebrewRepeat": "Birthdays and yahrzeits every year on the Hebrew date, with the count of years.",
+        "hebrewRepeat": "Birthdays and anniversaries every year on the Hebrew date, with the count of years.",
         "dafYomi": "Daf Yomi under each day, if you turn it on in Settings.",
-        "sunList": "A sun button with the day’s zmanim for your city, including candle lighting and when Shabbat or Yom Tov ends.",
+        "zmanim": "The day’s zmanim for your city, as a list or on one circle, with candle lighting, the end of Shabbat or Yom Tov, and the start and end of a fast.",
         "zmanReminders": "Reminders by zman, like “ten minutes before sunset”, timed for each person’s own place, by Sephardi, Ashkenazi or Chabad custom.",
-        "pause": "An optional pause on Shabbat and Yom Tov: nothing scheduled is sent from sunset until nightfall.",
+        "pause": "An optional pause on Shabbat and Yom Tov: from sunset until Shabbat or Yom Tov ends, nothing scheduled is sent.",
         "zmanimPages": "Zmanim and Shabbat times for cities in Israel and abroad, right here on the site, with no sign-up.",
-        "setting": "In Settings, set Calendar culture to Jewish: it turns on the sun button, the Hebrew months, holidays in the summaries and the Shabbat and Yom Tov pause."
+        "setting": "In Settings, set Calendar culture to Jewish: it turns on the zmanim button, the Hebrew months, holidays in the summaries and the Shabbat and Yom Tov pause."
       },
       "adding": {
         "title": "Adding events",
         "voice": "A voice note with what and when, including things that repeat.",
-        "photo": "A photo of an invitation, the school schedule as a PDF, or up to ten photos at once."
+        "text": "Type it, or forward a message you got. ZeHayom shows what it understood and saves it once you approve.",
+        "change": "Plans changed? Say or type “move the dentist to Sunday” and approve.",
+        "photo": "A photo of an invitation, the school schedule as a PDF, or up to ten photos at once.",
+        "fill": "In the calendar itself, paste a text or add photos and PDFs, and the event’s details fill in."
+      },
+      "asking": {
+        "title": "Questions",
+        "own": "Ask about your calendar in your own words, typed or by voice: what’s on Thursday, when the dentist is, whether you’re free on Sunday.",
+        "askInChat": "In any chat, ask ZeHayom when you or the family are free. It answers with busy and free times only, never what the events are."
       },
       "reminders": {
         "title": "Reminders",
@@ -3311,12 +3324,12 @@
         "summaries": {
           "label": "Morning and evening summaries",
           "telegram": "Arrive in full at your hour",
-          "whatsapp": "A short notice arrives; tap it for the summary"
+          "whatsapp": "In full if you wrote to ZeHayom in the last 24 hours, otherwise a short notice to tap"
         },
         "show": {
           "label": "Voice show",
           "telegram": "Comes with the summary",
-          "whatsapp": "Comes when you open a summary or ask for one"
+          "whatsapp": "Comes with the full summary, or when you tap the notice or ask for one"
         },
         "onRequest": {
           "label": "This week, next week and the weather, on request"
@@ -3326,8 +3339,16 @@
           "telegram": "Add, change and delete",
           "whatsapp": "Add"
         },
+        "text": {
+          "label": "Adding by typing or forwarding a message",
+          "telegram": "Add, change and delete",
+          "whatsapp": "Add"
+        },
         "photo": {
-          "label": "Adding from a photo, PDF or album"
+          "label": "Sending a photo, PDF or album to the bot"
+        },
+        "ask": {
+          "label": "Questions about your calendar"
         },
         "reminders": {
           "label": "Reminders",
@@ -3349,7 +3370,7 @@
           "telegram": "With Telegram Stars"
         }
       },
-      "link": "Started on WhatsApp? Link Telegram any time: your calendars, events and settings come with you, and messages can go to both."
+      "link": "Started on WhatsApp? Link Telegram any time: your calendars, events and settings come with you, and the written summaries can go to both."
     },
     "plans": {
       "title": "Plans",
@@ -3376,8 +3397,9 @@
         "calendarsUnlimited": "Unlimited calendars",
         "everythingInBasic": "Everything in Basic",
         "reminders": "Reminders, on Telegram",
-        "voiceEvents": "Adding events by voice, and on Telegram by photo or PDF",
+        "voiceEvents": "Adding events by voice, text or a forwarded message, and on Telegram by photo or PDF",
         "googleCopy": "Copy to Google: your ZeHayom calendars in Google Calendar too",
+        "askCalendar": "Asking ZeHayom about your calendar, by text or voice",
         "askInChat": "Asking when you’re free from another chat, on Telegram"
       },
       "allPlans": "Every plan has the calendar, Hebrew dates and holidays, the day’s zmanim, the Shabbat pause and partner sharing.",
@@ -3413,6 +3435,8 @@
         "birthday": "Grandma Rina’s birthday"
       },
       "reminder": "Buy flowers for Shabbat",
+      "question": "When is Noa’s dentist?",
+      "answer": "Noa’s dentist is on {day}, from 16:00 to 17:00.",
       "calendars": {
         "self": "Dana",
         "partner": "Eli",
@@ -3424,7 +3448,8 @@
       "label": "Example: a voice note becomes an event on the family calendar",
       "voiceNote": "Voice message",
       "calendarFrame": "ZeHayom’s calendar",
-      "pingCaption": "A reminder for both of you, on Telegram"
+      "pingCaption": "A reminder for both of you, on Telegram",
+      "askCaption": "A question in the chat, on Telegram or WhatsApp"
     }
   },
   "blog": {
@@ -3637,6 +3662,7 @@
       "description": "Candle lighting, the end of Shabbat and Yom Tov, the week’s parasha, the Hebrew calendar and the day’s zmanim for {count, plural, one {# city} other {# cities}} in Israel and around the world.",
       "title": "Zmanim and Shabbat times",
       "lead": "Today’s zmanim, Shabbat and Yom Tov times and the month’s holidays for {count, plural, one {# city} other {# cities}}, by Sephardi, Ashkenazi or Chabad custom.",
+      "circle": "See today’s zmanim on one circle",
       "listTitle": "Cities"
     },
     "limit": {

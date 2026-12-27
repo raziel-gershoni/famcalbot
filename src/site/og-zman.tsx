@@ -9,15 +9,9 @@ import { APP_HOST } from '@/src/config/brand';
 import { wrapAndBidi } from '@/src/lib/bidi-lines';
 import { SKY_INK } from '@/src/lib/sky/sky';
 import { css, CREAM, INK, lineAt, pageOf, skyStops, SUN_COLOURS } from '@/src/lib/zman-levels/colours';
-import type { RingShape } from '@/src/lib/zman-levels/day';
+import { HOUR, ZMAN_DAY as DAY, ZMAN_DOTS as ZMANIM, ZMAN_NOW as NOW, zmanDegrees } from './zman-day';
 import { ZMAN_LINK_PATH } from './zman-link';
 
-const HOUR = 3600;
-/** An autumn day: the sun up for eleven hours and a half. */
-const DAY: RingShape = { rise: -5.75 * HOUR, set: 5.75 * HOUR, dawn: -7.05 * HOUR, dusk: 6.35 * HOUR, netz: -5.75 * HOUR, shkia: 5.75 * HOUR, hour: 0.958 * HOUR, mga: null };
-/** The zmanim in hours from midday, those that passed by now filled. */
-const ZMANIM = [-7.05, -6.85, -5.75, -3.5, -2.87, -1.92, 0, 0.48, 3.35, 4.55, 5.75, 6.05, 12];
-const NOW = 1.9;
 /** The next one, in a bigger ring as on the screen. */
 const NEXT = 3.35;
 
@@ -28,7 +22,7 @@ const HALF = RADIUS + 44;
 
 /** A place on the ring at a time of day: midday on top, clockwise in every language but Hebrew, as on the screen. */
 function at(hours: number, mirrored: boolean, r = RADIUS): [number, number] {
-  const a = (hours / 24) * 2 * Math.PI * (mirrored ? -1 : 1);
+  const a = (zmanDegrees(hours, mirrored) * Math.PI) / 180;
   return [r * Math.sin(a), -r * Math.cos(a)];
 }
 

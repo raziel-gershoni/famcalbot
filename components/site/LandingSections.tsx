@@ -11,18 +11,24 @@ import {
   Camera,
   Check,
   CirclePause,
+  ClipboardPaste,
   CloudRain,
   CloudSun,
   Forward,
   HeartHandshake,
   Info,
+  Keyboard,
   Languages,
   Link2,
   MapPin,
+  MapPinned,
   MessageCircleQuestionMark,
+  MessageSquareText,
+  MessagesSquare,
   Mic,
   Minus,
   Palette,
+  PencilLine,
   PilcrowRight,
   Radio,
   Settings,
@@ -35,12 +41,13 @@ import {
 import { Link } from '@/i18n/navigation';
 import { TRIAL_DURATION_DAYS } from '@/src/config/plans';
 import { cheapestPlanWith, planCards, type PlanFlag } from '@/src/site/plans';
+import { AskChat } from './AskChat';
 import { LegalInline, sellerView } from './LegalInline';
 import { ReminderPing } from './ReminderPing';
 import { HonestLine, StartButtons, type StartWords } from './StartButtons';
 
 // The landing's sections after the hero, in the spec's order (2026-10-28-public-website §3.2): How it works (#how),
-// What it does, Telegram or WhatsApp, Plans (#plans), From the founder, and Start again (#start). Every word is a
+// (the day's circle, ZmanCircle.tsx,) What it does, Telegram or WhatsApp, Plans (#plans), From the founder, and Start again (#start). Every word is a
 // message; every icon is lucide's. Server components: no client code.
 //
 // The plans end with the "Cancel a payment" link to the Terms' cancellation part, with the four ways to cancel next to
@@ -81,7 +88,7 @@ export function HowItWorks({ t }: { t: Translate }) {
 
 /**
  * The groups of What it does (copy deck §2.3): each item's key, its icon, whether it is on Telegram alone, and the plan
- * table's switch it needs (src/config/plans.ts: reminders, voiceEvents), for a group or for one item. A feature that
+ * table's switch it needs (src/config/plans.ts: reminders, voiceEvents, askInChat), for a group or for one item. A feature that
  * needs a switch Free doesn't have is tagged with the cheapest plan that has it ("Pro").
  */
 const FEATURES: { group: string; telegram?: boolean; plan?: PlanFlag; items: { key: string; icon: Icon; telegram?: boolean; plan?: PlanFlag }[] }[] = [
@@ -91,9 +98,10 @@ const FEATURES: { group: string; telegram?: boolean; plan?: PlanFlag; items: { k
       { key: 'own', icon: CalendarDays },
       { key: 'colours', icon: Palette },
       { key: 'partner', icon: HeartHandshake },
+      { key: 'partnerNotes', icon: MessageSquareText, telegram: true },
       { key: 'weather', icon: CloudSun },
+      { key: 'maps', icon: MapPinned },
       { key: 'sendCopy', icon: Forward, telegram: true },
-      { key: 'askInChat', icon: MessageCircleQuestionMark, telegram: true, plan: 'askInChat' },
     ],
   },
   {
@@ -104,7 +112,7 @@ const FEATURES: { group: string; telegram?: boolean; plan?: PlanFlag; items: { k
       { key: 'holidays', icon: Star },
       { key: 'hebrewRepeat', icon: Cake },
       { key: 'dafYomi', icon: BookOpen },
-      { key: 'sunList', icon: Sun },
+      { key: 'zmanim', icon: Sun },
       { key: 'zmanReminders', icon: Sunset, telegram: true, plan: 'reminders' },
       { key: 'pause', icon: CirclePause },
     ],
@@ -114,7 +122,18 @@ const FEATURES: { group: string; telegram?: boolean; plan?: PlanFlag; items: { k
     plan: 'voiceEvents',
     items: [
       { key: 'voice', icon: Mic },
+      { key: 'text', icon: Keyboard },
+      { key: 'change', icon: PencilLine, telegram: true },
       { key: 'photo', icon: Camera, telegram: true },
+      { key: 'fill', icon: ClipboardPaste },
+    ],
+  },
+  {
+    group: 'asking',
+    plan: 'askInChat',
+    items: [
+      { key: 'own', icon: MessageCircleQuestionMark },
+      { key: 'askInChat', icon: MessagesSquare, telegram: true },
     ],
   },
   {
@@ -145,7 +164,7 @@ const FEATURES: { group: string; telegram?: boolean; plan?: PlanFlag; items: { k
   },
 ];
 
-export function Features({ t }: { t: Translate }) {
+export function Features({ t, locale, thursday }: { t: Translate; locale: string; thursday: string }) {
   const tag = <span className="site-tag">{t('landing.features.telegramTag')}</span>;
   const planTag = (flag: PlanFlag | undefined) => {
     const plan = flag ? cheapestPlanWith(flag) : null;
@@ -192,6 +211,7 @@ export function Features({ t }: { t: Translate }) {
                   <span>{t('landing.features.jewish.setting')}</span>
                 </p>
               ) : null}
+              {group === 'asking' ? <AskChat t={t} locale={locale} thursday={thursday} /> : null}
               {group === 'reminders' ? <ReminderPing t={t} /> : null}
             </section>
           ))}
@@ -206,7 +226,9 @@ const CHANNEL_ROWS: { key: string; telegram: 'text' | 'yes'; whatsapp: 'text' | 
   { key: 'summaries', telegram: 'text', whatsapp: 'text' },
   { key: 'show', telegram: 'text', whatsapp: 'text' },
   { key: 'onRequest', telegram: 'yes', whatsapp: 'yes' },
+  { key: 'ask', telegram: 'yes', whatsapp: 'yes' },
   { key: 'voice', telegram: 'text', whatsapp: 'text' },
+  { key: 'text', telegram: 'text', whatsapp: 'text' },
   { key: 'photo', telegram: 'yes', whatsapp: 'no' },
   { key: 'reminders', telegram: 'text', whatsapp: 'no' },
   { key: 'calendar', telegram: 'text', whatsapp: 'text' },

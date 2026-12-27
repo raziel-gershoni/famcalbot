@@ -1,7 +1,7 @@
 // Smoke test for the public landing (plan docs/superpowers/plans/2026-10-29-public-website.md, Task 4; spec
 // 2026-10-28-public-website §3.2, §4, §5).
 //
-//  - G1 each section in the spec's order and each anchor (#how, #plans, #start) in en, he and ru, with its words from
+//  - G1 each section in the spec's order and each anchor (#how, #zmanim, #plans, #start) in en, he and ru, with its words from
 //    messages; the headline's two lines; no raw key; no emoji.
 //  - G2 the start buttons, in the hero and in Start again: Telegram first, one class list for both, the honest line
 //    right under them; Use in the browser third only while a new person can sign up (signup-open.ts).
@@ -22,6 +22,12 @@
 //  - G9 the plans end with a clearly labelled "Cancel a payment" link to the Terms' #cancel, the four ways to cancel
 //    right next to it (the bot's /paysupport kept as plain text, the email linked, the postal address and the phone
 //    from src/lib/seller.ts, or the "to be added" words while one is missing) (Consumer Protection Law s.14I(b), (e)(2)).
+//  - G15 the day's circle, after How it works: its words, one link to /zman in the page's language that a screen reader gets (the
+//    picture is the same link, hidden from it), the ring in the drawing's own colours by the hour, mirrored in Hebrew, a dot for
+//    each zman, the four names on their sides, no time and no city; the sun's way is the page's scroll alone, and stands still
+//    under reduced motion.
+//  - G16 Questions: the question and its answer read as one chat, with the sample family's dentist on the card's own day and hours.
+//  - G17 what the channel table says of typing, asking and the summaries on WhatsApp, and every row of it on the page.
 //  - G14 the Jewish calendar group's list ends with a row that links to the zmanim pages (/zmanim in the page's
 //    language), in its own words, right before the Settings line (G11's anchor holds).
 //
@@ -64,6 +70,7 @@ async function main() {
   const { SITE_CSS, SITE_PALETTE, BRAND } = await load('src/site/site-css.ts');
   const { APP_THEME_CSS } = await load('components/app-ui/theme.ts');
   const { buildSampleWeek, sampleWords, comingThursday } = await load('src/site/sample-week.ts');
+  const { eventCardWhen } = await load('src/lib/event-card-when.ts');
   // The footer's Copernicus notice stays English on every page (src/site/data-sources.ts), so G1 does not read it as words
   const { camsNotice } = await load('src/site/data-sources.ts');
 
@@ -75,18 +82,18 @@ async function main() {
   const pages = {} as Record<Locale, string>;
   for (const locale of LOCALES) pages[locale] = await page(locale);
 
-  await check('G1 the sections in the spec\'s order with their anchors (#how, #plans, #start) in en, he and ru, the words from messages, the headline\'s two lines; no raw key, no emoji', () => {
+  await check('G1 the sections in the spec\'s order with their anchors (#how, #zmanim, #plans, #start) in en, he and ru, the words from messages, the headline\'s two lines; no raw key, no emoji', () => {
     for (const locale of LOCALES) {
       const html = pages[locale];
       const text = textOf(html);
-      const titles = ['landing.how.title', 'landing.features.title', 'landing.channels.title', 'landing.plans.title', 'landing.founder.title', 'landing.final.title'].map((k) => word(locale, k));
+      const titles = ['landing.how.title', 'zmanimSite.link.title', 'landing.features.title', 'landing.channels.title', 'landing.plans.title', 'landing.founder.title', 'landing.final.title'].map((k) => word(locale, k));
       let at = -1;
       for (const title of titles) {
         const next = text.indexOf(title, at + 1);
         assert(next > at, `${locale}: "${title}" is missing or out of order`);
         at = next;
       }
-      for (const id of ['how', 'plans', 'start']) assert(html.includes(` id="${id}"`), `${locale}: no #${id}`);
+      for (const id of ['how', 'zmanim', 'plans', 'start']) assert(html.includes(` id="${id}"`), `${locale}: no #${id}`);
       const [line1, line2] = word(locale, 'landing.hero.headline').replace(/ —/g, '\u00a0—').split('\n');
       assert(html.includes(`<span class="site-h1-line">${line1}</span><span class="site-h1-line">${line2}</span>`), `${locale}: the headline's lines`);
       for (const key of ['landing.hero.subtitle', 'landing.how.step1.body', 'landing.how.google', 'landing.features.jewish.pause', 'landing.channels.link', 'landing.plans.allPlans', 'landing.founder.quote', 'landing.final.body']) {
@@ -98,7 +105,7 @@ async function main() {
       const words = text.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w/])\/[a-z]+/g, '');
       // The footer's data sources: the Copernicus notice in the licence's own English, and the sources' proper names
       const unlicensed = words.replace(camsNotice(new Date().getFullYear()), '');
-      if (locale !== 'en') assert(!/[A-Za-z]{4,}/.test(unlicensed.replace(/ZeHayom|Telegram|WhatsApp|Google|Shabbat|Pro|PDF|English|Русский|Yom Tov|QR|MET Norway|Copernicus Atmosphere Monitoring Service|OpenStreetMap|Open-Meteo\.com|NLOD|CC BY|ODbL/g, '')) || locale === 'ru', `${locale}: English words in the page`);
+      if (locale !== 'en') assert(!/[A-Za-z]{4,}/.test(unlicensed.replace(/zehayom\.app\/zman|ZeHayom|Telegram|WhatsApp|Google|Waze|Apple|Shabbat|Pro|PDF|English|Русский|Yom Tov|QR|MET Norway|Copernicus Atmosphere Monitoring Service|OpenStreetMap|Open-Meteo\.com|NLOD|CC BY|ODbL/g, '')) || locale === 'ru', `${locale}: English words in the page`);
     }
   });
 
@@ -175,19 +182,18 @@ async function main() {
     }
   });
 
-  await check('G3b asking from another chat (Pro only, owner 2026-11-20): Pro\'s card shows its bullet right after Copy to Google, Free\'s and Basic\'s do not', async () => {
+  await check('G3b asking (Pro only, owner 2026-11-20): Pro\'s card shows both its bullets right after Copy to Google, questions about your calendar and then asking from another chat; Free\'s and Basic\'s show neither', async () => {
     const plansHtml = (html: string) => decodeEntities(html.slice(html.indexOf('id="plans"'), html.indexOf('id="founder-title"')));
     for (const locale of LOCALES) {
       const tr = nodeRequire('next-intl').createTranslator({ locale, messages: messages[locale] });
-      const ask = tr('landing.plans.bullets.askInChat');
-      const copy = tr('landing.plans.bullets.googleCopy');
+      const [copy, own, ask] = ['googleCopy', 'askCalendar', 'askInChat'].map((k) => tr(`landing.plans.bullets.${k}`));
       const html = plansHtml(pages[locale]);
       const [, free, basic, pro] = html.split(/id="plan-(?:FREE|BASIC|PRO)"/);
       assert(free && basic && pro, `${locale}: the three cards`);
-      assert(pro.includes(ask) && !free.includes(ask) && !basic.includes(ask), `${locale}: the bullet is on Pro only`);
-      assert(pro.indexOf(copy) !== -1 && pro.indexOf(copy) < pro.indexOf(ask), `${locale}: Pro lists it after Copy to Google`);
-      const after = pro.slice(pro.indexOf(copy) + copy.length);
-      assert(after.slice(0, after.indexOf(ask)).split('</li>').length === 2, `${locale}: it is not the bullet right after Copy to Google: ${after.slice(0, 160)}`);
+      const bullets = [...pro.matchAll(/<li>[\s\S]*?<span>([^<]*)<\/span><\/li>/g)].map((x) => x[1]);
+      const at = bullets.indexOf(copy);
+      assert(at !== -1 && bullets[at + 1] === own && bullets[at + 2] === ask, `${locale}: Pro's bullets ${show(bullets)}`);
+      for (const line of [own, ask]) assert(!free.includes(line) && !basic.includes(line), `${locale}: "${line}" is on Free or Basic`);
     }
   });
 
@@ -332,7 +338,7 @@ async function main() {
     }
   });
 
-  await check('G10 a Pro feature says so: adding by voice, photo or PDF, reminders (reminders by zman too) and asking from another chat carry the plan\'s tag from the plan table, and nothing else does; Send a copy and asking from another chat are tagged Telegram; How it works step 2 ends with Pro and the trial\'s days; the tag follows the table (Basic\'s name when Basic gets reminders, none when Free gets voice)', async () => {
+  await check('G10 a Pro feature says so: adding from the chat or a file, questions, reminders (reminders by zman too) carry the plan\'s tag from the plan table, and nothing else does; Send a copy and asking from another chat are tagged Telegram; How it works step 2 ends with Pro and the trial\'s days; the tag follows the table (Basic\'s name when Basic gets reminders, none when Free gets voice)', async () => {
     const tagged = (html: string) => {
       const features = html.slice(html.indexOf('id="features-title"'), html.indexOf('id="channels-title"'));
       const out: string[] = [];
@@ -348,10 +354,10 @@ async function main() {
       const tg = m.features.telegramTag;
       const pro = m.plans.pro.name;
       const zman = m.features.jewish.zmanReminders.slice(0, 24);
-      const photo = m.features.adding.photo.slice(0, 24);
-      const copy = m.features.calendar.sendCopy.slice(0, 24);
-      const ask = m.features.calendar.askInChat.slice(0, 24);
-      assert(show(tagged(pages[locale])) === show([`${copy}=${tg}`, `${ask}=${tg}+${pro}`, `${zman}=${tg}+${pro}`, `group:adding=${pro}`, `${photo}=${tg}`, `group:reminders=${tg}+${pro}`]), `${locale}: the tags ${show(tagged(pages[locale]))}`);
+      const [photo, change] = ['photo', 'change'].map((k) => m.features.adding[k].slice(0, 24));
+      const [notes, copy] = ['partnerNotes', 'sendCopy'].map((k) => m.features.calendar[k].slice(0, 24));
+      const ask = m.features.asking.askInChat.slice(0, 24);
+      assert(show(tagged(pages[locale])) === show([`${notes}=${tg}`, `${copy}=${tg}`, `${zman}=${tg}+${pro}`, `group:adding=${pro}`, `${change}=${tg}`, `${photo}=${tg}`, `group:asking=${pro}`, `${ask}=${tg}`, `group:reminders=${tg}+${pro}`]), `${locale}: the tags ${show(tagged(pages[locale]))}`);
       const step2 = nodeRequire('next-intl').createTranslator({ locale, messages: messages[locale] })('landing.how.step2.body', { days: 14 });
       assert(decodeEntities(pages[locale]).includes(`<p>${step2}</p>`) && step2.includes('Pro') && step2.includes('14'), `${locale}: step 2 ${step2}`);
     }
@@ -368,7 +374,7 @@ async function main() {
     }
   });
 
-  await check('G11 the Jewish calendar group says what needs Settings: the line under its list names Settings\' own calendar setting and its Jewish choice (the sun button, holidays in the summaries, the pause), and the pause reads as optional', () => {
+  await check('G11 the Jewish calendar group says what needs Settings: the line under its list names Settings\' own calendar setting and its Jewish choice (the zmanim button, holidays in the summaries, the pause), and the pause reads as optional', () => {
     for (const locale of LOCALES) {
       const m = messages[locale];
       const html = decodeEntities(pages[locale]);
@@ -426,6 +432,83 @@ async function main() {
       const want = `${locale === 'en' ? '' : `/${locale}`}/zmanim`;
       assert(link && decodeEntities(attr(link, 'href') ?? '') === want, `${locale}: the row's link ${link}`);
       assert(textOf(row) === messages[locale].landing.features.jewish.zmanimPages, `${locale}: the row's words ${textOf(row)}`);
+    }
+  });
+
+  await check('G15 the day\'s circle: between How it works and What it does, its title and words, one link to /zman for a screen reader and the picture as the same link, hidden from it; the ring in the drawing\'s colours by the hour, light and dark, mirrored in Hebrew only; the four names; no time, no city; the sun moves only with the page\'s scroll and only when motion is allowed', async () => {
+    const { lineAt, hex } = await load('src/lib/zman-levels/colours.ts');
+    const { ZMAN_DAY, ZMAN_DOTS } = await load('src/site/zman-day.ts');
+    for (const locale of LOCALES) {
+      const m = messages[locale];
+      const all = pages[locale];
+      const html = decodeEntities(all.slice(all.indexOf('<section id="zmanim"'), all.indexOf('id="features-title"')));
+      assert(all.indexOf('id="how-title"') < all.indexOf('<section id="zmanim"') && html.length > 0, `${locale}: the circle is not after How it works`);
+      for (const line of [m.zmanimSite.link.title, m.landing.circle.body, m.landing.circle.open]) assert(textOf(html).includes(line), `${locale}: no "${line}"`);
+      const links = attrs(html, 'a');
+      const want = `${locale === 'en' ? '' : `/${locale}`}/zman`;
+      assert(links.length === 2 && links.every((a) => attr(a, 'href') === want), `${locale}: the links ${show(links)}`);
+      const hidden = links.filter((a) => attr(a, 'aria-hidden') === 'true');
+      assert(hidden.length === 1 && attr(hidden[0], 'tabindex') === '-1' && /site-zman-picture/.test(hidden[0]), `${locale}: the picture's link ${show(hidden)}`);
+      const names = m.calendarHome.zmanim.levels.names;
+      const labels = [...html.matchAll(/<span class="site-zman-name site-zman-(\w+)">([^<]*)<\/span>/g)].map((x) => `${x[1]}=${x[2]}`);
+      assert(show(labels) === show([`top=${names.CHATZOT}`, `rise=${names.NETZ}`, `set=${names.SHKIA}`, `low=${names.CHATZOT_HALAYLA}`]), `${locale}: the names ${show(labels)}`);
+      // A day like any other: a time or a city on it would be wrong for most who read it
+      assert(!/\d{1,2}:\d{2}/.test(textOf(html)), `${locale}: a time in the picture: ${textOf(html)}`);
+      const ring = (name: string) => new RegExp(`${name}:\\s*conic-gradient\\(([^)]*)\\)`).exec(html)?.[1] ?? '';
+      for (const [name, dark] of [['--zman-ring', 0], ['--zman-ring-dark', 1]] as const) {
+        const stops = new Map([...ring(name).matchAll(/(#[0-9a-f]{6}) ([\d.]+)deg/g)].map((x) => [Number(x[2]), x[1]]));
+        for (const [deg, hour] of [[0, 0], [360, 0], [180, 12]]) assert(stops.get(deg) === hex(lineAt(hour * 3600, ZMAN_DAY, dark)) || (deg === 180 && !stops.has(180)), `${locale} ${name}: at ${deg} deg ${stops.get(deg)}`);
+        assert(stops.size >= 20, `${locale} ${name}: ${stops.size} stops`);
+      }
+      assert((html.match(/<circle class="site-zman-dot"/g) ?? []).length === ZMAN_DOTS.length, `${locale}: the dots`);
+      const dawnX = Number(/<circle class="site-zman-dot" cx="(-?[\d.]+)"/.exec(html)?.[1]);
+      assert(locale === 'he' ? dawnX > 0 : dawnX < 0, `${locale}: the dawn's dot is on the wrong side (${dawnX})`);
+      assert(/class="site-zman-dial( is-mirrored)?"/.exec(html)?.[1] === (locale === 'he' ? ' is-mirrored' : undefined), `${locale}: the mirror`);
+      const now = Number(/--zman-now:\s*(-?[\d.]+)deg/.exec(html)?.[1]);
+      const from = Number(/--zman-from:\s*(-?[\d.]+)deg/.exec(html)?.[1]);
+      assert(locale === 'he' ? now < 0 && from > 0 : now > 0 && from < 0, `${locale}: the sun goes from ${from} to ${now} deg`);
+    }
+    const own = SITE_CSS.slice(APP_THEME_CSS.length);
+    const still = /@media \(prefers-reduced-motion: no-preference\) \{\n  @supports \(animation-timeline: view\(\)\) \{[\s\S]*?animation: site-zman-day[\s\S]*?animation-timeline: view\(\);/.test(own);
+    assert(/\.is-mirrored \.site-zman-ring \{\s*transform: scaleX\(-1\);/.test(own), 'the ring is not mirrored');
+    // Seen in Chrome (2026-12-27): with overflow hidden the picture itself was the timeline's scroller, and the sun never moved
+    const body = (selector: string) => new RegExp(`\\n\\.${selector} \\{([^}]*)\\}`).exec(own)?.[1] ?? '';
+    assert(/overflow:\s*clip;/.test(body('site-zman-picture')), 'the picture is a scroll container: the sun\'s timeline follows it and not the page');
+    for (const part of ['site-zman-dial', 'site-zman-arm']) assert(body(part) && !/overflow/.test(body(part)), `.${part} is a scroll container`);
+    assert(still && (own.match(/site-zman-day/g) ?? []).length === 2, 'the sun\'s way is not tied to the scroll, inside the no-preference block');
+  });
+
+  await check('G16 Questions: the sample question and its answer as a chat, the answer naming the dentist\'s own day of the week and hours (the card\'s and the Agenda\'s), and its caption', () => {
+    for (const locale of LOCALES) {
+      const m = messages[locale];
+      const all = decodeEntities(pages[locale]);
+      const group = all.slice(all.indexOf('<h3 id="features-asking"'), all.indexOf('<h3 id="features-reminders"'));
+      const chat = /<figure class="site-ask">([\s\S]*?)<\/figure>/.exec(group)?.[1] ?? '';
+      const week = buildSampleWeek(sampleWords(nodeRequire('next-intl').createTranslator({ locale, messages: m })));
+      // The day as the bot writes it: the weekday and the date
+      const weekday = { en: 'Thursday', he: 'יום חמישי', ru: 'четверг' }[locale];
+      const day = `${weekday}${locale === 'ru' ? ',' : ''} ${week.thursday.slice(8, 10)}.${week.thursday.slice(5, 7)}`;
+      const [q, a, caption] = [m.landing.sample.question, m.landing.sample.answer.replace('{day}', day), m.landing.demo.askCaption];
+      assert(chat.indexOf(q) !== -1 && chat.indexOf(q) < chat.indexOf(a) && chat.indexOf(a) < chat.indexOf(caption), `${locale}: the chat ${textOf(chat)}`);
+      assert(/site-bubble-out[^>]*>[^<]*</.test(chat) && /site-bubble-in/.test(chat), `${locale}: the two bubbles`);
+      const hours = eventCardWhen(new Date(week.dentist.start), new Date(week.dentist.end), locale, week.agenda.tz).time.match(/\d{2}:\d{2}/g) ?? [];
+      assert(hours.length === 2 && hours.every((x: string) => a.includes(x)), `${locale}: the answer's hours, want ${show(hours)}: ${a}`);
+      assert(a.includes(day) && new Date(`${week.thursday}T12:00:00Z`).getUTCDay() === 4, `${locale}: the answer's day: ${a}`);
+    }
+  });
+
+  await check('G17 the channel table: every row\'s words on the page; typing and forwarding adds on both and changes on Telegram only, questions on both, and a WhatsApp summary comes in full within 24 hours of a message', () => {
+    for (const locale of LOCALES) {
+      const rows = messages[locale].landing.channels.rows as Record<string, Row>;
+      const table = decodeEntities(pages[locale].slice(pages[locale].indexOf('<table class="site-table"'), pages[locale].indexOf('</table>')));
+      const cells = Object.fromEntries(
+        [...table.matchAll(/<tr role="row"><th scope="row" role="rowheader">([^<]*)<\/th>([\s\S]*?)<\/tr>/g)].map((x) => [x[1], [...x[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => textOf(c[1]).trim())]),
+      );
+      assert(show(Object.keys(cells).sort()) === show(Object.values(rows).map((r) => r.label).sort()), `${locale}: the rows ${show(Object.keys(cells))}`);
+      const { yes, no } = messages[locale].landing.channels;
+      assert(show(cells[rows.text.label]) === show([rows.voice.telegram, rows.voice.whatsapp]), `${locale}: typing ${show(cells[rows.text.label])}`);
+      assert(show(cells[rows.ask.label]) === show([yes, yes]) && show(cells[rows.photo.label]) === show([yes, no]), `${locale}: asking and photos`);
+      assert(rows.summaries.whatsapp.includes('24'), `${locale}: the summary on WhatsApp ${rows.summaries.whatsapp}`);
     }
   });
 

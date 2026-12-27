@@ -8,7 +8,7 @@ import { APP_ORIGIN } from '../config/brand';
 export const SITE_URL = APP_ORIGIN;
 
 /** The day the public pages' content last changed (yyyy-MM-dd): the sitemap's date for the landing, the blog and the zmanim pages. */
-export const SITE_CONTENT_UPDATED = '2026-11-01';
+export const SITE_CONTENT_UPDATED = '2026-12-27';
 
 /** The bot on Telegram: the start button opens the chat. */
 export const TELEGRAM_BOT_URL = 'https://t.me/family_calendar_telegram_bot';

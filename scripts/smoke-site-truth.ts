@@ -3,7 +3,7 @@
 //
 //  - T1 the truth list (UNTRUE in scripts/lib/site-harness.ts: "never stored", feature parity, early access, OpenAI,
 //    OpenWeatherMap, Google as a step, two-way sync, events by zman, typed or forwarded events on Telegram only, WhatsApp photo capture, WhatsApp
-//    reminders, auto-renewal, a scheduled weekly summary, the Hebrew date in letters outside Hebrew, the browser doing
+//    reminders, auto-renewal, a scheduled weekly summary, a sun button, a yahrzeit repeat, the Hebrew date in letters outside Hebrew, the browser doing
 //    what the bots do; and OFF_SITE, event
 //    alerts, which only the legal texts may name) over every public
 //    string in en, he and ru: the site's namespaces, the bot's WhatsApp welcome and greeting, the WhatsApp onboarding
@@ -81,6 +81,8 @@ async function main() {
       'מוכנים? חברו את Google Calendar כדי לראות את *הלו״ז שלכם* (60 שניות):',
       'Get an alert before every event, on time.',
       'In the browser, FamCal does everything the bot does.',
+      'A sun button with the day’s zmanim for your city.',
+      'Birthdays and yahrzeits every year on the Hebrew date.',
     ];
     for (const [claim, pattern] of [...UNTRUE, ...OFF_SITE]) assert(old.some((line) => pattern.test(line)), `the pattern for ${claim} finds none of the old copy`);
     const found: string[] = [];

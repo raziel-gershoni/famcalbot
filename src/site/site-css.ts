@@ -13,9 +13,10 @@
 //   #25D366 do not): --site-telegram and --site-whatsapp.
 // - Logical properties only, so Hebrew needs no overrides; nothing under 13 px; every tap target at least 44 px; no
 //   hover styles (nothing depends on a pointer); no horizontal overflow at 320 px, with nothing clipped to hide one.
-// - One motion on the whole site, the hero's (its own rules), and the loading spinners (Near me's on the zmanim index, the
+// - Two motions on the whole site, the hero's (its own rules) and the sun on the zmanim circle, which moves only as the reader
+//   scrolls, and the loading spinners (Near me's on the zmanim index, the
 //   sign-in ways'); prefers-reduced-motion stops them all.
-// - The kit's BottomSheet slides in, a second motion: on the site it just appears.
+// - The kit's BottomSheet slides in, one motion more: on the site it just appears.
 // - The sign-in pages (/signin, /signin/add-google, /signup: SIGNIN_CSS) draw Google's button in Google's own colours
 //   (GOOGLE_BUTTON), as its branding rules ask, as tokens like the brands' start buttons.
 
@@ -23,6 +24,7 @@ import { createHash } from 'node:crypto';
 import { APP_TOKENS } from '@/components/app-ui/tokens';
 import { APP_FONT_STACK, APP_RADII, APP_THEME_CSS } from '@/components/app-ui/theme';
 import { ZMANIM_SHEET_CSS } from '@/src/lib/calendar-view/zmanim-sheet-css';
+import { SKY_INK } from '@/src/lib/sky/sky';
 
 const L = APP_TOKENS.light;
 const D = APP_TOKENS.dark;
@@ -101,6 +103,9 @@ const TOKENS_CSS = `
   --site-google-border: ${GOOGLE_BUTTON.light.border};
   --site-shadow-bubble: 0 6px 20px rgba(43, 31, 69, 0.08);
   --site-shadow-phone: 0 18px 48px rgba(43, 31, 69, 0.14);
+  --site-zman-ink: ${SKY_INK.day.text};
+  --site-zman-ink-2: ${SKY_INK.day.text2};
+  --site-zman-face: ${SKY_INK.night.text};
 ${APP_RADII}
 ${declarations(SITE_PALETTE.light)}
 }
@@ -253,12 +258,12 @@ const CHROME_CSS = `
   color: var(--ch-muted);
   margin-inline-end: 4px;
 }
-@media (max-width: 959.98px) {
+@media (max-width: 1029.98px) {
   .site-wide-only {
     display: none !important;
   }
 }
-@media (min-width: 960px) {
+@media (min-width: 1030px) {
   .site-phone-only {
     display: none !important;
   }
@@ -396,11 +401,11 @@ const CHROME_CSS = `
   inline-size: 18px;
   block-size: 18px;
 }
-/* The wide header (four links, the language switcher, two buttons) is longest in Russian: between 960 and 1140 px it
-   tightens its spacing so the row fits on one line with no label wrapping ("Как это работает" wrapped from 1100 to
-   1119 px at the base spacing): smaller gaps and inline padding, the links at 15 px (the switcher's size), and no globe.
-   Every tap target keeps its 44 px block size. */
-@media (min-width: 960px) and (max-width: 1139.98px) {
+/* The wide header (four links, the language switcher, Sign in, two buttons) is longest in Russian, and its row stops growing with
+   the page's 1120 px: at the base spacing it needs 1173 px in Russian and 1115 in English and has 1056, so at every wide width it
+   takes the tight spacing and no label wraps: smaller gaps and inline padding, the links at 15 px (the switcher's size), and no
+   globe. Every tap target keeps its 44 px block size. So tightened it needs a window of 1029 px in Russian: the wide header starts at 1030. */
+@media (min-width: 1030px) {
   .site-header-row {
     gap: 4px;
   }
@@ -879,6 +884,214 @@ const LANDING_CSS = `
   margin-block-start: 2px;
   color: var(--ch-accent);
 }
+/* The day's zmanim in one circle (components/site/ZmanCircle.tsx): the words, and the screen's circle over its sky and land */
+.site-zman {
+  padding-block-start: 0;
+}
+.site-zman-grid {
+  display: grid;
+  gap: 32px;
+  align-items: center;
+}
+.site-zman .site-h2 {
+  text-wrap: balance;
+}
+.site-zman-open {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 52px;
+  margin-block-start: 24px;
+  padding-inline: 24px;
+  border-radius: 14px;
+  background: var(--ch-button);
+  color: var(--ch-button-text);
+  font-size: 18px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.site-zman-picture {
+  /* The dial's size, and the horizon: the height the sun sets at (86 degrees from the top), a little over the dial's middle */
+  --zman-dial: min(260px, 52vw);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: 1fr auto 1fr;
+  align-items: center;
+  justify-items: center;
+  gap: 6px;
+  min-block-size: calc(var(--zman-dial) + 128px);
+  padding: 16px 6px;
+  /* clip, not hidden: hidden would make the picture the scroll container that the sun's view() timeline follows, and it never scrolls */
+  overflow: clip;
+  border: 1px solid var(--ch-outline);
+  border-radius: 28px;
+  background: var(--ch-bg);
+  color: var(--ch-text);
+  text-decoration: none;
+  box-shadow: var(--site-shadow-phone);
+}
+.site-zman-picture::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block: 0 calc(50% + var(--zman-dial) * 0.032);
+  background: var(--zman-sky);
+}
+.site-zman-name {
+  position: relative;
+  color: var(--site-zman-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+.site-zman-top {
+  grid-column: 1 / -1;
+  align-self: end;
+  /* Clear of the sun's rays as it goes by */
+  margin-block-end: calc(var(--zman-dial) * 0.09);
+}
+.site-zman-rise,
+.site-zman-set {
+  /* Beside its dot, its last line over the horizon however many it takes */
+  align-self: end;
+  margin-block-end: calc(var(--zman-dial) * 0.532 + 8px);
+}
+.site-zman-rise {
+  justify-self: end;
+}
+.site-zman-set {
+  justify-self: start;
+}
+.site-zman-low {
+  grid-column: 1 / -1;
+  align-self: start;
+  margin-block-start: calc(var(--zman-dial) * 0.05);
+  color: var(--ch-text);
+}
+.site-zman-dial {
+  position: relative;
+  display: grid;
+  inline-size: var(--zman-dial);
+  block-size: var(--zman-dial);
+}
+.site-zman-dial > * {
+  /* One over the other in their order (the mirrored ring is a layer of its own, and would cover the rest) */
+  position: relative;
+  grid-area: 1 / 1;
+}
+.site-zman-ring {
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, var(--site-zman-face) 94%, transparent 94.4%), var(--zman-ring);
+}
+/* The gradient goes clockwise: the mirror turns it over (the dots and the sun are placed mirrored) */
+.is-mirrored .site-zman-ring {
+  transform: scaleX(-1);
+}
+.site-zman-dots {
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+}
+.site-zman-dot {
+  fill: var(--site-zman-face);
+  stroke: var(--site-zman-ink);
+  stroke-width: 1.5;
+}
+.site-zman-arm {
+  --zman-at: var(--zman-now);
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  transform: rotate(var(--zman-at));
+}
+.site-zman-sun {
+  inline-size: 21%;
+  aspect-ratio: 1;
+  margin-block-start: -9%;
+  /* Its own rays stay upright on the way */
+  transform: rotate(calc(-1 * var(--zman-at)));
+}
+.site-zman-sun svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.site-zman-middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: center;
+  gap: 2px;
+  color: var(--site-zman-ink);
+}
+.site-zman-word {
+  font-size: 34px;
+  font-weight: 750;
+  line-height: 1.1;
+}
+.site-zman-address {
+  color: var(--site-zman-ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (min-width: 360px) {
+  .site-zman-name {
+    font-size: 14px;
+  }
+}
+@media (min-width: 390px) {
+  .site-zman-name {
+    font-size: 15px;
+  }
+}
+@media (min-width: 860px) {
+  .site-zman-grid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 56px;
+  }
+  .site-zman-picture {
+    --zman-dial: min(300px, 26vw);
+    padding-inline: 12px;
+  }
+  .site-zman-name {
+    font-size: 17px;
+  }
+  .site-zman-word {
+    font-size: 44px;
+  }
+  .site-zman-address {
+    font-size: 17px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .site-zman-ring {
+    background: radial-gradient(circle closest-side, var(--site-zman-face) 94%, transparent 94.4%), var(--zman-ring-dark);
+  }
+  .site-zman-picture {
+    box-shadow: none;
+  }
+}
+/* An angle, so that it can move between two (a plain custom property jumps) */
+@property --zman-at {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+@keyframes site-zman-day {
+  from {
+    --zman-at: var(--zman-from);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .site-zman-arm {
+      animation: site-zman-day linear both;
+      animation-timeline: view();
+      animation-range: entry 80% cover 50%;
+    }
+  }
+}
 .site-groups {
   margin-block-start: 40px;
 }
@@ -937,6 +1150,9 @@ const LANDING_CSS = `
   align-items: center;
   padding-block: 0;
 }
+.site-zm-circle {
+  margin-block-start: 8px;
+}
 .site-list-link {
   display: inline-flex;
   align-items: center;
@@ -962,8 +1178,21 @@ const LANDING_CSS = `
   margin-block-start: 1px;
   color: var(--ch-accent);
 }
-.site-ping {
+.site-ping,
+.site-ask {
   margin: 8px 0 6px;
+}
+.site-ask-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-inline-size: 400px;
+}
+.site-ask .site-bubble-in {
+  background: var(--ch-surface);
+  border-color: transparent;
+  box-shadow: none;
 }
 .site-ping-message {
   max-inline-size: 320px;
