@@ -1,15 +1,15 @@
-// The zmanim screen's drawing: one line that bends from a list to a wheel and closes into the day's circle. Spec:
+// The zmanim screen's drawing: a list along a line, and the line closed into the day's circle, one tap apart. Spec:
 // docs/superpowers/specs/2026-12-25-zmanim-levels-design.md. This file joins the parts: it makes the elements, runs the frames while
 // something moves, listens, and is told from outside about the days, the clock, the theme and the size. It fetches nothing, reads no
 // clock, keeps nothing on the device and opens no picker: it says what it wants (ZmanLevelsWants) and the screen does it.
 //
 //   words.ts      every word, as functions it is given
 //   day.ts, timeline.ts            the days as the drawing needs them, and the endless list
-//   metrics.ts, curve.ts, way.ts   the sizes of the levels, the line that bends, the pace between them
+//   metrics.ts, curve.ts, way.ts   the sizes of the two levels, the line that bends, the pace between them
 //   colours.ts, text.ts, labels.ts the colours, the words' widths, who sits where round the ring
 //   scene.ts      where the person is and this frame's geometry
 //   motion.ts, pointer.ts          what time, a finger and a key change
-//   rows.ts, seats.ts, canvas.ts, middle.ts, sun.ts   what is drawn
+//   rows.ts, seats.ts, canvas.ts, middle.ts, sun.ts, hand.ts   what is drawn
 //   stage.ts, css.ts, row-el.ts, part.ts              the elements and their looks
 
 import type { DayKey } from '../calendar-view/types';
@@ -19,9 +19,9 @@ import { draw } from './canvas';
 import { css, hex, isBright } from './colours';
 import { HALF, levelDay, oneTurn, type LevelDay } from './day';
 import { clamp, ease, mix } from './maths';
-import { measureLevels } from './metrics';
+import { LINE_X, measureLevels } from './metrics';
 import { dateOf, Middle, upright } from './middle';
-import { advance, canOpen, choose, goNow, goToDay, landOn, landOnList, type Doing } from './motion';
+import { advance, canOpen, choose, goNow, goToDay, landOnCircle, landOnList, type Doing } from './motion';
 import { listen } from './pointer';
 import { collect, placeRows, renumber } from './rows';
 import { Scene, type CircleView } from './scene';
@@ -81,8 +81,8 @@ export interface ZmanLevelsOptions extends ZmanLevelsWants {
   memory: ZmanLevelsMemory;
   /** Open on this day; now is followed when it is today's, and when it is not among the days (or there is none). */
   at?: DayKey | null;
-  /** Open on the wheel (1) or on the whole day's circle (2), with no way there; as soon as the screen is tall enough, unless the person did something first. */
-  level?: number;
+  /** Open on the whole day's circle, with no way there; as soon as the screen is tall enough, unless the person did something first. */
+  circle?: boolean;
 }
 
 export interface ZmanLevels {
@@ -91,8 +91,8 @@ export interface ZmanLevels {
   readonly headEnd: HTMLElement;
   /** An empty box between the place and the date, seen in the list only, for a note of the screen's: the rows begin under it. */
   readonly headNote: HTMLElement;
-  /** 0 the list, 1 the wheel, 2 the circle: where the screen is, or is going. */
-  readonly level: number;
+  /** The screen is on the whole day's circle, or on its way there; else on the list. */
+  readonly circle: boolean;
   /** The day at the title, or the one that is on its way there; null while now is followed. */
   readonly at: DayKey | null;
   /** Other days: more on either side, fewer, or a window elsewhere. What is on the screen stays where it is. */
@@ -127,6 +127,9 @@ const PLACE_LEAST = 11;
 const PLACE_ARROW = 18;
 /** In a short phone's circle the place takes the upper part of the date's target: the date answers this much lower instead, where nothing else is pressed. */
 const DATE_FOOT = 5;
+/** The arrow's place across: its middle is the line's. */
+const ARROW_PX = 44;
+const ARROW_X = LINE_X - ARROW_PX / 2;
 const FONT_SAMPLE = 'אבAbЖж12';
 const WEIGHTS = [400, 500, 600] as const;
 const REDUCED = '(prefers-reduced-motion: reduce)';
@@ -152,8 +155,8 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   const s: Scene = new Scene(stage, words, options.rtl, measure, timelineOf(options.days), options.now / 1000, options.dark, reducedMotion.matches);
   const middle = new Middle();
   let gone = false;
-  /** The level that is still to be opened by itself. */
-  let straight = options.level ?? 0;
+  /** The circle is still to be opened by itself. */
+  let straight = options.circle ?? false;
 
   // ---- The first example in Study, once on a device: that a zman is a count ----
   let { taught } = options.memory;
@@ -294,7 +297,7 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
     tell();
   }
 
-  /** The title, the sun, the arrows, and what stands under the circle. */
+  /** The title, the sun, the arrow, and what stands under the circle. */
   function dress(): void {
     const { frame: g, metrics: m, view } = s;
     const { q, top } = g;
@@ -305,7 +308,7 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
     const headY = q ? m.titleY - 10 : top;
     stage.head.style.transform = `translateY(${headY}px)`;
     stage.head.style.color = q ? css(inkTop.text) : '';
-    const noted = m.note ? 1 - ease(g.p, 0, 0.4) : 0; // the note is the list's: the wheel and the circle have no room for it
+    const noted = m.note ? 1 - ease(g.p, 0, 0.4) : 0; // the note is the list's: the circle has no room for it
     stage.headNote.style.opacity = String(noted);
     stage.headNote.style.visibility = noted ? '' : 'hidden';
     stage.place.style.color = q ? css(inkTop.muted) : '';
@@ -331,6 +334,7 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
     const [x, y] = s.point(at.a, at.out);
     stage.sun.style.transform = `translate(${s.seen(x)}px,${y}px) scale(${sunSize(s) / SUN_BOX})`;
     stage.sun.style.opacity = String(at.shown);
+    stage.sun.style.setProperty('--zl-lit', String(1 - ease(g.study, 0.1, 0.6) * ease(q, 0.5, 0.85))); // in Study's circle the hand takes its place (hand.ts)
     coat = dressSun(s, stage.sun, coat);
     stage.sun.style.setProperty('--zl-pale', s.flip(s.flips, 'pale', !(s.sky?.day ?? true) && !sunOnLight(s, y), 0.2).toFixed(2));
     const clock = words.clock(s.shownTime * 1000);
@@ -339,30 +343,32 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
     attr(stage.sun, 'aria-valuetext', clock);
     attr(stage.sun, 'aria-valuenow', String(Math.round(clamp(oneTurn(s.shownOff()) + HALF, 0, 86_340) / 60)));
 
-    // The two arrows, one control over the line, in one place at every level: the outer one goes back, the inner one opens. One with
-    // nowhere to go stays, dimmed. On the list the sheet is lower: there its own place and the place above it both answer, so a second
-    // tap in one spot finds the same arrow again.
-    const arrowsY = q ? m.titleY : top + 10;
-    const level = s.level();
-    stage.arrows.style.transform = `translate(${s.seen(10, 88)}px,${arrowsY}px)`;
-    stage.arrows.style.color = css(inkTop.text);
-    arrowReach = { up: arrowsY - m.titleY, down: q ? 0 : m.sheetTop[0] + 10 - arrowsY };
-    stage.arrows.style.setProperty('--zl-down', `${-arrowReach.down}px`);
-    stage.less.style.setProperty('--zl-up', `${-arrowReach.up}px`);
-    stage.more.style.setProperty('--zl-up', `${g.p ? -arrowReach.up : 0}px`);
-    attr(stage.more, 'aria-label', level === 0 ? words.arrows.openWheel : words.arrows.openDay);
-    attr(stage.less, 'aria-label', level === 2 ? words.arrows.backToWheel : words.arrows.backToList);
-    attr(stage.more, 'aria-disabled', String(!canOpen(s)));
-    attr(stage.less, 'aria-disabled', String(level === 0));
+    // The arrow stands right over the line and turns round with the level: it opens the circle, and leads back from there. With nowhere
+    // to go it stays, dimmed. The list's sheet is lower than the circle's title, so the arrow is too: it answers from the one place to
+    // the other, and a second tap in one spot finds it again; not over the list's own sheet, where the home is, nor on a date or a
+    // label that begins under it.
+    const arrowY = q ? m.titleY : top + 10;
+    const inCircle = s.level() === 2;
+    stage.arrow.style.transform = `translate(${s.seen(ARROW_X, ARROW_PX)}px,${arrowY}px)`;
+    stage.arrow.style.color = css(inkTop.text);
+    const overDate = q > 0 && g.title !== null && g.title.x < ARROW_X + ARROW_PX - 4; // (it begins 2 px under it as a rule)
+    const down = m.sheetTop[0] + 10 - arrowY;
+    arrowReach = { up: g.p ? arrowY - m.titleY : 0, down: overDate ? 0 : q ? clamp(m.roof - arrowY - ARROW_PX, 0, down) : down };
+    stage.arrow.style.setProperty('--zl-up', `${-arrowReach.up}px`);
+    stage.arrow.style.setProperty('--zl-down', `${-arrowReach.down}px`);
+    stage.arrow.classList.toggle('zl-still', s.still); // opened on the circle, it is turned already
+    stage.arrow.classList.toggle('zl-turned', inCircle);
+    attr(stage.arrow, 'aria-label', inCircle ? words.arrow.backToList : words.arrow.openCircle);
+    attr(stage.arrow, 'aria-disabled', String(!inCircle && !canOpen(s)));
 
     // under the circle: what the 12 cuts are, and the switch
     const f = ease(q, 0.86, 1);
     const away = q === 1 ? view.n !== s.today && !s.hold : s.isAway();
     const land = s.inkAt(m.switchY + 22);
     stage.foot.style.color = css(s.inkAt(m.footY + 20).text);
-    stage.foot.style.opacity = String(q === 1 && away && m.tight ? 0 : f * g.told);
+    stage.foot.style.opacity = String(away && m.tight ? 0 : f * g.told);
     stage.foot.style.visibility = f && g.told ? '' : 'hidden';
-    if (q === 1) {
+    if (f) {
       foot(away, isToday);
       stage.foot.style.top = `${footY}px`;
     }
@@ -377,13 +383,14 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
       stage.modes[view_].tabIndex = s.mode === view_ ? 0 : -1;
     }
 
-    // "back to now": in Study it stands where the hint was, in Watch in the free place
+    // "back to now": in Study it stands where the hint was, in Watch in the free place; it is there before the switch comes
     const footInk = s.inkAt(m.footY + 40);
+    const onSky = q > 0.5;
     stage.back.hidden = !away;
-    stage.back.style.top = `${q < 1 ? m.low - 58 : m.tight ? m.footY + 2 : mix(m.footY + 30, footBack ?? m.footY + 60, ease(g.study))}px`;
-    stage.back.classList.toggle('zl-on-sky', q === 1);
-    stage.back.style.color = q === 1 ? css(footInk.text) : '';
-    stage.back.style.setProperty('--zl-pale', (q === 1 ? isBright(footInk.text) : s.dark) ? '1' : '0');
+    stage.back.style.top = `${mix(m.low - 58, m.tight ? m.footY + 2 : mix(m.footY + 30, footBack ?? m.footY + 60, ease(g.study)), ease(q, 0.45, 0.85))}px`;
+    stage.back.classList.toggle('zl-on-sky', onSky);
+    stage.back.style.color = onSky ? css(footInk.text) : '';
+    stage.back.style.setProperty('--zl-pale', (onSky ? isBright(footInk.text) : s.dark) ? '1' : '0');
 
     if (g.title) {
       const t = g.title;
@@ -428,7 +435,7 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   /** Where more days are on their way or did not load, a line after the last row, or under the date while the first day is pulled down. */
   function edges(): void {
     const { frame: g, timeline: tl } = s;
-    const show = g.p <= 1 && s.goal === null;
+    const show = g.p === 0 && s.goal === null;
     const y = (u: number): number => g.anchor[1] + s.along(u);
     const place = (side: 'before' | 'after', top: number, shown: number): void => {
       const { root: el, wait, text, retry } = stage.edges[side];
@@ -491,9 +498,8 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
       measure.forget();
     }
     if (straight && s.metrics.fits) {
-      const to = straight;
-      straight = 0;
-      landOn(s, to, doing);
+      straight = false;
+      landOnCircle(s, doing);
     }
     refresh();
     if (!s.frame) frame(); // the first one at once, so the sheet does not come in empty
@@ -560,7 +566,7 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
   const deaf = listen(s, {
     ...doing,
     hush: () => { // the first thing a finger or a key does
-      straight = 0;
+      straight = false;
       hush();
     },
     pickDate: () => {
@@ -604,8 +610,8 @@ export function createZmanLevels(host: HTMLElement, options: ZmanLevelsOptions):
     headEnd: stage.headEnd,
     headNote: stage.headNote,
     scene: s,
-    get level() {
-      return s.level();
+    get circle() {
+      return s.level() === 2;
     },
     get at() {
       if (wanted) return wanted === 'now' ? null : wanted;

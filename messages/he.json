@@ -331,10 +331,8 @@
           "swipe": "החליקו הצידה כדי לראות יום אחר"
         },
         "arrows": {
-          "openWheel": "פתיחת הגלגל",
           "openCircle": "פתיחת היום המלא",
-          "backToList": "חזרה לרשימה",
-          "backToWheel": "חזרה לגלגל"
+          "backToList": "חזרה לרשימה"
         },
         "backToNow": "חזרה לעכשיו",
         "sun": {

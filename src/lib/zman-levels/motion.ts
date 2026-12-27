@@ -4,7 +4,7 @@
 import type { DayKey } from '../calendar-view/types';
 import { DAY, HALF, oneTurn } from './day';
 import { clamp, ease, mix, spring } from './maths';
-import type { CircleView, Scene } from './scene';
+import type { CircleView, Level, Scene } from './scene';
 import { CIRCLE_SECONDS, levelOfWay, WHEEL_SECONDS, wayOfLevel } from './way';
 
 /** What the engine outside the scene does for these. */
@@ -24,7 +24,7 @@ export interface Doing {
 const FAR_ITEMS = 26;
 const FAR_DAYS = 5;
 
-/** The days a finger or a glide may reach now: all of them in the list; on the wheel and in the circle those with a sunrise and a sunset, round this one. */
+/** The days a finger or a glide may reach now: all of them in the list; in the circle those with a sunrise and a sunset, round this one. */
 export function reach(s: Scene): [first: number, last: number] {
   const all: [number, number] = [0, s.timeline.days.length - 1];
   if (s.level() === 0 && s.p < 0.5) return all;
@@ -54,19 +54,18 @@ export function scrollBy(s: Scene, by: number, giving: boolean): void {
   if (giving) s.give += (to - at) * 0.16;
 }
 
-/** The screen may open further here: it is tall enough, and the day at the title has a sunrise and a sunset. */
+/** The circle may open from here: the screen is tall enough, and the day at the title has a sunrise and a sunset. */
 export function canOpen(s: Scene): boolean {
-  const level = s.level();
-  if (level >= 2 || !s.metrics.fits) return false;
-  const day = s.follow && s.today >= 0 ? s.today : (s.keep ?? s.frame.day);
+  if (s.level() === 2 || !s.metrics.fits) return false;
+  const day = (s.follow || s.homing) && s.today >= 0 ? s.today : (s.keep ?? s.frame.day);
   return s.timeline.days[day]?.sunny ?? false;
 }
 
 /** One step of time: true while something still moves. */
 export function advance(s: Scene, dt: number, doing: Doing): boolean {
   let live = false;
-  if (s.goal !== null) { // an even walk, softened by a spring at both ends and never past them, so the other arrow turns it back at any point without a jolt
-    const by = dt / (s.way > 1 || s.goal > 1 ? CIRCLE_SECONDS : WHEEL_SECONDS);
+  if (s.goal !== null) { // an even walk, softened by a spring at both ends and never past them, so the arrow turns it back at any point without a jolt
+    const by = dt / (s.aim > 1 || (s.aim === 1 && s.goal > 1) ? CIRCLE_SECONDS : WHEEL_SECONDS);
     const side = s.way - s.goal;
     s.aim += clamp(s.goal - s.aim, -by, by);
     [s.way, s.waySpeed] = spring(s.way, s.waySpeed, s.aim, 360, 38, dt);
@@ -78,7 +77,7 @@ export function advance(s: Scene, dt: number, doing: Doing): boolean {
     if (s.aim === s.goal && Math.abs(s.way - s.goal) < 0.0015 && Math.abs(s.waySpeed) < 0.03) arrive(s, s.goal, doing);
     live = true;
   }
-  if (s.homing) {
+  if (s.homing && s.goal !== 2) {
     const to = s.homeU();
     s.u += (to - s.u) * (1 - Math.exp(-dt * 9));
     if (Math.abs(s.u - to) < 0.004) {
@@ -130,12 +129,15 @@ export function advance(s: Scene, dt: number, doing: Doing): boolean {
   return live;
 }
 
-function arrive(s: Scene, level: number, doing: Doing): void {
+function arrive(s: Scene, level: Level, doing: Doing): void {
   s.p = s.way = s.aim = level;
   s.waySpeed = 0;
   s.goal = null;
   if (level < 2) choose(s, null, doing);
-  else doing.teach();
+  else if (s.homing) { // now was asked for on the way, or just before it
+    s.homing = false;
+    goNow(s, doing);
+  } else doing.teach();
 }
 
 /** Leaving the circle lands on the day it shows: its title at the top, its rows under it. */
@@ -151,16 +153,16 @@ function settleList(s: Scene): void {
   s.u = s.timeline.start[s.day];
 }
 
-/** To another level, by an arrow. */
-export function goTo(s: Scene, to: number, doing: Doing): void {
-  if (to < 0 || to > 2 || (to > s.level() && !canOpen(s))) return;
+/** To the circle or back to the list, by the arrow. */
+export function goTo(s: Scene, to: Level, doing: Doing): void {
+  if (to === s.level() || (to === 2 && !canOpen(s))) return;
   s.uSpeed = 0;
   s.give = 0;
   doing.hush();
   endDrag(s);
-  // from here on this day stays: the wheel and the circle open on the day the title names
-  if (!s.follow && s.keep === null && !s.homing && s.p <= 1) s.keep = Math.round(s.day);
-  if (to < 2) {
+  // from here on this day stays: the circle opens on the day the title names
+  if (!s.follow && s.keep === null && s.p <= 1) s.keep = Math.round(s.day);
+  if (to === 0) {
     s.hold = null;
     choose(s, null, doing);
     if (s.dayGoal !== null) {
@@ -192,11 +194,11 @@ export function landOnList(s: Scene, day: number, doing: Doing): void {
   doing.wake();
 }
 
-/** Straight to the wheel or the circle, with no way there: a link opened the screen for it, or the drawing was made again. Where it cannot open the list stays. */
-export function landOn(s: Scene, level: number, doing: Doing): void {
+/** Straight to the circle, with no way there: a link opened the screen for it, or the drawing was made again. Where it cannot open the list stays. */
+export function landOnCircle(s: Scene, doing: Doing): void {
   if (!canOpen(s)) return;
   s.snap = true;
-  arrive(s, level, doing);
+  arrive(s, 2, doing);
   doing.wake();
 }
 
@@ -241,9 +243,13 @@ export function goNow(s: Scene, doing: Doing): void {
   s.uSpeed = 0;
   s.give = 0;
   s.hold = null;
-  s.keep = null;
+  if (s.goal !== 2) s.keep = null;
   if (s.today < 0) return doing.want('now');
   doing.found();
+  if (s.goal === 2) { // the circle closes on the day it is closing on, and goes to now from there (arrive)
+    s.homing = true;
+    return doing.wake();
+  }
   if (!s.frame) { // nothing was drawn yet: it opens there
     s.follow = true;
     return;

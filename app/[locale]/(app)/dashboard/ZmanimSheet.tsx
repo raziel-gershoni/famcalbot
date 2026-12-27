@@ -1,14 +1,14 @@
 'use client';
 
 // The zmanim screen, opened from the clock button in the home's header or by a link (spec
-// docs/superpowers/specs/2026-12-25-zmanim-levels-design.md): the day's zmanim as a line that scrolls through the days, bends into a
-// wheel and closes into the whole day's circle. This file is the shell; the drawing is src/lib/zman-levels (engine.ts), which knows
+// docs/superpowers/specs/2026-12-25-zmanim-levels-design.md): the day's zmanim as a line that scrolls through the days, and closes into
+// the whole day's circle. This file is the shell; the drawing is src/lib/zman-levels (engine.ts), which knows
 // nothing of React, the network, the device or Telegram and says what it wants.
 //
 // - The dialog is the kit's BottomSheet in its clear form: the whole window, over the scrim, and a card on a wide one. Escape, the
 //   focus trap and the double tap are its own. The drawing's sheet stands in it, from the list's height to the whole screen, and a
-//   tap on the home over it closes. Telegram's Back closes from any level (through cancelRef, the picker first when it is open);
-//   where there is no such button a Close stands at the end of the title's line, at every level.
+//   tap on the home over it closes. Telegram's Back closes from the list and the circle (through cancelRef, the picker first when it is open);
+//   where there is no such button a Close stands at the end of the title's line, in both.
 // - The days come through days-loader.ts, 14 at a time: the first ones open on the home's today, more follow the scroll on both
 //   sides. Until the first answer the list's sheet stands empty with a spinner; a failure there says so with Retry. An edge that is
 //   on its way or failed says so in the list itself (the drawing's line); a far day's window that is on its way or failed, and in the
@@ -65,7 +65,7 @@ export interface ZmanimVisitorPart {
   onPickPlace: () => void;
   /** Stands where Close would. On a short phone the date runs under it when it is up to 40 px tall, and is cut short beside a taller one. */
   end: ReactNode;
-  /** Stands over the drawing at every level, in the strip that is Telegram's inside Telegram, in the ink of what is under it (currentColor); over the card of a wide window. */
+  /** Stands over the drawing, the list and the circle, in the strip that is Telegram's inside Telegram, in the ink of what is under it (currentColor); over the card of a wide window. */
   top?: ReactNode;
   /** The date sheet opened or closed: the page shows Telegram's Back while one is open (cancelRef closes it). */
   onPicking: (isOpen: boolean) => void;
@@ -123,8 +123,8 @@ export function ZmanimSheet({ locale, today, weekStart, hebrewDates, pickerMode,
   const [held, setHeld] = useState<'before' | 'after' | null>(null);
   /** The day a drawing that was taken away was on (another place, another language); null while it followed now. */
   const left = useRef<DayKey | null>(null);
-  /** The level the next drawing opens on: a link asks for the circle first, and one drawn again stays where it was. */
-  const level = useRef(circle ? 2 : 0);
+  /** The next drawing opens on the circle: a link asks for it first, and one drawn again stays where it was. */
+  const opensCircle = useRef(circle);
   /** The page's drawing that was taken away had the focus. */
   const hadFocus = useRef(false);
   const [broken, setBroken] = useState(false);
@@ -199,7 +199,7 @@ export function ZmanimSheet({ locale, today, weekStart, hebrewDates, pickerMode,
       dark,
       memory: readZmanCircle(),
       at: left.current,
-      level: level.current,
+      circle: opensCircle.current,
       onView: (view) => later(() => loader.current?.view(view)),
       onWantDay: (day) => later(() => (day === null ? loader.current?.dismiss() : loader.current?.open(day === 'now' ? dayNow(tz) : day))),
       onRetry: (side) => loader.current?.retry(side),
@@ -241,7 +241,7 @@ export function ZmanimSheet({ locale, today, weekStart, hebrewDates, pickerMode,
       setDrawing(null);
       setHeld(null);
       left.current = made.at;
-      level.current = made.level;
+      opensCircle.current = made.circle;
       hadFocus.current = el.contains(document.activeElement);
       made.destroy();
       circleTop.current = null;

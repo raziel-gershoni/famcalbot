@@ -2,17 +2,18 @@
 // browser. Spec: docs/superpowers/specs/2026-12-25-zmanim-levels-design.md. In Tel Aviv, Moscow, New York and Sydney, and Tromsø
 // where the sun does not rise, for the three communities:
 //
-//   - G1 the list is a straight line with its rows 44 px apart, the wheel an arc with them 36 px apart, and the circle holds every
+//   - G1 the list is a straight line with its rows 44 px apart, the wheel (the shape half way) an arc with them 36 px apart, and the circle holds every
 //     zman at its true time: midday on top, the sunrise on the left, the sunset on the right, clockwise;
 //   - G2 more days before or after, or far ones dropped, move nothing, by a pixel or by a part of one, at any level;
 //   - G3 Hebrew is the exact mirror: the line on the right, counterclockwise, and a finger is read back the same way;
 //   - G4 the list never runs backwards in time: the sun walks down it; the next zman is the earliest ahead, a zman after midnight
 //     belongs to its own day, two at one time keep the list's order;
 //   - G5 a day with no dawn, no nightfall or no Magen Avraham has a whole ring; a day with no sunrise has the list only, and the
-//     wheel and the circle go as far as the days with one; a day with one of the two alone is light up to it, or from it;
+//     circle goes as far as the days with one; a day with one of the two alone is light up to it, or from it;
 //   - G6 the ring's 12 hours are the set's own (counts), the sky turns at the sunrise and the sunset shown;
 //   - G7 the clock change days: 23 or 25 hours are one turn, midnight is the zone's own;
-//   - G8 the sizes: under the insets, over the home indicator, the wheel closed to a screen too low; the pace of the way;
+//   - G8 the sizes: under the insets, over the home indicator, the circle closed to a screen too low, Study's hand off the ring; the pace of the way;
+//   - G10 Study's hand on the canvas; G11 the words in the middle step aside from it;
 //   - G9 fences: no server code, no clock, storage, request or Telegram call, no word and no colour outside their one file, no `any`.
 //
 // Pure: no database, network or env:
@@ -24,7 +25,9 @@ import { skyAt } from '../src/lib/sky/sky';
 import { hex, skyStops } from '../src/lib/zman-levels/colours';
 import { curveAt, dayStart, placeList, pointOn } from '../src/lib/zman-levels/curve';
 import { DAY, HALF, levelDay, oneTurn, skyTimesOf, theta, type LevelDay } from '../src/lib/zman-levels/day';
-import { measureLevels, type Metrics } from '../src/lib/zman-levels/metrics';
+import { hand } from '../src/lib/zman-levels/hand';
+import { HAND_LENGTH, measureLevels, type Metrics } from '../src/lib/zman-levels/metrics';
+import { stepAside } from '../src/lib/zman-levels/middle';
 import { Scene } from '../src/lib/zman-levels/scene';
 import { Timeline } from '../src/lib/zman-levels/timeline';
 import { levelOfWay, wayOfLevel } from '../src/lib/zman-levels/way';
@@ -90,7 +93,7 @@ check('G1 the list is straight with rows 44 px apart, the wheel an arc with rows
   });
 });
 
-check('G2 days added before or after, or dropped far away, move nothing on the screen: every item in sight stays to a millionth of a pixel, in the list, on the wheel and between them, with now followed, with a day that holds the title, and in the middle of a scroll', () => {
+check('G2 days added before or after, or dropped far away, move nothing on the screen: every item in sight stays to a millionth of a pixel, in the list, on the wheel and on the way to it, with now followed, with a day that holds the title, and in the middle of a scroll', () => {
   const m = screen();
   each((city, community, from) => {
     const all = days(city, community, from);
@@ -254,6 +257,8 @@ check('G8 the sizes: everything under Telegram’s buttons and over the home ind
     const m = measureLevels({ width: w, height: h, top, bottom, endRoom: 0 });
     const what = `${w}x${h} under ${top}: ${show(m)}`;
     assert(m.fits && m.sheetTop[1] >= top && m.sheetTop[0] > m.sheetTop[1] && m.titleY === m.sheetTop[1] + 10, what);
+    // Study's hand covers nothing of the ring, not with the round end of its stem either, and leaves the words their room
+    assert(m.handRadius + HAND_LENGTH + 1.25 <= m.radius - m.band && m.handRadius - 6 > m.radius * 0.5, what);
     assert(m.roof > m.dateY && m.cy - m.radius - m.roof > 90 && m.cy + m.radius < m.floor, what);
     assert(m.footY > m.cy + m.radius + 50 && m.switchY >= m.footY + 40 && m.switchY + 44 <= h - bottom, what);
     const start = dayStart(new Timeline(days('telAviv', 'sephardi', '2026-12-15')), 0, 0, 0);
@@ -262,9 +267,9 @@ check('G8 the sizes: everything under Telegram’s buttons and over the home ind
   for (const [w, h, top] of [[844, 390, 0], [480, 390, 0], [667, 375, 0], [480, 358, 0], [844, 390, 46]]) {
     const m = measureLevels({ width: w, height: h, top, bottom: 0, endRoom: 0 });
     // the list has nearly the whole of a low screen, still under Telegram's buttons
-    assert(!m.fits && m.sheetTop[0] === Math.max(top, 16), `${w}x${h} opens the wheel, or gives the home ${m.sheetTop[0]} px`);
+    assert(!m.fits && m.sheetTop[0] === Math.max(top, 16), `${w}x${h} opens the circle, or gives the home ${m.sheetTop[0]} px`);
   }
-  // The screen's own note moves the list down by its height, and nothing on the wheel or in the circle
+  // The screen's own note moves the list down by its height, and nothing in the circle
   const [bare, noted] = [0, 90].map((note) => measureLevels({ width: 390, height: 844, top: 100, bottom: 0, endRoom: 0, note }));
   assert(near(noted.anchor[0][1] - bare.anchor[0][1], 90 * 0.66) && show(noted.anchor.slice(1)) === show(bare.anchor.slice(1)) && noted.cy === bare.cy, 'the note');
   const tl = new Timeline(days('telAviv', 'sephardi', '2026-12-15'));
@@ -285,6 +290,55 @@ check('G8 the sizes: everything under Telegram’s buttons and over the home ind
     assert(way > last - 1e-9 && near(levelOfWay(way), level, 1e-9), `the way at ${level}`);
     last = way;
   }
+});
+
+check('G10 Study’s hand: a bead inside the ring at this minute with its stem to the ring’s edge, over nothing on it, by day and by night; nothing of it in the list, in Watch, or before the ring has closed; the canvas is given back as it was; and it is drawn with the rest', () => {
+  const m = measureLevels({ width: 390, height: 844, top: 100, bottom: 0, endRoom: 0 });
+  /** What is drawn, on the canvas as it is turned and moved by then. */
+  const paint = (o: { q: number; study: number; off: number; light: boolean }) => {
+    let at = { x: 0, y: 0, turn: 0, alpha: 1 };
+    const kept: Array<typeof at> = [];
+    const points: Array<[what: string, x: number, y: number, alpha: number]> = [];
+    const put = (what: string, x: number, y: number): number => points.push([what, at.x + x * Math.cos(at.turn) - y * Math.sin(at.turn), at.y + x * Math.sin(at.turn) + y * Math.cos(at.turn), at.alpha]);
+    const ctx = {
+      set globalAlpha(v: number) { at.alpha = v; },
+      save: () => kept.push({ ...at }),
+      restore: () => { at = kept.pop() ?? { x: NaN, y: NaN, turn: NaN, alpha: NaN }; },
+      translate: (x: number, y: number) => { at = { ...at, x: at.x + x * Math.cos(at.turn) - y * Math.sin(at.turn), y: at.y + x * Math.sin(at.turn) + y * Math.cos(at.turn) }; },
+      rotate: (a: number) => { at.turn += a; },
+      moveTo: (x: number, y: number) => put('from', x, y),
+      lineTo: (x: number, y: number) => put('to', x, y),
+      arc: (x: number, y: number) => put('bead', x, y),
+      beginPath: () => undefined, stroke: () => undefined, fill: () => undefined,
+      createRadialGradient: () => ({ addColorStop: () => undefined }),
+    };
+    const face = o.light ? [255, 246, 236] : [36, 26, 80];
+    hand({ frame: { q: o.q, study: o.study, grip: 0, cx: m.cx, anchor: [0, m.cy] }, metrics: m, stage: { ctx }, face: () => face, shownOff: () => o.off } as unknown as Scene);
+    assert(kept.length === 0 && show(at) === show({ x: 0, y: 0, turn: 0, alpha: 1 }), `the canvas is left ${show(at)}`);
+    return points;
+  };
+  for (const light of [true, false]) for (const off of [-39000, -21000, 0, 7200, 30000]) {
+    const drawn = paint({ q: 1, study: 1, off, light });
+    const angle = theta(off);
+    const [bead] = drawn.filter((p) => p[0] === 'bead');
+    const [end] = drawn.filter((p) => p[0] === 'to');
+    assert(near(bead[1], m.cx + m.handRadius * Math.cos(angle), 1e-6) && near(bead[2], m.cy + m.handRadius * Math.sin(angle), 1e-6), `the bead at ${off}: ${show(bead)}`);
+    const reach = Math.hypot(end[1] - m.cx, end[2] - m.cy);
+    assert(near(Math.atan2(end[2] - m.cy, end[1] - m.cx), Math.atan2(Math.sin(angle), Math.cos(angle)), 1e-6) && reach < m.radius - m.band && reach > m.radius - m.band - 4, `the stem ends ${reach} from the middle, the ring begins at ${m.radius - m.band}`);
+  }
+  for (const [what, o] of [['Watch', { q: 1, study: 0 }], ['the list', { q: 0, study: 1 }], ['the ring still open', { q: 0.75, study: 1 }]] as const) assert(paint({ ...o, off: 0, light: true }).length === 0, `drawn in ${what}`);
+  assert(/^ {2}hand\(s\);$/m.test(fs.readFileSync(path.join(ROOT, 'src/lib/zman-levels/canvas.ts'), 'utf8')), 'draw() does not draw it');
+});
+
+check('G11 the words in the middle step aside from Study’s hand before they are drawn smaller, no farther than they must, and never onto the ring; without the hand they stay in the middle', () => {
+  const line = (half: number, y: number) => ({ x0: -half, x1: half, y0: y - 8, y1: y + 8 });
+  const room = 80;
+  assert(show(stepAside([line(40, 0)], { room, hand: null })) === show({ by: 0, score: 0 }), 'no hand');
+  assert(stepAside([line(30, 0)], { room, hand: [0, -70] }).by === 0, 'far from the hand');
+  const beside = stepAside([line(55, 0)], { room, hand: [64, 0] });
+  assert(beside.by > 0 && beside.by <= 4 && beside.score <= 1, `beside it: ${show(beside)}`);
+  const long = stepAside([line(74, 0)], { room, hand: [72, 0] });
+  assert(long.score > 1 && 74 + long.by <= room + 6, `a line with no place at all is on the ring: ${show(long)}`);
 });
 
 check('G9 fences: the drawing imports no server code, reads no clock, keeps nothing on the device, asks the network nothing, calls no Telegram method; it holds no word of a language and no colour but in colours.ts; no `any`, no hover', () => {

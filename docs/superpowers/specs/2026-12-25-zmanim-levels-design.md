@@ -1,15 +1,16 @@
-# The zmanim screen in three levels: a line, a wheel, a full day
+# The zmanim screen in two levels: a line, a full day
 
-Owner 2026-12-24: the screen should explain how zmanim work, not only list them. A line with a dot per zman scrolls through the days; an arrow bends it into a wheel; the next one closes it into the whole day as a circle, with the logo's sun riding on it. The look and the movement were settled on a private prototype, in rounds with the owner. This spec holds the decisions; the prototype's files are the reference for the drawing.
+Owner 2026-12-24: the screen should explain how zmanim work, not only list them. A line with a dot per zman scrolls through the days; an arrow closes it into the whole day as a circle, with the logo's sun riding on it. (Until 2026-12-27 there was a level between them, the line bent into a wheel; owner: "arc mode in zmanim is excessive, does not add anything, let's skip it, from line straight to circle".) The look and the movement were settled on a private prototype, in rounds with the owner. This spec holds the decisions; the prototype's files are the reference for the drawing.
 
 ## 1. What the owner decided
 
-- **Three levels:** the list (calm, as today's screen), the wheel, the circle. **Only two arrows** move between them: no pull, no swipe between levels, no grab bar.
-- **The arrows point sideways** and stand right above the line, never beside a date.
+- **Two levels:** the list (calm, as today's screen) and the circle. **Only the arrow** moves between them: no pull, no swipe between levels, no grab bar. The line still bends on its way, in one movement of about a second with no stop on it; the wheel is only the shape it passes half way (the code calls it so).
+- **The arrow points sideways** and stands right above the line, never beside a date. It is one, and turns round in the circle, where it leads back (with two levels a second one would always be dimmed). A double tap on it is one press.
 - **Each language is a full mirror of the other** (2026-12-25): English and Russian have the line on the left and a clockwise circle, Hebrew the line on the right and a counterclockwise one ("so that everything is looking the same"). Nothing turns over on the way.
 - **The circle has two views:** Watch (the thin line, names and times, the next zman in the middle) and Study (the thick ring, 12 numbered hours, how each zman is counted). Watch the first time, then the one used last on this device.
-- **The sun** is only the logo's disc and rays, in every level, day and night: nothing behind it, and it cuts nothing.
-- **Back** (Telegram's, the browser's, Close) goes to the calendar from any level.
+- **The sun** is only the logo's disc and rays, in the list and in Watch, day and night: nothing behind it, and it cuts nothing.
+- **In Study a hand stands in its place** (owner 2026-12-27: "in study mode replace sun with some other indication, so it does not hide data"): a small golden bead inside the ring on a stem that touches the ring's inner edge at this minute, cream after sunset. It covers no hour and no number, the words in the middle keep clear of it, and it is dragged as the sun is.
+- **Back** (Telegram's, the browser's, Close) goes to the calendar from both.
 - **The sentences** say "the day begins / ends", never "the day's 12 hours"; one line under the circle says there are 12. Hours are "halachic hours". They cover Sephardi, Ashkenazi and Chabad, in he, en and ru, and state each set's own rule (`src/services/zmanim/sets.ts`).
 - **"A halachic hour has 60 halachic minutes"** shows with the zmanim counted in halachic minutes. That times round to the strict side ("30 minutes after" can show as 31) is not explained.
 - **Direct links** (A, for people with an account): Telegram `t.me/<bot>?startapp=zmanim`, web `/dashboard?open=zmanim`. They open straight on the whole day's circle (owner 2026-12-26); the Clock button opens the list. B, the same screen for people without one (they choose a city and a custom, with a way to join): docs/superpowers/specs/2026-12-26-zmanim-visitor-design.md.

@@ -11422,15 +11422,14 @@ async function main() {
   /** What the open screen says: its title and place, its rows as they are read out, the day at its title, and its level. */
   const zmanScreen = (m: Home) => {
     const one = (cls: string) => byClass(m.container, cls)[0];
-    const arrows = byClass(m.container, 'zl-arrow');
+    const isTurned = one('zl-arrow').className.split(' ').includes('zl-turned');
     return {
       title: textOf(innerHtml(one('zl-title'))),
       place: textOf(innerHtml(one('zl-place'))),
       rows: byClass(m.container, 'zl-said').map((e) => textOf(innerHtml(e))),
       date: one('zl-date').getAttribute('aria-label'),
-      level: arrows[0].getAttribute('aria-disabled') === 'true' ? 'list' : arrows[1].getAttribute('aria-disabled') === 'true' ? 'circle' : 'wheel',
-      open: arrows[1],
-      back: arrows[0],
+      level: isTurned ? 'circle' : 'list',
+      arrow: one('zl-arrow'),
       pick: one('zl-date'),
     };
   };
@@ -11948,10 +11947,9 @@ async function main() {
       a.m.click(byData(dialogs()[1], 'day', '2026-10-31'));
       await drawn();
       assert(dialogs().length === 1 && zmanScreen(a.m).date === 'Pick a date: Saturday, 31 October' && zmanScreen(a.m).title === 'Zmanim' && !zmanRanges().includes('2026-10-27+14'), `picked (a day that is loaded asks for no window): ${zmanScreen(a.m).date} ${show(zmanRanges())}`);
-      // The circle: the BackButton goes to the calendar, not to the wheel, and focus goes back to the zmanim button
-      await zmanPress(zmanScreen(a.m).open);
-      await zmanPress(zmanScreen(a.m).open);
-      assert(zmanScreen(a.m).level === 'circle', `two arrows: ${zmanScreen(a.m).level}`);
+      // The circle: the BackButton goes to the calendar, not to the list, and focus goes back to the zmanim button
+      await zmanPress(zmanScreen(a.m).arrow);
+      assert(zmanScreen(a.m).level === 'circle', `the arrow: ${zmanScreen(a.m).level}`);
       a.tg.calls.length = 0;
       back();
       assert(dialogs().length === 0 && sunButton(a.m)[0].getAttribute('aria-expanded') === 'false', 'the BackButton closed the screen');
@@ -11969,7 +11967,7 @@ async function main() {
     }
   });
 
-  await check('#127m midnight passes, and hours go by with the app in the background, while the zmanim are open: the home drops its store and asks again, and the screen stays as it was, on the wheel, now on the new day; in a browser its Close closes it', async () => {
+  await check('#127m midnight passes, and hours go by with the app in the background, while the zmanim are open: the home drops its store and asks again, and the screen stays as it was, on the circle, now on the new day; in a browser its Close closes it', async () => {
     const a = await editingHome('en', {}, { jewish: true });
     let serverDay = TODAY;
     answerFetch = (c) => answerFor(c, { today: serverDay, from: c.query.get('from') ?? serverDay, to: c.query.get('to') ?? addDaysToKey(serverDay, 7), items: WEEK });
@@ -11978,20 +11976,20 @@ async function main() {
       await a.clock.advance(13 * 3_600_000 + 50 * 60_000); // 23:50
       a.m.click(sunButton(a.m)[0]);
       await drawn();
-      await zmanPress(zmanScreen(a.m).open);
-      assert(zmanScreen(a.m).level === 'wheel' && zmanScreen(a.m).title === 'Today’s zmanim' && zmanScreen(a.m).date === 'Pick a date: Thursday, 15 October', show(zmanScreen(a.m).date));
+      await zmanPress(zmanScreen(a.m).arrow);
+      assert(zmanScreen(a.m).level === 'circle' && zmanScreen(a.m).title === 'Today’s zmanim' && zmanScreen(a.m).date === 'Pick a date: Thursday, 15 October', show(zmanScreen(a.m).date));
       const root = byClass(a.m.container, 'zl')[0];
       const ranges = rangeCalls().length;
       serverDay = day(1);
       await a.clock.advance(15 * 60_000);
       await drawn();
       assert(rangeCalls().length > ranges, 'the home did not ask again at midnight');
-      assert(byClass(a.m.container, 'zl')[0] === root && zmanScreen(a.m).level === 'wheel' && zmanScreen(a.m).title === 'Today’s zmanim' && zmanScreen(a.m).date === 'Pick a date: Friday, 16 October', `after midnight: ${zmanScreen(a.m).level} ${zmanScreen(a.m).date}`);
+      assert(byClass(a.m.container, 'zl')[0] === root && zmanScreen(a.m).level === 'circle' && zmanScreen(a.m).title === 'Today’s zmanim' && zmanScreen(a.m).date === 'Pick a date: Friday, 16 October', `after midnight: ${zmanScreen(a.m).level} ${zmanScreen(a.m).date}`);
       serverDay = day(2);
       a.clock.jump(33 * 3_600_000);
       fireDocument('visibilitychange');
       await drawn();
-      assert(byClass(a.m.container, 'zl')[0] === root && zmanScreen(a.m).level === 'wheel' && zmanScreen(a.m).date === 'Pick a date: Saturday, 17 October', `back after hours: ${zmanScreen(a.m).date}`);
+      assert(byClass(a.m.container, 'zl')[0] === root && zmanScreen(a.m).level === 'circle' && zmanScreen(a.m).date === 'Pick a date: Saturday, 17 October', `back after hours: ${zmanScreen(a.m).date}`);
     } finally {
       a.m.unmount();
     }

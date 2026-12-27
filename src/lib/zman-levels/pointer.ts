@@ -1,6 +1,6 @@
-// The finger and the keys. Only the two arrows lead from level to level: a sideways move on the list, a pull on the sheet's head or in
-// the circle do nothing. The list and the wheel scroll; in the circle a sideways swipe is another day, the sun can be dragged round the
-// ring, and a tap chooses the nearest zman.
+// The finger and the keys. Only the arrow leads to the circle and back: a sideways move on the list, a pull on the sheet's head or in
+// the circle do nothing. The list scrolls; in the circle a sideways swipe is another day, the sun (in Study its hand) can be dragged
+// round the ring, and a tap chooses the nearest zman.
 
 import { DAY, HALF, oneTurn } from './day';
 import { clamp, PI, TAU } from './maths';
@@ -14,6 +14,8 @@ const DAY_PX = 96;
 const SLOP = 7;
 const BUTTON_SLOP = 16;
 const NEAR_TAP = 20;
+/** A second press of the arrow this soon is a double tap: one press, or it would only open and close. */
+const DOUBLE_TAP = 350;
 
 export interface PointerWants extends Doing {
   pickDate: () => void;
@@ -21,7 +23,7 @@ export interface PointerWants extends Doing {
   outside: () => void;
   /** A finger pushed against the last loaded day of this side in the circle. */
   againstEdge: (side: 'before' | 'after') => void;
-  /** How far the arrows' own places answer over and under them. */
+  /** How far the arrow answers over and under itself. */
   arrowReach: () => { up: number; down: number };
 }
 
@@ -45,7 +47,7 @@ export function listen(s: Scene, wants: PointerWants): () => void {
   };
   const beyond = (v: number, a: number, b: number, soft: number): number => (v < a ? a - (a - v) * soft : v > b ? b + (v - b) * soft : v);
 
-  /** The press that was already answered where the finger lifted; where an arrow was pressed last; until when a click is the end of a drag. */
+  /** The press that was already answered where the finger lifted; where the arrow was pressed last; until when a click is the end of a drag. */
   let pressed: { button: HTMLElement; t: number } | null = null;
   let spot: { x: number; y: number; t: number } | null = null;
   let quiet = 0;
@@ -68,10 +70,9 @@ export function listen(s: Scene, wants: PointerWants): () => void {
     if (e.button || one) return;
     wants.hush();
     const [x, y] = local(e);
-    const arrow = target.closest<HTMLElement>('.zl-arrow');
-    const button = arrow ?? target.closest<HTMLElement>('.zl-back,.zl-mode');
+    const button = target.closest<HTMLElement>('.zl-arrow,.zl-back,.zl-mode');
     let sun: Drag['sun'] = null;
-    s.homing = false;
+    if (!button) s.homing = false; // a button does not stop the way back to now
     if (s.p > 1.98 && !button) {
       const at = sunPlace(s);
       const [sx, sy] = s.point(at.a, at.out);
@@ -82,10 +83,10 @@ export function listen(s: Scene, wants: PointerWants): () => void {
     }
     const { top, listY } = s.frame;
     const zone: Drag['zone'] =
-      arrow || button === stage.mode ? 'button'
-      : s.p > 1.9 && s.goal !== 1 ? 'sky'
-      : s.level() < 2 && s.p < 1.01 && y > listY - 2 ? 'list'
-      : s.p <= 1 && s.goal === null && y < top ? 'outside' : 'none';
+      button === stage.arrow || button === stage.mode ? 'button'
+      : s.p > 1.9 && s.goal !== 0 ? 'sky'
+      : s.level() === 0 && s.p < 1.01 && y > listY - 2 ? 'list'
+      : s.p === 0 && s.goal === null && y < top ? 'outside' : 'none';
     leaving = false;
     s.drag = { id: e.pointerId, x0: x, y0: y, y, mode: 'wait', sun, button, t0: e.timeStamp, v0: s.uSpeed, day0: s.day, log: [[e.timeStamp, x, y]], zone };
     s.uSpeed = 0;
@@ -186,16 +187,12 @@ export function listen(s: Scene, wants: PointerWants): () => void {
   const press = (e: PointerEvent, g: Drag, x: number, y: number): void => {
     if (g.button) return pressButton(g.button, e);
     if (g.zone === 'outside') {
-      leaving = true;
+      // a finger that still taps where the circle's arrow was a moment ago means the arrow, not the home that is there now
+      if (spot && Math.hypot(x - spot.x, y - spot.y) < 22 && e.timeStamp < spot.t + 2500) spot.t = e.timeStamp;
+      else leaving = true;
       return;
     }
-    if (g.zone !== 'sky' || targetOf(e)?.closest('.zl-date')) return;
-    // a finger that still taps where the arrow was a moment ago means the arrow
-    if (spot && Math.hypot(x - spot.x, y - spot.y) < 22 && e.timeStamp < spot.t + 2500) {
-      spot.t = e.timeStamp;
-      return;
-    }
-    tap(x, y);
+    if (g.zone === 'sky' && !targetOf(e)?.closest('.zl-date')) tap(x, y);
   };
 
   /** The nearest zman: its words, or its place on the ring. */
@@ -222,7 +219,7 @@ export function listen(s: Scene, wants: PointerWants): () => void {
    */
   const pressButton = (button: HTMLElement, e: PointerEvent): void => {
     const box = button.getBoundingClientRect();
-    const isArrow = button === stage.less || button === stage.more;
+    const isArrow = button === stage.arrow;
     const more = isArrow ? wants.arrowReach() : { up: 0, down: 0 };
     const slip = button === stage.mode ? 20 : 8;
     const { clientX: x, clientY: y } = e;
@@ -230,7 +227,9 @@ export function listen(s: Scene, wants: PointerWants): () => void {
     pressed = { button, t: e.timeStamp };
     if (isArrow) {
       const [a, c] = local(e);
+      const isDouble = spot !== null && e.timeStamp - spot.t < DOUBLE_TAP;
       spot = { x: a, y: c, t: e.timeStamp };
+      if (isDouble) return;
     }
     if (button === stage.mode) {
       const from = (b: HTMLElement): number => {
@@ -242,7 +241,7 @@ export function listen(s: Scene, wants: PointerWants): () => void {
   };
   const act = (button: HTMLElement): void => {
     if (button === stage.back) goNow(s, wants);
-    else goTo(s, s.level() + (button === stage.more ? 1 : -1), wants);
+    else goTo(s, s.level() === 2 ? 0 : 2, wants);
   };
   const ownClick = (button: HTMLElement, e: MouseEvent): boolean => {
     const answered = pressed?.button === button && e.timeStamp - pressed.t < 700;
@@ -269,7 +268,7 @@ export function listen(s: Scene, wants: PointerWants): () => void {
   on(root, 'touchmove', (e) => e.preventDefault(), { passive: false });
   on(root, 'wheel', (e) => {
     e.preventDefault();
-    if (s.p >= 1.01 || s.level() >= 2) return;
+    if (s.p >= 1.01 || s.level() === 2) return;
     wants.hush();
     s.follow = false;
     s.homing = false;
@@ -278,7 +277,10 @@ export function listen(s: Scene, wants: PointerWants): () => void {
     scrollBy(s, e.deltaY, false);
     wants.wake();
   }, { passive: false });
-  for (const b of [stage.more, stage.less, stage.back]) on(b, 'click', (e) => {
+  on(stage.arrow, 'keydown', (e) => { // a key held down is one press
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+  });
+  for (const b of [stage.arrow, stage.back]) on(b, 'click', (e) => {
     if (ownClick(b, e)) act(b);
   });
   on(stage.date, 'click', () => wants.pickDate());
@@ -316,7 +318,7 @@ export function listen(s: Scene, wants: PointerWants): () => void {
       const key = keys[(from < 0 ? (step > 0 ? 0 : keys.length - 1) : from + step + keys.length) % keys.length];
       choose(s, key, wants);
       for (const el of s.pool.values()) if (el.row?.key === key && el.button && !el.button.el.hidden) el.button.el.focus({ preventScroll: true });
-    } else if (s.p <= 1) {
+    } else if (s.level() === 0 && s.p <= 1) {
       s.follow = false;
       s.homing = false;
       s.keep = null;

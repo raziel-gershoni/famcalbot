@@ -1,5 +1,5 @@
-// The rows: the list's items near the screen, whose times and words are carried from level to level. In the list and on the wheel a
-// row stands beside its dot; in the circle its label has a seat (seats.ts). Each frame says of every part where it is, how big and how
+// The rows: the list's items near the screen, whose times and words are carried to the circle and back. In the list and on the wheel
+// (half way there) a row stands beside its dot; in the circle its label has a seat (seats.ts). Each frame says of every part where it is, how big and how
 // clear; nothing is laid out by the page.
 
 import { css, type Rgb } from './colours';
@@ -112,7 +112,7 @@ export function underFits(measure: Measure, m: Metrics, { fast, noTime }: UnderW
 const underOnWheel = (s: Scene, el: RowEl, lines: number[][]): boolean => el.under !== null && (el.row?.fast != null || (lines.length < 2 && underFits(s.measure, s.metrics, el.text)));
 
 /** The wheel: the same row, closer. A long name takes two lines where the rim leaves it little room, and unfolds into one where there is more. */
-function wheelForm(s: Scene, el: RowEl, x: number, oneInList: boolean, i: number): RowForm {
+function wheelForm(s: Scene, el: RowEl, oneInList: boolean, i: number): RowForm {
   const { measure, metrics: m, frame: g } = s;
   const scale = 0.9;
   const text = el.text.name;
@@ -129,11 +129,10 @@ function wheelForm(s: Scene, el: RowEl, x: number, oneInList: boolean, i: number
   if (lines.length < 2) return form;
 
   const one = measure.flow(text, measure.oneLine(text), weight, scale, 1, NAME_X, 0, 0);
-  const rest = g.p === 1;
-  const spare = room - (rest ? x : s.wheelX(i)) - one.width;
+  const spare = room - s.wheelX(i) - one.width;
   const up = under ? -7.5 : 0;
-  if (rest || g.q === 0 || el.oneLine === null) el.oneLine = spare > (el.oneLine === null && !rest ? 5 : el.oneLine ? 6 : 14) && (rest || oneInList);
-  if (!rest && g.q === 0 && oneInList) { // to and from the list the line breaks early on the way, where the name still has room: what goes to the second line fades there
+  if (g.q === 0 || el.oneLine === null) el.oneLine = spare > (el.oneLine === null ? 5 : el.oneLine ? 6 : 14) && oneInList;
+  if (g.q === 0 && oneInList) { // to and from the list the line breaks early on the way, where the name still has room: what goes to the second line fades there
     el.flips.set('one', el.oneLine ? 1 : 0);
     const free = el.oneLine ? 1 : 1 - ease(g.e, 0.03, 0.5);
     return {
@@ -183,7 +182,7 @@ export function placeRows(s: Scene): void {
     const list = q === 0 && e < 1 ? listForm(s, el, next) : null;
     const frame: RowFrame = {
       i, row, el, a, at, label, next, past, alpha, big: counted ? chosen : next, dot: row.accent ? ink.accent : ink.text,
-      list: list?.form ?? null, listAs: list?.as ?? null, wheel: q < 1 && e > 0 ? wheelForm(s, el, at[0], !list || list.form.lines.length === 1, i) : null,
+      list: list?.form ?? null, listAs: list?.as ?? null, wheel: q < 1 && e > 0 ? wheelForm(s, el, !list || list.form.lines.length === 1, i) : null,
       seat: null, box: null, ink: ink.text, seen: 0, ray: 1, say: [], dimmed: 1,
     };
     g.rows.push(frame);
@@ -385,7 +384,7 @@ function layRow(s: Scene, o: RowFrame): void {
 /**
  * A day's name, over the times (a little nearer the line where a long date needs the room): a line of the list, held at its top while its
  * day is there. On the wheel the held one is the day at the middle, and each day's start is a small mark on the rim. In the circle it
- * stands under the arrows, and the title beside them stays.
+ * stands under the arrow, and the title beside it stays.
  */
 function dayName(s: Scene, el: RowEl, i: number, held: boolean): void {
   const { frame: g, timeline: tl, metrics: m, measure } = s;
@@ -432,7 +431,7 @@ function dayName(s: Scene, el: RowEl, i: number, held: boolean): void {
   const z = Math.min(1, e * 4);
   const o = q ? (held ? 1 : 0) : mix(held ? ease(room, 22, 36) : 0, ease(turn, 0.5, 1), z);
   const y1 = Math.min(headY, headY + (room - 36) * (1 - z));
-  // to the circle it keeps its line and goes up a little; on a small screen it takes the place's line under the title, aside first, clear of the arrows, then up
+  // to the circle it keeps its line and goes up a little; on a small screen it takes the place's line under the title, aside first, clear of the arrow, then up
   const fit = m.small ? Math.min(1, (m.titleEnd - m.nameX) / ((nameW * UNDER_PX) / NAME_PX + 8 + (hebrewW * 12.5) / UNDER_PX)) : 1;
   const f = m.small ? ease(g.home, 0, 0.45) : 0;
   const k = mix(1, (UNDER_PX / NAME_PX) * fit, f);

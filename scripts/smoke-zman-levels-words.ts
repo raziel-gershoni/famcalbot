@@ -49,15 +49,15 @@ const NB = '\u00a0';
 const MIN = 60;
 const HOUR = 3600;
 
-check('the labels as the owner saw them: the four arrows, back to now, the sun, the date, the group of two views; and the words the home already has (tomorrow, retry, the failed line)', () => {
+check('the labels as the owner saw them: what the arrow does, back to now, the sun, the date, the group of two views; and the words the home already has (tomorrow, retry, the failed line)', () => {
   const expected: Record<Locale, Record<string, string>> = {
-    he: { openWheel: 'פתיחת הגלגל', openCircle: 'פתיחת היום המלא', backToList: 'חזרה לרשימה', backToWheel: 'חזרה לגלגל', backToNow: 'חזרה לעכשיו', sunLabel: 'השמש: השעה עכשיו', sunAt: 'השמש בשעה', pickDate: 'בחירת תאריך', viewGroup: 'איך להציג את העיגול', tomorrow: 'מחר', retry: 'לנסות שוב', edgeFailed: 'לא הצלחנו לטעון את הזמנים' },
-    en: { openWheel: 'Open the wheel', openCircle: 'Open the full day', backToList: 'Back to the list', backToWheel: 'Back to the wheel', backToNow: 'Back to now', sunLabel: 'The sun: the time now', sunAt: 'The sun at', pickDate: 'Pick a date', viewGroup: 'How to show the circle', tomorrow: 'Tomorrow', retry: 'Retry', edgeFailed: 'Couldn’t load the zmanim' },
-    ru: { openWheel: 'Открыть колесо', openCircle: 'Открыть весь день', backToList: `Назад к${NB}списку`, backToWheel: `Назад к${NB}колесу`, backToNow: `К${NB}текущему времени`, sunLabel: 'Солнце: время сейчас', sunAt: 'Солнце в', pickDate: 'Выбрать дату', viewGroup: 'Как показать круг', tomorrow: 'Завтра', retry: 'Повторить', edgeFailed: 'Не удалось загрузить зманим' },
+    he: { openCircle: 'פתיחת היום המלא', backToList: 'חזרה לרשימה', backToNow: 'חזרה לעכשיו', sunLabel: 'השמש: השעה עכשיו', sunAt: 'השמש בשעה', pickDate: 'בחירת תאריך', viewGroup: 'איך להציג את העיגול', tomorrow: 'מחר', retry: 'לנסות שוב', edgeFailed: 'לא הצלחנו לטעון את הזמנים' },
+    en: { openCircle: 'Open the full day', backToList: 'Back to the list', backToNow: 'Back to now', sunLabel: 'The sun: the time now', sunAt: 'The sun at', pickDate: 'Pick a date', viewGroup: 'How to show the circle', tomorrow: 'Tomorrow', retry: 'Retry', edgeFailed: 'Couldn’t load the zmanim' },
+    ru: { openCircle: 'Открыть весь день', backToList: `Назад к${NB}списку`, backToNow: `К${NB}текущему времени`, sunLabel: 'Солнце: время сейчас', sunAt: 'Солнце в', pickDate: 'Выбрать дату', viewGroup: 'Как показать круг', tomorrow: 'Завтра', retry: 'Повторить', edgeFailed: 'Не удалось загрузить зманим' },
   };
   for (const l of LOCALES) {
     const w = words.zmanLevelsWords(t[l], l, 'Asia/Jerusalem');
-    const got = { openWheel: w.arrows.openWheel, openCircle: w.arrows.openCircle, backToList: w.arrows.backToList, backToWheel: w.arrows.backToWheel, backToNow: w.backToNow, sunLabel: w.sun.label, sunAt: w.sun.at, pickDate: w.pickDate, viewGroup: w.viewGroup, tomorrow: w.tomorrow, retry: w.retry, edgeFailed: w.edgeFailed };
+    const got = { openCircle: w.arrows.openCircle, backToList: w.arrows.backToList, backToNow: w.backToNow, sunLabel: w.sun.label, sunAt: w.sun.at, pickDate: w.pickDate, viewGroup: w.viewGroup, tomorrow: w.tomorrow, retry: w.retry, edgeFailed: w.edgeFailed };
     assert(show(got) === show(expected[l]), `${l}: ${show(got)}`);
     assert(w.views.watch === { en: 'Watch', he: 'מבט', ru: 'Обзор' }[l] && w.views.study === { en: 'Study', he: 'לימוד', ru: 'Изучение' }[l], `${l}: the views`);
   }
@@ -170,7 +170,7 @@ check('the three languages have the same messages with the same arguments, each 
   for (const l of LOCALES) for (const [key, text] of own(l)) assert(!text.includes("'") && text.trim() === text, `${l}: ${key}: ${text}`);
 });
 
-check('the middle of the wheel and the circle breaks no hyphenated word, and leaves no preposition alone on a line: a number stays with the word before it where the messages bind the two, else with the one after it; a fraction reads the same way inside Hebrew', () => {
+check('the middle of the circle breaks no hyphenated word, and leaves no preposition alone on a line: a number stays with the word before it where the messages bind the two, else with the one after it; a fraction reads the same way inside Hebrew', () => {
   const [WJ, LRI, PDI] = ['\u2060', '\u2066', '\u2069'];
   const cases: Array<[string, string]> = [
     ['Плаг а-минха (Баал а-Тания)', `Плаг а${WJ}-${WJ}минха (Баал а${WJ}-${WJ}Тания)`],

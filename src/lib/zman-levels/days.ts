@@ -1,5 +1,5 @@
 // The zmanim screen's store of loaded days (spec docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §2): the days
-// the list, the wheel and the circle draw, as one contiguous run around where the person is looking, and what to ask the server
+// the list and the circle draw, as one contiguous run around where the person is looking, and what to ask the server
 // for next. Values in, values out: it fetches nothing, draws nothing, waits for nothing and keeps nothing between calls; the
 // caller makes each request (`fetchZmanimRange`), says what came back (`receive`) and keeps the state it is given.
 //

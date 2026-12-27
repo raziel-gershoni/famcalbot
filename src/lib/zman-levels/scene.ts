@@ -21,6 +21,8 @@ import type { Timeline } from './timeline';
 import type { DrawingWords } from './words';
 
 export type CircleView = 'watch' | 'study';
+/** Where the screen can rest: the list or the circle. Between them the line passes through every shape, half way (1) an arc: the wheel. */
+export type Level = 0 | 2;
 export type Flips = Map<string, number>;
 
 /** The sun in the hand, or on its way back from it. `n` is the day it has been taken to, `n0` the one it started on. */
@@ -97,7 +99,7 @@ export interface Seat {
   shy: number;
 }
 
-/** A row's words in the list or on the wheel, from its dot: the time, each word of the name, and the line under them. */
+/** A row's words in the list or on the wheel (half way to the circle), from its dot: the time, each word of the name, and the line under them. */
 export interface RowForm {
   time: Point;
   name: Point[];
@@ -105,7 +107,7 @@ export interface RowForm {
   w: number;
   h: number;
   lines: number[][];
-  /** On the wheel: 1 when the name is unfolded into one line, and between while it unfolds. */
+  /** On the wheel: 1 when the name is in one line, and between while it folds. */
   free: number;
   /** Going to or from the list: the words that are on the second line, and the name on one line. */
   moved: Set<number>;
@@ -185,7 +187,7 @@ export interface Frame extends Curve {
   ids: number[];
   rows: RowFrame[];
   title: { x: number; y: number; w: number; h: number; low: number; day: number } | null;
-  /** What is at the anchor once the wheel is at rest: what the names' lines are broken for all along the way. */
+  /** What is at the anchor on the wheel: what the names' lines are broken for all along the way to it. */
   wheelFocus: number | null;
   page: Rgb;
   stops: Stops;
@@ -211,9 +213,9 @@ export class Scene {
   view!: DayView;
 
   // ---- Where the person is ----
-  /** The level: 0 the list, 1 the wheel, 2 the circle; where it is going; and the way there (way.ts). */
+  /** The shape: 0 the list, 1 the wheel, 2 the circle; where it is going; and the way there (way.ts). */
   p = 0;
-  goal: number | null = null;
+  goal: Level | null = null;
   way = 0;
   aim = 0;
   waySpeed = 0;
@@ -318,7 +320,7 @@ export class Scene {
     const { e } = this.frame;
     return this.timeline.uAt(Math.max(this.timeline.posOf(this.sunU ?? 0, e), this.startOf(this.today)), e);
   }
-  /** Where an item's dot stands across the screen once the wheel is at rest. */
+  /** Where an item's dot stands across the screen on the wheel. */
   wheelX(i: number): number {
     const { metrics: m, timeline: tl, frame } = this;
     if (frame.wheelFocus === null) {
@@ -368,9 +370,9 @@ export class Scene {
 
   // ---- Levels, days ----
 
-  /** The level the arrows speak of: where the screen is going, or is. */
-  level(): number {
-    return Math.round(this.goal ?? this.p);
+  /** The level the arrow speaks of: where the screen is going, or is. */
+  level(): Level {
+    return (this.goal ?? this.p) > 1 ? 2 : 0;
   }
   dayAt(i: number): LevelDay {
     return this.timeline.days[clamp(i, 0, this.timeline.days.length - 1)];
@@ -507,7 +509,7 @@ export class Scene {
     const outer = (mix(line, band, thick) / 2) * (1 - q);
     const listY = top + m.head + m.note * (1 - e);
     const home = ease(early(q));
-    const dateY = mix(listY - 21, m.dateY, home); // the date goes up a little, nearer the arrows
+    const dateY = mix(listY - 21, m.dateY, home); // the date goes up a little, nearer the arrow
     const page = pageOf(this.dark);
     if (this.follow && this.today < 0) {
       this.follow = false;
@@ -528,22 +530,15 @@ export class Scene {
     };
   }
 
-  /** Is now out of sight, so that "back to now" stands at the foot of the list or the wheel? Asked before a frame, of the one before it. */
+  /** Is now out of sight, so that "back to now" stands at the foot of the list? On the way: is it another day's circle? Asked before a frame, of the one before it. */
   awayNow = false;
   isAway(): boolean {
     if (this.follow || !this.frame || this.frame.q === 1) return false;
-    const { q, e, anchor, focus, listY } = this.frame;
-    if (q) return this.view.n !== this.today;
+    const { p, e, anchor, focus, listY } = this.frame;
+    if (p) return this.view.n !== this.today;
     if (this.today < 0) return true;
     const y = anchor[1] + this.timeline.posOf(this.sunU ?? 0, e) - focus;
-    return e > 0.5 ? this.nowOffWheel() : y < listY - 6 || y > this.metrics.height - 24;
-  }
-  nowOffWheel(): boolean {
-    if (this.today < 0) return true;
-    const { metrics: m } = this;
-    const a = (this.timeline.posOf(this.sunU ?? 0, 1) - this.frame.focus) * m.wheelBend;
-    const y = m.anchor[1][1] + Math.sin(a) / m.wheelBend;
-    return Math.abs(a) > 1.4 || y < m.sheetTop[1] + m.head - 14 || y > m.height - 16;
+    return y < listY - 6 || y > this.metrics.height - 24;
   }
 
   // ---- Changes from outside ----

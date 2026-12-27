@@ -143,7 +143,7 @@ export class Timeline {
     return best;
   }
 
-  /** The days round this one that all have a sunrise and a sunset: as far as the wheel and the circle go. */
+  /** The days round this one that all have a sunrise and a sunset: as far as the circle goes. */
   sunnyRun(day: number): [first: number, last: number] {
     let first = day;
     let last = day;

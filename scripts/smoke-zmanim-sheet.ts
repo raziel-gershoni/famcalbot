@@ -15,8 +15,8 @@
 //     Yom Tov, of both) in the accent, a dash and a reader's text where the sun makes no such zman, a fast on its row; the public
 //     pages' times left to right inside Hebrew and their halachic hour line (the editor's own "name (opinion)" message);
 //   - the screen: the dialog's name, the title (today's, else the plain one), the place and the set ("חריש · ספרדי"), the Gregorian
-//     and the Hebrew date (gematriya in Hebrew); the first request is 14 days from 4 before the home's today; the list, the wheel and
-//     the circle by the two arrows; the arrows are the kit's icon library's (lucide);
+//     and the Hebrew date (gematriya in Hebrew); the first request is 14 days from 4 before the home's today; the list and
+//     the circle by the one arrow, which is the kit's icon library's (lucide); Study's hand in the sun's place;
 //   - the days: more on both sides as the list is scrolled, a picked day (the home's date sheet, its week, its Hebrew dates, its
 //     years) and "Back to now", an older window that lands after a newer one dropped, a slow window and a failed one said over the days
 //     there are, a failed edge with Retry in the list, days counted by another place never mixed in;
@@ -59,7 +59,7 @@ import { ZMANIM_SHEET_CSS } from '../src/lib/calendar-view/zmanim-sheet-css';
 import { CIRCLE_QUERY, ZMAN_SCREEN_CSS } from '../src/lib/calendar-view/zman-screen-css';
 import { APP_TOKENS } from '../components/app-ui/tokens';
 import { ZMAN_CIRCLE_KEY } from '../src/lib/calendar-view/home-storage';
-import { LIST_SHEET_TOP, TOP_INSET, WHEEL_SHEET_TOP, ZMAN_LEVELS_CSS } from '../src/lib/zman-levels/css';
+import { CIRCLE_HEAD_TOP, LIST_SHEET_TOP, TOP_INSET, ZMAN_LEVELS_CSS } from '../src/lib/zman-levels/css';
 import { measureLevels } from '../src/lib/zman-levels/metrics';
 import { addDaysToKey } from '../src/lib/calendar-view/store';
 import { fastName, zmanLineName, zmanRowName, type ZmanWordsT } from '../src/lib/calendar-view/zman-words';
@@ -325,8 +325,12 @@ async function openScreen(locale: Locale, answer: RangeAnswer, o: OpenOptions = 
       await stage.click(target);
       await calm();
     },
-    /** The arrow over the line that opens further (or goes back). */
-    arrow: (way: 'open' | 'back') => byClass(m.container, 'zl-arrow')[way === 'open' ? 1 : 0],
+    /** The one arrow over the line, which must lead that way now. */
+    arrow: (way: 'open' | 'back') => {
+      const arrow = one('zl-arrow');
+      assert(isTurned(arrow) === (way === 'back'), `the arrow does not lead ${way === 'back' ? 'back' : 'to the circle'}`);
+      return arrow;
+    },
     /** A finger down the list, let go standing: `by` px up the screen shows what is under. */
     scroll: async (by: number) => {
       const root = one('zl');
@@ -343,6 +347,10 @@ async function openScreen(locale: Locale, answer: RangeAnswer, o: OpenOptions = 
   };
 }
 type Screen = Awaited<ReturnType<typeof openScreen>>;
+/** The arrow leads back to the list: the screen is on the circle, or on its way there. */
+function isTurned(arrow: FakeElement): boolean {
+  return arrow.className.split(' ').includes('zl-turned');
+}
 
 /** While `run` runs, a media query is answered by the stage's size, as a browser does (the fake window answers no to all). */
 async function withMedia(run: () => Promise<void>): Promise<void> {
@@ -370,13 +378,8 @@ const drawn = (s: Screen, name: string): DrawnRow => {
   assert(found.length > 0, `no row ${show(name)} in ${show(rowsOn(s).map((r) => r.said))}`);
   return found[0];
 };
-/** Where the screen is, by its two arrows. */
-const levelOf = (s: Screen): 'list' | 'wheel' | 'circle' => {
-  const arrows = byClass(s.m.container, 'zl-arrow');
-  assert(arrows.length === 2, `${arrows.length} arrows: nothing is drawn`);
-  const [back, open] = arrows.map((a) => a.getAttribute('aria-disabled') === 'true');
-  return back ? 'list' : open ? 'circle' : 'wheel';
-};
+/** Where the screen is, by its arrow. */
+const levelOf = (s: Screen): 'list' | 'circle' => (isTurned(s.one('zl-arrow')) ? 'circle' : 'list');
 const dialogOf = (s: Screen) => elements(s.m.container).filter((e) => e.getAttribute('role') === 'dialog')[0];
 const buttonNamed = (node: FakeNode, name: string) => elements(node).filter((e) => e.localName === 'button' && (e.getAttribute('aria-label') === name || textOf(e) === name));
 
@@ -758,7 +761,7 @@ async function runChecks(): Promise<void> {
       };
       const what = `level ${level}, then ${then}`;
       try {
-        for (let i = 0; i < level; i++) await s.press(s.arrow('open'));
+        if (level) await s.press(s.arrow('open'));
         await pick(0, '2026-10-26');
         hold = true;
         await pick(3, '2027-01-18');
@@ -798,7 +801,6 @@ async function runChecks(): Promise<void> {
     };
     try {
       await s.press(s.arrow('open'));
-      await s.press(s.arrow('open'));
       for (let i = 0; i < 9; i++) await swipe();
       assert(/6 November/.test(s.date()) && pill().length === 0, `at the last day there is: ${s.date()}, ${pill().length}`);
       await swipe();
@@ -819,9 +821,9 @@ async function runChecks(): Promise<void> {
       how = 'slow';
       await swipe();
       assert(s.asked.length === asked + 2 && pill()[0]?.getAttribute('role') === 'status', `pushed again: ${show(s.asked.slice(asked))} ${pill().map(textOf)}`);
-      // Back on the wheel the line of the list says it, not this
+      // Back on the list its own line says it, not this
       await s.press(s.arrow('back'));
-      assert(pill().length === 0, 'over the wheel');
+      assert(pill().length === 0, 'over the list');
       await s.press(s.arrow('open'));
       await swipe();
       how = 'good';
@@ -983,9 +985,9 @@ async function runChecks(): Promise<void> {
       dateTop = parseFloat(String(zoneOnly.one('zl-date').style.top));
       await zoneOnly.press(buttonNamed(note, 'Open Settings')[0]);
       assert(show(zoneOnly.events) === show(['settings']), 'Open Settings did not call onOpenSettings');
-      // The wheel has no room for it: it goes, for the eye and for the keyboard
+      // The circle has no room for it: it goes, for the eye and for the keyboard
       await zoneOnly.press(zoneOnly.arrow('open'));
-      assert(zoneOnly.one('zl-head-note').style.visibility === 'hidden', 'the note over the wheel');
+      assert(zoneOnly.one('zl-head-note').style.visibility === 'hidden', 'the note over the circle');
     } finally {
       zoneOnly.m.unmount();
     }
@@ -1012,11 +1014,11 @@ async function runChecks(): Promise<void> {
 
   // ================= Levels, closing, the clock, the device =================
 
-  await check('the two arrows open the wheel and the circle and go back, one level a press; from every level Escape, Close and what Telegram\'s Back does close the screen (never a level); a tap on the home over the list closes too, and one inside the sheet does not', async () => {
+  await check('the one arrow opens the circle and leads back to the list, and says which; a double tap on it is one press, and one that goes on where the arrow was in the circle does not close the screen; from both Escape, Close and what Telegram\'s Back does close the screen (never a level); a tap on the home over the list closes too, and one inside the sheet does not', async () => {
     const s = await openScreen('en', rangeOf((day) => harish(day)));
     const labels = () => byClass(s.m.container, 'zl-arrow').map((b) => `${b.getAttribute('aria-label')}${b.getAttribute('aria-disabled') === 'true' ? ' (dim)' : ''}`);
     try {
-      const steps: Array<[string, string]> = [['Back to the list (dim)', 'Open the wheel'], ['Back to the list', 'Open the full day'], ['Back to the wheel', 'Open the full day (dim)']];
+      const steps = [['Open the full day'], ['Back to the list']];
       for (const [i, want] of steps.entries()) {
         assert(show(labels()) === show(want), `level ${i}: ${show(labels())}`);
         s.events.length = 0;
@@ -1024,12 +1026,33 @@ async function runChecks(): Promise<void> {
         await s.press(buttonNamed(s.one('zl-head-end'), 'Close')[0]);
         await React.act(async () => s.cancelRef.current?.());
         assert(show(s.events) === show(['close', 'close', 'close']) && show(labels()) === show(want), `level ${i}: ${show(s.events)}`);
-        if (i < 2) await s.press(s.arrow('open'));
+        if (i < 1) await s.press(s.arrow('open'));
       }
       assert(byClass(s.m.container, 'zl-rows').length === 1 && elements(s.one('zl-rows')).some((e) => e.localName === 'button' && !e.hasAttribute('hidden')), 'a zman is a button in the circle');
       await s.press(s.arrow('back'));
-      await s.press(s.arrow('back'));
       assert(show(labels()) === show(steps[0]), 'back on the list');
+      /** A finger's tap in one spot, on the arrow or on what is there by then, `ms` after the last one. */
+      let when = Date.now() - 60_000;
+      const tapSpot = async (target: FakeElement, ms: number) => {
+        when += ms;
+        const at = { pointerId: 5, clientX: 1, clientY: 1 };
+        await stage.fire(target, 'pointerdown', { ...at, timeStamp: when });
+        await stage.fire(target, 'pointerup', { ...at, timeStamp: when + 40 });
+        await stage.fire(target, 'click', { ...at, timeStamp: when + 45, detail: 1 });
+        await s.calm();
+      };
+      await tapSpot(s.one('zl-arrow'), 0);
+      assert(levelOf(s) === 'circle', 'a tap');
+      await tapSpot(s.one('zl-arrow'), 200);
+      assert(levelOf(s) === 'circle', 'the second tap of a double tap went back');
+      await tapSpot(s.one('zl-arrow'), 1000);
+      assert(levelOf(s) === 'list', 'a tap later');
+      // Where the circle's arrow was is the home now: a finger still tapping there means the arrow; later on it means the home
+      s.events.length = 0;
+      for (const ms of [600, 1500, 1500]) await tapSpot(s.one('zl'), ms);
+      assert(s.events.length === 0 && levelOf(s) === 'list', `still tapping where the arrow was: ${show(s.events)}`);
+      await tapSpot(s.one('zl'), 4000);
+      assert(show(s.events) === show(['close']), `a tap on the home later: ${show(s.events)}`);
       /** A tap as the browser tells it: the pointer, then (a finger's) touchend, then the click, unless the touchend was kept from it. */
       const tapAt = async (y: number, how: 'finger' | 'mouse') => {
         const at = { pointerId: 3, clientX: 200, clientY: y };
@@ -1083,10 +1106,10 @@ async function runChecks(): Promise<void> {
       await stage.fire(arrow, 'pointerup', at(t - 1e6 + 40));
       await stage.fire(arrow, 'click', { ...at(t + 1e6), detail: 1 });
       await s.calm();
-      assert(s.arrow('back').getAttribute('aria-disabled') === 'true', 'the second tap opened the wheel');
+      assert(levelOf(s) === 'list', 'the second tap opened the circle');
       await stage.fire(arrow, 'click', { timeStamp: t + 1e6, detail: 0 });
       await s.calm();
-      assert(s.arrow('back').getAttribute('aria-disabled') === 'false', 'a keyboard\'s click did nothing');
+      assert(levelOf(s) === 'circle', 'a keyboard\'s click did nothing');
     } finally {
       s.m.unmount();
     }
@@ -1123,7 +1146,7 @@ async function runChecks(): Promise<void> {
     }
   });
 
-  await check('a screen reader is told the middle of the wheel when it says another zman, not each minute: the words in sight are no live region, and a status beside them is written when the zman or the chosen one changes', async () => {
+  await check('a screen reader is told the middle of the circle when it says another zman, not each minute: the words in sight are no live region, and a status beside them is written when the zman or the chosen one changes', async () => {
     const s = await openScreen('en', rangeOf((day) => harish(day)), { time: '15:00' });
     try {
       const said = () => textOf(s.one('zl-status'));
@@ -1159,7 +1182,6 @@ async function runChecks(): Promise<void> {
     const good = rangeOf((day) => harish(day));
     const toCircle = async (s: Screen) => {
       await s.press(s.arrow('open'));
-      await s.press(s.arrow('open'));
     };
     const s = await openScreen('en', good);
     await toCircle(s);
@@ -1182,7 +1204,7 @@ async function runChecks(): Promise<void> {
     fakeWindow.localStorage = memoryStorage();
   });
 
-  await check('Telegram\'s header takes the colour of the circle\'s sky while the circle covers the window, and the home\'s sky again on the way back to the wheel and when the screen closes in the circle; never in the list or on the wheel; in the card of a wide window it does not change', async () => {
+  await check('Telegram\'s header takes the colour of the circle\'s sky while the circle covers the window, and the home\'s sky again on the way back to the list and when the screen closes in the circle; never in the list; in the card of a wide window it does not change', async () => {
     // The home's sky is the real clock's: held at night here, so it is another colour than the circle's at noon
     const realNow = Date.now;
     Date.now = () => Date.parse('2026-10-28T23:00:00Z');
@@ -1192,13 +1214,13 @@ async function runChecks(): Promise<void> {
       const home = headers(s)[headers(s).length - 1];
       assert(/^#[0-9a-f]{6}$/i.test(home), `the home's own: ${show(headers(s))}`);
       s.calls.length = 0;
-      await s.press(s.arrow('open'));
-      assert(headers(s).length === 0, `on the wheel ${show(headers(s))}`);
+      await s.scroll(300);
+      assert(headers(s).length === 0, `in the list ${show(headers(s))}`);
       await s.press(s.arrow('open'));
       const circle = headers(s)[0];
       assert(headers(s).length === 1 && circle !== home, `in the circle ${show(headers(s))}, the home ${home}`);
       await s.press(s.arrow('back'));
-      assert(show(headers(s)) === show([circle, home]), `back on the wheel ${show(headers(s))}`);
+      assert(show(headers(s)) === show([circle, home]), `back on the list ${show(headers(s))}`);
       await s.press(s.arrow('open'));
       s.m.render(createElement(NextIntlClientProvider, { locale: 'en', messages: messages.en, timeZone: TZ } as ComponentProps<typeof NextIntlClientProvider>, createElement(AppScreen, null, createElement('i'))));
       assert(show(headers(s)) === show([circle, home, circle, home]), `closed in the circle ${show(headers(s))}`);
@@ -1207,7 +1229,6 @@ async function runChecks(): Promise<void> {
       fakeWindow.matchMedia = (query: string) => ({ ...matchMedia(query), matches: query === '(min-width: 600px)' });
       const wide = await openScreen('en', rangeOf((day) => harish(day)), { telegram: '8.0', time: '12:00' });
       wide.calls.length = 0;
-      await wide.press(wide.arrow('open'));
       await wide.press(wide.arrow('open'));
       assert(headers(wide).length === 0, `in a card ${show(headers(wide))}`);
       wide.m.unmount();
@@ -1234,15 +1255,122 @@ async function runChecks(): Promise<void> {
     assert(show(told) === show(['#1', '#3', null, '#5']), show(told));
   });
 
+  await check('the arrow points away from the line and turns round for the way back (Hebrew the other way); once it was pressed, the same spot answers again in the circle, clear of the date and of every label; pressed in mid-way it turns the screen back; a key held down is one press; the arrow keys and the mouse wheel move no list while the circle opens', async () => {
+    for (const locale of LOCALES) {
+      const s = await openScreen(locale, rangeOf((day) => harish(day)));
+      const d = /d="([^"]+)"/.exec(renderToString(createElement(locale === 'he' ? ChevronLeft : ChevronRight)))?.[1];
+      assert(elements(s.one('zl-arrow')).filter((e) => e.localName === 'path').map((e) => e.getAttribute('d')).join() === d, `${locale}: the arrow points the wrong way`);
+      s.m.unmount();
+    }
+    assert(/\.zl-turned svg \{\s*transform: rotate\(180deg\);/.test(ZMAN_LEVELS_CSS) && /\.zl-still svg \{\s*transition: none;/.test(ZMAN_LEVELS_CSS), 'it does not turn round, or is seen turning where it was turned already');
+    const was = stage.size;
+    try {
+      for (const [width, height] of [[390, 844], [430, 932], [360, 640]]) {
+        stage.size = { width, height };
+        const s = await openScreen('en', rangeOf((day) => harish(day)));
+        const m = measureLevels({ width, height, top: 0, bottom: 0, endRoom: 44 });
+        const px = (name: string) => Math.abs(parseFloat(String(s.one('zl-arrow').style[name])));
+        assert(px('--zl-up') === 0, `${width}: over the list's sheet is the home`);
+        await s.press(s.arrow('open'));
+        const inList = m.sheetTop[0] + 10 + 22; // the middle of the arrow as it stood in the list
+        const foot = m.titleY + 44 + px('--zl-down');
+        assert(foot >= inList && foot <= Math.max(m.roof, m.titleY + 44), `${width}x${height}: it answers down to ${foot}, it stood at ${inList}, the labels begin at ${m.roof}`);
+        s.m.unmount();
+      }
+    } finally {
+      stage.size = was;
+    }
+    const s = await openScreen('en', rangeOf((day) => harish(day)));
+    try {
+      const arrow = s.one('zl-arrow');
+      for (const frames of [6, 20, 34, 50]) {
+        await stage.click(arrow);
+        await stage.frames(frames);
+        assert(levelOf(s) === 'circle', `${frames} frames on`);
+        await stage.click(arrow);
+        await s.calm();
+        assert(levelOf(s) === 'list' && /28 October/.test(s.date()), `turned back after ${frames} frames: ${levelOf(s)} ${s.date()}`);
+      }
+      assert((await stage.fire(arrow, 'keydown', { key: 'Enter', repeat: true })).defaultPrevented && !(await stage.fire(arrow, 'keydown', { key: 'Enter', repeat: false })).defaultPrevented, 'Enter held down');
+      await stage.click(arrow);
+      await stage.frames(6);
+      await stage.fire(s.one('zl-rows'), 'keydown', { key: 'ArrowDown' });
+      await stage.fire(s.one('zl'), 'wheel', { deltaY: 900 });
+      await s.calm();
+      assert(levelOf(s) === 'circle' && s.one('zl-back').hasAttribute('hidden') && /28 October/.test(s.date()), `the list moved under it: ${s.date()}`);
+    } finally {
+      s.m.unmount();
+    }
+  });
+
+  await check('"Back to now" and the arrow, one soon after the other: pressed while the circle opens on another day, or just before the arrow, it ends on today, and the circle is today\'s', async () => {
+    for (const [first, frames] of [['arrow', 10], ['arrow', 34], ['arrow', 42], ['arrow', 60], ['now', 4], ['now', 18], ['now', 40]] as const) {
+      const s = await openScreen('en', rangeOf((day) => harish(day)), { time: '07:00' });
+      try {
+        await s.scroll(-1100);
+        assert(!/28 October/.test(s.date()) && !s.one('zl-back').hasAttribute('hidden'), `scrolled away: ${s.date()}`);
+        const [one, other] = first === 'arrow' ? [s.one('zl-arrow'), s.one('zl-back')] : [s.one('zl-back'), s.one('zl-arrow')];
+        /** A finger's press, which stops what moves. */
+        const tap = async (target: FakeElement, t: number) => {
+          for (const type of ['pointerdown', 'pointerup', 'click']) await stage.fire(target, type, { pointerId: 8, clientX: 1, clientY: 1, detail: 1, timeStamp: t });
+        };
+        const t = Date.now() - 5000;
+        await tap(one, t);
+        await stage.frames(frames);
+        await tap(other, t + 1000);
+        await s.calm();
+        assert(levelOf(s) === 'circle' && /28 October/.test(s.date()) && s.title() === 'Today’s zmanim' && s.one('zl-back').hasAttribute('hidden'), `${first}, ${frames} frames, then the other: ${levelOf(s)} ${s.date()}`);
+      } finally {
+        s.m.unmount();
+      }
+    }
+  });
+
+  await check('in Study a hand stands in the sun\'s place, inside the ring, so no hour is covered: the sun is out of sight there and back in Watch, the slider is where the hand is, and a finger that takes it there moves the time as it moves the sun', async () => {
+    const s = await openScreen('en', rangeOf((day) => harish(day)), { props: { circle: true }, time: '14:00' });
+    try {
+      const m = measureLevels({ width: 390, height: 844, top: 0, bottom: 0, endRoom: 44 });
+      const sun = () => {
+        const [, x, y] = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(String(s.one('zl-sun').style.transform)) ?? [];
+        return { lit: Number(s.one('zl-sun').style['--zl-lit']), x: Number(x), y: Number(y), from: Math.hypot(Number(x) - m.cx, Number(y) - m.cy) };
+      };
+      const view = (name: string) => byClass(s.m.container, 'zl-view').filter((b) => b.getAttribute('data-view') === name)[0];
+      const watch = sun();
+      assert(watch.lit === 1 && Math.abs(watch.from - (m.radius - 3.5)) < 0.1, `Watch: ${show(watch)}`);
+      await s.press(view('study'));
+      const study = sun();
+      assert(study.lit === 0 && Math.abs(study.from - m.handRadius) < 0.1 && study.from < m.radius - m.band, `Study: ${show(study)}, the hand is ${m.handRadius} from the middle, the ring's inner edge ${m.radius - m.band}`);
+      const said = () => textOf(s.one('zl-middle'));
+      assert(!said().includes('The sun at'), said());
+      const at = (x: number, y: number, ms: number) => ({ pointerId: 6, clientX: x, clientY: y, timeStamp: Date.now() - 5000 + ms });
+      await stage.fire(s.one('zl'), 'pointerdown', at(study.x, study.y, 0));
+      for (let i = 1; i <= 6; i++) await stage.fire(s.one('zl'), 'pointermove', at(study.x + i * 6, study.y + i * 6, i * 16));
+      await stage.frames(20);
+      assert(said().startsWith('The sun at'), `the hand did not follow the finger: ${said()}`);
+      await stage.fire(s.one('zl'), 'pointerup', at(study.x + 36, study.y + 36, 300));
+      await s.calm();
+      assert(!said().includes('The sun at') && Math.abs(sun().x - study.x) < 0.5, `let go it is back at now: ${said()}`);
+      // The list keeps its sun, whatever view the circle was left in: on the way back, at rest there, and when the screen opens on it
+      await s.press(s.arrow('back'));
+      assert(levelOf(s) === 'list' && sun().lit === 1, `the list after Study: ${show(sun())}`);
+      await s.press(s.arrow('open'));
+      assert(sun().lit === 0, `Study again: ${show(sun())}`);
+      await s.press(view('watch'));
+      assert(sun().lit === 1 && Math.abs(sun().from - watch.from) < 0.1, `Watch again: ${show(sun())}`);
+      assert(/\.zl-sun svg \{[^}]*opacity: var\(--zl-lit, 1\);/.test(ZMAN_LEVELS_CSS), 'the sun does not go by it');
+    } finally {
+      s.m.unmount();
+    }
+  });
+
   await check('the phone turned on its side while in the circle: the list, on the day the circle showed, the opening arrow dimmed; upright again it opens', async () => {
     const s = await openScreen('en', rangeOf((day) => harish(day)));
     try {
       await s.press(s.arrow('open'));
-      await s.press(s.arrow('open'));
       stage.size = { width: 844, height: 390 };
       await stage.resized();
       await s.calm();
-      assert(s.arrow('back').getAttribute('aria-disabled') === 'true' && s.arrow('open').getAttribute('aria-disabled') === 'true' && /28 October/.test(s.date()), `sideways: ${s.date()}`);
+      assert(s.arrow('open').getAttribute('aria-disabled') === 'true' && /28 October/.test(s.date()), `sideways: ${s.date()}`);
       stage.size = { width: 390, height: 844 };
       await stage.resized();
       await s.calm();
@@ -1253,7 +1381,7 @@ async function runChecks(): Promise<void> {
     }
   });
 
-  await check('opened by a link (circle): the whole day\'s circle from the first frame, with no way there, today, Watch or the view used last, in each language; the arrows go back to the wheel and the list; what Telegram\'s Back does closes it', async () => {
+  await check('opened by a link (circle): the whole day\'s circle from the first frame, with no way there, today, Watch or the view used last, in each language; the arrow is turned already and leads back to the list; what Telegram\'s Back does closes it', async () => {
     const good = rangeOf((day) => harish(day));
     for (const locale of LOCALES) {
       const s = await openScreen(locale, good, { props: { circle: true }, telegram: '8.0' });
@@ -1262,9 +1390,7 @@ async function runChecks(): Promise<void> {
         assert(s.title() === flat(messages[locale].calendarHome.zmanimList.title), `${locale}: ${s.title()}`);
         assert(elements(s.m.container).some((e) => e.getAttribute('role') === 'radio' && e.getAttribute('data-view') === 'watch' && e.getAttribute('aria-checked') === 'true'), `${locale}: not Watch`);
         await s.press(s.arrow('back'));
-        assert(levelOf(s) === 'wheel', `${locale}: one back is ${levelOf(s)}`);
-        await s.press(s.arrow('back'));
-        assert(levelOf(s) === 'list' && /28/.test(s.date()), `${locale}: two back is ${levelOf(s)}, ${s.date()}`);
+        assert(levelOf(s) === 'list' && /28/.test(s.date()), `${locale}: back is ${levelOf(s)}, ${s.date()}`);
       } finally {
         s.m.unmount();
       }
@@ -1450,7 +1576,6 @@ async function runChecks(): Promise<void> {
     const back = await openScreen('en', (from, days) => (from === '2026-11-07' ? new Promise<ZmanimRangeOutcome>((resolve) => { release = () => void Promise.resolve(by(from, days)).then(resolve); }) : by(from, days)), { props: { circle: true } });
     try {
       await back.press(back.arrow('back'));
-      await back.press(back.arrow('back'));
       for (let i = 0; i < 4; i++) await back.scroll(560);
       name = 'Kyiv';
       release();
@@ -1466,7 +1591,6 @@ async function runChecks(): Promise<void> {
     let release: () => void = () => undefined;
     const s = await openScreen('en', (from, days) => (from < '2026-10-24' ? new Promise<ZmanimRangeOutcome>((resolve) => { release = () => void Promise.resolve(good(from, days)).then(resolve); }) : good(from, days)));
     try {
-      await s.press(s.arrow('open'));
       await s.press(s.arrow('open'));
       const root = s.one('zl');
       const t = Date.now() - 5000;
@@ -1556,7 +1680,7 @@ async function runChecks(): Promise<void> {
         assert(!elements(s.m.container).some((e) => e.getAttribute('role') === 'dialog' || e.hasAttribute('aria-modal')) && byClass(s.m.container, 'ch-sheet-backdrop').length === 0, 'a dialog, or a scrim');
         assert(levelOf(s) === 'circle' && s.title() === 'Today’s zmanim' && s.place() === 'Jerusalem · Sephardi', `${levelOf(s)}, ${s.place()}`);
         assert(buttonNamed(s.m.container, 'Close').length === 0 && textOf(s.one('zl-head-end')) === 'Join', `the corner: ${textOf(s.one('zl-head-end'))}`);
-        for (let level = 2; level >= 0; level--) {
+        for (let level = 1; level >= 0; level--) {
           const prevented = await stage.fire(s.one('zl-rows'), 'keydown', { key: 'Escape' });
           await fireDocument('keydown');
           await React.act(async () => s.cancelRef.current?.());
@@ -1583,7 +1707,7 @@ async function runChecks(): Promise<void> {
     for (const locale of LOCALES) {
       const s = await visit(locale, { by: 'bnei-brak ashkenazi' });
       try {
-        for (const level of ['circle', 'wheel', 'list']) {
+        for (const level of ['circle', 'list'] as const) {
           assert(levelOf(s) === level, `${levelOf(s)} for ${level}`);
           const button = s.placeButton();
           assert(button?.getAttribute('type') === 'button' || (button as Row | undefined)?.type === 'button', 'no button');
@@ -1675,12 +1799,11 @@ async function runChecks(): Promise<void> {
   });
 
   await check('another city or custom while the screen is open: asked for at once, 14 days round the day on the screen; the old days, their place and a status over them stay until it answers; then the drawing is by the new one, on the same day, the same level and the same view; an answer for a city asked for before it is dropped, at whatever time it comes', async () => {
-    for (const level of ['circle', 'wheel', 'list'] as const) {
+    for (const level of ['circle', 'list'] as const) {
       const net = slowly();
       const s = await visit('en', { answer: net.answer });
       try {
         if (level === 'circle') await s.press(byClass(s.m.container, 'zl-view').filter((b) => b.getAttribute('data-view') === 'study')[0]);
-        if (level !== 'circle') await s.press(s.arrow('back'));
         if (level === 'list') await s.press(s.arrow('back'));
         await s.press(s.one('zl-date'));
         s.m.click(elements(s.m.container).filter((e) => e.getAttribute('data-day') === '2026-10-14')[0]);
@@ -1694,7 +1817,7 @@ async function runChecks(): Promise<void> {
         assert(s.place() === 'Jerusalem · Sephardi' && s.date() === day && pillOf(s).length === 1 && pillOf(s)[0].getAttribute('role') === 'status', `${level}, on its way: ${s.place()} ${s.date()} ${pillOf(s).map(textOf)}`);
         // and another one before the first came: the first one's answer lands before, or after
         await s.pick('haifa ashkenazi');
-        if (level === 'wheel') net.waiting.get('haifa 2026-10-10')?.();
+        if (level === 'list') net.waiting.get('haifa 2026-10-10')?.();
         await s.calm();
         assert(s.place() === 'Jerusalem · Sephardi' && pillOf(s).length === 1, `${level}: a late answer was drawn: ${s.place()}`);
         const seen = new Set<string>();
@@ -1706,7 +1829,7 @@ async function runChecks(): Promise<void> {
           seen.add(`${s.place()} ${levelOf(s)} ${s.date()}`);
         }
         await s.calm();
-        if (level !== 'wheel') net.waiting.get('haifa 2026-10-10')?.();
+        if (level !== 'list') net.waiting.get('haifa 2026-10-10')?.();
         await s.calm();
         assert([...seen].every((x) => x.endsWith(`${level} ${day}`)) && s.place() === 'Haifa · Ashkenazi' && levelOf(s) === level && s.date() === day && pillOf(s).length === 0, `${level}: ${show([...seen])}, then ${s.place()}`);
         assert(level !== 'circle' || byClass(s.m.container, 'zl-view').filter((b) => b.getAttribute('aria-checked') === 'true')[0].getAttribute('data-view') === 'study', 'the view');
@@ -1753,7 +1876,6 @@ async function runChecks(): Promise<void> {
       const alert = () => pillOf(s).filter((e) => e.getAttribute('role') === 'alert');
       assert(alert().length === 1 && textOf(alert()[0]).startsWith('Couldn’t load the zmanim') && s.place() === 'Jerusalem · Sephardi', `the failure: ${pillOf(s).map(textOf)}`);
       const asked = s.asks.length;
-      await s.press(s.arrow('back'));
       await s.press(s.arrow('back'));
       for (let i = 0; i < 6; i++) await s.scroll(560);
       assert(alert().length === 1 && s.asks.length === asked, `after a touch: ${pillOf(s).length} pills, asked ${show(s.asks.slice(asked))}`);
@@ -1878,7 +2000,7 @@ async function runChecks(): Promise<void> {
     assert(ZMAN_SCREEN_CSS.indexOf('(max-height: 620px)') > ZMAN_SCREEN_CSS.indexOf('main.ch-sheet-card > .ch-zs-top'), 'the low card\'s rule comes last');
   });
 
-  await check('on a short phone the date keeps clear of what stands in the corner only where that reaches the date\'s line: beside a Close (44 px) it is cut to the room; under a button of up to 40 px (Join) it has the whole line, and in the circle the button stands as much higher as it is taller than 26 px, back in its place on the wheel', async () => {
+  await check('on a short phone the date keeps clear of what stands in the corner only where that reaches the date\'s line: beside a Close (44 px) it is cut to the room; under a button of up to 40 px (Join) it has the whole line, and in the circle the button stands as much higher as it is taller than 26 px, back in its place on the list', async () => {
     const was = stage.size;
     stage.size = { width: 360, height: 640 };
     try {
@@ -1889,7 +2011,7 @@ async function runChecks(): Promise<void> {
         const higher = () => Number(/translateY\((-?[\d.]+)px\)/.exec(String(s.one('zl-head-end').style.transform ?? ''))?.[1] ?? 0);
         assert(higher() === -up, `${h} px: ${higher()} px higher`);
         await s.press(s.arrow('back'));
-        assert(Math.abs(higher()) === 0, `${h} px on the wheel: ${higher()} px`);
+        assert(Math.abs(higher()) === 0, `${h} px on the list: ${higher()} px`);
         s.m.unmount();
       }
       assert(widths[0] <= 360 - 10 - 84 - 108 + 4 && widths[1] > widths[0] + 40 && widths[1] <= 360 - 10 - 108 + 0.5 && widths[2] === widths[1], `the date is ${show(widths)} px wide`);
@@ -1910,7 +2032,7 @@ async function runChecks(): Promise<void> {
           assert(top.parentElement === s.one('ch-sheet-layer') && top.nextSibling === s.one('ch-sheet-clear') && textOf(top) === 'ZeHayom', 'its place');
           assert(top.style.color === ink || (ink === undefined && !top.style.color), `${width} px at ${time}: ${top.style.color}`);
           await s.press(s.arrow('back'));
-          assert(!top.style.color, `the wheel: ${top.style.color}`);
+          assert(!top.style.color, `the list: ${top.style.color}`);
           s.m.unmount();
         }
       } finally {
@@ -2053,11 +2175,11 @@ async function runChecks(): Promise<void> {
     for (const [height, top] of [[640, 0], [640, 92], [700, 24], [844, 0], [844, 100], [932, 116], [768, 0], [860, 0]]) {
       const want = measureLevels({ width: 390, height, top, bottom: 0, endRoom: 0 }).sheetTop[0];
       assert(Math.abs(css(height, top) - want) < 0.01, `${height} px with ${top} at the top: ${css(height, top)} against ${want}`);
-      // A link's covers the window: its title stands where the wheel's and the circle's do
-      const wheel = measureLevels({ width: 390, height, top, bottom: 0, endRoom: 0 }).sheetTop[1];
-      assert(Math.abs(css(height, top, WHEEL_SHEET_TOP) - wheel) < 0.01, `the wheel's: ${css(height, top, WHEEL_SHEET_TOP)} against ${wheel}`);
+      // A link's covers the window: its title stands where the circle's does
+      const circle = measureLevels({ width: 390, height, top, bottom: 0, endRoom: 0 }).sheetTop[1];
+      assert(Math.abs(css(height, top, CIRCLE_HEAD_TOP) - circle) < 0.01, `the circle's: ${css(height, top, CIRCLE_HEAD_TOP)} against ${circle}`);
     }
-    assert(/\.ch-zs-sheet\.is-whole \{\s*inset-block-start: /.test(ZMAN_SCREEN_CSS) && ZMAN_SCREEN_CSS.includes(`inset-block-start: ${WHEEL_SHEET_TOP};`), 'a link\'s wait does not stand there');
+    assert(/\.ch-zs-sheet\.is-whole \{\s*inset-block-start: /.test(ZMAN_SCREEN_CSS) && ZMAN_SCREEN_CSS.includes(`inset-block-start: ${CIRCLE_HEAD_TOP};`), 'a link\'s wait does not stand there');
   });
 
 

@@ -331,10 +331,8 @@
           "swipe": "Swipe sideways to see another day"
         },
         "arrows": {
-          "openWheel": "Open the wheel",
           "openCircle": "Open the full day",
-          "backToList": "Back to the list",
-          "backToWheel": "Back to the wheel"
+          "backToList": "Back to the list"
         },
         "backToNow": "Back to now",
         "sun": {

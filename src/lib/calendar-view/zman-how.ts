@@ -1,5 +1,5 @@
 // How a zman is counted, in words (the copy is calendarHome.zmanim.levels.*): the one place that picks a zman's sentence for
-// the zmanim screen's wheel and circle, and the line under the circle. Spec:
+// the zmanim screen's circle, and the line under it. Spec:
 // docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §4.
 //
 // Beside the sentence, what the circle's ring lights for the same zman (zmanCount): from where it is counted, how many hours and

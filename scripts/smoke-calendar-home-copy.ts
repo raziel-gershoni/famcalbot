@@ -433,10 +433,8 @@ const KEYS: Record<string, readonly string[]> = {
   'zmanim.levels.hints.tap': [],
   'zmanim.levels.hints.swipe': [],
   // The screen's own labels and its spans of time (src/lib/calendar-view/zman-levels-words.ts; scripts/smoke-zman-levels-words.ts)
-  'zmanim.levels.arrows.openWheel': [],
   'zmanim.levels.arrows.openCircle': [],
   'zmanim.levels.arrows.backToList': [],
-  'zmanim.levels.arrows.backToWheel': [],
   'zmanim.levels.backToNow': [],
   'zmanim.levels.sun.label': [],
   'zmanim.levels.sun.at': [],

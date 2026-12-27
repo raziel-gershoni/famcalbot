@@ -1,6 +1,6 @@
 // The elements of one row of the list: a day's header, or a zman with its time and every word of its name on its own, so that they can
 // travel from the list to the circle. What the person sees is hidden from a screen reader, which hears one line a row instead: a plain
-// line in the list and on the wheel, a button in the circle, where a zman can be chosen.
+// line in the list, a button in the circle, where a zman can be chosen.
 
 import { capitalise } from '../calendar-view/format';
 import type { LevelDay, LevelRow } from './day';

@@ -9,9 +9,9 @@ import { THUMB } from './colours';
 
 /** What the drawing keeps clear at the top: Telegram's buttons and the phone's edge, or what the screen says. */
 export const TOP_INSET = `var(--zl-top, calc(${SKY_TOP_INSETS}))`;
-/** The tops of the wheel's and the list's sheets as measureLevels (metrics.ts) has them, for a sheet that stands there before the drawing does (an inset: its percents are of the height). */
-export const WHEEL_SHEET_TOP = `max(${TOP_INSET}, clamp(40px, 6%, 52px))`;
-export const LIST_SHEET_TOP = `calc(${WHEEL_SHEET_TOP} + clamp(20px, (100% - 560px) * 0.18, 48px))`;
+/** The tops of the circle's title and of the list's sheet as measureLevels (metrics.ts) has them, for a sheet that stands there before the drawing does (an inset: its percents are of the height). */
+export const CIRCLE_HEAD_TOP = `max(${TOP_INSET}, clamp(40px, 6%, 52px))`;
+export const LIST_SHEET_TOP = `calc(${CIRCLE_HEAD_TOP} + clamp(20px, (100% - 560px) * 0.18, 48px))`;
 
 export const ZMAN_LEVELS_CSS = `
 .zl {
@@ -215,6 +215,7 @@ export const ZMAN_LEVELS_CSS = `
   inline-size: 100%;
   block-size: 100%;
   overflow: visible;
+  opacity: var(--zl-lit, 1);
 }
 .zl-sun:focus-visible {
   outline: 2px solid currentColor;
@@ -256,7 +257,7 @@ export const ZMAN_LEVELS_CSS = `
 }
 .zl-time small {
   margin-inline-start: 0.3em;
-  font-size: 0.46em;
+  font-size: max(0.46em, 11px);
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -336,43 +337,26 @@ export const ZMAN_LEVELS_CSS = `
   position: absolute;
   touch-action: none;
 }
-.zl-arrows {
+.zl .zl-arrow {
   position: absolute;
   left: 0;
   top: 0;
-  inline-size: 88px;
-  block-size: 44px;
-  display: flex;
-}
-.zl-arrows::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 22px;
-  background: currentColor;
-  opacity: 0.1;
-}
-.zl .zl-arrow {
-  position: relative;
   inline-size: 44px;
   block-size: 44px;
   display: grid;
   place-items: center;
   border-radius: 22px;
 }
-.zl .zl-arrow:focus-visible {
-  outline-offset: -3px;
-}
 .zl-arrow::before {
   content: '';
   position: absolute;
-  inset: 3px;
+  inset: 0;
   border-radius: 50%;
   background: currentColor;
-  opacity: 0;
+  opacity: 0.1;
 }
 .zl-arrow:active:not([aria-disabled='true'])::before {
-  opacity: 0.14;
+  opacity: 0.2;
 }
 .zl-arrow::after {
   content: '';
@@ -387,7 +371,13 @@ export const ZMAN_LEVELS_CSS = `
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: opacity 0.2s;
+  transition: opacity 0.2s, transform 0.4s cubic-bezier(0.3, 0, 0.2, 1);
+}
+.zl-turned svg {
+  transform: rotate(180deg);
+}
+.zl-still svg {
+  transition: none;
 }
 .zl-arrow[aria-disabled='true'] svg {
   opacity: 0.32;
@@ -475,8 +465,7 @@ export const ZMAN_LEVELS_CSS = `
   font-weight: 500;
 }
 @media (prefers-reduced-motion: reduce) {
-  .zl .zl-back,
-  .zl-arrow svg {
+  .zl .zl-back {
     transition: none;
   }
 }

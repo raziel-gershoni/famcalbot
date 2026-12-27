@@ -1,4 +1,5 @@
-// The logo's sun: at now, on the line, at every level, day and night. A disc and 16 rays, long and short in turn, as the app's home
+// The logo's sun: at now, on the line, in the list and in Watch, day and night (in Study it would cover the hours: there it makes way
+// for a hand inside the ring, hand.ts). A disc and 16 rays, long and short in turn, as the app's home
 // header draws it (components/app-ui/SunLayer.tsx), with nothing behind it, and laid over a line that goes on under it. Its colour
 // alone tells it from whatever that is, so it has two coats: where any of the ground is light a pale gold disc with a crisp warm edge,
 // the colour of its rays (the same sun all day long, on the dark page too); after sunset, where all of the ground is dark, the logo's
@@ -9,6 +10,9 @@ import { FLAT } from './curve';
 import { DAY, oneTurn, theta } from './day';
 import { clamp, ease, mix } from './maths';
 import type { Counted, Scene } from './scene';
+
+/** As wide as this it takes the focus's ring in Study. */
+const HAND_AREA = 34;
 
 /** Between the last zman and the next, a little earlier or later in the middle of them: never over a dot. */
 export function sunU(s: Scene, t: number): number {
@@ -22,7 +26,7 @@ export function sunPlace(s: Scene): { a: number; out: number; shown: number } {
   const { frame: g, metrics: m } = s;
   const th = theta(oneTurn(s.shownOff()));
   const u = s.sunU ?? 0;
-  const out = g.q * mix(-3.5, m.sunRadius - m.radius, ease(g.study)); // on the line's own middle; on the thick ring a little to its inner side
+  const out = g.q * mix(-3.5, m.handRadius - m.radius, ease(g.study)); // on the line's own middle; in Study where the hand is
   let a = s.flat(u);
   if (g.q < 1) { // a hair higher than half way, because the next zman's ring is bigger than the last one's dot, and never close to either
     const f = u - Math.floor(u) - 0.5;
@@ -37,8 +41,8 @@ export function sunPlace(s: Scene): { a: number; out: number; shown: number } {
   return { a: mix(a, th, g.q), out, shown: far ? ease(g.q, 0.35, 0.8) : 1 };
 }
 
-/** How wide it is drawn, its longest rays included. */
-export const sunSize = (s: Scene): number => mix(mix(32, 30, s.frame.e), s.metrics.sun, s.frame.q) + s.frame.grip;
+/** How wide it is drawn, its longest rays included. On its way to the hand's place it draws in. */
+export const sunSize = (s: Scene): number => mix(mix(32, 30, s.frame.e), mix(s.metrics.sun, HAND_AREA, ease(s.frame.study)), s.frame.q) + s.frame.grip;
 
 /** Is it now inside the stretch that a chosen zman is counted by? */
 function onStretch(s: Scene, counted: Counted): boolean {
@@ -46,7 +50,7 @@ function onStretch(s: Scene, counted: Counted): boolean {
   return counted.parts.some(({ from, to }) => [o, o + DAY].some((v) => v >= Math.min(from, to) && v <= Math.max(from, to)));
 }
 
-/** Is any of the ground round it light? In the list that is the page, on the wheel the page and the wheel's face, in the circle the face, what is outside the ring, and a lit stretch under it. */
+/** Is any of the ground round it light? In the list that is the page, on the way the page and the face inside the line, in the circle the face, what is outside the ring, and a lit stretch under it. */
 export function sunOnLight(s: Scene, y: number): boolean {
   const { frame: g } = s;
   const grounds = g.e < 0.05 ? [g.page] : g.q < 0.3 ? [g.page, s.face()] : [s.face(), s.groundAt(y)];

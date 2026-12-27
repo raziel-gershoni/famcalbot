@@ -59,8 +59,8 @@ export interface DrawingWords {
 
   /** The circle's two views and the name of the switch between them. */
   views: { watch: string; study: string; label: string };
-  /** What each arrow does, for a screen reader. */
-  arrows: { openWheel: string; openDay: string; backToList: string; backToWheel: string };
+  /** What the arrow does, for a screen reader. */
+  arrow: { openCircle: string; backToList: string };
   backToNow: string;
   /** The sun, for a screen reader, and the title of the middle while it is moved by hand ("The sun at"). */
   sun: string;
@@ -123,7 +123,7 @@ export function drawingWords(t: ZmanWordsT, locale: string, tz: string, more: { 
     inDays: (days) => relative.format(days, 'day'),
     tomorrow: (name) => `${levels.tomorrow}, ${lower(name)}`,
     views: { ...levels.views, label: levels.viewGroup },
-    arrows: { openWheel: levels.arrows.openWheel, openDay: levels.arrows.openCircle, backToList: levels.arrows.backToList, backToWheel: levels.arrows.backToWheel },
+    arrow: levels.arrows,
     backToNow: levels.backToNow,
     sun: levels.sun.label,
     sunAt: levels.sun.at,

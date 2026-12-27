@@ -7,7 +7,7 @@ docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §5: that screen, its 
 
 - **The same links:** `t.me/<bot>?startapp=zmanim` and `/dashboard?open=zmanim`. An account sees its own place. Anyone else (no
   account, or a browser that is not signed in) gets the visitor's screen instead of the gate's card. A suspended account keeps the card.
-- **The visitor's screen** is the zmanim screen itself, as a page: the circle first (the list where there is no circle), the two arrows,
+- **The visitor's screen** is the zmanim screen itself, as a page: the circle first (the list where there is no circle), the arrow,
   Watch and Study, the date sheet. Nothing closes it: there is no home under it. Telegram's Back shows only while the date sheet or the
   city sheet is open, and closes that.
 - **It opens at once on a guessed city** (owner's decision 1): the one the device used last, else the listed city of the device's time

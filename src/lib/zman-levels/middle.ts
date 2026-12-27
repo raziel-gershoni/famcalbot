@@ -1,9 +1,10 @@
-// The middle of the wheel and of the circle: the next zman and how long until it; a chosen zman with how it is counted (Study) or how
+// The middle of the circle: the next zman and how long until it; a chosen zman with how it is counted (Study) or how
 // far it is (Watch); the time under the sun in the hand; or, on another day, how long the day and its hour are.
 
 import { css, inksOn } from './colours';
 import { dayMinutes, oneTurn, theta } from './day';
-import { clamp, ease, mix } from './maths';
+import { BEAD } from './hand';
+import { clamp, ease, mix, type Point } from './maths';
 import type { Scene } from './scene';
 import type { LevelRow } from './day';
 import { instantToWallTime } from '../../utils/wall-time';
@@ -24,6 +25,11 @@ export const dateOf = (s: Scene, t: number): string => instantToWallTime(new Dat
 
 /** The smallest a word in the middle is ever drawn. */
 const LEAST_PX = 11;
+/** How near a word may come to the middle of the hand's bead, and how far the words step aside from it, in px. */
+const HAND_CLEAR = BEAD + 5;
+const MOST_ASIDE = 14;
+/** What the words may take of the room before the ring, where there is no other. */
+const SPARE = 6;
 
 interface Said {
   name: string;
@@ -70,15 +76,44 @@ function whatToSay(s: Scene): Said {
     if (study) return { ...said, under: words.sentence(chosen.key, day.source) ?? '', long: true };
     return { ...said, under: words.distance(chosen.t * 1000, s.now * 1000), long: chosen.fast !== null || name.length > 24 };
   }
-  const other = !s.hold && (view.n !== s.today || !next) && (big || s.nowOffWheel());
+  const other = !s.hold && (view.n !== s.today || !next);
   if ((other || !next) && day.sunny) {
     const minutes = dayMinutes(day);
-    if (big && !study) return { name: words.dayLength, time: `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`, unit: words.hoursUnit, under: words.inDays(daysFromToday(s, day.day)), long: true };
-    const under = big ? words.dayLengthLine(minutes) : ltr(`${clock(day.mid + day.ring.netz)} – ${clock(day.mid + day.ring.shkia)}`);
-    return { name: words.hourLabel, time: words.hourMinutes(day.ring.hour * 1000), unit: words.minutesUnit, under, long: big };
+    if (!study) return { name: words.dayLength, time: `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`, unit: words.hoursUnit, under: words.inDays(daysFromToday(s, day.day)), long: true };
+    return { name: words.hourLabel, time: words.hourMinutes(day.ring.hour * 1000), unit: words.minutesUnit, under: words.dayLengthLine(minutes), long: true };
   }
   if (!next) return { name: '', time: '', unit: '', under: '', long: false };
   return { name: nextName(s, next), time: clock(next.t as number), unit: '', under: words.until((next.t as number) * 1000, s.shownTime * 1000), long: false };
+}
+
+/** A line of words from the middle of the disc, and what it must keep clear of: the disc's edge, and Study's hand (its bead's middle). */
+export interface LineBox { x0: number; x1: number; y0: number; y1: number }
+interface Clear { room: number; hand: Point | null }
+
+/**
+ * How far these lines step aside from the hand, the least that is enough, and how well they stand there: up to 1 they are clear of
+ * everything. Where no place is, they give a little on both sides, a few of the 7 px before the ring and a few of the hand's; on the
+ * ring itself is worse than anything.
+ */
+export function stepAside(boxes: readonly LineBox[], { room, hand }: Clear): { by: number; score: number } {
+  const far = hand ? Math.hypot(...hand) : 1;
+  const away: Point = hand ? [-hand[0] / far, -hand[1] / far] : [0, 0];
+  let best = { by: 0, score: Infinity };
+  for (let by = 0; by <= (hand ? MOST_ASIDE : 0); by++) {
+    const [dx, dy] = [by * away[0], by * away[1]];
+    let out = -room;
+    let near = Infinity;
+    for (const { x0, x1, y0, y1 } of boxes) {
+      out = Math.max(out, Math.hypot(Math.max(-x0 - dx, x1 + dx), Math.max(-y0 - dy, y1 + dy) - 2.5) - room);
+      if (!hand) continue;
+      const [hx, hy] = [hand[0] - dx, hand[1] - dy];
+      near = Math.min(near, Math.hypot(Math.max(x0 - hx, 0, hx - x1), Math.max(y0 + 3 - hy, 0, hy - y1 + 3)));
+    }
+    const score = Math.max(HAND_CLEAR / Math.max(1, near), out <= 0 ? 0 : out <= SPARE ? 1 + out / 6 : 10 + out);
+    if (score < best.score) best = { by, score };
+    if (score <= 1) break;
+  }
+  return best;
 }
 
 /** What the middle holds now, so it is written and fitted only when it changes. One a drawing. */
@@ -103,7 +138,7 @@ export class Middle {
     const x = Math.max((anchor[0] + mix(-26, g.inner, q)) / 2, g.cx);
     const onWheel = Math.min(1, (m.anchor[1][0] - 50) / this.wide);
     const grow = q ? mix(onWheel, 1, q) : onWheel * clamp((anchor[0] - 16) / (m.anchor[1][0] - 16), 0.3, 1);
-    if (this.under) { // small on a small wheel, and never under 11 px
+    if (this.under) { // small while the ring is still closing, and never under 11 px
       const least = mix(11.45, 11.02, q) / (q ? mix(onWheel, 1, q) : onWheel);
       this.under.style.fontSize = `${Math.max(this.underPx, least).toFixed(1)}px`;
     }
@@ -112,9 +147,9 @@ export class Middle {
   }
 
   private write(s: Scene, th: number): void {
-    const { stage, metrics: m, frame: g } = s;
+    const { stage, metrics: m } = s;
     const said = whatToSay(s);
-    const key = [said.long, said.name, said.time, said.under, m.width, m.height, g.q > 0.5, Math.round(th * 20)].join('|');
+    const key = [said.long, said.name, said.time, said.under, m.width, m.height, s.mode, Math.round(th * 20)].join('|');
     if (key === this.written) return;
     const kind = said.name + (s.chosen ? s.mode : '');
     const fresh = this.kind !== null && this.kind !== kind;
@@ -144,59 +179,68 @@ export class Middle {
   }
 
   /**
-   * The words never leave the disc nor run under the sun: the biggest size at which every line stays clear. Where the longest sentence
-   * and the sun meet, the words step a few pixels away from the sun.
+   * The words never leave the disc nor come near Study's hand (Watch's sun rides the line, outside the disc): the biggest size at which
+   * every line stays clear. They step aside from the hand before they give up any size; and where nothing is clear of both, the disc's
+   * edge is kept, and the hand is let nearer.
    */
   private fit(s: Scene, [name, time, under]: readonly [HTMLElement, HTMLElement, HTMLElement], long: boolean, th: number): void {
     const { metrics: m, stage } = s;
     const inner = stage.middleIn;
-    const sunX = Math.cos(th) * (s.mirrored ? -1 : 1); // where the sun is, as seen
-    const sunY = Math.sin(th);
+    const at: Point = [Math.cos(th) * (s.mirrored ? -1 : 1), Math.sin(th)]; // where the hand is, as seen
     const room = m.radius - m.band - 7;
+    const clear: Clear = { room, hand: s.mode === 'study' ? [m.handRadius * at[0], m.handRadius * at[1]] : null };
     const host = stage.middle.el;
     const was = host.style.transform;
     host.style.transform = 'none';
     type Size = [name: number, time: number, under: number, lineHeight?: number];
     const sizes: Size[] = long
-      ? [[14, 32, 13], [14, 30, 12.5], [13, 28, 12.5], [13, 26, 12], [12.5, 24, 11.5], [12, 22, 11.5], [11.5, 20, 11.2], [11, 18, 11], [11, 16, 11], [11, 16, 11, 1.14]]
+      ? [[14, 32, 13], [14, 30, 12.5], [13, 28, 12.5], [13, 26, 12], [12.5, 24, 11.5], [12, 22, 11.5], [11.5, 20, 11.2], [11, 18, 11], [11, 16, 11], [11, 16, 11, 1.14], [11, 14, 11, 1.08]]
       : [[15, 42, 14], [14, 40, 13], [13, 38, 12.5], [12.5, 34, 12], [12, 30, 11.5]];
-    const ways: Array<{ size: Size; by: number }> = [...sizes.map((size) => ({ size, by: 0 })), ...(long ? [5, 7, 9, 11, 13].flatMap((by) => sizes.slice(-3).map((size) => ({ size, by }))) : [])];
-    const lay = ({ size, by }: { size: Size; by: number }, width: number): void => {
+    const lay = (size: Size, width: number): void => {
       name.style.lineHeight = under.style.lineHeight = size[3] ? String(size[3]) : '';
-      inner.style.left = `${-by * sunX}px`;
-      inner.style.top = `${-by * sunY}px`;
       inner.style.width = `${width}px`;
       name.style.fontSize = `${size[0]}px`;
       time.style.fontSize = `${size[1]}px`;
       under.style.fontSize = `${size[2]}px`;
     };
-    let best: { worst: number; wide: number; way: (typeof ways)[number]; width: number } | null = null;
+    const step = (by: number): void => {
+      inner.style.left = `${-by * at[0]}px`;
+      inner.style.top = `${-by * at[1]}px`;
+    };
+    /** The lines as they lie now, from the disc's middle; and the widest. */
     const range = stage.doc.createRange();
-    search: for (const way of ways) for (const less of [34, 20, 50]) {
-      const width = 2 * room - less;
-      lay(way, width);
+    const lines = (): { boxes: LineBox[]; wide: number } => {
       const box = inner.getBoundingClientRect();
-      const x = box.left + box.width / 2 + way.by * sunX;
-      const y = box.top + box.height / 2 + way.by * sunY;
-      const sx = x + m.sunRadius * sunX;
-      const sy = y + m.sunRadius * sunY;
-      let worst = 0;
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      const boxes: LineBox[] = [];
       let wide = 0;
       for (const el of [name, time, under]) {
         range.selectNodeContents(el);
         if (el === time) wide = Math.max(wide, range.getBoundingClientRect().width);
         for (const r of range.getClientRects()) {
           wide = Math.max(wide, r.width);
-          const out = Math.hypot(Math.max(x - r.left, r.right - x), Math.max(y - r.top, r.bottom - y) - 2.5) / room;
-          const off = Math.hypot(Math.max(r.left - sx, 0, sx - r.right), Math.max(r.top + 3 - sy, 0, sy - r.bottom + 3));
-          worst = Math.max(worst, out, (m.sun / 2 + 2) / Math.max(1, off));
+          boxes.push({ x0: r.left - x, x1: r.right - x, y0: r.top - y, y1: r.bottom - y });
         }
       }
-      if (!best || worst < best.worst) best = { worst, wide, way, width };
-      if (worst <= 1) break search;
+      return { boxes, wide };
+    };
+    let best: { score: number; wide: number; size: Size; width: number; by: number } | null = null;
+    step(0);
+    for (const size of sizes) {
+      const tried = [34, 20, 50, 8].map((less) => {
+        const width = 2 * room - less;
+        lay(size, width);
+        const { boxes, wide } = lines();
+        return { size, width, wide, ...stepAside(boxes, clear) };
+      });
+      const [first] = tried.sort((a, b) => Math.max(1, a.score) - Math.max(1, b.score) || a.by - b.by); // clear, and the least aside
+      if (!best || first.score <= 1 || first.score < best.score) best = first;
+      if (first.score <= 1) break;
     }
     if (best) {
-      lay(best.way, best.width);
+      lay(best.size, best.width);
+      step(best.by);
       this.wide = Math.max(1, best.wide);
     }
     host.style.transform = was;

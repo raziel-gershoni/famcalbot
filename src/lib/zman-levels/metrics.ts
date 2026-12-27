@@ -1,5 +1,6 @@
-// The sizes of the three levels on a screen of a given size: where the sheet's top is, where now sits on the line, how much the line
-// bends, how big the circle is and what stands over and under it. Pure: numbers in, numbers out.
+// The sizes of the list and the circle on a screen of a given size, and of the wheel, the arc the line passes through half way between
+// them: where the sheet's top is, where now sits on the line, how much the line bends, how big the circle is and what stands over and
+// under it. Pure: numbers in, numbers out.
 //
 // Everything is worked out as it is read from left to right: the line at the left, each name after its time, the circle clockwise.
 // Hebrew is that same drawing in a mirror (stage.ts seen).
@@ -28,14 +29,14 @@ export interface Metrics {
   small: boolean;
   /** No room under the circle for the hint: "back to now" takes the sentence's place. */
   tight: boolean;
-  /** The screen is tall enough for the wheel and the circle. */
+  /** The screen is tall enough for the circle. */
   fits: boolean;
-  /** The sheet's top at each level. */
+  /** The sheet's top in each shape. */
   sheetTop: readonly [list: number, wheel: number, circle: number];
   /** How tall the sheet's own header is: the title, the place, the date; and in the list the screen's note over the date. */
   head: number;
   note: number;
-  /** The place of the line at the anchor, at each level: where now sits. */
+  /** The place of the line at the anchor, in each shape: where now sits. */
   anchor: readonly [list: Point, wheel: Point, circle: Point];
   /** How much the wheel bends (1 / its radius). */
   wheelBend: number;
@@ -45,9 +46,10 @@ export interface Metrics {
   radius: number;
   band: number;
   pin: number;
-  /** The sun's size in the circle, and how far from the centre it rides on the thick ring. */
+  /** The sun's size in the circle. */
   sun: number;
-  sunRadius: number;
+  /** In Study: how far from the centre the middle of the hand's bead is (hand.ts). */
+  handRadius: number;
   /** In the circle: the title's line and the date's, the highest a label may stand and the lowest. */
   titleY: number;
   dateY: number;
@@ -68,13 +70,15 @@ export interface Metrics {
   nameLine: number;
 }
 
-/** The line is this far from the edge in the list, and a name this far from its dot, in the list and on the wheel. */
+/** The line is this far from the edge in the list, and a name this far from its dot. */
 export const LINE_X = 32;
 export const NAME_X = 76;
 
-/** The least height under the top inset that holds the wheel and the circle: a phone held sideways has the list only. */
+/** The least height under the top inset that holds the circle: a phone held sideways has the list only. */
 const LEAST_ROOM = 500;
 const LOW_GAP = 16;
+/** From the middle of the hand's bead to the end of its stem. */
+export const HAND_LENGTH = 14;
 /** What stands at the end of the title's line begins 10 px under the head's top (css.ts); up to this tall it is over a short phone's date, not beside it. */
 const OVER_DATE = 26;
 /** What is taller by up to this much goes up in a short phone's circle, over the title's line, and is over the date there too. */
@@ -99,7 +103,7 @@ export function measureLevels({ width, height, top, bottom, endRoom, endHeight =
   const half = (height - list1) / 2 + 34; // the wheel's rim runs from the date to below the screen
   const radius = Math.min(width, 430) * 0.288;
   const titleY = sheet1 + 10;
-  // In the circle the title stays where it was, beside the arrows, and the date goes under them on a line of its own; on a small
+  // In the circle the title stays where it was, beside the arrow, and the date goes under them on a line of its own; on a small
   // screen there is no room for that line: there it takes the place's, under the title.
   const dateY = titleY + (small ? 34.5 : 62);
   const roof = small ? titleY + 54 : dateY + 16;
@@ -132,7 +136,7 @@ export function measureLevels({ width, height, top, bottom, endRoom, endHeight =
     band,
     pin: radius + 8,
     sun: small ? 42 : 47,
-    sunRadius: radius - band * 0.76, // on the thick ring it rides the inner side, so the zmanim on the rim stay in sight
+    handRadius: radius - band - 2 - HAND_LENGTH, // its stem ends at the ring's edge, over none of it
     titleY,
     dateY,
     roof,

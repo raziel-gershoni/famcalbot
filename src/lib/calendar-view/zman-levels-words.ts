@@ -1,5 +1,5 @@
 // The words of the zmanim screen that are not a zman's own (the copy is calendarHome.zmanim.levels.*, with the home's existing
-// "Tomorrow", Retry and failed-load line): the labels of the arrows and the controls, and how far a zman is from a
+// "Tomorrow", Retry and failed-load line): the labels of the arrow and the controls, and how far a zman is from a
 // moment ("in 1 h 58 min", "12 h 59 min ago", "now", another day by its name). Spec:
 // docs/superpowers/specs/2026-12-25-zmanim-levels-design.md §2. The zmanim's names and sentences are zman-words.ts and zman-how.ts.
 //
@@ -52,8 +52,8 @@ export function distanceWords(t: ZmanWordsT, locale: string, tz: string, atMs: n
 
 /** Everything the zmanim screen says that is not a zman's name, in the person's language and zone. */
 export interface ZmanLevelsWords {
-  /** The two arrows' labels, the opening one and the closing one, at each level. */
-  arrows: { openWheel: string; openCircle: string; backToList: string; backToWheel: string };
+  /** The arrow's labels: it opens the circle, and leads back to the list. */
+  arrows: { openCircle: string; backToList: string };
   backToNow: string;
   /** The sun's label for a screen reader, and "The sun at" for its time. */
   sun: { label: string; at: string };
@@ -76,7 +76,7 @@ export interface ZmanLevelsWords {
 /** The words of the screen, from the home's translator (`useTranslations('calendarHome')`). */
 export function zmanLevelsWords(t: ZmanWordsT, locale: string, tz: string): ZmanLevelsWords {
   return {
-    arrows: { openWheel: t('zmanim.levels.arrows.openWheel'), openCircle: t('zmanim.levels.arrows.openCircle'), backToList: t('zmanim.levels.arrows.backToList'), backToWheel: t('zmanim.levels.arrows.backToWheel') },
+    arrows: { openCircle: t('zmanim.levels.arrows.openCircle'), backToList: t('zmanim.levels.arrows.backToList') },
     backToNow: t('zmanim.levels.backToNow'),
     sun: { label: t('zmanim.levels.sun.label'), at: t('zmanim.levels.sun.at') },
     pickDate: t('zmanim.levels.pickDate'),

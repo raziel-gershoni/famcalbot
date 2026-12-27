@@ -1,10 +1,11 @@
-// The drawing itself: the sheet, the sky and the land, the wheel's face, the line that bends, the thick ring with its 12 hours, the
+// The drawing itself: the sheet, the sky and the land, the face inside the line, the line that bends, the thick ring with its 12 hours, the
 // dots, the rays and the lit hours. Everything is worked out left to right; Hebrew is the canvas's own transform turned over, and only
 // the numbers on the ring are turned back.
 
 import { accentOnRing, css, CREAM, INK, isBright, LIT, lineAt, luminance, mixRgb, NIGHT_RIM, ringAt, RING_GOLD, SHEET_SHADE, type Rgb } from './colours';
 import { FLAT } from './curve';
 import { HALF, theta } from './day';
+import { hand } from './hand';
 import { clamp, ease, mix, TAU, type Point } from './maths';
 import type { Counted, RowFrame, Scene } from './scene';
 
@@ -59,7 +60,7 @@ export function draw(s: Scene): void {
     }
   }
 
-  // the wheel's face is that sky
+  // the face inside the line is that sky
   const inner = radius + g.inner;
   g.cream = dayF * ease(q, 0.3, 0.85);
   if (e > 0.01) {
@@ -87,7 +88,7 @@ export function draw(s: Scene): void {
     ctx.restore();
   }
 
-  const veil = 1 - ease(q, 0, 0.25); // under the sheet's own header the wheel dips out of sight
+  const veil = 1 - ease(q, 0, 0.25); // under the sheet's own header the bent line dips out of sight
   if (veil > 0 && e > 0.01) {
     const y = Math.round(g.listY) - 11;
     ctx.fillStyle = css(page, veil);
@@ -107,6 +108,7 @@ export function draw(s: Scene): void {
   if (q > 0) rays(s);
   if (g.counted && g.told) countedHours(s, g.counted);
   dots(s);
+  hand(s);
   if (q < 0.2) {
     const lift = 50 * g.away;
     const y = hh - 64 - lift;
@@ -336,7 +338,7 @@ function rays(s: Scene): void {
 }
 
 /**
- * A dot for each zman, on the line, at every level; none for one the sun does not make that day. On the thick ring it narrows to a mark
+ * A dot for each zman, on the line, in the list and the circle; none for one the sun does not make that day. On the thick ring it narrows to a mark
  * across the ring's outer edge, at its true minute; only the next one, or the chosen one, stays a dot.
  */
 function dots(s: Scene): void {

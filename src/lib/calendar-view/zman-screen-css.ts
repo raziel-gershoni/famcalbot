@@ -5,7 +5,7 @@
 // nothing moves when it comes; opened by a link, on the circle, it covers the window as the circle will. In the card of a wide window nothing of the phone's or Telegram's is over the drawing: its layer keeps
 // clear of them (.ch-sheet-card, components/app-ui/theme.ts).
 
-import { LIST_SHEET_TOP, TOP_INSET, WHEEL_SHEET_TOP } from '../zman-levels/css';
+import { CIRCLE_HEAD_TOP, LIST_SHEET_TOP, TOP_INSET } from '../zman-levels/css';
 
 /**
  * Where the circle has room (measureLevels fits): the window, or the card of a wide one, which keeps 16 px over and under it. What
@@ -156,13 +156,13 @@ main .ch-zs-sheet.is-wait .ch-zs-title {
   outline-offset: -3px;
   border-radius: var(--ch-r-pill);
 }
-/* What a visitor's page has over the drawing (the brand in a browser): in the strip over the wheel's sheet, over the drawing itself. */
+/* What a visitor's page has over the drawing (the brand in a browser): in the strip over the circle's title, over the drawing itself. */
 .ch-zs-top {
   position: absolute;
   z-index: 1;
   inset-inline: 0;
   inset-block-start: 0;
-  block-size: ${WHEEL_SHEET_TOP};
+  block-size: ${CIRCLE_HEAD_TOP};
   display: flex;
   align-items: center;
   justify-content: center;
@@ -181,9 +181,9 @@ main .ch-zs-sheet.is-wait .ch-zs-title {
     inset-block-start: max(${TOP_INSET}, 16px);
   }
 }
-/* The circle covers the window, with its title where the wheel's is: the ground over the sheet is its shadow, one flat piece. */
+/* The circle covers the window, with its title lower down: the ground over the sheet is its shadow, one flat piece. */
 .ch-zs-sheet.is-whole {
-  inset-block-start: ${WHEEL_SHEET_TOP};
+  inset-block-start: ${CIRCLE_HEAD_TOP};
   border-radius: 0;
   box-shadow: 0 -240px 0 0 var(--ch-bg);
 }

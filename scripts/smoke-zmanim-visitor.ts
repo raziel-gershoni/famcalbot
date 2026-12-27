@@ -226,8 +226,9 @@ async function open(locale: Locale, o: OpenOptions = {}) {
     place: () => textOf(one('zl-place')),
     /** The day over the rows. */
     date: () => one('zl-date').getAttribute('aria-label') ?? '',
-    isCircle: () => all('zl-arrow')[1]?.getAttribute('aria-disabled') === 'true',
-    arrow: (way: 'back' | 'open') => all('zl-arrow')[way === 'open' ? 1 : 0],
+    isCircle: () => all('zl-arrow')[0]?.className.split(' ').includes('zl-turned') ?? false,
+    /** The one arrow: back to the list from the circle, and to the circle from the list. */
+    arrow: () => one('zl-arrow'),
     /** The city sheet, opened from the place's line. */
     openSheet: () => press(one('zl-place-pick')),
     sheet: () => all('ch-zp')[0],
@@ -343,7 +344,7 @@ async function main() {
       await p.press(p.one('zl-date'));
       await p.press(elements(p.m.container).find((e) => e.getAttribute('role') === 'gridcell' && textOf(e).startsWith('30')));
       assert(p.date().includes('30 October'), `gone to ${p.date()}`);
-      await p.press(p.arrow('back')); // the wheel
+      await p.press(p.arrow()); // the list
       asked();
       await p.openSheet();
       const chosen = () => p.all('ch-zp-row').filter((r) => r.hasAttribute('aria-current'));
@@ -351,7 +352,7 @@ async function main() {
       assert(p.rows().length === CITIES.length && textOf(byClass(p.sheet(), 'ch-section-label')[0]) === 'Israel', `${p.rows().length} cities`);
       await p.city('Moscow');
       assert(!p.sheet() && p.place() === 'Moscow · Ashkenazi' && p.kept() === 'moscow', `${p.place()}, kept ${p.kept()}`);
-      assert(p.date().includes('30 October') && !p.isCircle() && p.arrow('back').getAttribute('aria-disabled') !== 'true', `then ${p.date()}`);
+      assert(p.date().includes('30 October') && !p.isCircle(), `then ${p.date()}`);
       assertAsked(`moscow - ${first('2026-10-30')}`, 'the requests');
       await p.openSheet();
       assert(chosen().length === 1 && textOf(chosen()[0]) === 'Moscow', 'the choice is not marked');
@@ -545,8 +546,8 @@ async function main() {
       assert(isBackShown(p) && picker() === 1, `no Back over the date sheet (${picker()})`);
       await back();
       assert(picker() === 0 && !isBackShown(p) && p.isCircle(), 'Back over the date sheet');
-      await p.press(p.arrow('back'));
-      assert(!isBackShown(p) && !p.calls.includes('close()'), 'Back on the wheel');
+      await p.press(p.arrow());
+      assert(!isBackShown(p) && !p.calls.includes('close()'), 'Back on the list');
     }));
   });
 
@@ -556,7 +557,7 @@ async function main() {
         const home = locale === 'en' ? '/' : `/${locale}/`;
         for (const telegram of ['8.0', 'no-sdk', undefined]) {
           await visit(locale, { telegram }, async (p) => {
-            for (let level = 2; level >= 0; level--) {
+            for (let level = 1; level >= 0; level--) {
               const join = p.named(words(locale).join);
               assert(join.localName === 'a' && join.parentElement === p.one('zl-head-end') && join.getAttribute('href') === (telegram ? TELEGRAM : home), `${locale} ${telegram}: ${join.getAttribute('href')}`);
               const pressed = await stage.click(join);
@@ -564,7 +565,7 @@ async function main() {
               assert(pressed.defaultPrevented === (telegram === '8.0') && show(opened) === show(telegram === '8.0' ? [`openTelegramLink(${TELEGRAM})`] : []), `${locale} ${telegram}: ${show(opened)}`);
               const brands = p.all('ch-zv-brand');
               assert(brands.length === (telegram ? 0 : 1) && brands.every((b) => b.getAttribute('href') === home && textOf(b) === messages[locale].common.appName && b.parentElement === p.one('ch-zs-top')), `${locale} ${telegram}: ${brands.length} brands`);
-              if (level > 0) await p.press(p.arrow('back'));
+              if (level > 0) await p.press(p.arrow());
             }
           });
         }
@@ -648,8 +649,7 @@ async function main() {
         assert(p.date().includes('25 November'), `the same city again: ${p.date()}`);
       });
       await visit('en', {}, async (p) => {
-        await p.press(p.arrow('back'));
-        await p.press(p.arrow('back')); // the list
+        await p.press(p.arrow()); // the list
         await p.goTo('2026-10-31');
         await p.openSheet();
         const release = hold();

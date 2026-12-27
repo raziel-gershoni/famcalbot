@@ -1,5 +1,5 @@
 // The drawing's elements, made once and put into the host: the canvas, the title, the rows, the middle, the sun, the words under the
-// circle, the switch, the date's button, the two arrows and "back to now". Their looks are css.ts; where they are is said by the frame.
+// circle, the switch, the date's button, the arrow and "back to now". Their looks are css.ts; where they are is said by the frame.
 
 import { Part } from './part';
 import { sunSvg } from './sun';
@@ -33,10 +33,8 @@ export interface Stage {
   modeThumb: HTMLElement;
   modes: Record<'watch' | 'study', HTMLButtonElement>;
   date: HTMLButtonElement;
-  arrows: HTMLElement;
-  /** The outer arrow goes back, the inner one opens. */
-  less: HTMLButtonElement;
-  more: HTMLButtonElement;
+  /** Opens the circle, and leads back to the list. */
+  arrow: HTMLButtonElement;
   back: HTMLButtonElement;
   /** An edge of the list: more days are on their way, or did not load. */
   edges: Record<'before' | 'after', { root: HTMLElement; wait: HTMLElement; text: HTMLElement; retry: HTMLButtonElement }>;
@@ -147,15 +145,9 @@ export function makeStage(host: HTMLElement, words: DrawingWords, rtl: boolean, 
 
   const date = add(root, 'button', 'zl-date');
 
-  const arrows = add(root, 'div', 'zl-arrows');
-  const arrow = (d: string): HTMLButtonElement => {
-    const b = add(arrows, 'button', 'zl-arrow');
-    b.append(icon(d));
-    return b;
-  };
-  // each points the way the screen moves: the line opens away from its own side
-  const less = arrow(rtl ? CHEVRON.right : CHEVRON.left);
-  const more = arrow(rtl ? CHEVRON.left : CHEVRON.right);
+  // it points the way the screen moves: the line opens away from its own side
+  const arrow = add(root, 'button', 'zl-arrow');
+  arrow.append(icon(rtl ? CHEVRON.left : CHEVRON.right));
 
   const back = add(root, 'button', 'zl-back');
   const backSun = add(back, 'i', '');
@@ -163,5 +155,5 @@ export function makeStage(host: HTMLElement, words: DrawingWords, rtl: boolean, 
   add(back, 'span', '', words.backToNow);
   back.hidden = true;
 
-  return { doc, root, canvas, ctx, dpr: 1, head, title, place, pickPlace, headEnd, headNote, rows, middle: new Part(middle), middleIn, status, sun, foot, sentence, hint, mode, modeThumb, modes, date, arrows, less, more, back, edges, insets };
+  return { doc, root, canvas, ctx, dpr: 1, head, title, place, pickPlace, headEnd, headNote, rows, middle: new Part(middle), middleIn, status, sun, foot, sentence, hint, mode, modeThumb, modes, date, arrow, back, edges, insets };
 }
