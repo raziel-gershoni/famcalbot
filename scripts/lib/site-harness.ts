@@ -75,7 +75,7 @@ export const UNTRUE: [string, RegExp][] = [
   // An account made on zehayom.app works in the browser, but the assistant, reminders and briefings stay in the bots (web
   // sign-up spec §2.16: nothing claims the browser does what the bots do)
   ['the browser doing what the bots do', /(?:everything|all) (?:that )?the bots? (?:does|do|can)|same as (?:in )?the bots?|כל מה ש(?:ה)?בוט(?:ים)? (?:עושה|עושים|יכול)|(?:всё|все) (?:то же|то,) (?:что|чт\S*) (?:и )?(?:в боте|умеет бот|делает бот)/i],
-  // The zmanim button is a clock since 2026-11-26, and the yahrzeit repeat was withdrawn (owner 2026-10-21: only "every year on the
+  // The zmanim button is no sun (a clock since 2026-11-26, with a small sun since 2026-12-27), and the yahrzeit repeat was withdrawn (owner 2026-10-21: only "every year on the
   // Hebrew date", by the birthday rule, which a yahrzeit in Adar does not follow in every custom)
   ['a sun button', /sun button|כפתור השמש|кнопк\S* с[\s\u00a0]солнцем/i],
   ['a yahrzeit repeat', /yahrzeit|אזכר(?:ה|ות)|יארצייט|йорцайт/i],

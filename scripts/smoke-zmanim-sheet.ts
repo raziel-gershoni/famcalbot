@@ -1,4 +1,4 @@
-// Smoke test for the home's zmanim: the header's zmanim button (HomeHeader, a clock) and its two lines, the screen the
+// Smoke test for the home's zmanim: the header's zmanim button (HomeHeader, a clock with a small sun) and its two lines, the screen the
 // button opens (app/[locale]/(app)/dashboard/ZmanimSheet.tsx, with the real drawing, src/lib/zman-levels), the single day's
 // request (src/lib/calendar-view/zmanim-list.ts) and the rows of the public city pages (components/app-ui/ZmanimRows.tsx, their CSS
 // src/lib/calendar-view/zmanim-sheet-css.ts), with the real messages in en, he (RTL) and ru, in real React (react-dom/client with
@@ -423,13 +423,13 @@ async function runChecks(): Promise<void> {
       assert(buttons.length === 3 && buttons[1].label === label, `${locale}: ${show(buttons.map((b) => b.label))}`);
       assert(buttons[0].label === messages[locale].calendarHome.header.send && buttons[2].label === messages[locale].calendarHome.header.menu, `${locale}: the zmanim button sits between Send and the menu`);
       assert(/class="ch-icon-btn"/.test(buttons[1].attrs) && /aria-haspopup="dialog"/.test(buttons[1].attrs) && /aria-expanded="false"/.test(buttons[1].attrs) && /type="button"/.test(buttons[1].attrs), `${locale}: ${buttons[1].attrs}`);
-      assert(/aria-hidden="true"/.test(buttons[1].icon) && /lucide-clock/.test(buttons[1].icon) && !/lucide-sunset/.test(closed), `${locale}: the icon ${buttons[1].icon.slice(0, 120)}`);
+      assert(/aria-hidden="true"/.test(buttons[1].icon) && /ch-zman-icon/.test(buttons[1].icon) && !/lucide-(?:sunset|clock)/.test(closed), `${locale}: the icon ${buttons[1].icon.slice(0, 120)}`);
       assert(/aria-expanded="true"/.test(opened.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))?.[0] ?? ''), `${locale}: expanded while open`);
     }
     assert(messages.en.calendarHome.header.zmanim === 'Zmanim' && messages.he.calendarHome.header.zmanim === 'זמני היום' && messages.ru.calendarHome.header.zmanim === 'Зманим', 'the labels');
   });
 
-  await check('the zmanim button is the clock (owner 2026-11-26: a date on a button reads as one that opens a calendar): lucide Clock in a plain 44 px icon button labelled "Zmanim" in each language, with or without Hebrew dates; the Hebrew date stays on its line under the title; no date tile, its label or its CSS remains', () => {
+  await check('the zmanim button is a clock with a small sun (owner 2026-12-27): drawn in its box, in a plain 44 px icon button labelled "Zmanim" in each language, with or without Hebrew dates; the Hebrew date stays on its line under the title; no date tile, its label or its CSS remains', () => {
     const header = (locale: Locale, extra: Row) =>
       renderToString(inIntl(locale, createElement(HomeHeader, { today: TODAY, hebrewDates: true, zone: null, sendOpen: false, menuOpen: false, onSend: noop, onMenu: noop, onZmanim: noop, ...extra })));
     const FULL: Record<Locale, string> = { en: '17 Cheshvan 5787', he: 'י״ז בחשון תשפ״ז', ru: '17 хешвана 5787' };
@@ -438,7 +438,10 @@ async function runChecks(): Promise<void> {
       for (const hebrewDates of [true, false]) {
         const html = header(locale, { hebrewDates });
         const button = new RegExp(`<button type="button" class="ch-icon-btn" aria-label="${label}" aria-haspopup="dialog" aria-expanded="false">([^]*?)</button>`).exec(html);
-        assert(button && /lucide-clock/.test(button[1]) && !/lucide-sunset/.test(html), `${locale} ${hebrewDates}: the clock: ${button?.[1] ?? html.slice(0, 1600)}`);
+        // Drawn in the icon's 24 px box, its strokes' ends included: a ray past it is cut off
+        const ends = [...(button?.[1] ?? '').matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].flatMap((m) => [Number(m[1]), Number(m[2])]);
+        assert(ends.length > 12 && ends.every((v) => v >= 0.8 && v <= 23.2), `${locale}: the icon leaves its box: ${show(ends)}`);
+        assert(button && /ch-zman-icon/.test(button[1]) && !/lucide-(?:sunset|clock)/.test(html), `${locale} ${hebrewDates}: the clock: ${button?.[1] ?? html.slice(0, 1600)}`);
         assert(!html.includes('ch-head-hdate'), `${locale}: no date tile`);
       }
       assert(header(locale, {}).includes(`<p class="ch-head-sub ch-head-line">${FULL[locale]}</p>`), `${locale}: the date on its line`);

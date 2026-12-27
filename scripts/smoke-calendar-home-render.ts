@@ -7816,7 +7816,7 @@ async function main() {
         const subs = headSubs(m);
         assert(subs.length === 1 && htmlOf(subs[0]) === `<p class="ch-head-sub ch-head-line">${FAR[locale].date}<span class="ch-head-next"><bdi>${FAR[locale].far}</bdi></span></p>`, `${locale}: the date, then the countdown: ${show(subs.map(htmlOf))}`);
         const sun = elements(m.container).filter((e) => e.localName === 'button' && e.getAttribute('aria-label') === messages[locale].calendarHome.header.zmanim);
-        assert(sun.length === 1 && byClass(sun[0], 'lucide-clock').length === 1 && byClass(m.container, 'ch-head-hdate').length === 0, `${locale}: the clock: ${sun.map(htmlOf)}`);
+        assert(sun.length === 1 && byClass(sun[0], 'ch-zman-icon').length === 1 && byClass(m.container, 'ch-head-hdate').length === 0, `${locale}: the clock: ${sun.map(htmlOf)}`);
       } finally {
         m.unmount();
       }
@@ -11498,12 +11498,11 @@ async function main() {
   /** The header's weather: with an answer, the button that opens the full forecast. */
   const weatherBlock = (m: Home) => elements(m.container).filter((e) => e.className === 'ch-head-weather');
 
-  await check('#126s the zmanim button draws lucide Clock (owner 2026-11-26: a date on a button reads as one that opens a calendar; the date tile is gone): HomeHeader imports Clock, renders it in the button labelled header.zmanim, and no Sunset, SunIcon or date tile remains', async () => {
-    const src = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/HomeHeader.tsx'), 'utf8');
-    assert(/import \{[^}]*\bClock\b[^}]*\} from 'lucide-react'/.test(src), 'HomeHeader imports Clock from lucide-react');
-    assert(!/SunIcon|\bSunset\b|HebrewDateTile|ch-head-hdate/.test(src.replace(/^\/\/.*$/gm, '')), 'no Sunset, SunIcon or date tile remains');
+  await check('#126s the zmanim button draws a clock with a small sun (owner 2026-12-27; a plain clock before it, since a date on a button reads as one that opens a calendar, 2026-11-26): HomeHeader renders ZmanimIcon in the button labelled header.zmanim, and no Clock, Sunset, SunIcon or date tile remains', async () => {
+    const src = fs.readFileSync(path.join(ROOT, 'app/[locale]/(app)/dashboard/HomeHeader.tsx'), 'utf8').replace(/^\/\/.*$/gm, '');
+    assert(!/SunIcon|\bSunset\b|<Clock\b|HebrewDateTile|ch-head-hdate/.test(src), 'no Clock, Sunset, SunIcon or date tile remains');
     const button = src.match(/<button[^>]*aria-label=\{t\('header\.zmanim'\)\}[^>]*>\s*([\s\S]*?)<\/button>/);
-    assert(button !== null && /<Clock\b/.test(button[1]), 'the zmanim button renders <Clock />');
+    assert(button !== null && /^<ZmanimIcon \/>\s*$/.test(button[1]), 'the zmanim button renders <ZmanimIcon />');
   });
 
   await check('#126w the header\'s weather: one request when the home is usable and a place is saved (user_id and locale in the query, the init data in the header only), then the block under the buttons with its label, in the person\'s words; a ghost while it is on its way; none without a place (no request), none before the first answer or on the retry card (no request), and none, with a warning, when the forecast failed or came in a form this build does not know', async () => {

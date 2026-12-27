@@ -4,14 +4,14 @@
 // route says so, its Hebrew date ("Thursday, 15 October" over "4 Cheshvan 5787"), both
 // from the server's today, never the device's clock; "Times in <zone>" when the device
 // is in another zone (§7.1); and 44 px buttons: "+" (add an event or a reminder, only
-// when the user can add one, home editing spec §2), Send to chat (only for an account with a chat, 6c-1), the zmanim button (lucide Clock: a date on a button reads as one
-// that opens a calendar, owner 2026-11-26; today's zmanim, only for the Jewish calendar) and the ⋯ menu. Under the buttons, at the header's end edge, the weather at the person's place: the place as
+// when the user can add one, home editing spec §2), Send to chat (only for an account with a chat, 6c-1), the zmanim button (a clock with a small sun, ZmanimIcon, owner 2026-12-27; a date on
+// a button reads as one that opens a calendar; today's zmanim, only for the Jewish calendar) and the ⋯ menu. Under the buttons, at the header's end edge, the weather at the person's place: the place as
 // they typed it, the temperature now with the weather now's icon over today's low-high with today's small icon (owner
 // 2026-12-08), as many of the next days as fit (the weekday, the icon and the high), and a quiet line for a sharav or a
 // dust storm today or tomorrow; nothing where there is none. One button that opens the full forecast (ForecastSheet). With
 // four buttons under 348 px (a narrow phone: the buttons take a row of their own), the CSS shows the weather's corner
 // beside the day instead (the temperature now over today's low-high; the place and the days are in the forecast) and the
-// zman lines go (the clock opens them). Until the first answer the day is a placeholder bar. Before the
+// zman lines go (the zmanim button opens them). Until the first answer the day is a placeholder bar. Before the
 // day's heading, its short forms ("Thu 26 Nov", and "26 Nov" where that has no room), hidden but on a short phone held
 // upright on the Month tab, where the header is one line (HOME_SHELL_CSS) and the long day stays the heading for screen
 // readers.
@@ -23,7 +23,7 @@
 // after its last word (owner 2026-11-29).
 
 import { useLocale, useTranslations } from 'next-intl';
-import { Clock, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { daysBetween, formatDayLong, formatDayMonth, formatDayShort, formatForecastWeekday, formatTime, formatWeekdayLong, shabbatOf } from '@/src/lib/calendar-view/format';
 import { hebrewFullDate } from '@/src/lib/calendar-view/hebrew-date';
 import { hasChag, holidayTitles, isPortion, monthLanded, useHolidays, useNextHoliday } from '@/src/lib/calendar-view/holidays-client';
@@ -234,6 +234,22 @@ export function SendIcon() {
   );
 }
 
+/**
+ * The zmanim: a clock with a small sun at its corner (owner 2026-12-27: the screen shows the sun going round the day, which a plain clock
+ * no longer told). lucide has none, so it is drawn here in lucide's way: 24 px, strokes of 2. The three rays that would meet the clock are
+ * left out.
+ */
+function ZmanimIcon() {
+  return (
+    <svg className="ch-zman-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M18.44 10.39A8.4 8.4 0 1 1 13.61 5.56" />
+      <path d="M10.6 8.8v4.6l2.9 1.7" />
+      <circle cx="18.4" cy="5.6" r="2" fill="currentColor" stroke="none" />
+      <path strokeWidth="1.6" d="M22.2 5.6L23.1 5.6M21.09 8.29L21.72 8.92M15.71 2.91L15.08 2.28M18.4 1.8L18.4 0.9M21.09 2.91L21.72 2.28" />
+    </svg>
+  );
+}
+
 function MoreIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
@@ -373,7 +389,7 @@ export function HomeHeader({ today, hebrewDates, zone, sendOpen, menuOpen, onSen
           ) : null}
           {onZmanim ? (
             <button type="button" className="ch-icon-btn" aria-label={t('header.zmanim')} aria-haspopup="dialog" aria-expanded={zmanimOpen ?? false} onClick={onZmanim}>
-              <Clock size={22} strokeWidth={2} aria-hidden="true" focusable="false" />
+              <ZmanimIcon />
             </button>
           ) : null}
           <button

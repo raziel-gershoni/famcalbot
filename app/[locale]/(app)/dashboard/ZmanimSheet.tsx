@@ -1,6 +1,6 @@
 'use client';
 
-// The zmanim screen, opened from the clock button in the home's header or by a link (spec
+// The zmanim screen, opened from the zmanim button in the home's header or by a link (spec
 // docs/superpowers/specs/2026-12-25-zmanim-levels-design.md): the day's zmanim as a line that scrolls through the days, and closes into
 // the whole day's circle. This file is the shell; the drawing is src/lib/zman-levels (engine.ts), which knows
 // nothing of React, the network, the device or Telegram and says what it wants.
