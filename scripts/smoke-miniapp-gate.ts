@@ -746,6 +746,13 @@ async function main() {
     delete fakeWindow.__zmanAppOpened;
     delete fakeWindow.__launch;
     fakeWindow.location = { hash: o.hash ?? '', search: o.search ?? '', replace: (to: string) => void moves.push(to), assign: (to: string) => void moves.push(`assign ${to}`) };
+    // The page's closing is a move too, with how long it waited (the wait itself is cut short)
+    let waited = 0;
+    fakeWindow.setTimeout = (fn: () => void, ms = 0) => setTimeout(() => {
+      waited = ms;
+      fn();
+    }, 1);
+    fakeWindow.close = () => void moves.push(`close after ${waited}`);
     const tg = fakeDom.fakeTelegram([], '8.0');
     tg.initData = o.initData ?? '';
     tg.initDataUnsafe = o.initData?.includes('user=') ? { user: { id: 5550001, ...(o.language ? { language_code: o.language } : {}) } } : {};
@@ -771,6 +778,8 @@ async function main() {
       globalThis.fetch = kept.fetch;
       Object.assign(console, { warn: kept.warn, error: kept.error });
       fakeWindow.Telegram = undefined;
+      delete fakeWindow.setTimeout;
+      delete fakeWindow.close;
       delete (globalThis as Row).window;
       delete (globalThis as Row).document;
     }
@@ -854,8 +863,20 @@ async function main() {
     assert(show(user.moves) === show(['push /en/dashboard?user_id=5550001&open=zmanim']), `a Telegram user: ${show(user.moves)}`);
   });
 
-  await check('#22c in Telegram\'s own browser (a link tapped in a chat; its bridge under the new name or the old one) the link moves into the app there, once in a tab, with the visitor\'s circle drawn under it; never from inside a Mini App, whose launch is told by its hash, by what its script kept or by Android\'s name for it, never in another browser, and never for a page without the link', async () => {
-    const app = 'https://t.me/test_bot?startapp=zmanim';
+  await check('#22c in Telegram\'s own browser (a link tapped in a chat; its bridge under the new name or the old one) the link moves into the app there, once in a tab, with the visitor\'s circle drawn under it; never from inside a Mini App, whose launch is told by its hash, by what its script kept or by Android\'s name for it, never in another browser, and never for a page without the link; and no browser is left under the app: on an iPhone by the word that keeps Telegram from minimising the page (and never by a closing, which leaves a bar there that nothing removes), on Android by the page closing itself after the move, and anywhere else the page is left alone', async () => {
+    const plainApp = 'https://t.me/test_bot?startapp=zmanim';
+    const app = `${plainApp}&domain=oauth`;
+    const android = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36';
+    for (const bridge of ['TelegramWebviewProxy', 'TelegramWebview'] as const) {
+      const closes = await runGate({ bridge, agent: android }, 'zmanim');
+      assert(show(closes.moves) === show([plainApp, 'close after 500']) && shows(closes) === 'visitor', `Android, ${bridge}: ${show(closes.moves)}`);
+    }
+    for (const agent of ['Mozilla/5.0 (iPad; CPU OS 19_0 like Mac OS X) Mobile/15E148', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/19.0 Safari/605.1.15']) {
+      const left = await runGate({ bridge: 'TelegramWebviewProxy', agent }, 'zmanim');
+      assert(show(left.moves) === show([plainApp]), `${agent}: ${show(left.moves)}`);
+    }
+    const reload = new Map<string, string>([['zman-app-opened', '1']]);
+    assert((await runGate({ bridge: 'TelegramWebviewProxy', agent: android, tab: reload }, 'zmanim')).moves.length === 0, 'a page that does not move closes nothing');
     for (const bridge of ['TelegramWebviewProxy', 'TelegramWebview'] as const) {
       for (const [name, o, redirect] of [['/zman', {}, 'zmanim'], ['/dashboard?open=zmanim', { search: '?open=zmanim' }, true]] as [string, GateRun, true | 'zmanim'][]) {
         const tab = new Map<string, string>();

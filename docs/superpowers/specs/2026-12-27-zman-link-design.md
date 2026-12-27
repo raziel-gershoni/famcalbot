@@ -9,7 +9,7 @@ page is a dead end without it), so the link is the web's and moves into Telegram
 | Opened from | What happens |
 |---|---|
 | A browser that is signed in | the home, on the circle, at the person's own place (`sendSignedInHome`, shared with /dashboard) |
-| Telegram's own browser (a link tapped in a chat) | the app inside Telegram (`t.me/<bot>?startapp=zmanim`), once in a tab; the circle stands under it either way |
+| Telegram's own browser (a link tapped in a chat) | the app inside Telegram (`t.me/<bot>?startapp=zmanim`), once in a tab, with no browser left under it |
 | Anywhere else | the visitor's circle, at this address (docs/superpowers/specs/2026-12-26-zmanim-visitor-design.md) |
 
 `t.me/<bot>?startapp=zmanim` and `/dashboard?open=zmanim` keep working. The page is `app/[locale]/(link)/zman/page.tsx`: /dashboard's own
@@ -22,11 +22,23 @@ telegram.org is silently blocked (a filtered line, a country) neither happens fo
 **On the Home Screen** it opens here again, under the zmanim's name: its own manifest, `/zman-manifest/<locale>.webmanifest`.
 
 How Telegram's browser is told, and why a page may move from it with no tap, is in `src/lib/telegram-browser.ts`, read from both apps'
-source (iOS 13.5, Android 13.4.6). What the person sees, by that source: on iPhone the bot's chat with the app over it, and the page
-goes down to Telegram's bottom bar; on Android the app over the page. The first time a person opens any app of the bot, Telegram asks
-them once. Someone who chose Safari or Chrome in Telegram's settings gets the visitor's circle there. Not tried on a phone yet.
-The move is made once in a tab. If Telegram shows a page it kept instead of opening the link anew, the person sees the visitor's circle
-and the city sheet's line (§2) is the way on; whether either app does so was not found out.
+source (iOS 13.5, Android 13.4.6). The first time a person opens any app of the bot, Telegram asks them once. Someone who chose Safari
+or Chrome in Telegram's settings gets the visitor's circle there.
+
+**No browser is left under the app** (owner 2026-12-27, on an iPhone: "it opens the browser in app first and only then the app with the
+proper page. meaning when i close the app there is a browser to close too"). That the browser shows first cannot be helped: Telegram
+decides by the address, before the page says anything (only a `t.me` link opens the app at once). What stays behind can:
+
+- iPhone: Telegram puts the page down as a bar before it opens a `t.me` link, but not when the address holds `domain=oauth`, so the move
+  carries it. The browser stays an ordinary screen then, and opening the bot's chat drops it. `window.close()` is wrong there: a page
+  that is a bar already is forgotten without its bar being taken away, and no tap closes that one.
+- Android: the page closes itself half a second after the move; the app is a window of its own.
+- iPad and the Mac's app: as before, the page stays under the app.
+
+All of it is Telegram's own behaviour, not promised anywhere; if it changes on iPhone, the bar is back and nothing else.
+
+The move is made once in a tab. A page closed or dropped is opened anew by the next tap. Where Telegram shows a page it kept (Android,
+swiped down before the move), the person sees the visitor's circle and the city sheet's line (§2) is the way on.
 
 ## 2. For a person who has an account in Telegram and opens it elsewhere
 

@@ -8,11 +8,25 @@
  *   The browser's name (the user agent) says nothing of Telegram there, so the server cannot tell.
  * - A Mini App has the same bridge, and moving from there would lead the page to itself. Its launch is told by its parameters
  *   (tgWebApp…, in the hash, or as telegram-web-app.js kept them; that script writes {} on an ordinary page), and on Android by its user agent.
+ *
+ * The browser opens before the page can say anything, so the page also sees to it that none is left under the app (owner 2026-12-27: "when
+ * i close the app there is a browser to close too"), each app in its own way, read from the same source:
+ * - iPhone: for a t.me link Telegram first puts the browser down as a bar, except when the address holds the words domain=oauth (its own
+ *   sign-in; BrowserWebContent.swift, decidePolicyFor). Then the browser stays an ordinary screen, and opening the bot's chat drops every
+ *   screen but the chat list (NavigateToChatController.swift). The link's reader passes over the word. Were the exception gone, the bar
+ *   would be there again and nothing else. Never window.close() there: once the page is a bar, Telegram forgets it without taking the bar
+ *   away (MinimizedContainer.swift, removeController), and no tap closes that one.
+ * - Android: window.close() slides the browser away, and the app is a window of its own (ArticleViewer.java, BotWebViewSheet.java). A page
+ *   may close itself while it is the only one in its tab's history. The move is handed over before the page's script goes on, so the wait
+ *   is for the eye alone: the app comes first, and no bare chat between them.
+ * - Anywhere else (iPad, the Mac's app) the page is left as it is.
  */
 
 import { readInitData } from './read-init-data';
 
 const OPENED_KEY = 'zman-app-opened';
+const KEEP_FROM_BAR = '&domain=oauth';
+const CLOSE_AFTER_MS = 500;
 const BRIDGES = ['TelegramWebviewProxy', 'TelegramWebview'] as const;
 
 type WindowWithMark = Window & { __zmanAppOpened?: boolean };
@@ -49,7 +63,14 @@ function takeTurn(): boolean {
   return true;
 }
 
-/** In Telegram's own browser: moves into the app by its t.me link, once in a tab. The page goes on as it is, there and everywhere else. */
+/** In Telegram's own browser: moves into the app by its t.me link, once in a tab, and leaves no browser under it. Anywhere else nothing happens. */
 export function moveIntoTelegram(appHref: string): void {
-  if (isTelegramBrowser() && takeTurn()) window.location.replace(appHref);
+  if (!isTelegramBrowser() || !takeTurn()) return;
+  const { userAgent } = window.navigator;
+  if (/\biPhone\b/.test(userAgent)) {
+    window.location.replace(`${appHref}${KEEP_FROM_BAR}`);
+    return;
+  }
+  window.location.replace(appHref);
+  if (/\bAndroid\b/.test(userAgent)) window.setTimeout(() => window.close(), CLOSE_AFTER_MS);
 }
