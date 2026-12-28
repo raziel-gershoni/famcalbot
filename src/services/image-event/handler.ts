@@ -166,7 +166,7 @@ export async function replyAlbumFailed(chatId: number, telegramId: number): Prom
   try {
     const user = await getUserByTelegramId(telegramId);
     const t = await getBotMessages(user?.language || 'en');
-    await getMessagingService().sendMessage(chatId, t.voice.geminiError, { format: MessageFormat.PLAIN });
+    await getMessagingService().sendMessage(chatId, t.imageEvent.failed, { format: MessageFormat.PLAIN });
   } catch (error) {
     console.error('[Image] Could not tell the user the album failed:', error);
     captureError(error, 'image-handler');
@@ -320,7 +320,7 @@ export async function handleMediaMessage(
         chatId,
         reason === 'too_large' ? t.imageEvent.fileTooLarge
           : reason === 'pdf' ? t.imageEvent.pdfUnreadable
-          : t.voice.geminiError,
+          : t.imageEvent.failed,
         { format: MessageFormat.PLAIN }
       );
       return;
@@ -434,7 +434,7 @@ export async function handleMediaMessage(
     const unreadablePdf = sentEncryptedPdf && error instanceof MediaRejectedError;
     await messagingService.sendMessage(
       chatId,
-      unreadablePdf ? errorMessages.imageEvent.pdfUnreadable : errorMessages.voice.geminiError,
+      unreadablePdf ? errorMessages.imageEvent.pdfUnreadable : errorMessages.imageEvent.failed,
       { format: MessageFormat.PLAIN }
     );
   }

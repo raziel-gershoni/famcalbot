@@ -3,8 +3,8 @@
  * dust files, Nominatim's place search (src/lib/place-search.ts), every browser push service (web-push/send.ts), FCM
  * included, WhatsApp's Cloud API
  * (messaging/whatsapp-adapter.ts: sends, uploads, the typing indicator, media downloads), Telegram's guest answer
- * (messaging/telegram-adapter.ts: answerGuestQuery) and, for a connection that never got ready only, every Bot API call
- * (telegram/bot.ts). Spec
+ * (messaging/telegram-adapter.ts: answerGuestQuery), Telegram's files (voice/event-resolution.ts: downloadTelegramFile)
+ * and, for a connection that never got ready only, every Bot API call (telegram/bot.ts). Spec
  * docs/superpowers/specs/2026-10-31-open-meteo-replacement-design.md, and 2026-11-05-web-push-design.md §3.4.
  *
  *   retryWithBackoff   any async step: a failure is retried up to 3 times after max(what the server asked, a full-jitter

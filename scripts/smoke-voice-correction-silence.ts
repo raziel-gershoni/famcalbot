@@ -28,7 +28,7 @@ globalThis.fetch = (async () => {
 const SRC = path.resolve(__dirname, '../src');
 const geminiCalls: unknown[] = [];
 const sent: string[] = [];
-const removed: string[] = [];
+const shownAgain: string[] = [];
 const captured: string[] = [];
 const USER = { id: 7, language: 'he', isAdmin: false };
 const EVENT = { title: 'Dentist', startTime: new Date('2026-10-20T08:00:00Z'), endTime: new Date('2026-10-20T09:00:00Z'), allDay: false };
@@ -44,8 +44,7 @@ const stubs: Record<string, object> = {
   },
   [`${SRC}/services/voice/confirmations.ts`]: {
     getPendingEvent: async () => ({ event: EVENT, user: USER, transcription: 'x' }),
-    removePendingEvent: async (id: string) => { removed.push(id); },
-    showEventConfirmation: async () => {},
+    showCorrectedCard: async (pendingId: string) => { shownAgain.push(pendingId); return 'shown'; },
   },
   [`${SRC}/lib/timezone.ts`]: { resolveUserTimezone: async () => 'Asia/Jerusalem' },
   [`${SRC}/services/calendar-provider/index.ts`]: { getCalendarAssignmentsForUser: async () => [] },
@@ -93,7 +92,7 @@ const loudOgg = encodePcmToOggOpus(pcm(2, () => { seed = (seed * 1103515245 + 12
 const he = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../messages/he.json'), 'utf8')).bot;
 
 async function check(name: string, fn: () => Promise<void>) {
-  geminiCalls.length = 0; sent.length = 0; removed.length = 0; captured.length = 0;
+  geminiCalls.length = 0; sent.length = 0; shownAgain.length = 0; captured.length = 0;
   try { await fn(); results.push({ name, ok: true }); }
   catch (err) { results.push({ name, ok: false, reason: err instanceof Error ? err.message : String(err) }); }
 }
@@ -108,7 +107,7 @@ async function main() {
     await handleEventCorrection(1, 1, 'p1', 10, { audioBuffer: silentOgg, language: 'he' });
     assert(geminiCalls.length === 0, `the model was called ${geminiCalls.length} time(s) for silence`);
     assert(sent.length === 1 && sent[0] === he.voice.noSpeech, `sent ${JSON.stringify(sent)}`);
-    assert(removed.length === 0, 'the pending confirmation was removed');
+    assert(shownAgain.length === 0, 'the pending confirmation was changed');
     assert(captured.length === 0, `an error was captured: ${captured.join('; ')}`);
   });
 

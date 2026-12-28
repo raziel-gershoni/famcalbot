@@ -5,6 +5,8 @@
 
 import { redis } from '../../utils/redis';
 import { getBot } from '../telegram';
+import { telegramRetryVerdict } from '../messaging/telegram-adapter';
+import { HttpStatusError, fetchAndReadWithRetry, retryWithBackoff } from '../../utils/fetch-retry';
 import { ParsedEvent, EventReference, EditRequest } from '../event-parser';
 import { CalendarEvent, UpdateEventData } from '../calendar';
 import { fetchEventsInRange, type SplitFetch } from '../calendar-provider';
@@ -12,6 +14,7 @@ import type { UnifiedEvent } from '../calendar-provider/types';
 import { isNativeCalendarId } from '../native-calendar/event-store';
 import type { UserConfig } from '../../types';
 import { generateAICompletion } from '../ai-provider';
+import { parseModelJson } from '../gemini-retry';
 import { formatInTimeZone } from 'date-fns-tz';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { captureError } from '../../lib/error-capture';
@@ -27,12 +30,14 @@ import { fetchOpenReminders } from '../native-reminders/open-reminders';
 import { DEFAULT_REMINDER_TIME, isValidReminderTime } from '../../lib/reminder-time';
 
 /**
- * Download any file from the Telegram CDN by file_id (voice, photo, document).
+ * Download any file from the Telegram CDN by file_id (voice, photo, document). Both steps only read, so each is asked again
+ * by the third-party loop (src/utils/fetch-retry.ts) on no answer, a 429 and a 5xx, and the file's bytes are read inside
+ * the attempt: one that comes cut off is retried too. The address holds the bot's token: it is in no line and no error.
  */
 export async function downloadTelegramFile(fileId: string): Promise<Buffer> {
   const bot = getBot();
 
-  const fileInfo = await bot.getFile({ file_id: fileId });
+  const fileInfo = await retryWithBackoff(() => bot.getFile({ file_id: fileId }), { label: '[telegram-file] getFile', retryable: telegramRetryVerdict });
   const filePath = fileInfo.file_path;
 
   if (!filePath) {
@@ -42,13 +47,15 @@ export async function downloadTelegramFile(fileId: string): Promise<Buffer> {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   const downloadUrl = `https://api.telegram.org/file/bot${botToken}/${filePath}`;
 
-  const response = await fetch(downloadUrl);
-  if (!response.ok) {
-    throw new Error(`Failed to download file: ${response.statusText}`);
+  try {
+    return await fetchAndReadWithRetry(downloadUrl, {}, async response => Buffer.from(await response.arrayBuffer()), {
+      label: '[telegram-file] download',
+      onGiveUp: (error, { why }) => console.warn(`[telegram-file] not downloaded (${why}): ${error instanceof Error ? error.message : String(error)}`),
+    });
+  } catch (error) {
+    if (error instanceof HttpStatusError) throw new Error(`Telegram file download failed: HTTP ${error.status}`);
+    throw error;
   }
-
-  const arrayBuffer = await response.arrayBuffer();
-  return Buffer.from(arrayBuffer);
 }
 
 /**
@@ -537,7 +544,7 @@ async function askMatcher(prompt: string, candidates: CalendarEvent[]): Promise<
       return { error: 'ai_parse_error' };
     }
 
-    const parsed = JSON.parse(jsonMatch[0]);
+    const parsed = parseModelJson(jsonMatch[0]);
 
     if (parsed.match === 'none') {
       return { error: 'no_match' };

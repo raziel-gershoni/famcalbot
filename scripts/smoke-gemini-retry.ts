@@ -105,7 +105,7 @@ function reset() {
 async function main() {
   const { __useRetryForTests } = await import('../src/utils/fetch-retry');
   __useRetryForTests({ sleep: async (ms: number) => { waits.push(ms); }, random: () => 1 });
-  const { geminiRetryVerdict, withGeminiRetry, GEMINI_RETRY_BASE_MS } = await import('../src/services/gemini-retry');
+  const { geminiRetryVerdict, parseModelJson, withGeminiRetry, GEMINI_RETRY_BASE_MS } = await import('../src/services/gemini-retry');
   const ai = await import('../src/services/ai-provider');
   const { generateSummary, generateWeekLookahead } = await import('../src/services/claude');
   const { isAIOverloadError } = await import('../src/services/telegram/command-pipeline');
@@ -301,6 +301,13 @@ async function main() {
     }
     assert(text === undefined && (thrown as { status?: number }).status === 503, `text ${show(text)}, thrown ${String(thrown)}`);
     assert(isAIOverloadError(thrown), 'a 503 is not the busy line');
+  });
+
+  await check("j: a model's answer read outside the loop that does not parse throws an error that never quotes it", async () => {
+    assert(parseModelJson('{"a": 1}').a === 1, 'a good answer was not read');
+    let thrown: unknown;
+    try { parseModelJson('{"title": Dentist with Noa}'); } catch (e) { thrown = e; }
+    assert(thrown instanceof SyntaxError && !String(thrown.stack).includes('Dentist') && thrown.cause === undefined, `thrown ${String(thrown)}`);
   });
 
   await check("t: the speech request sets no time limit of its own; a caller's timeoutMs does", async () => {

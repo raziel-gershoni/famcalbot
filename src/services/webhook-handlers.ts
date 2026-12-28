@@ -333,9 +333,8 @@ async function handleTelegramUpdate(
 
       console.log(`[Webhook] Reply correction from user ${caller} to message ${repliedToMsgId}`);
 
+      let correctionInput: { text: string } | { audioBuffer: Buffer; language: string } | null = null;
       try {
-        let correctionInput: { text: string } | { audioBuffer: Buffer; language: string };
-
         if (update.message.voice) {
           const { downloadVoiceFile } = await import('./voice/event-resolution');
           const audioBuffer = await downloadVoiceFile(update.message.voice.file_id);
@@ -344,11 +343,19 @@ async function handleTelegramUpdate(
         } else {
           correctionInput = { text: update.message.text };
         }
-
-        const { handleEventCorrection } = await import('./voice/correction-handler');
-        await handleEventCorrection(chatId, replyUserId, pendingId, repliedToMsgId, correctionInput);
       } catch (error) {
-        console.error('[Webhook] Error in correction handler:', error);
+        captureError(error, 'event-correction');
+        await tellCardNotFixed(chatId, replyUserId, 'correctionFailed');
+      }
+
+      if (correctionInput) {
+        try {
+          const { handleEventCorrection } = await import('./voice/correction-handler');
+          await handleEventCorrection(chatId, replyUserId, pendingId, repliedToMsgId, correctionInput);
+        } catch (error) {
+          // It answers its own failures, so this one is an answer that did not go out
+          captureError(error, 'event-correction-answer');
+        }
       }
 
       res.status(200).json({ ok: true });
@@ -366,7 +373,7 @@ async function handleTelegramUpdate(
     const quickState = await getQuickCorrection(chatId);
     if (quickState) {
       try {
-        const { getPendingEvent, removePendingEvent, showEventConfirmation } = await import('./voice/confirmations');
+        const { getPendingEvent, showCorrectedCard } = await import('./voice/confirmations');
         const pending = await getPendingEvent(quickState.pendingId);
         if (!pending) {
           await clearQuickCorrection(chatId);
@@ -394,10 +401,10 @@ async function handleTelegramUpdate(
           await clearQuickCorrection(chatId);
           if (patch) {
             // Apply patch to the pending event and re-render the confirmation
-            // card in place via showEventConfirmation(messageId=...).
+            // card in place.
             const patched = applyFieldPatch(pending.event, patch, tz);
-            await removePendingEvent(quickState.pendingId);
-            await showEventConfirmation(
+            const outcome = await showCorrectedCard(
+              quickState.pendingId,
               chatId,
               quickState.messageId,
               patched,
@@ -406,18 +413,20 @@ async function handleTelegramUpdate(
               undefined,
               pending.inputModality
             );
+            if (outcome === 'gone' || outcome === 'failed') await tellCardNotFixed(chatId, update.message.from.id, outcome === 'gone' ? 'expiredMessage' : 'fixFailed');
           } else {
-            const { getBotMessages } = await import('../lib/bot-messages');
-            const t = await getBotMessages(pending.user.language || 'en');
-            const { getBot } = await import('./telegram');
-            await getBot().sendMessage({ chat_id: chatId, text: t.voice?.fixFailed || "❌ I couldn't apply that — please tap the button again or send a new message." });
+            await tellCardNotFixed(chatId, update.message.from.id, 'fixFailed');
           }
           res.status(200).json({ ok: true });
           return;
         }
       } catch (err) {
-        console.error('[QuickCorrection] reply handler failed:', err);
-        await clearQuickCorrection(chatId);
+        captureError(err, 'quick-correction');
+        // Its tap asked for a correction, so it is never read as a new message: "at five" would become an event
+        await clearQuickCorrection(chatId).catch(error => captureError(error, 'quick-correction-clear', undefined, 'warning'));
+        await tellCardNotFixed(chatId, update.message.from.id, 'fixFailed');
+        res.status(200).json({ ok: true });
+        return;
       }
     }
   }
@@ -673,6 +682,20 @@ async function handleTelegramUpdate(
   }
 
   res.status(200).json({ ok: true });
+}
+
+/**
+ * Tells a person that what they said or typed to correct a card was not applied, in their own language. The caller has
+ * reported why; one that can't be told is reported here. Never throws.
+ */
+async function tellCardNotFixed(chatId: number, telegramUserId: number, line: 'correctionFailed' | 'fixFailed' | 'expiredMessage'): Promise<void> {
+  try {
+    const { getBotMessagesForTelegramUser } = await import('../lib/bot-messages');
+    const t = await getBotMessagesForTelegramUser(telegramUserId);
+    await getBot().sendMessage({ chat_id: chatId, text: t.voice[line] });
+  } catch (error) {
+    captureError(error, 'card-fix-failed-send', undefined, 'warning');
+  }
 }
 
 /**

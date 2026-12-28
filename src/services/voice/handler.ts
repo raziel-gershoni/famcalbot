@@ -149,6 +149,8 @@ export async function handleVoiceMessage(
   let user: Awaited<ReturnType<typeof getUserByTelegramId>> | null = null;
   let stopTyping: (() => void) | null = null;
   let audioBuffer: Buffer | null = null;
+  // The recording kept from a note that failed before this one, which this one clarifies
+  let priorAudio: Buffer | null = null;
   // A question asked alongside actions, answered after them (calendar questions spec §6.4)
   let askAfter: { question: string; user: UserConfig } | null = null;
 
@@ -242,7 +244,6 @@ export async function handleVoiceMessage(
     // parts (byte-concat would produce an invalid OGG stream). The new
     // utterance is the authoritative one; the prior one is context.
     const { isInRetryMode, readRetryAudio, clearRetryMode } = await import('./audio-retry');
-    let priorAudio: Buffer | null = null;
     if (await isInRetryMode(chatId)) {
       priorAudio = await readRetryAudio(chatId);
       await clearRetryMode(chatId);
@@ -411,13 +412,15 @@ export async function handleVoiceMessage(
     const errorMessages = await getBotMessages(user?.language || 'en');
     // PR 10 polish: keep the failed audio for a 5-minute retry window. The
     // user's next message can be a short addendum that we'll combine with
-    // the original audio.
+    // the original audio. It is offered only when there is a recording to
+    // combine it with: a note that never came down left nothing. When this
+    // note was itself a clarification, the first recording is the one to keep.
+    let kept = false;
     if (audioBuffer && typeof chatId === 'number') {
       const { stashFailedAudio } = await import('./audio-retry');
-      await stashFailedAudio(chatId, audioBuffer);
+      kept = await stashFailedAudio(chatId, priorAudio ?? audioBuffer);
     }
-    const retryHint = errorMessages.voice?.retryHint || ' (You can also send a short clarification — I\'ll combine it with what I heard.)';
-    await messagingService.sendMessage(chatId, errorMessages.voice.geminiError + retryHint, { format: MessageFormat.PLAIN });
+    await messagingService.sendMessage(chatId, errorMessages.voice.geminiError + (kept ? errorMessages.voice.retryHint : ''), { format: MessageFormat.PLAIN });
   } finally {
     // The note's actions went their way above, whatever their end; its question is answered after them (never throws)
     if (askAfter) await answerVoiceQuestion(askAfter.question, { user: askAfter.user, platform: MessagingPlatform.TELEGRAM, chatId });

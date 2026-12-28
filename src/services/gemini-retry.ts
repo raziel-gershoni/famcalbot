@@ -66,6 +66,22 @@ export interface GeminiRetryOptions {
   onGiveUp?: RetryOptions['onGiveUp'];
 }
 
+/** What stands in for a parse error, whose message quotes the model's answer. */
+const unparsable = () => new SyntaxError('the answer could not be parsed (its text is not logged)');
+
+/**
+ * JSON.parse for a model's answer read outside withGeminiRetry (which does the same to a parse error thrown inside it): the
+ * error it throws never quotes the answer, so it can be logged and reported.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw model JSON, read field by field by the caller
+export function parseModelJson(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw unparsable();
+  }
+}
+
 /**
  * Runs `attempt` (one Gemini call, and the reading of its answer when a bad answer is worth asking again) with the
  * policy above. Throws the last error once it gives up. The loop logs each retry as `<label> <message>`: a parse
@@ -85,7 +101,7 @@ export function withGeminiRetry<T>(label: string, attempt: () => Promise<T>, opt
       try {
         return await attempt();
       } catch (error) {
-        if (error instanceof SyntaxError) throw new SyntaxError('the answer could not be parsed (its text is not logged)');
+        if (error instanceof SyntaxError) throw unparsable();
         throw error;
       }
     },

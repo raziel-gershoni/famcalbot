@@ -70,6 +70,13 @@ let cardEdits = 0;
 let captured: { context: string; severity: string; message: string; extra: Row }[] = [];
 let tracked: string[] = [];
 let stashed = 0;
+/** The voice note's download and the keeping of its recording: what they do while a check sets it. */
+let downloadFails: Error | null = null;
+let keeps = true;
+/** The recording kept from an earlier note, how often it was let go, and what was kept since. */
+let prior: Buffer | null = null;
+let cleared = 0;
+let stash: string[] = [];
 let paused = false;
 /** Runs as a message goes out: what lands meanwhile. */
 let duringSend: (() => void) | null = null;
@@ -284,14 +291,14 @@ const stubs: Record<string, object> = {
     processTextWithGemini: async () => ({ intentResults: intents, metrics: { model: 'fake', inputTokens: 1, outputTokens: 1, durationMs: 1 } }),
   },
   [`${SRC}/services/voice/event-resolution.ts`]: {
-    downloadVoiceFile: async () => Buffer.from('audio'), convertEditRequestToUpdates: async () => null, UNAVAILABLE: {}, daysBetween: () => 0, describeEdit: () => ({}),
+    downloadVoiceFile: async () => { if (downloadFails) throw downloadFails; return Buffer.from('audio'); }, convertEditRequestToUpdates: async () => null, UNAVAILABLE: {}, daysBetween: () => 0, describeEdit: () => ({}),
   },
   [`${SRC}/services/voice/intent-target.ts`]: { findIntentTarget: async () => ({ error: 'none' }) },
   [`${SRC}/services/voice/index.ts`]: { handleEditIntent: async () => {}, handleDeleteIntent: async () => {} },
   [`${SRC}/services/voice/calendar-list.ts`]: { readCalendarList: async () => null },
   [`${SRC}/services/voice/recent-events-store.ts`]: { getRecentEvents: async () => [], formatRecentEventsBlock: () => '' },
   [`${SRC}/services/voice/audio-retry.ts`]: {
-    isInRetryMode: async () => false, readRetryAudio: async () => null, clearRetryMode: async () => {}, stashFailedAudio: async () => { stashed++; },
+    isInRetryMode: async () => prior !== null, readRetryAudio: async () => prior, clearRetryMode: async () => { cleared++; }, stashFailedAudio: async (_chat: number, audio: Buffer) => { stashed++; stash.push(audio.toString()); return keeps; },
   },
   [`${SRC}/services/voice/auto-create.ts`]: {
     isAutoCreateEnabled: async () => autoCreate, autoCreateEvent: async () => { shown.push('CREATED'); return true; },
@@ -352,6 +359,11 @@ function reset(): void {
   captured = [];
   tracked = [];
   stashed = 0;
+  downloadFails = null;
+  keeps = true;
+  prior = null;
+  cleared = 0;
+  stash = [];
   paused = false;
   duringSend = null;
   whatsAppFails = null;
@@ -403,6 +415,38 @@ async function main(): Promise<void> {
   const { runGoogleSyncPass, __resetSyncWorkerForTests } = await import('../src/services/google-sync/worker');
 
   // ---- 10, 11, 12: the questions after a card ----
+
+  // ---- What a voice note that failed is told ----
+
+  await check('a voice note that never came down is told so, with no offer to combine a clarification with a recording nobody has', async () => {
+    downloadFails = new TypeError('fetch failed');
+    await handleVoiceMessage(7, 1001, { file_id: 'f', duration: 3 } as never);
+    assert(show(shown) === show([messages.bot.voice.geminiError]), `told ${show(shown)}`);
+    assert(stashed === 0 && contexts() === 'voice-handler/error', `stashed ${stashed}, reported ${contexts()}`);
+  });
+  await check('a voice note that came down and then failed keeps its recording and offers the clarification; one that could not be kept does not', async () => {
+    for (const kept of [true, false]) {
+      shown.length = 0;
+      keeps = kept;
+      stashed = 0;
+      intents = [];
+      failures = [lost('dentist')];
+      sendFails = failing('dentist', tgNoAnswer());
+      await handleVoiceMessage(7, 1001, { file_id: 'f', duration: 3 } as never);
+      assert(stashed === 1, `stashed ${stashed}`);
+      const said = shown.filter(s => s.includes(messages.bot.voice.geminiError));
+      assert(show(said) === show([messages.bot.voice.geminiError + (kept ? messages.bot.voice.retryHint : '')]), `kept ${kept}: told ${show(said)}`);
+    }
+  });
+
+  await check('a clarification that fails too puts the first recording back, for the next one to be combined with', async () => {
+    prior = Buffer.from('the first note');
+    failures = [lost('dentist')];
+    sendFails = failing('dentist', tgNoAnswer());
+    await handleVoiceMessage(7, 1001, { file_id: 'f', duration: 3 } as never);
+    assert(cleared === 1 && show(stash) === show(['the first note']), show({ cleared, stash }));
+    assert(shown.some(s => s.includes(messages.bot.voice.retryHint)), show(shown));
+  });
 
   const routes: { n: number; name: string; run: () => Promise<void>; said: string; context: string; activity: string | null }[] = [
     { n: 10, name: 'voice', run: () => handleVoiceMessage(7, 1001, { file_id: 'f', duration: 3 } as never), said: messages.bot.voice.geminiError, context: 'voice-handler', activity: '1:voice_event_failed' },

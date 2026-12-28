@@ -21,6 +21,7 @@ import type { ReminderCreator, ReminderFailure } from '../native-reminders/resol
 import { offeredWords, reminderZman, showsZman, zmanList, type ZmanView } from '../native-reminders/zman-view';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { captureError } from '../../lib/error-capture';
+import { nothingArrived } from '../../lib/telegram-errors';
 import { daysBetween, describeEdit, EditSpan } from './event-resolution';
 import { isReminderEvent } from '../../utils/event-formatter';
 import { escapeHtml } from '../../utils/html';
@@ -92,18 +93,6 @@ export async function getPendingEvent(pendingId: string) {
     console.error('[Voice] Error getting pending event from Redis:', error);
     captureError(error, 'voice-confirmations', {}, 'warning');
     return undefined;
-  }
-}
-
-/**
- * Remove a pending event by ID
- */
-export async function removePendingEvent(pendingId: string) {
-  try {
-    await redis.del(REDIS_KEYS.pendingEvent(pendingId));
-  } catch (error) {
-    console.error('[Voice] Error removing pending event from Redis:', error);
-    captureError(error, 'voice-confirmations', {}, 'warning');
   }
 }
 
@@ -794,8 +783,9 @@ export async function showEventConfirmation(
       ]
   };
 
-  let shownMessageId: number;
   if (messageId) {
+    // Before the edit: if its answer is lost, a reply to the card still finds the event it may show
+    await mapReplies(chatId, messageId, pendingId, user.id);
     await bot.editMessageText({
       chat_id: chatId,
       message_id: messageId,
@@ -803,7 +793,6 @@ export async function showEventConfirmation(
       parse_mode: 'HTML',
       reply_markup: replyMarkup,
     });
-    shownMessageId = messageId;
   } else {
     const sentMessage = await bot.sendMessage({
       chat_id: chatId,
@@ -811,14 +800,47 @@ export async function showEventConfirmation(
       parse_mode: 'HTML',
       reply_markup: replyMarkup,
     });
-    shownMessageId = sentMessage.message_id;
+    await mapReplies(chatId, sentMessage.message_id, pendingId, user.id);
   }
+}
 
-  // Store reverse mapping for reply-to-correct. The card is already shown: without the mapping only that is lost.
+/** Which pending event a reply to the card corrects. Never throws: without the mapping only replying to it is lost. */
+async function mapReplies(chatId: number, messageId: number, pendingId: string, userId: number): Promise<void> {
   try {
-    await redis.set(REDIS_KEYS.pendingReply(chatId, shownMessageId), pendingId, { ex: PENDING_TTL_SECONDS });
+    await redis.set(REDIS_KEYS.pendingReply(chatId, messageId), pendingId, { ex: PENDING_TTL_SECONDS });
   } catch (error) {
-    captureError(error, 'pending-reply-mapping', { user_id: user.id }, 'warning');
+    captureError(error, 'pending-reply-mapping', { user_id: userId }, 'warning');
+  }
+}
+
+/**
+ * Shows a card again with its corrected event, under a pending id of its own, in place of the pending event the card had:
+ * `shown`; `gone`, a tap (or another correction) took the card first, and it is left alone; `failed`, the correction reached
+ * nobody; `unknown`, Telegram's answer was lost and the card may show either. The old event is taken first, as a tap takes
+ * it, and put back after a failure, so the buttons of whichever card is on the screen work. Reports its own failure.
+ */
+export async function showCorrectedCard(
+  oldPendingId: string,
+  chatId: number,
+  messageId: number,
+  ...card: [event: ParsedEvent, transcription: string, user: UserConfig, adminFooter?: string, inputModality?: 'voice' | 'text' | 'image']
+): Promise<'shown' | 'gone' | 'failed' | 'unknown'> {
+  const before = await takePendingEvent(oldPendingId);
+  if (!before) return 'gone';
+  try {
+    await showEventConfirmation(chatId, messageId, ...card);
+    return 'shown';
+  } catch (error) {
+    const userId = before.user.id;
+    captureError(error, 'corrected-card', { user_id: userId });
+    try {
+      await setPendingEvent(oldPendingId, before);
+    } catch (restoreError) {
+      captureError(restoreError, 'corrected-card-restore', { user_id: userId }, 'warning');
+    }
+    if (!nothingArrived(error)) return 'unknown';
+    await mapReplies(chatId, messageId, oldPendingId, userId);
+    return 'failed';
   }
 }
 

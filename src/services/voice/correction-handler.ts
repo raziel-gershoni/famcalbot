@@ -5,7 +5,7 @@
  */
 
 import { getGemini, extractionConfig } from '../ai-provider';
-import { withGeminiRetry } from '../gemini-retry';
+import { parseModelJson, withGeminiRetry } from '../gemini-retry';
 import { ParsedEvent } from '../event-parser';
 import { getMessagingService } from '../telegram';
 import { MessageFormat } from '../messaging/types';
@@ -15,14 +15,12 @@ import { trackActivityAsync, addBreadcrumb } from '../analytics-service';
 import { captureError } from '../../lib/error-capture';
 import { AI_MODEL_ID } from '../../config/ai-models';
 import { formatInTimeZone } from 'date-fns-tz';
-import { getPendingEvent, removePendingEvent, showEventConfirmation } from './confirmations';
+import { getPendingEvent, showCorrectedCard } from './confirmations';
 import { buildEventTimes, readRepeat } from './gemini-voice';
 import { isSilent } from './speech-presence';
 import { normalizeReminderTimes } from '../native-calendar/event-store';
 import { zmanAfterEdit, zmanChoiceByOpinion } from '../native-reminders/resolve';
 import { communityOfUser } from '../zmanim/spec';
-import { redis } from '../../utils/redis';
-import { REDIS_KEYS } from '../../config/redis-keys';
 import { startTypingInterval } from '../telegram/command-pipeline';
 import { keyForLog } from '../../lib/log-safe';
 
@@ -195,8 +193,7 @@ export async function handleEventCorrection(
       throw new Error('Failed to extract JSON from correction response');
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const parsed: any = JSON.parse(jsonMatch[0]);
+    const parsed = parseModelJson(jsonMatch[0]);
 
     // A Hebrew date the user gave is resolved here, by the same reader as a new event, never by the model
     const hebrew = parsed.hebrewDate != null
@@ -277,10 +274,6 @@ export async function handleEventCorrection(
       }
     }
 
-    // Clean up old pending event + reverse mapping
-    await removePendingEvent(pendingId);
-    await redis.del(REDIS_KEYS.pendingReply(chatId, confirmationMessageId));
-
     stopTyping();
 
     // Build admin footer
@@ -290,11 +283,15 @@ export async function handleEventCorrection(
       ? `\n\n<i>📊 correction | ${AI_MODEL_ID} | ${inputTokens}→${outputTokens} tok</i>`
       : undefined;
 
-    // Show updated confirmation — edits the original message in-place
-    // showEventConfirmation creates a new pending event + new reverse mapping. A correction said aloud is answered
-    // aloud; a typed one keeps what the card was made from.
+    // Show updated confirmation — edits the original message in-place, with a new pending event and reverse mapping in
+    // place of the old ones. A correction said aloud is answered aloud; a typed one keeps what the card was made from.
     const modality = 'audioBuffer' in correctionInput ? 'voice' : inputModality;
-    await showEventConfirmation(chatId, confirmationMessageId, correctedEvent, transcription, user, adminFooter, modality);
+    const outcome = await showCorrectedCard(pendingId, chatId, confirmationMessageId, correctedEvent, transcription, user, adminFooter, modality);
+    if (outcome === 'gone' || outcome === 'failed') {
+      const t = await getBotMessages(user.language || 'en');
+      await messagingService.sendMessage(chatId, outcome === 'gone' ? t.voice.expiredMessage : t.voice.correctionFailed, { format: MessageFormat.HTML });
+    }
+    if (outcome !== 'shown') return;
 
     trackActivityAsync(user.id, 'event_correction_applied', {
       language: user.language,

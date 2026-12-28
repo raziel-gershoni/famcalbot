@@ -153,13 +153,18 @@ const fakeRedis = {
 type Sent = { method: string; chatId?: number | string; text: string; opts?: Record<string, unknown>; n?: number };
 let seq = 0;
 let botCalls: Sent[] = [];
+/** What a card's edit fails with while a check sets it; `landed` says whether Telegram changed the card all the same. */
+let editFails: { error: Error; landed: boolean } | null = null;
+let captured: { context: string; error: unknown }[] = [];
 const fakeBot = {
   sendMessage: async ({ chat_id: chatId, text, ...opts }: { chat_id: number; text: string } & Record<string, unknown>) => {
     botCalls.push({ method: 'sendMessage', chatId, text, opts, n: ++seq });
     return { message_id: 700 + botCalls.length };
   },
   editMessageText: async ({ text, ...opts }: { text: string } & Record<string, unknown>) => {
+    if (editFails && !editFails.landed) throw editFails.error;
     botCalls.push({ method: 'editMessageText', text, opts, n: ++seq });
+    if (editFails) throw editFails.error;
     return true;
   },
   answerCallbackQuery: async ({ callback_query_id: _id, ...opts }: { callback_query_id: string } & Record<string, unknown>) => {
@@ -203,10 +208,13 @@ const fakeProvider = {
 /** Gemini for reply-to-correct and the quick fix: answers `geminiText`, keeps each prompt. */
 let geminiText = '{}';
 let geminiPrompts: string[] = [];
+/** What happens while the model reads: a tap that comes first. */
+let duringModel: (() => Promise<unknown>) | null = null;
 const fakeGemini = {
   models: {
     generateContent: async ({ contents }: { contents: Array<{ parts: Array<{ text?: string }> }> }) => {
       geminiPrompts.push(contents[0].parts.map((p) => p.text ?? '').join(''));
+      await duringModel?.();
       return { text: geminiText, usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } };
     },
   },
@@ -225,11 +233,14 @@ function reset() {
   clock = at('2026-10-28 06:00').getTime(); // Wednesday morning in Harish, before the latest time for Shema
   store.clear();
   botCalls = [];
+  editFails = null;
+  captured = [];
   serviceCalls = [];
   waCalls = [];
   tracked.length = 0;
   created = [];
   geminiPrompts = [];
+  duringModel = null;
   geminiText = '{}';
   extracted = [];
   flags.autoCreate = false;
@@ -258,7 +269,7 @@ const stubs: Record<string, object | ((real: Record<string, unknown>) => object)
     },
     withRetry: (fn: () => unknown) => fn(),
   },
-  [`${SRC}/lib/error-capture.ts`]: { captureError: () => {}, captureWarning: () => {}, captureInfo: () => {} },
+  [`${SRC}/lib/error-capture.ts`]: { captureError: (error: unknown, context: string) => { captured.push({ context, error }); }, captureWarning: () => {}, captureInfo: () => {} },
   [`${SRC}/lib/timezone.ts`]: {
     resolveUserTimezone: async (u: { id: number }) => zoneOf(u.id),
     resolveUserTimezoneById: async (id: number) => zoneOf(id),
@@ -1092,6 +1103,124 @@ async function main() {
     assert(lastBot().text.includes('17:00') && !lastBot().text.includes('min before'), lastBot().text);
     const timed = (await pendingOf(lastBot())).pending.event;
     assert(timed.zmanSpec === undefined && timed.allDay === false, show(timed));
+  });
+
+  // ---- The corrected card that cannot be shown (2026-12-28): the buttons of the card on the screen always work ----
+
+  const { REDIS_KEYS } = await import('../src/config/redis-keys');
+  const words = (await import('../src/lib/bot-messages').then((m) => m.getBotMessages('en'))).voice;
+  const refusedEdit = () => Object.assign(new Error('ETELEGRAM: 429 Too Many Requests'), { code: 'ETELEGRAM', errorCode: 429, description: 'Too Many Requests', parameters: { retry_after: 30 } });
+  const lostAnswer = () => Object.assign(new Error('Network request failed: editMessageText'), {
+    code: 'EFETCH',
+    cause: new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read' }) }),
+  });
+  const said = (text: string, over: Record<string, unknown> = {}) => quiet(() => handleTelegramWebhook(
+    { body: { update_id: ++seq, message: { message_id: 800, from, chat: { id: 555 }, text, ...over } } } as never,
+    { status: () => ({ json: noop }) } as never,
+  ));
+  /** The two ways to correct a card: a reply to it, and a message after a tap on its Time button. Each through the webhook. */
+  const corrections: { name: string; told: string; send: (id: string, model?: string) => Promise<unknown> }[] = [
+    { name: 'a reply', told: words.correctionFailed, send: (_id, model = answer({ startTime: '17:00', endTime: '17:00', allDay: false })) => { geminiText = model; return said('at 5pm', { reply_to_message: { message_id: 701 } }); } },
+    { name: 'a quick fix', told: words.fixFailed, send: async (id, model = '{"startTime": "17:00"}') => { await setQuickCorrection(555, { pendingId: id, field: 'time', messageId: 701 }); geminiText = model; return said('at 5pm'); } },
+  ];
+  /** Everything a person was told in words (never a card). */
+  const told = () => [...botCalls, ...serviceCalls].filter((c) => c.method === 'sendMessage' && !c.opts?.reply_markup).map((c) => c.text);
+
+  /** The pending event a button and a reply find now, as its start in Israel; 'gone' when there is none. */
+  const kept = async (id: string) => { const p = await getPendingEvent(id); return p ? (p.event.allDay ? 'by zman' : hm(p.event.startTime as Date)) : 'gone'; };
+  const start = async () => {
+    await showEventConfirmation(555, undefined, await graReminder(), 'x', dana);
+    return (await pendingOf(lastBot())).id;
+  };
+
+  const pendingKeys = () => [...store.keys()].filter((k) => k.startsWith('voice:pending:event:')).length;
+  const repliesTo = () => JSON.parse(store.get(REDIS_KEYS.pendingReply(555, 701))!) as string;
+
+  for (const way of corrections) {
+    await check(`${way.name} that is shown: the old event is gone, the card and a reply to it find the corrected one, and nothing is said`, async () => {
+      const id = await start();
+      await way.send(id);
+      const { id: next } = await pendingOf(lastBot());
+      assert(next !== id && await kept(id) === 'gone' && await kept(next) === '17:00' && pendingKeys() === 1, `old ${await kept(id)}, new ${await kept(next)}, ${pendingKeys()} kept`);
+      assert(repliesTo() === next, 'a reply to the card finds another one');
+      assert(told().length === 0 && captured.length === 0, show({ told: told(), captured }));
+    });
+
+    await check(`${way.name} whose card Telegram refuses to change: the person is told, and the card they still see is as it was, a second try and Create alike`, async () => {
+      const id = await start();
+      editFails = { error: refusedEdit(), landed: false };
+      await way.send(id);
+      assert(show(told()) === show([way.told]), `told ${show(told())}`);
+      assert(captured.length === 1 && captured[0].context === 'corrected-card', show(captured.map((c) => c.context)));
+      assert(await kept(id) === 'by zman' && repliesTo() === id, `the card on the screen would make ${await kept(id)}`);
+      editFails = null;
+      await way.send(id);
+      assert(lastBot().method === 'editMessageText' && lastBot().text.includes('17:00'), `the second try: ${lastBot().text}`);
+      await tap(`event_create:${(await pendingOf(lastBot())).id}`);
+      assert(made() === 1 && hm(created[0].input.startTime as Date) === '17:00', show(created));
+    });
+
+    await check(`${way.name} whose answer from Telegram is lost: nobody is told it failed, a reply builds on the correction, and Create on the card makes what it shows`, async () => {
+      for (const landed of [true, false]) {
+        reset();
+        const id = await start();
+        editFails = { error: lostAnswer(), landed };
+        await way.send(id);
+        assert(told().length === 0 && captured.length === 1 && captured[0].context === 'corrected-card', `landed ${landed}: ${show({ told: told(), captured: captured.map((c) => c.context) })}`);
+        assert(!tracked.some((t) => t.action === 'event_correction_applied'), 'counted as applied');
+        assert(await kept(repliesTo()) === '17:00', `landed ${landed}: a reply finds ${await kept(repliesTo())}`);
+        editFails = null;
+        const onScreen = (await pendingOf(lastBot())).id;
+        assert(await kept(onScreen) === (landed ? '17:00' : 'by zman'), `landed ${landed}: the card's Create would make ${await kept(onScreen)}`);
+        await tap(`event_create:${onScreen}`);
+        assert(made() === 1, `landed ${landed}: ${show(created)}`);
+        if (landed) {
+          // The created card is done: a reply to it brings no card back, which a tap would make a second event of
+          const calls = botCalls.length;
+          geminiText = answer({ startTime: '18:00', endTime: '18:00', allDay: false });
+          await said('at six', { reply_to_message: { message_id: 701 } });
+          assert(!botCalls.slice(calls).some((c) => c.opts?.reply_markup) && show(told()) === show([words.expiredMessage]), show(botCalls.slice(calls)));
+        }
+      }
+    });
+
+    await check(`${way.name} that a tap on Create overtakes: one event, no card brought back, and the person is told it came too late`, async () => {
+      const id = await start();
+      duringModel = () => tap(`event_create:${id}`);
+      await way.send(id);
+      assert(made() === 1 && pendingKeys() === 0, `made ${made()}, ${pendingKeys()} kept`);
+      assert(!botCalls.some((c) => c.method === 'editMessageText' && show(c.opts).includes('event_create:')), `a card came back: ${lastBot().text}`);
+      assert(show(told()) === show([words.expiredMessage]), `told ${show(told())}`);
+    });
+
+    await check(`${way.name} the model answers in broken words: the person is told, and one report says so without the words`, async () => {
+      await showEventConfirmation(555, undefined, await graReminder(), 'x', dana);
+      const { id } = await pendingOf(lastBot());
+      const errors: string[] = [];
+      const realError = console.error;
+      console.error = (...args: unknown[]) => void errors.push(args.map(String).join(' '));
+      try {
+        await way.send(id, '{"title": Dentist with Noa}');
+      } finally {
+        console.error = realError;
+      }
+      assert(show(told()) === show([way.told]), `told ${show(told())}`);
+      assert(captured.length === 1, `reported ${show(captured.map((c) => c.context))}`);
+      const text = [...errors, String(captured[0].error)].join(' ');
+      assert(!text.includes('Dentist') && text.includes('could not be parsed'), text);
+      assert(await kept(id) === 'by zman', `the card would make ${await kept(id)}`);
+    });
+  }
+
+  await check('a card corrected by a reply after a tap on its Time button: the next message is a new one, not a time for the card', async () => {
+    const id = await start();
+    await setQuickCorrection(555, { pendingId: id, field: 'time', messageId: 701 });
+    await corrections[0].send(id);
+    const next = (await pendingOf(lastBot())).id;
+    const cards = botCalls.length;
+    geminiText = '{"startTime": "10:00"}';
+    await said('Dentist on Sunday at 10');
+    assert(await kept(next) === '17:00' && !botCalls.slice(cards).some((c) => c.method === 'editMessageText'), `the card became ${await kept(next)}: ${show(botCalls.slice(cards))}`);
   });
 
 

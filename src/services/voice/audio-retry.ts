@@ -15,14 +15,17 @@ import { REDIS_KEYS } from '../../config/redis-keys';
 const AUDIO_TTL_SECONDS = 300; // 5 minutes
 const MAX_AUDIO_BASE64_BYTES = 1024 * 1024; // 1 MB cap on what we'll stash
 
-export async function stashFailedAudio(chatId: number, audioBuffer: Buffer): Promise<void> {
+/** Keeps the recording for the clarification that may follow. False when it was not kept, so nobody is offered one. */
+export async function stashFailedAudio(chatId: number, audioBuffer: Buffer): Promise<boolean> {
   try {
     const b64 = audioBuffer.toString('base64');
-    if (b64.length > MAX_AUDIO_BASE64_BYTES) return;
+    if (b64.length > MAX_AUDIO_BASE64_BYTES) return false;
     await redis.set(REDIS_KEYS.retryAudio(chatId), b64, { ex: AUDIO_TTL_SECONDS });
     await redis.set(REDIS_KEYS.retryMode(chatId), '1', { ex: AUDIO_TTL_SECONDS });
+    return true;
   } catch (err) {
     console.warn('[AudioRetry] stash failed (non-fatal):', err);
+    return false;
   }
 }
 

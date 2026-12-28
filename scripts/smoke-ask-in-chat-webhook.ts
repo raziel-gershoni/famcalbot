@@ -20,6 +20,8 @@
 //     message with no phone number in it is checked by the number of the account it found;
 //   - the WhatsApp id an account lacks (the BSUID or the number) is saved, before a suspended or blocked person's message is
 //     dropped too, so a later message that carries only that id is known; a save that fails changes nothing else;
+//   - a note or a text said to correct a card (a reply to it, or after a tap on a fix button) that cannot be read is
+//     answered and reported, and is never handled as a new message;
 //   - only the message that made the account is welcomed; and a payment of a suspended or blocked person reaches its handler,
 //     told to be quiet, while their pre-checkout question is dropped.
 // Faked: the guest handler, the bot, the user lookup, Prisma, Redis and the interval timers (one clock the checks move),
@@ -28,6 +30,7 @@
 //
 //   npx tsx scripts/smoke-ask-in-chat-webhook.ts
 
+import fs from 'node:fs';
 import Module from 'node:module';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
@@ -160,6 +163,13 @@ let capturedExtra: Array<Record<string, unknown> | undefined> = [];
 /** What /summary and a voice note do while a check sets it (a slow run, a failure). */
 let summaryRun: (() => Promise<void>) | null = null;
 let voiceRun: (() => Promise<void>) | null = null;
+/** What the bot said in a chat, and a note said to correct a card: whether its download fails, its card is there, the answer goes out. */
+let botTexts: string[] = [];
+let downloadFails = false;
+let cardThere = true;
+let botSendFails = false;
+let corrections: unknown[] = [];
+let calendarsFail = false;
 
 /** WhatsApp's people, by the id Meta names them with (no phone number here), and what a lookup or a send does while a check sets it. */
 const WA_USER = 'XX.known';
@@ -229,6 +239,12 @@ function reset() {
   timers = [];
   summaryRun = null;
   voiceRun = null;
+  botTexts = [];
+  downloadFails = false;
+  cardThere = true;
+  botSendFails = false;
+  corrections = [];
+  calendarsFail = false;
   logs = [];
   handlerCalls = [];
   guestCalls = [];
@@ -265,7 +281,13 @@ async function main() {
     Mod._cache[filename] = mod;
   };
   const telegram = {
-    getBot: () => ({ sendMessage: record('bot.sendMessage') }),
+    getBot: () => ({
+      sendMessage: async ({ text }: { text: string }) => {
+        handlerCalls.push('bot.sendMessage');
+        botTexts.push(text);
+        if (botSendFails) throw new Error('smoke: Telegram did not answer');
+      },
+    }),
     getMessagingService: () => ({ sendMessage: record('messaging.sendMessage') }),
     handleStartCommand: record('handleStartCommand'),
     handleSummaryCommand: async () => { handlerCalls.push('handleSummaryCommand'); await summaryRun?.(); },
@@ -324,6 +346,16 @@ async function main() {
     handleEditCallback: record('handleEditCallback'),
     handleDeleteCallback: record('handleDeleteCallback'),
   });
+  stub('services/voice/event-resolution.ts', {
+    downloadVoiceFile: async () => { if (downloadFails) throw new TypeError('fetch failed'); return Buffer.from('audio'); },
+  });
+  stub('services/voice/correction-handler.ts', { handleEventCorrection: async (...args: unknown[]) => { corrections.push(args[4]); } });
+  stub('services/voice/confirmations.ts', {
+    getPendingEvent: async () => (cardThere ? { event: { title: 'Dentist', startTime: new Date('2026-12-29T08:00:00Z'), endTime: new Date('2026-12-29T09:00:00Z') }, user: USERS[KNOWN], transcription: 'x', inputModality: 'voice' } : null),
+    showCorrectedCard: async () => { handlerCalls.push('showCorrectedCard'); return 'shown'; },
+  });
+  stub('lib/timezone.ts', { resolveUserTimezone: async () => 'Asia/Jerusalem' });
+  stub('services/calendar-provider/index.ts', { getCalendarAssignmentsForUser: async () => { if (calendarsFail) throw new Error('smoke: the calendars could not be read'); return []; } });
   stub('services/voice/speech-presence.ts', { NO_SPEECH: 'no_speech' });
   stub('services/payment-handler.ts', { handlePreCheckoutQuery: record('handlePreCheckoutQuery'), handleSuccessfulPayment: async (...args: unknown[]) => { handlerCalls.push('handleSuccessfulPayment'); paymentCalls.push(args); } });
   stub('lib/user-moderation.ts', {
@@ -335,6 +367,7 @@ async function main() {
   });
 
   const { handleTelegramWebhook } = await import('../src/services/webhook-handlers');
+  const { REDIS_KEYS } = await import('../src/config/redis-keys');
   const send = async (update: Record<string, unknown>) => {
     reset();
     const { statuses, res } = makeRes();
@@ -529,6 +562,64 @@ async function main() {
     await deliver(summary(78));
     await takeAll(); // no update: WhatsApp, a check of ours
     assert(show(taken) === show([[true, true, true], [false, false, false], [true, true, true], [false, false, false]]), show(taken));
+  });
+
+  // ---- A message said or typed to correct a card (2026-12-28: a cut download left the first in silence, the second a new event) ----
+
+  const en = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../messages/en.json'), 'utf8')).bot.voice as Record<string, string>;
+  const note = { voice: { file_id: 'f', file_unique_id: 'file-9', duration: 2 } };
+  const toCard = (updateId: number, content: Record<string, unknown>) => ({ update_id: updateId, message: { message_id: 9, from: { id: KNOWN }, chat: { id: KNOWN, type: 'private' }, ...content } });
+  const quickKey = REDIS_KEYS.quickCorrection(KNOWN);
+  const replyKey = REDIS_KEYS.pendingReply(KNOWN, 8);
+
+  await check('a voice reply to a card whose download fails: the person is told, once, and it is reported; the reply is not handled as a new note', async () => {
+    reset();
+    redisStore.set(replyKey, { value: 'p1', expires: Infinity });
+    downloadFails = true;
+    assert(await deliver(toCard(90, { ...note, reply_to_message: { message_id: 8 } })) === '[200]', 'not answered 200');
+    assert(show(botTexts) === show([en.correctionFailed]), `told ${show(botTexts)}`);
+    assert(show(captured) === show(['event-correction']), `reported ${show(captured)}`);
+    assert(corrections.length === 0 && !handlerCalls.includes('handleVoiceMessage'), show({ corrections, handlerCalls }));
+  });
+
+  await check('a voice reply to a card that comes down is the correction it is: nothing is said or reported here', async () => {
+    reset();
+    redisStore.set(replyKey, { value: 'p1', expires: Infinity });
+    assert(await deliver(toCard(91, { ...note, reply_to_message: { message_id: 8 } })) === '[200]', 'not answered 200');
+    assert(corrections.length === 1 && Buffer.isBuffer((corrections[0] as { audioBuffer: unknown }).audioBuffer), show(corrections));
+    assert(botTexts.length === 0 && captured.length === 0, show({ botTexts, captured }));
+  });
+
+  await check('after a tap on a fix button, a note or a text that cannot be read is told to try again, and is never handled as a new message', async () => {
+    for (const [i, content] of ([note, { text: 'at five' }] as Record<string, unknown>[]).entries()) {
+      reset();
+      redisStore.set(quickKey, { value: { pendingId: 'p1', field: 'time', messageId: 8 }, expires: Infinity });
+      if (i === 0) downloadFails = true;
+      else calendarsFail = true;
+      assert(await deliver(toCard(92 + i, content)) === '[200]', 'not answered 200');
+      assert(show(botTexts) === show([en.fixFailed]), `${show(content)}: told ${show(botTexts)}`);
+      assert(show(captured) === show(['quick-correction']), `${show(content)}: reported ${show(captured)}`);
+      assert(show(handlerCalls) === show(['bot.sendMessage']), `${show(content)}: handled as ${show(handlerCalls)}`);
+      assert(!alive(quickKey), 'the tap still waits for a correction');
+    }
+  });
+
+  await check('after a tap on a fix button whose card is gone, a note is a new note, as before', async () => {
+    reset();
+    redisStore.set(quickKey, { value: { pendingId: 'p1', field: 'time', messageId: 8 }, expires: Infinity });
+    cardThere = false;
+    assert(await deliver(toCard(94, note)) === '[200]', 'not answered 200');
+    assert(handlerCalls.includes('handleVoiceMessage') && botTexts.length === 0 && captured.length === 0, show({ handlerCalls, botTexts, captured }));
+  });
+
+  await check('when the person cannot be told either, that is reported on its own and the update is still answered 200', async () => {
+    reset();
+    redisStore.set(quickKey, { value: { pendingId: 'p1', field: 'time', messageId: 8 }, expires: Infinity });
+    downloadFails = true;
+    botSendFails = true;
+    assert(await deliver(toCard(95, note)) === '[200]', 'not answered 200');
+    assert(show(captured) === show(['quick-correction', 'card-fix-failed-send']), `reported ${show(captured)}`);
+    assert(botTexts.length === 1 && !handlerCalls.includes('handleVoiceMessage'), show({ botTexts, handlerCalls }));
   });
 
   await check('a done mark that cannot be written is logged and reported, and the update is answered 200', async () => {

@@ -12,7 +12,8 @@
 import { redis } from '../../utils/redis';
 import { REDIS_KEYS } from '../../config/redis-keys';
 import { getGemini, extractionConfig } from '../ai-provider';
-import { withGeminiRetry } from '../gemini-retry';
+import { parseModelJson, withGeminiRetry } from '../gemini-retry';
+import { captureError } from '../../lib/error-capture';
 import { AI_MODEL_ID } from '../../config/ai-models';
 import { formatInTimeZone } from 'date-fns-tz';
 import { wallTimeToInstant } from '../../utils/wall-time';
@@ -154,7 +155,7 @@ export async function extractFieldPatch(
     const jsonSource = codeBlockMatch ? codeBlockMatch[1] : responseText;
     const jsonMatch = jsonSource.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return null;
-    const parsed = JSON.parse(jsonMatch[0]);
+    const parsed = parseModelJson(jsonMatch[0]);
 
     const out: FieldPatch = {};
     if (field === 'time' && current.kind === 'reminder') {
@@ -190,7 +191,7 @@ export async function extractFieldPatch(
     }
     return Object.keys(out).length > 0 ? out : null;
   } catch (err) {
-    console.error('[QuickCorrection] Field extraction failed:', err);
+    captureError(err, 'quick-correction-read');
     return null;
   }
 }

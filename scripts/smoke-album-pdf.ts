@@ -638,7 +638,7 @@ async function main() {
     await deliverAll(u);
     const { getBotMessages } = await import('../src/lib/bot-messages');
     assert(geminiCalls.length === 0, 'Gemini was called');
-    assert(sent.length === 1 && sent[0].text === (await getBotMessages('en')).voice.geminiError, `sent ${JSON.stringify(sent)}`);
+    assert(sent.length === 1 && sent[0].text === (await getBotMessages('en')).imageEvent.failed, `sent ${JSON.stringify(sent)}`);
     nothingShown();
   });
 
@@ -777,7 +777,7 @@ async function main() {
     redisFail = null;
     const { getBotMessages } = await import('../src/lib/bot-messages');
     assert(geminiCalls.length === 0, 'Gemini was called');
-    assert(sent.length === 1 && sent[0].text === (await getBotMessages('en')).voice.geminiError, `sent ${JSON.stringify(sent)}`);
+    assert(sent.length === 1 && sent[0].text === (await getBotMessages('en')).imageEvent.failed, `sent ${JSON.stringify(sent)}`);
     assert(captured.some(c => c.includes('redis down')), `captured ${captured}`);
     assert(![...redisData.keys()].some(k => k.includes(':lock')), 'the lock was left behind');
     assert(((redisData.get('album:2001:GMF:parts') as unknown[] | undefined) ?? []).length === 0, 'parts left behind');
@@ -793,7 +793,7 @@ async function main() {
     redisFail = null;
     const { getBotMessages } = await import('../src/lib/bot-messages');
     assert(geminiCalls.length === 1, `Gemini calls ${geminiCalls.length}`);
-    const errorText = (await getBotMessages('en')).voice.geminiError;
+    const errorText = (await getBotMessages('en')).imageEvent.failed;
     assert(!sent.some(m => m.text === errorText), `an error reply followed the answer: ${JSON.stringify(sent)}`);
     assert(captured.some(c => c.includes('redis down')), `captured ${captured}`);
     assert(![...redisData.keys()].some(k => k.includes(':lock')), 'the lock was left behind');
@@ -978,7 +978,7 @@ async function main() {
     geminiAnswers = [Object.assign(new Error('bad request'), { status: 400 })];
     await deliver(documentUpdate(MAYA, 'plainrej', 'application/pdf', 100));
     const { getBotMessages } = await import('../src/lib/bot-messages');
-    assert(sent.length === 1 && sent[0].text === (await getBotMessages('en')).voice.geminiError, `sent ${JSON.stringify(sent)}`);
+    assert(sent.length === 1 && sent[0].text === (await getBotMessages('en')).imageEvent.failed, `sent ${JSON.stringify(sent)}`);
   });
 
   await check('pdf: a Russian user gets Russian copy', async () => {
