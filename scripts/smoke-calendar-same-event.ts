@@ -300,6 +300,30 @@ async function main() {
     assert(!('alsoOn' in toItemDto(same, null, { now: NOW, open: false, openSince: null })), 'only the shown calendar\'s name: no alsoOn');
   });
 
+  await check('#21 a copy whose words Google hides (busy times only, or a private event) is shown with the words of the copy that has them; which copy is shown does not change', () => {
+    const [start, end] = ['2026-10-16T10:00:00+03:00', '2026-10-16T11:00:00+03:00'];
+    const dentist = (calendar: CalendarRef, hidden: boolean, extra: GoogleExtra = {}): ReadItem => {
+      const item = google(calendar, 'dentist1', 'Dentist', start, end, { iCalUID: 'dentist1@google.com', ...extra });
+      return hidden
+        ? { ...item, title: null, event: { ...item.event, summary: 'No title' } }
+        : { ...item, event: { ...item.event, location: 'Main 1', description: 'Bring the card' } };
+    };
+    const words = (item: ReadItem) => [item.key, item.title, item.event.summary, item.event.location ?? null, item.event.description ?? null];
+    for (const items of [
+      [dentist(KIDS, true), dentist(OWN, false)], // hidden and first of the person's own
+      [dentist(OWN, false), dentist(KIDS, true, { organizedHere: true })], // hidden on the organizer's
+    ]) {
+      const [kept, ...rest] = mergeSameGoogleEvents(items);
+      assertSame(rest.length, 0, 'one item');
+      assertSame(words(kept), [`google|${KIDS.id}|dentist1`, 'Dentist', 'Dentist', 'Main 1', 'Bring the card'], 'the words');
+      assertSame(alsoOnIds(kept), [OWN.id], 'alsoOn');
+    }
+    const [hidden] = mergeSameGoogleEvents([dentist(OWN, true), dentist(SPOUSE, true)]);
+    assertSame(words(hidden), [`google|${OWN.id}|dentist1`, null, 'No title', null, null], 'hidden everywhere stays untitled');
+    const [titled] = mergeSameGoogleEvents([dentist(OWN, false), { ...dentist(SPOUSE, false), title: 'Tandarts' }]);
+    assertSame(titled.title, 'Dentist', 'a copy with its own title keeps it');
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

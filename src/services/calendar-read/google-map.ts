@@ -6,6 +6,7 @@
 import type { calendar_v3 } from '@googleapis/calendar';
 import { htmlToText } from '../../utils/html';
 import { isInsufficientScopesError } from '../../utils/errors';
+import { NO_TITLE } from './same-event';
 import type { ReadItem } from './types';
 import type { EventInvitation, InvitationAnswer } from '../../types';
 import { isSyncCopy } from '../google-sync/markers';
@@ -268,7 +269,7 @@ export function mapGoogleEvent(
     source: 'google',
     key: `google|${calendarId}|${raw.id ?? ''}`,
     event: {
-      summary: raw.summary || 'No title',
+      summary: raw.summary || NO_TITLE,
       start: raw.start?.dateTime || raw.start?.date || '',
       end: raw.end?.dateTime || raw.end?.date || '',
       description: htmlToText(raw.description) || undefined,

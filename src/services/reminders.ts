@@ -32,7 +32,7 @@ import { hasChat } from '../lib/has-chat';
 import { appPageUrl } from '../lib/web-session';
 import { normalizeLocale } from '../utils/locale';
 import { sendWebPush } from './web-push/send';
-import { googleOccurrenceKey } from './calendar-read/same-event';
+import { googleOccurrenceKey, withKnownWords } from './calendar-read/same-event';
 import { createHash } from 'node:crypto';
 import { joinTitles } from '../lib/join-titles';
 import { isolateAuto } from '../lib/bidi-isolate';
@@ -243,7 +243,8 @@ interface FoldedAlert extends DueCopy {
  * decides when (each copy holds its calendar's own popups). The kept alert carries the other copies' ids
  * (copyEventIds), checked and marked with its own, so a later pass that reads one copy only (a calendar that failed)
  * finds it sent, the other copies' alert times (copyTimes: their dates are marked too, for copies on two sides of
- * midnight), and how many copies it stands for.
+ * midnight), and how many copies it stands for. Its words come from another copy when Google hides the kept one's
+ * (withKnownWords).
  */
 function oneAlertPerOccurrence(copies: DueCopy[], assignments: CalendarAssignment[], now: Date): FoldedAlert[] {
   const nameOf = (copy: DueCopy) => getCalendarAssignment(copy.event, assignments)?.name || copy.event.calendarName;
@@ -285,7 +286,7 @@ function oneAlertPerOccurrence(copies: DueCopy[], assignments: CalendarAssignmen
     const names = new Set([childKey(nameOf(kept))]);
     const alsoOn = group.map(nameOf).filter(name => !names.has(childKey(name)) && !!names.add(childKey(name)));
     const copyTimes = group.filter(c => c !== kept).map(c => c.candidate.reminderTime);
-    out.push({ ...kept, copyEventIds: [...ids], copyTimes, alsoOn, copies: group.length });
+    out.push({ ...kept, event: withKnownWords(kept.event, group.map(c => c.event)), copyEventIds: [...ids], copyTimes, alsoOn, copies: group.length });
   }
   return out;
 }

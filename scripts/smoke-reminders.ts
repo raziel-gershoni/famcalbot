@@ -1103,6 +1103,19 @@ async function main() {
     assert(sent.length === 1, `sent again: ${sentLines(IL).join(' | ')}`);
   });
 
+  await check('a copy whose words Google hides: the alert keeps its copy and time, and says the title and place of the copy that has them', async () => {
+    reset({ id: 67, calendarAssignments: ownAndSpouse });
+    await fakeRedis.set(REDIS_KEYS.userTimezone(67), IL);
+    googleEvents = [
+      { calendarId: 'maya@example.com', id: 'inv67', iCalUID: 'inv67@google.com', summary: 'Dentist', location: 'Main 1', start: at('2026-10-13 20:00', IL), end: at('2026-10-13 21:00', IL), reminder: 60 },
+      { calendarId: 'dan@example.com', id: 'inv67', iCalUID: 'inv67@google.com', summary: '', start: at('2026-10-13 20:00', IL), end: at('2026-10-13 21:00', IL), reminder: 30 },
+    ];
+    await syncCache(handlers, at('2026-10-13 18:00', IL));
+    await runTicks(handlers, at('2026-10-13 18:30', IL), at('2026-10-13 20:05', IL));
+    assert(sentLines(IL).join(' | ') === '19:30 🔔 Reminder: Dentist', `got ${sentLines(IL).join(' | ') || '(nothing)'}`);
+    assert(sent[0].text.includes('📍 Main 1') && sent[0].text.includes('📅 \u2068Dan\u2069, \u2068Maya\u2069\n'), sent[0].text);
+  });
+
   await check('copies with different leads (each person\'s own popups on their copy): the lead of the person\'s own copy, once; the partner\'s copy\'s earlier lead sends nothing', async () => {
     reset({ id: 64, calendarAssignments: ownAndSpouse });
     await fakeRedis.set(REDIS_KEYS.userTimezone(64), IL);

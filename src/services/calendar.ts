@@ -7,6 +7,7 @@ import { wallTimeToInstant } from '../utils/wall-time';
 import { isInsufficientScopesError } from '../utils/errors';
 import { captureError } from '../lib/error-capture';
 import { classifyGoogleError, googleErrorFacts, type GoogleErrorClass } from './calendar-read/google-map';
+import { NO_TITLE } from './calendar-read/same-event';
 import { GOOGLE_RETRY_CONFIG, googleRetryConfig } from './google-retry';
 import { isSyncCopy } from './google-sync/markers';
 import { syncCopyFilter } from './google-sync/links';
@@ -399,7 +400,7 @@ export async function fetchEventsInRange(
       const events = (response.data.items || []).filter(event => !isSyncCopy(event));
 
       return events.map((event): CalendarEvent => ({
-        summary: event.summary || 'No title',
+        summary: event.summary || NO_TITLE,
         start: event.start?.dateTime || event.start?.date || '',
         end: event.end?.dateTime || event.end?.date || '',
         description: event.description || undefined,

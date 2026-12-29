@@ -5,7 +5,11 @@
 // an invitation is and whether both partners accepted it. The event alerts send one alert per
 // occurrence by the same identity (googleOccurrenceKey, src/services/reminders.ts). Pure: no clock, no I/O.
 
+import type { CalendarEvent } from '../../types';
 import type { ReadItem } from './types';
+
+/** What `event.summary` says when Google gives no title (google-map.ts, calendar.ts). */
+export const NO_TITLE = 'No title';
 
 /** A time as an instant (epoch ms) for a timed value, the date itself for an all-day one; unreadable text as it is. */
 function timeKey(value: string | null): string {
@@ -39,6 +43,18 @@ function sameEventKey(item: ReadItem): string | null {
 }
 
 /**
+ * The shown copy's event with its words. Google leaves the title, the place and the notes out of a copy on a calendar
+ * shared as busy times only, and of a private event on a calendar the person may only read: they come from the first
+ * copy that has a title. The event itself when it has one, or when no copy does. The event alerts use it too.
+ */
+export function withKnownWords<E extends CalendarEvent>(shown: E, copies: readonly CalendarEvent[]): E {
+  if (shown.summary !== NO_TITLE) return shown;
+  const full = copies.find((copy) => copy.summary !== NO_TITLE);
+  if (!full) return shown;
+  return { ...shown, summary: full.summary, location: shown.location ?? full.location, description: shown.description ?? full.description };
+}
+
+/**
  * Which copy is shown: the organizer's (on a chosen calendar), then the person's own calendar's (not
  * spouse-labelled), then the first in the reader's order. The rank never depends on the window asked for.
  */
@@ -51,8 +67,9 @@ function rank(item: ReadItem): number {
  * The items with every group of copies of one Google occurrence folded into one: the shown copy (rank),
  * at the first copy's place, with the other copies' calendars as `alsoOn` in the reader's order. Its
  * "Open in Google" link is the person's own copy's when the shown one sits on another calendar (the
- * partner's, as organizer): the person answers an invitation on their own copy. FamCal items and single
- * copies come back as they are (the same objects); the input is not changed.
+ * partner's, as organizer): the person answers an invitation on their own copy. A shown copy whose words
+ * Google hides gets them from another (withKnownWords). FamCal items and single copies come back as they
+ * are (the same objects); the input is not changed.
  */
 export function mergeSameGoogleEvents(items: readonly ReadItem[]): ReadItem[] {
   const groups = new Map<string, ReadItem[]>();
@@ -80,13 +97,15 @@ export function mergeSameGoogleEvents(items: readonly ReadItem[]): ReadItem[] {
     // Each other calendar once, never the shown copy's own.
     const seen = new Set([shown.calendar.id]);
     const alsoOn = group.filter((copy) => copy !== shown && !seen.has(copy.calendar.id) && seen.add(copy.calendar.id)).map((copy) => copy.calendar);
+    const event = withKnownWords(shown.event, group.map((copy) => copy.event));
+    const words = event === shown.event ? {} : { event, title: event.summary };
     if (alsoOn.length === 0) {
-      out.push(shown);
+      out.push(event === shown.event ? shown : { ...shown, ...words });
       continue;
     }
     const own = shown.calendar.mine ? shown : group.find((copy) => copy.calendar.mine);
     const google = own && own !== shown && shown.google ? { ...shown.google, htmlLink: own.google?.htmlLink ?? shown.google.htmlLink } : shown.google;
-    out.push({ ...shown, alsoOn, ...(google ? { google } : {}) });
+    out.push({ ...shown, ...words, alsoOn, ...(google ? { google } : {}) });
   }
   return out;
 }
