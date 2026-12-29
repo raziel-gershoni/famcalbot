@@ -182,6 +182,14 @@ async function main() {
     assert(out.html.startsWith('<b>Всё закончится к 14:30, пятница, 18.12.</b>'), show(out.html.split('\n')[0]));
   });
 
+  await check('an event on two people\'s calendars is one line with both names; the asker\'s own names nobody', () => {
+    const play = item('2026-12-17', '18:00', 'Play', { whose: NOA, alsoWhose: [AVI] });
+    const own = item('2026-12-17', '20:00', 'Dinner', { alsoWhose: [DANA] });
+    const out = answerText(found([play, own]), TWO_DAYS, en).html;
+    assert(out.includes(`18:00 Play (${NOA.name}, ${AVI.name})`), out);
+    assert(/20:00 Dinner(?! \()/.test(out) && !out.includes('Dana'), out);
+  });
+
   await check('a reply whose items fall on several days: a day line at every change of day, in the model\'s order', () => {
     const items = [
       item('2026-12-17', '16:00', 'Gym', { endTime: '17:00' }),

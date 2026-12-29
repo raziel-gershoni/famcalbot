@@ -159,7 +159,8 @@ function itemLine(item: AnswerItem, w: AnswerWords, times: ReplyTimes = 'start')
     const end = times === 'span' && item.endTime ? ` ${clock(item.endTime, w)}` : '';
     tags.push(fill(w.t.until, { date: ddmm(item.lastDay, w) + end }));
   }
-  if (item.whose) tags.push(personWord(item.whose, w));
+  // The asker's own item names nobody, whoever else has it
+  if (item.whose) tags.push(...[item.whose, ...(item.alsoWhose ?? [])].map(p => personWord(p, w)));
   const at = timeOf(item, w, times);
   const time = at ? `${at} ` : '';
   return `${time}${item.title}${tags.length > 0 ? ` (${tags.join(', ')})` : ''}`;

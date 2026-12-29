@@ -70,6 +70,11 @@ export function whoseOf(people: readonly Person[], calendarId: string): Person |
   return person && person.kind !== 'me' ? person : null;
 }
 
+/** Everyone, the person included, whose calendars are among `calendarIds`: in their order, each once. */
+export function peopleOn(people: readonly Person[], calendarIds: readonly string[]): Person[] {
+  return [...new Set(calendarIds.flatMap(id => people.find(p => p.calendarIds.includes(id)) ?? []))];
+}
+
 /** A kid's calendars, linked by the names they carry. */
 interface KidGroup {
   names: Set<string>;

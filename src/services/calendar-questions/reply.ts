@@ -87,7 +87,10 @@ export function itemForModel(item: AnswerItem, n: number, whoseWord: (p: Person)
   if (item.kind === 'reminder' || item.kind === 'holiday') tags.push(item.kind);
   if (item.repeats) tags.push('repeats');
   if (item.place) tags.push(`place: ${oneLine(item.place)}`);
-  if (item.whose) tags.push(`whose: ${oneLine(whoseWord(item.whose))}`);
+  const others = item.alsoWhose ?? [];
+  const names = (people: readonly Person[]) => people.map(p => oneLine(whoseWord(p))).join(', ');
+  if (item.whose) tags.push(`whose: ${names([item.whose, ...others])}`);
+  else if (others.length > 0) tags.push(`also on the calendar of: ${names(others)}`);
   return [`${n}. ${withWeekday(item.day)}`, time, oneLine(item.title), ...tags].join(' | ');
 }
 
@@ -180,7 +183,7 @@ export async function writeReply(question: string, items: AnswerItem[], options:
     items: items.map((item, i) => itemForModel(item, i + 1, options.whoseWord)),
     googleGap: options.googleGap,
   });
-  const names = items.flatMap(item => (item.whose ? [options.whoseWord(item.whose)] : []));
+  const names = items.flatMap(item => [...(item.whose ? [item.whose] : []), ...(item.alsoWhose ?? [])].map(p => options.whoseWord(p)));
   const tag = options.logTag ?? '[ask-calendar]';
   let rejection: ModelReplyError | null = null;
   for (let attempt = 1; attempt <= REPLY_ATTEMPTS; attempt++) {

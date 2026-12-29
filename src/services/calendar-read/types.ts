@@ -63,8 +63,8 @@ export interface ReadItem {
     organizedHere?: boolean;
   };
   /**
-   * The calendar screen only (mergeSameGoogleEvents): the other chosen Google calendars the same event is on,
-   * in the reader's order. Never set for the summaries.
+   * Set by mergeSameGoogleEvents only (the calendar screen and the calendar questions): the other chosen Google
+   * calendars the same event is on, in the reader's order. Never set for the summaries.
    */
   alsoOn?: CalendarRef[];
 }

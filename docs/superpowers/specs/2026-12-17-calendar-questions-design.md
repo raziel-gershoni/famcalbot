@@ -257,3 +257,12 @@ The clock times and dates in a reply come from code: in the list, and in the ans
 - **The Google gap** is told to the model, so it never says the items are all there is. The rejection log line carries `user <id>`. The reader, the finder and the answer share one `now`.
 - **The reader's rule:** a word asking about the items' end, length or order is never the thing; a name holding such a word is ("the end-of-year party", "מסיבת סוף השנה").
 - **The one re-ask after a rejection** stays: the same pattern as the question reader, and it carries the rejection's reason, which `withGeminiRetry`'s generic re-ask can't.
+
+### 14.9 One Google event once (owner 2026-12-29)
+
+A Google event on several of the person's chosen calendars (an invitation on both partners' calendars, both chosen) was one item per calendar, so an answer could list it twice. Now it is one item:
+
+- The questions' read asks for each event once (`DigestRead.oncePerEvent`, `src/services/calendar-read/digest.ts`), through the calendar screen's own merge (`mergeSameGoogleEvents`: Google's identity and the same start and end, never the title). The other calendars' ids come on the event (`alsoOnCalendarIds`).
+- Whose it is: the asker's when any of its calendars is theirs, else everyone's whose calendars it is on ("Noa, Dan"). The model is also told who else has the asker's own event, so "do Dana and I have something together?" still has its answer. The list under the answer names nobody on the asker's own event.
+- A thing asked of a named person keeps a match that is on their calendar, even when another calendar's copy is the one shown.
+- The summaries, Ask in a chat's busy times and the reader's calendar list are unchanged.

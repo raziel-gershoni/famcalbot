@@ -57,7 +57,7 @@ The 5-minute alert pass read each chosen calendar on its own, so the same invita
 
 ## Unchanged
 
-- The summaries and Ask FamCal busy times.
+- The summaries and Ask FamCal busy times. (The answers to questions about one's own calendar merge the copies since 2026-12-29: the calendar questions spec, §14.9.)
 - Voice edits and cancels by description: the model is shown both copies and picks one; no message is sent twice.
 - The client store, which dedupes by key: a merged answer has one key per event.
 - FamCal items.

@@ -12,7 +12,7 @@ import type { Locale } from '../../utils/locale';
 import { addDaysToDate, daySpanOf, localDate, nextDate, startOfLocalDay } from '../../utils/day-events';
 import { isAllDayEvent, isBirthdayEvent, isReminderEvent } from '../../utils/event-formatter';
 import type { Holiday } from '../hebrew-holidays';
-import { askedLines, readPeople, whoseOf, type Person } from '../ask-in-chat/people';
+import { askedLines, peopleOn, readPeople, type Person } from '../ask-in-chat/people';
 import { windowOf, type BusyDeps } from '../ask-in-chat/busy';
 import { localSpan } from '../voice/event-lines';
 import { collapseSeries, matchAll } from '../voice/match-all';
@@ -32,6 +32,11 @@ export interface AnswerItem {
   title: string;
   /** Whose calendar it is on when it isn't the asker's own; null for the asker's and for a calendar that is no one's. */
   whose: Person | null;
+  /**
+   * The other people whose calendars the same Google event is on (the read gives each event once, DigestRead.oncePerEvent):
+   * beside `whose`, or beside the asker when it is null. Absent when there are none.
+   */
+  alsoWhose?: Person[];
   kind: AnswerKind;
   /** A birthday's age, or a Hebrew anniversary's year count (the reader's `anniversary`). */
   age?: number;
@@ -178,7 +183,7 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
   let events: CalendarEvent[];
   let googleGap = false;
   try {
-    const read = await reader.readLookaheadEvents(user, readStart, readEnd, tz, ids, reader.DEFAULT_ON_DEMAND_READ);
+    const read = await reader.readLookaheadEvents(user, readStart, readEnd, tz, ids, { ...reader.DEFAULT_ON_DEMAND_READ, oncePerEvent: true });
     events = [...read];
     googleGap = Boolean(read.googleGap);
   } catch (error) {
@@ -221,6 +226,10 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
   const startOf = (event: CalendarEvent) => instantsOf(event, tz).start;
   kept.sort((a, b) => startOf(a) - startOf(b));
 
+  // Every calendar an event is on: a Google event on several is read once, with the others' ids
+  const calendarsOf = (event: CalendarEvent) => [event.calendarId, ...(event.alsoOnCalendarIds ?? [])];
+  // The people an item can be of: the asked ones once only their items are kept
+  let scope: readonly Person[] = narrow ?? people;
   let candidatesCut = 0;
   if (question.what) {
     let candidates = kept;
@@ -234,8 +243,11 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
     let matched = (await match(question.what, candidates, locale, now, tz)).map(i => candidates[i]).filter(Boolean);
     if (picked) {
       const theirs = new Set(picked.flatMap(p => p.calendarIds));
-      const own = matched.filter(e => theirs.has(e.calendarId));
-      if (own.length > 0) matched = own;
+      const own = matched.filter(e => calendarsOf(e).some(id => theirs.has(id)));
+      if (own.length > 0) {
+        matched = own;
+        scope = picked;
+      }
     }
     if (question.direction === 'last') {
       const past = matched.filter(e => startOf(e) < nowMs);
@@ -247,7 +259,15 @@ export async function findAnswer(user: UserConfig, question: AskedQuestion, tz: 
     }
   }
 
-  const items = kept.map(event => answerItemOf(event, tz, plan.from, holidays.has(event) ? null : whoseOf(narrow ?? people, event.calendarId), holidays.has(event)));
+  const items = kept.map(event => {
+    if (holidays.has(event)) return answerItemOf(event, tz, plan.from, null, true);
+    const on = peopleOn(scope, calendarsOf(event));
+    const others = on.filter(p => p.kind !== 'me');
+    // On the asker's own calendar too: theirs, the others beside it
+    const whose = others.length < on.length ? null : others.shift() ?? null;
+    const item = answerItemOf(event, tz, plan.from, whose);
+    return others.length > 0 ? { ...item, alsoWhose: others } : item;
+  });
   items.sort(byDayThenTime);
   return { from: plan.from, to: plan.to, items, googleGap, unknownPerson: false, candidatesCut };
 }

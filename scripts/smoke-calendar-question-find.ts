@@ -293,6 +293,41 @@ async function main() {
     assert(byTitle['Call mom']?.kind === 'reminder' && byTitle['Call mom'].startTime === '17:00', show(byTitle['Call mom']));
   });
 
+  // One Google event on several chosen calendars (owner 2026-12-29): the reader gives it once, with the other calendars' ids
+  const TWO_KIDS: CalendarAssignment[] = [...ASSIGNMENTS, { calendarId: 'native:dan', labels: ['kids'], name: 'Dan', color: '', personName: 'Dan' }];
+  const twoKids = { calendarsOf: async () => ({ assignments: TWO_KIDS, partnerOwned: new Set<string>() }) };
+  const people = (i: { whose: { name: string | null } | null; alsoWhose?: { name: string | null }[] }) => [i.whose?.name ?? null, (i.alsoWhose ?? []).map(p => p.name)];
+
+  await check('the read asks for each Google event once', async () => {
+    const { d, calls } = deps(THURSDAY);
+    await findAnswer(user(null), q(days(['2026-12-17'])), IL, 'en', d);
+    assert(calls[0].read.oncePerEvent === true && calls[0].read.mode === 'onDemand' && calls[0].read.deadlineMs === 10_000, show(calls[0].read));
+  });
+
+  await check('an event on the asker\'s calendar and another\'s is the asker\'s own, the other named beside it, whichever copy came', async () => {
+    const dinner = (on: string, also: string) => ev('Dinner', on, '2026-12-17T17:00:00Z', '2026-12-17T19:00:00Z', { alsoOnCalendarIds: [also] });
+    for (const event of [dinner('native:me', 'native:dana'), dinner('native:dana', 'native:me')]) {
+      const found = await findAnswer(user(null), q(days(['2026-12-17'])), IL, 'en', deps([event]).d);
+      assert(show(found.items.map(people)) === show([[null, ['Dana']]]), show(found.items.map(people)));
+    }
+  });
+
+  await check('an event on two kids\' calendars names both; one on a single calendar has no alsoWhose', async () => {
+    const show2 = ev('School play', 'native:kid', '2026-12-17T15:00:00Z', '2026-12-17T16:00:00Z', { alsoOnCalendarIds: ['native:dan'] });
+    const found = await findAnswer(user(null), q(days(['2026-12-17'])), IL, 'en', deps([show2, THURSDAY[1]], twoKids).d);
+    assert(show(found.items.map(people)) === show([['Noa', ['Dan']], ['Dana', []]]), show(found.items.map(people)));
+    assert(!('alsoWhose' in found.items[1]), 'an event on one calendar carries alsoWhose');
+  });
+
+  await check('a thing asked of a person: a match shown from another calendar that is also on theirs is theirs', async () => {
+    const mineToo = ev('Dentist', 'native:me', '2026-12-18T07:00:00Z', '2026-12-18T08:00:00Z', { alsoOnCalendarIds: ['native:dana'] });
+    const noas = ev('Dentist', 'native:kid', '2026-12-17T12:00:00Z', '2026-12-17T13:00:00Z');
+    const { d } = deps([noas, mineToo]);
+    const found = await findAnswer(user(null), q({ kind: 'open' }, { what: 'dentist', who: { kind: 'person', name: 'Dana', spellings: [] } }), IL, 'en', d);
+    assert(found.items.length === 1 && found.items[0].day === '2026-12-18', show(found.items));
+    assert(show(people(found.items[0])) === show(['Dana', []]), show(people(found.items[0])));
+  });
+
   await check('each item carries its end (null for all-day, reminders and no length) and its place', async () => {
     const { d } = deps([
       ev('School', 'native:kid', '2026-12-17T05:30:00Z', '2026-12-17T11:00:00Z', { location: ' Main St ' }),

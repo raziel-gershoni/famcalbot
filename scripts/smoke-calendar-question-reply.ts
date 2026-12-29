@@ -108,6 +108,10 @@ async function main() {
     assert(trip === '7. Thursday 2026-12-17 | all day, until Sunday 2026-12-20 | Trip', trip);
     const birthday = itemForModel(item('Dana', { startTime: null, endTime: null, kind: 'birthday', age: 40 }), 4, whoseWord);
     assert(birthday.endsWith('| Dana | birthday, turns 40'), birthday);
+    const both = itemForModel(item('Play', { whose: NOA, alsoWhose: [{ ...NOA, key: 'kid:dan', name: 'Dan | x' }] }), 8, whoseWord);
+    assert(both === '8. Thursday 2026-12-17 | 07:30-13:00 | Play | whose: Noa, Dan / x', both);
+    const own = itemForModel(item('Dinner', { alsoWhose: [NOA] }), 9, whoseWord);
+    assert(own === '9. Thursday 2026-12-17 | 07:30-13:00 | Dinner | also on the calendar of: Noa', own);
     const reminder = itemForModel(item('Call mom', { endTime: null, kind: 'reminder' }), 5, whoseWord);
     assert(reminder === '5. Thursday 2026-12-17 | 07:30 | Call mom | reminder', reminder);
   });

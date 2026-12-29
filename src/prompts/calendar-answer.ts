@@ -64,7 +64,7 @@ BEGIN ITEMS
 ${input.items.join('\n')}
 END ITEMS
 
-Each item: its number, its day, its time (start-end, a start alone, "all day", "began earlier, ends HH:mm", or for one that runs past its day "HH:mm, ends <weekday> <date> HH:mm"), its title, and then what applies: its kind, its place, and whose it is when it is not the person's own.
+Each item: its number, its day, its time (start-end, a start alone, "all day", "began earlier, ends HH:mm", or for one that runs past its day "HH:mm, ends <weekday> <date> HH:mm"), its title, and then what applies: its kind, its place, whose it is when it is not the person's own, and who else has the person's own item on their calendar.
 
 RULES:
 - "answer" answers the question in one or two short sentences, in the person's language, the way a friendly assistant would say it. Hebrew: never a masculine or feminine form for the person (write "יש לך", not "אתה צריך"). Russian: "вы".

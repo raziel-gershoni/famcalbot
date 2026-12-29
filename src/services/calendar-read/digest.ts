@@ -31,6 +31,7 @@ import { captureWarning } from '../../lib/error-capture';
 import { googleStateOf } from '../../lib/google-state';
 import { localDate, nextDate } from '../../utils/day-events';
 import { readRange } from './index';
+import { mergeSameGoogleEvents } from './same-event';
 import type { DayKey, RangeRead, ReadRangeOptions, SourceName } from './types';
 
 /**
@@ -47,8 +48,12 @@ export function googleGapError(gap: GoogleGap): Error {
   return new Error(gap === 'token' ? 'GOOGLE_TOKEN_EXPIRED' : gap === 'scopes' ? 'GOOGLE_INSUFFICIENT_SCOPES' : 'GOOGLE_FETCH_FAILED');
 }
 
-/** A summary run's kind, and the Google deadline of its reads (spec §2.2 Deadlines). */
-export type DigestRead = { mode: 'scheduled' | 'onDemand'; deadlineMs: number };
+/**
+ * A summary run's kind, and the Google deadline of its reads (spec §2.2 Deadlines). `oncePerEvent`, the calendar
+ * questions' only: one Google event on several chosen calendars comes once, as on the calendar screen
+ * (mergeSameGoogleEvents), its other calendars in `alsoOnCalendarIds`. The summaries read every copy.
+ */
+export type DigestRead = { mode: 'scheduled' | 'onDemand'; deadlineMs: number; oncePerEvent?: true };
 
 /** On demand: the daily and tomorrow summaries, the tomorrow week block, /week and /nextweek. */
 export const DEFAULT_ON_DEMAND_READ: DigestRead = Object.freeze({ mode: 'onDemand', deadlineMs: 10_000 });
@@ -142,7 +147,9 @@ function throwForDigest(
   sources?: readonly SourceName[]
 ): DigestEvents {
   if (result.famcal?.status === 'error') throw result.famcal.cause;
-  const events: DigestEvents = result.items.map(item => item.event);
+  const events: DigestEvents = read.oncePerEvent
+    ? mergeSameGoogleEvents(result.items).map(({ event, alsoOn }) => (alsoOn ? { ...event, alsoOnCalendarIds: alsoOn.flatMap(calendar => calendar.id ?? []) } : event))
+    : result.items.map(item => item.event);
   const famcalItems = result.items.filter(item => item.source === 'famcal').length;
   // The reader leaves Google out without a token (sourcesFor). A user whose token was cleared
   // while their Google choices are stored still has Google calendars this read could not see:

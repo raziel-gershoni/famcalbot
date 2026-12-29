@@ -1,6 +1,7 @@
 // One Google event on several chosen calendars, once on the calendar screen (spec
-// docs/superpowers/specs/2026-11-29-calendar-same-event-design.md). The range route calls it
-// between readRange and toRangeDays. The summaries never do: they read every copy, to say whose
+// docs/superpowers/specs/2026-11-29-calendar-same-event-design.md) and in the answers to questions
+// about the calendar. The range route calls it between readRange and toRangeDays, the questions' read
+// in digest.ts (DigestRead.oncePerEvent). The summaries never do: they read every copy, to say whose
 // an invitation is and whether both partners accepted it. The event alerts send one alert per
 // occurrence by the same identity (googleOccurrenceKey, src/services/reminders.ts). Pure: no clock, no I/O.
 

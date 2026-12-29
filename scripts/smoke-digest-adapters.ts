@@ -604,6 +604,44 @@ async function main() {
     assert(gapOf(famcal) === undefined && gapOf(connected) === undefined, `gaps ${show([gapOf(famcal), gapOf(connected)])}`);
   });
 
+  await check('oncePerEvent: one Google event on two chosen calendars comes once, on the calendar screen\'s copy, with the other calendar\'s id; without it both copies come, untouched', async () => {
+    const copy = (calendar: 0 | 1, mine: boolean, more: Partial<NonNullable<ReadItem['google']>> = {}): ReadItem => {
+      const base = googleItem('dinner1', 'Dinner', '2026-10-15T19:00:00+03:00', '2026-10-15T21:00:00+03:00');
+      return {
+        ...base,
+        key: `google|${GOOGLE_IDS[calendar]}|dinner1`,
+        event: { ...base.event, calendarId: GOOGLE_IDS[calendar] },
+        calendar: { ...base.calendar, id: GOOGLE_IDS[calendar], mine },
+        google: { birthday: false, htmlLink: null, iCalUID: 'dinner1@google.com', ...more },
+      };
+    };
+    const partners = copy(0, false);
+    const own = copy(1, true);
+    const twin = { ...copy(0, false), key: 'google|x|other', google: { birthday: false, htmlLink: null, iCalUID: 'other@google.com' } };
+    const items = [partners, DENTIST, own, SWIM, twin];
+    const read = (more: Partial<DigestRead>) => readLookaheadEvents(googleUser, new Date(clock), endOfLocalDay('2026-10-17', IL), IL, GOOGLE_IDS, { ...ON_DEMAND, ...more });
+
+    reset({ result: googleRead(GOOGLE_OK, items) });
+    const once = await read({ oncePerEvent: true });
+    assert(show(once.map(e => [e.summary, e.calendarId, e.alsoOnCalendarIds ?? null])) === show([
+      ['Dinner', GOOGLE_IDS[1], [GOOGLE_IDS[0]]],
+      ['Dentist', FAMCAL_IDS[0], null],
+      ['Swim practice', GOOGLE_IDS[0], null],
+      ['Dinner', GOOGLE_IDS[0], null], // the same title and time under another identity is another event
+    ]), show(once.map(e => [e.summary, e.calendarId, e.alsoOnCalendarIds])));
+    assert(once[1] === DENTIST.event && once[2] === SWIM.event, 'an event with one copy is not the reader\'s own object');
+    assert(!('oncePerEvent' in reader.calls[0].opts), 'the option went to the reader');
+
+    reset({ result: googleRead(GOOGLE_OK, items) });
+    const all = await read({});
+    assertSameEvents(all, eventsOf(items), 'without the option');
+    assert(all.every(e => e.alsoOnCalendarIds === undefined), 'a copy was marked without the option');
+
+    reset({ result: googleRead({ status: 'error', reason: 'timeout', cause: new Error('slow') }, [DENTIST]) });
+    const gap = await read({ oncePerEvent: true });
+    assert(gap.googleGap === 'unavailable' && gap.length === 1, `a Google gap: ${show([gap.googleGap, gap.length])}`);
+  });
+
   await check("G2 the outage run's sources: readDigestDay and readLookaheadEvents hand ['famcal'] to the reader when asked, and nothing otherwise", async () => {
     reset({ result: famcalOk([DENTIST]) });
     await readDigestDay(connectedUser, DAY, IL, MIXED_IDS, SCHEDULED_RETRY_READ, ['famcal']);

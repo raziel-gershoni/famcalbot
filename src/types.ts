@@ -100,6 +100,9 @@ export interface CalendarEvent {
   // src/services/calendar.ts): the event alerts send one alert for its copies on several chosen calendars.
   iCalUID?: string;
   originalStart?: string;
+  // The other chosen calendars one Google event is on, by id, when a read asked for each event once
+  // (DigestRead.oncePerEvent, src/services/calendar-read/digest.ts: the calendar questions). Absent otherwise.
+  alsoOnCalendarIds?: string[];
   reminders?: {
     useDefault: boolean;
     overrides?: Array<{ method: string; minutes: number }>;
