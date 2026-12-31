@@ -1,6 +1,6 @@
 // Smoke test for the old host's redirect (rebrand spec 2026-12-16 decision 3; plan 2026-12-16-rebrand-zehayom Task 2).
 //
-//  - #1 a page on famcal.bot moves to the same path and query on zehayom.app (307 until a week after the cutover).
+//  - #1 a page on famcal.bot moves for good (301) to the same path and query on zehayom.app.
 //  - #2 the root moves too.
 //  - #3 an old Mini App button (…/he/dashboard?user_id=…) keeps its query, so the person opens signed in.
 //  - #4 the three exempt paths stay: Telegram's and Meta's webhook (they don't follow a redirect), the service worker
@@ -46,7 +46,7 @@ async function answer(url: string): Promise<{ status: number; location: string |
   return { status: res.status, location: res.headers.get('location') };
 }
 
-async function expectMove(from: string, to: string, status = 307) {
+async function expectMove(from: string, to: string, status = 301) {
   const got = await answer(from);
   assert(got.status === status && got.location === to, `${from}: ${got.status} ${got.location} (wanted ${status} ${to})`);
 }
@@ -57,7 +57,7 @@ async function expectStay(url: string) {
 }
 
 async function main() {
-  await check('#1 a page on famcal.bot moves to the same path and query on zehayom.app (307)', async () => {
+  await check('#1 a page on famcal.bot moves to the same path and query on zehayom.app, for good (301)', async () => {
     await expectMove('https://famcal.bot/he/zmanim?x=1', 'https://zehayom.app/he/zmanim?x=1');
     await expectMove('https://famcal.bot/ru/zmanim/jerusalem', 'https://zehayom.app/ru/zmanim/jerusalem');
   });

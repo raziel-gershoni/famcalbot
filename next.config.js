@@ -54,13 +54,15 @@ const nextConfig = {
       // src/config/brand.ts's OLD_HOST and APP_ORIGIN, written here because this file can't import TypeScript, and
       // scripts/smoke-host-redirect.ts checks they match). Three paths stay on famcal.bot: /api/webhook (Telegram and
       // Meta post there and follow no redirect), /sw.js (a browser refuses a redirected service worker) and /api/v1/
-      // (the owner's apps call the Jewish times API there until they move). 307 for the first week after the cutover,
-      // then permanent: true (308), so a mistake in the first days isn't cached by browsers and search engines.
+      // (the owner's apps call the Jewish times API there until they move). It was temporary (307) from the cutover until
+      // 2026-12-31 and is for good since (the owner's yes): browsers and search engines remember it, so a page of ours
+      // can't come back to famcal.bot. 301 and not permanent: true (308), because 301 is the status Search Console's
+      // Change of address tool names in its check of the old site.
       {
         source: '/:path((?!api/webhook(?:/|$)|api/v1/|sw\\.js$).*)',
         has: [{ type: 'host', value: 'famcal.bot' }],
         destination: 'https://zehayom.app/:path',
-        permanent: false,
+        statusCode: 301,
       },
       { source: '/how-it-works', destination: '/#how', permanent: true },
       { source: '/en/how-it-works', destination: '/#how', permanent: true },
